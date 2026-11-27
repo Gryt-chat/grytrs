@@ -929,30 +929,44 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
     )
 }
 
-fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
+/// `ReactionBar`: a chip pops in from 0.6 and out again on `BOUNCY`, drawn smaller round its
+/// middle, and the row makes room for them on its own spring. `None` once nothing is left to draw.
+fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = m.message_id.clone();
-    div()
+    let chips = crate::chat_motion::chips(&id, m.reactions());
+    let room = crate::chat_motion::follow(&format!("room:{id}"), !m.reactions().is_empty(), crate::chat_motion::ROOM);
+    if chips.is_empty() && room <= 0.0 {
+        return None;
+    }
+    let probe = format!("reactions:{id}");
+    let row = div()
+        .relative()
+        .flex_none()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_1()
-        .children(m.reactions().iter().enumerate().map(|(i, r)| {
+        .child(crate::probe::probe(probe.clone()))
+        // Under a tenth it's gone to the eye, and a text size near 0 lays out as the default.
+        .children(chips.into_iter().filter(|(_, a, live)| *live || *a > 0.1).enumerate().map(|(i, (r, a, live))| {
+            // One going shrinks all the way, so its neighbours close the gap as it goes.
+            let k = if live { 0.6 + 0.4 * a } else { a };
             let mine = r.users.iter().any(|u| u == me);
             let src = r.src.clone();
             let on = id.clone();
-            div()
+            let chip = div()
                 .id(("react", (i + 1) as u64))
                 .flex()
                 .items_center()
-                .gap(px(5.0))
-                .px_2()
-                .py(px(3.0))
-                .min_h(px(28.0))
-                .rounded(px(t::radius_md()))
+                .gap(px(5.0 * k))
+                .px(px(8.0 * k))
+                .py(px(3.0 * k))
+                .min_h(px(28.0 * k))
+                .rounded(px(t::radius_md() * k))
                 .bg(rgb(if mine { t::ACCENT_3 } else { t::NEUTRAL_3 }))
                 .border_1()
                 .border_color(rgb(if mine { t::ACCENT_7 } else { t::NEUTRAL_5 }))
-                .text_size(px(14.0))
+                .text_size(px(14.0 * k))
                 .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
                 .cursor_pointer()
                 .hover(move |d| {
@@ -967,9 +981,11 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement
                         this.react(&on, &src);
                         cx.notify();
                     }),
-                )
-        }))
-        .into_any_element()
+                );
+            div().h(px(28.0)).flex().items_center().opacity(a.clamp(0.0, 1.0)).child(chip)
+        }));
+    let full = crate::probe::bounds(&probe).map_or(32.0, |b| f32::from(b.size.height));
+    Some(if room != 1.0 { div().h(px(full * room.max(0.0))).overflow_hidden().child(row).into_any_element() } else { row.into_any_element() })
 }
 
 /// `EmojiPicker` in `@gryt/ui`, at its own numbers: a 440x520 popup surface,
@@ -3111,13 +3127,19 @@ fn row_inner(
             // Before a first measure, the start: the far end can push the bar off the pane.
             let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
             let short = !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
+            // `HoverBar`: opacity and y 4 on `BOUNCY`; the 0.9 scale isn't drawn.
+            let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
+            let bar_id = probe_id.clone();
             div()
+                .id(("msg-bar", ix))
+                .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
                 .absolute()
                 .bottom(gpui::relative(1.0))
-                .pb(px(4.0))
+                .pb(px(4.0 * shown))
                 .when(short, |d| d.left_0())
                 .when(!short, |d| d.right_0())
-                .when(!held, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
+                .opacity(shown.clamp(0.0, 1.0))
+                .when(shown <= 0.0, |d| d.invisible())
                 .child(toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}"))))
         })
         .children(reply_quote(&m, messages, &seen))
@@ -3198,7 +3220,7 @@ fn row_inner(
                 div().flex().flex_col().gap_1().py(px(2.0)).children(cards)
             })
         })
-        .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
+        .children(reaction_pills(&m, &view.me, cx))
         // Inside the message's own box, as `MessageRow` has it.
         .children(thread_button(&m, view, cx));
     // The outer half stretches across the row and lines the box up on its
@@ -3289,10 +3311,12 @@ fn row_inner(
     let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row);
 
     let menu_for = m.message_id.clone();
+    let hover_id = m.message_id.clone();
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
         .group(group)
+        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{probe_id}")))
         .flex()
