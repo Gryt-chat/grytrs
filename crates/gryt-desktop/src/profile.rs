@@ -99,11 +99,45 @@ pub fn push_activity(c: &Client) {
 /// "Sync to all servers": the name and the designed owl to every server, the owl sent even
 /// when there's none, so a server holding a dropped look lets it go.
 fn sync_all(c: &Client) {
+    if busy() {
+        return;
+    }
     let worn = crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty());
-    for s in &c.servers {
+    for s in c.servers.iter().filter(|s| live(s)) {
         let payload = serde_json::json!({ "nickname": c.session.nickname, "avatarWorn": worn });
         let _ = s.commands.send(Command::ProfileUpdate(payload));
     }
+    crate::avatar_change::sync_stored(c);
+}
+
+fn live(s: &crate::Server) -> bool {
+    s.shared.lock().expect("ui state").link == gryt_core::server_ring::Link::Up
+}
+
+fn busy() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    crate::avatar_change::SYNCING.load(Relaxed) || crate::avatar_change::UPLOADING.load(Relaxed) || crate::avatar_change::REMOVING.load(Relaxed)
+}
+
+/// The tab whose Remove avatar is waiting on its confirm, with the label the editor shows.
+/// On All Servers that label is the heading, so the line says "from Changes apply to all servers" (GRYT-2377).
+static REMOVE_CONFIRM: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+
+/// `ProfileEditor`'s `ConfirmDialog`.
+pub fn remove_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (tab, label) = REMOVE_CONFIRM.lock().expect("confirm").clone()?;
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        *REMOVE_CONFIRM.lock().expect("confirm") = None;
+        crate::avatar_change::remove(this, &tab);
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|_, _, _, cx| {
+        *REMOVE_CONFIRM.lock().expect("confirm") = None;
+        cx.notify();
+    });
+    let mut confirm = crate::confirm_dialog::Confirm::new("profile-remove-confirm", ps::REMOVE_TITLE, ps::REMOVE, Box::new(on_confirm), Box::new(on_cancel));
+    confirm.description = Some(div().child(ps::remove_description(label.as_deref())).into_any_element());
+    Some(crate::confirm_dialog::confirm(confirm))
 }
 
 /// Refills a field when what it shows changed under it, and leaves it alone
@@ -229,29 +263,43 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         let file = st.members.iter().find(|m| m.id == st.me).and_then(|m| m.avatar.clone())?;
         st.file_url(&file, true)
     });
-    let picture = avatar_file.as_deref().and_then(|url| crate::images::cache().get(url));
-    let worn = c.servers.iter().find(|s| s.host == tab).and_then(|s| {
-        let st = s.shared.lock().expect("ui state");
-        st.worn_of(&st.me).map(String::from)
-    });
+    // A server with no picture of yours shows this device's, as `allServerAvatarUrl` does.
+    let stored = crate::avatar_store::image();
+    let has_picture = avatar_file.is_some() || stored.is_some();
+    let picture = match avatar_file.as_deref() {
+        Some(url) => crate::images::cache().get(url),
+        None => stored,
+    };
+    let worn = c
+        .servers
+        .iter()
+        .find(|s| s.host == tab)
+        .and_then(|s| {
+            let st = s.shared.lock().expect("ui state");
+            st.worn_of(&st.me).map(String::from)
+        })
+        .or_else(|| crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty()));
+    let working = crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed) || crate::avatar_change::REMOVING.load(std::sync::atomic::Ordering::Relaxed);
     div()
         .flex()
         .flex_col()
         .gap_6()
         .items_center()
         .pt_2()
-        .children(label.map(|l| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(l))))
+        .children(label.clone().map(|l| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(l))))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap_2()
+                .opacity(if working { 0.6 } else { 1.0 })
                 .child(
                     div()
                         .id("profile-avatar")
                         .relative()
-                        .cursor_pointer()
+                        .when(!working, |d| d.cursor_pointer())
+                        .tooltip(ui::tip(ps::BEST_SIZE))
                         .child(ui::avatar_for(&draft, worn.as_deref(), picture, 96.0))
                         .child(
                             div()
@@ -279,11 +327,16 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                     crate::avatar_change::REMOVING.load(std::sync::atomic::Ordering::Relaxed),
                 )))),
         )
-        .children(avatar_file.map(|_| {
-            ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR).on_mouse_down(
+        .children(has_picture.then(|| {
+            let button = ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR);
+            if working {
+                return button.opacity(0.5);
+            }
+            let label = label.clone();
+            button.on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    crate::avatar_change::remove(this, &current_tab());
+                cx.listener(move |_, _, _, cx| {
+                    *REMOVE_CONFIRM.lock().expect("confirm") = Some((current_tab(), label.clone()));
                     cx.notify();
                 }),
             )
@@ -353,16 +406,20 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(editor(c, &tab, cx))
         .children(copy_outward(c, &tab, cx))
-        .children((tab == "all" && !c.servers.is_empty()).then(|| {
-            div().flex().justify_center().pt_1().child(
-                ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
-                    .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
-                    .child(crate::ui::lift(ps::SYNC))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        sync_all(this);
-                        cx.notify();
-                    })),
-            )
+        .children((tab == "all" && c.servers.iter().any(live)).then(|| {
+            let syncing = crate::avatar_change::SYNCING.load(std::sync::atomic::Ordering::Relaxed);
+            let button = ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
+                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
+                .child(crate::ui::lift(if syncing { ps::SYNCING } else { ps::SYNC }));
+            let button = if busy() {
+                button.opacity(0.5)
+            } else {
+                button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    sync_all(this);
+                    cx.notify();
+                }))
+            };
+            div().flex().justify_center().pt_1().child(button)
         }))
         .child(
             div()
@@ -378,7 +435,14 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::PLAYING_TEXT))),
+                )
                 .child(crate::watched_programs::section(c, cx)),
         )
         .child(

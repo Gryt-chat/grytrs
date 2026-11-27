@@ -2398,6 +2398,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       before. Checked by renaming to `bot-x`, which the server refuses. The
       media refusal is built and tested, not run yet, since the local
       servers have no image worker to refuse a file.
+      This device keeps your avatar now, as `avatarStore.ts` does, in
+      `avatar_store.rs`: an upload any server took, or the owl's PNG, or a
+      picture picked with no server to send it to. All Servers shows it,
+      with Remove avatar, and a server's tab falls back to it and to the
+      stored owl. Remove asks first, as `ConfirmDialog` does, and on All
+      Servers the line reads "from Changes apply to all servers", as in
+      Gryt (GRYT-2377). Removing it everywhere forgets the kept copy. Sync
+      to all servers sends the kept picture or removes it everywhere, says
+      Syncing..., and goes only to servers that are up. A server holding
+      your video copies that instead, since a video's still isn't kept
+      here. `syncAvatarToHost` is in too: the first member list after a
+      join puts the kept picture on a server that has none of yours.
+      What you're playing has its line under it. The avatar dims while it
+      works and its tooltip is `bestSize`. Checked on two Rust servers with
+      image workers: a picture on Alpha was kept, Sync put it on Beta,
+      Remove on Beta's tab asked and cleared Beta only, a restart put it
+      back on Beta, Remove on All Servers cleared both and the kept copy,
+      and Sync then said "Profile synced to 2 servers".
 - [x] `cardSettings`, `CardPresetTile`. Blocked in part: video banners, with
       video. The Core half is in.
       `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it
