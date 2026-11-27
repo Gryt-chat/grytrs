@@ -60,14 +60,18 @@ fn http_error(status: StatusCode, body: &str) -> Res {
 }
 
 /// `ServeWebSocket`: the ticket is redeemed before the handshake, as gorilla's order has it.
-fn audio_ws(sfu: &Sfu, req: Request<Incoming>) -> Res {
+fn media_ws(sfu: &Sfu, req: Request<Incoming>, video: bool) -> Res {
     let Some(wt) = &sfu.wt else { return http_error(StatusCode::BAD_REQUEST, "Bad Request\n") };
-    let Some((peer_id, room_id)) = wt.tickets.redeem(crate::wt::ticket_of(req.uri().query())) else {
+    let (tickets, hub, limit, queue) = match (video, &sfu.video) {
+        (false, _) => (&wt.tickets, sfu.audio.clone(), crate::wt::WS_READ_LIMIT, crate::wt::WS_QUEUE),
+        (true, Some(v)) => (&wt.video_tickets, v.clone(), crate::wt::VIDEO_WS_READ_LIMIT, crate::wt::VIDEO_WS_QUEUE),
+        (true, None) => return http_error(StatusCode::NOT_FOUND, "404 page not found\n"),
+    };
+    let Some((peer_id, room_id)) = tickets.redeem(crate::wt::ticket_of(req.uri().query())) else {
         return http_error(StatusCode::UNAUTHORIZED, "no such ticket\n");
     };
-    let hub = sfu.audio.clone();
-    let config = WebSocketConfig::default().max_message_size(Some(crate::wt::WS_READ_LIMIT)).max_frame_size(Some(crate::wt::WS_READ_LIMIT));
-    upgrade(req, Some(config), move |ws| crate::wt::websocket(hub, peer_id, room_id, ws)).unwrap_or_else(|| http_error(StatusCode::BAD_REQUEST, "Bad Request\n"))
+    let config = WebSocketConfig::default().max_message_size(Some(limit)).max_frame_size(Some(limit));
+    upgrade(req, Some(config), move |ws| crate::wt::websocket(hub, peer_id, room_id, ws, queue)).unwrap_or_else(|| http_error(StatusCode::BAD_REQUEST, "Bad Request\n"))
 }
 
 pub type Res = Response<Full<Bytes>>;
@@ -121,7 +125,8 @@ async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
             res.headers_mut().insert("x-gryt-control-port", HeaderValue::from(cfg.control_port));
             res
         }
-        "/audio-ws" if sfu.wt.is_some() => audio_ws(&sfu, req),
+        "/audio-ws" if sfu.wt.is_some() => media_ws(&sfu, req, false),
+        "/video-ws" if sfu.wt.is_some() => media_ws(&sfu, req, true),
         _ => {
             let s = sfu.clone();
             signalling(s, req, false).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()))

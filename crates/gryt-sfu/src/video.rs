@@ -10,7 +10,7 @@ use crate::hub::Member;
 /// Version 2, flags, track, codec, frame u16, piece u16, pieces u16, temporal layer, a zero byte,
 /// a 90 kHz timestamp u32, then the piece. Only the version and piece numbers are read.
 pub const HEADER: usize = 16;
-const MAX_PIECE: usize = 1100;
+pub const MAX_PIECE: usize = 1100;
 /// A frame of 4096 pieces is about 4.5 MB, room for a 4K keyframe.
 pub const MAX_PIECES: u16 = 4096;
 

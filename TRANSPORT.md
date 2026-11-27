@@ -34,7 +34,7 @@ the Rust network layer under the C engine) and GRYT-2401 (retiring sealed UDP).
 | Rust client, Windows | Same helper; the C engine builds on Windows | Same, Media Foundation H.264 (`h264.rs`) | Stays as it is |
 | Rust client, Linux | Helper builds on Linux | None: `video_*_off.rs` stubs | A Linux encoder later |
 | Go SFU (production) | WebRTC, WebTransport `/audio`, sealed UDP (`AUDIO_UDP_PORT`), `/audio-ws` | WebRTC, WebTransport `/video` and sealed UDP with `VIDEO_TRANSPORT` | Frozen; the Rust SFU replaces it |
-| Rust SFU (`crates/gryt-sfu`) | Sealed UDP, WebTransport `/audio`, `/audio-ws` | Sealed UDP, WebTransport `/video` | Everything Go does, without Pion |
+| Rust SFU (`crates/gryt-sfu`) | Sealed UDP, WebTransport `/audio`, `/audio-ws` | Sealed UDP, WebTransport `/video`, `/video-ws` | Everything Go does, without Pion |
 
 Some details the plan depends on:
 
