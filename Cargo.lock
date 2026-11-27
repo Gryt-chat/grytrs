@@ -2344,6 +2344,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-bot"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "gryt-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gryt-cli"
 version = "0.1.0"
 dependencies = [
