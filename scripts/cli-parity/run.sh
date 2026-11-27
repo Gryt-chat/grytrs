@@ -21,7 +21,7 @@ for c in "${CASES[@]}"; do
     dir=$base/$impl
     cp -R "$base/fixture" "$dir"
     bin=$OUT/gryt-go; [ "$impl" = rs ] && bin=$RS_BIN
-    : >"$base/$impl.docker"
+    rm -f "$base/$impl.docker.up"; : >"$base/$impl.docker"
     (export PATH="$HERE/fake:$PATH" FAKE_DOCKER_LOG="$base/$impl.docker"; eval "export ${env:-_=}"; eval "set -- $args"
       GRYT_CONFIG_DIR=$dir "$bin" "$@" >"$base/$impl.stdout" 2>"$base/$impl.stderr" < <(printf '%b' "${FAKE_STDIN:-}"); echo $? >"$base/$impl.code")
     perl -pi -e "s|\Q$dir\E|<cfg>|g" "$base/$impl.stdout" "$base/$impl.stderr" "$base/$impl.docker"

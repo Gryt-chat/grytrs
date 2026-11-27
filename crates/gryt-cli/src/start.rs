@@ -20,7 +20,7 @@ impl Store {
     }
 
     /// config.SettleStorage: a server that has copied its uploads off S3 moves to filesystem.
-    fn settle_storage(&self, mut p: Profile) -> Result<Option<Profile>, String> {
+    pub fn settle_storage(&self, mut p: Profile) -> Result<Option<Profile>, String> {
         if p.storage_backend != SHARED_STORAGE && p.storage_backend != "s3" {
             return Ok(None);
         }
