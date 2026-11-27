@@ -198,9 +198,10 @@ pub fn panel(
                     .find(|c| c.server_user_id == m.id && c.has_joined_channel)
                     .map_or((false, false), |c| (c.is_muted, c.is_deafened))
             };
-            // `getLatencyStats` on the own transport: measured for others, nothing for yourself.
-            let rtt = (m.id != view.me && crate::debug_overlay::SHOW_PEER_LATENCY.load(std::sync::atomic::Ordering::Relaxed))
-                .then(|| view.peer_rtt.get(&m.id).copied())
+            // Others: their measured round trip. Yourself: the engine's own round trip to the SFU.
+            let rtt = crate::debug_overlay::SHOW_PEER_LATENCY
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .then(|| if m.id == view.me { crate::call_stats::rtt().map(|r| r as f32) } else { view.peer_rtt.get(&m.id).copied() })
                 .flatten();
             Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt, camera: camera_underlay(view, &m.id) }
         })
