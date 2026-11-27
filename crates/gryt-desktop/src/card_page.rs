@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
 use crate::theme::{rgb, rgba};
 use gryt_core::banner_crop as bc;
+use gryt_core::picture_crop as bc_shape;
 use gryt_core::card_editor as ce;
 use gryt_core::card_style::{card_text, CardProfile, Fade, Fill, BIO_MAX, EDGE, PRONOUNS_MAX, STATUS_LINE_MAX};
 
@@ -34,9 +35,7 @@ pub struct Edit {
     pub avatar_url: Option<String>,
     /// A banner picked and not saved, or Some(None) for removed. Left alone, it's None.
     pub banner: Option<Option<PendingBanner>>,
-    /// A still picture being framed before it becomes the pending banner.
-    pub crop: Option<Cropping>,
-    /// The banner is on its way up; Save, Change and Remove wait for it.
+        /// The banner is on its way up; Save, Change and Remove wait for it.
     pub busy: bool,
     /// `With a game` unticked; the preview shows one by default.
     pub no_game: bool,
@@ -53,21 +52,6 @@ pub struct PendingBanner {
     /// What its preview is held under in `banner`.
     pub key: String,
 }
-
-pub struct Cropping {
-    picture: std::sync::Arc<image::RgbaImage>,
-    /// The picture as drawn in the frame, at most `SHOWN_MAX` on its long side.
-    shown: std::sync::Arc<gpui::RenderImage>,
-    crop: bc::Crop,
-    drag: Option<gpui::Point<gpui::Pixels>>,
-}
-
-/// The frame inside the dialog's 40rem, less its padding and border.
-const FRAME_W: f64 = 606.0;
-const FRAME_H: f64 = FRAME_W * bc::BANNER_H / bc::BANNER_W;
-const SHOWN_MAX: u32 = 3072;
-
-static FRAME: std::sync::Mutex<Option<gpui::Bounds<gpui::Pixels>>> = std::sync::Mutex::new(None);
 
 /// A server the banner goes to, read off its state before the upload leaves the UI thread.
 struct BannerHost {
@@ -126,13 +110,14 @@ pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
         return;
     };
     if bc::is_still_picture(mime, &bytes[..bytes.len().min(21)]) {
-        open_crop(c, picture);
+        let shape = if c.card_edit.draft.card_style.cover_card { &bc_shape::CARD_BANNER } else { &bc_shape::BANNER };
+        crate::picture_crop::open_banner(c, &path, shape);
     } else {
         hold(c, bytes, mime, picture);
     }
 }
 
-fn hold(c: &mut Client, bytes: Vec<u8>, mime: &'static str, picture: image::RgbaImage) {
+pub(crate) fn hold(c: &mut Client, bytes: Vec<u8>, mime: &'static str, picture: image::RgbaImage) {
     static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let key = format!("pending:{}", PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     crate::banner::put(&key, picture);
@@ -155,209 +140,18 @@ fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key: file.to_string_lossy().into_owned() }));
 }
 
-fn open_crop(c: &mut Client, picture: image::RgbaImage) {
-    let (w, h) = (picture.width(), picture.height());
-    let scale = (SHOWN_MAX as f64 / w.max(h) as f64).min(1.0);
-    let mut shown = if scale < 1.0 {
-        image::imageops::resize(&picture, ((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1), image::imageops::FilterType::Triangle)
-    } else {
-        picture.clone()
-    };
-    for p in shown.chunks_exact_mut(4) {
-        p.swap(0, 2);
+/// The card as it'd be drawn with the banner being framed, beside the crop dialog's box.
+pub fn crop_preview(c: &Client, key: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let shared = c.shared.clone();
+    let view = shared.lock().expect("ui state");
+    let mut row = my_row(&view)?;
+    if c.card_edit.open {
+        row.profile = draft_now(c, cx);
     }
-    c.card_edit.crop = Some(Cropping {
-        shown: std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(shown)])),
-        crop: bc::initial_crop(w as f64, h as f64, FRAME_W, FRAME_H),
-        picture: std::sync::Arc::new(picture),
-        drag: None,
-    });
-}
-
-fn size_of(k: &Cropping) -> (f64, f64) {
-    (k.picture.width() as f64, k.picture.height() as f64)
-}
-
-fn zoom_by(c: &mut Client, z: impl FnOnce(f64) -> f64, px: f64, py: f64) {
-    let Some(k) = c.card_edit.crop.as_mut() else { return };
-    let (w, h) = size_of(k);
-    k.crop = bc::zoom_about(k.crop, z(k.crop.zoom), px, py, w, h, FRAME_W, FRAME_H);
-}
-
-fn move_by(c: &mut Client, dx: f64, dy: f64) {
-    let Some(k) = c.card_edit.crop.as_mut() else { return };
-    let (w, h) = size_of(k);
-    k.crop = bc::clamp_crop(bc::Crop { x: k.crop.x + dx, y: k.crop.y + dy, ..k.crop }, w, h, FRAME_W, FRAME_H);
-}
-
-/// `renderBanner`: the framed part at the banner box. PNG, which is what Gryt sends where the
-/// platform has no WebP encoder; the server re-encodes it either way.
-fn use_crop(c: &mut Client) {
-    let Some(k) = c.card_edit.crop.take() else { return };
-    let (w, h) = size_of(&k);
-    let r = bc::source_rect(k.crop, w, h, FRAME_W, FRAME_H);
-    let (sx, sy) = (r.sx.round().clamp(0.0, w - 1.0) as u32, r.sy.round().clamp(0.0, h - 1.0) as u32);
-    let (sw, sh) = (r.sw.round().clamp(1.0, w - sx as f64) as u32, r.sh.round().clamp(1.0, h - sy as f64) as u32);
-    let part = image::imageops::crop_imm(&*k.picture, sx, sy, sw, sh).to_image();
-    let out = image::imageops::resize(&part, bc::BANNER_W as u32, bc::BANNER_H as u32, image::imageops::FilterType::CatmullRom);
-    let mut png = Vec::new();
-    let encoded = image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), out.as_raw(), out.width(), out.height(), image::ExtendedColorType::Rgba8);
-    if encoded.is_err() {
-        toast(c, ce::CANT_CROP, toasts::Tone::Bad);
-        return;
-    }
-    hold(c, png, "image/png", out);
-}
-
-/// Debug: `use`, `cancel`, `zoom 2.5` about the middle, or `move dx dy`.
-pub fn crop_verb(c: &mut Client, verb: &str) {
-    let mut words = verb.split_whitespace();
-    match words.next() {
-        Some("use") => use_crop(c),
-        Some("cancel") => c.card_edit.crop = None,
-        Some("zoom") => {
-            let z: f64 = words.next().and_then(|z| z.parse().ok()).unwrap_or(1.0);
-            zoom_by(c, |_| z, FRAME_W / 2.0, FRAME_H / 2.0);
-        }
-        Some("move") => {
-            let mut n = || words.next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-            let (dx, dy) = (n(), n());
-            move_by(c, dx, dy);
-        }
-        _ => {}
-    }
-    if let Some(k) = &c.card_edit.crop {
-        println!("crop     zoom {:.3} at {:.1},{:.1}", k.crop.zoom, k.crop.x, k.crop.y);
-    }
-}
-
-/// `BannerCropDialog`: drag moves the picture, the wheel or the slider zooms, and it never
-/// leaves a gap in the frame.
-pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let k = c.card_edit.crop.as_ref()?;
-    let (w, h) = size_of(k);
-    let s = bc::cover_scale(w, h, FRAME_W, FRAME_H) * k.crop.zoom;
-    let frame = div()
-        .id("banner-crop-frame")
-        .relative()
-        .w(px(FRAME_W as f32))
-        .h(px(FRAME_H as f32))
-        .overflow_hidden()
-        .cursor(if k.drag.is_some() { gpui::CursorStyle::ClosedHand } else { gpui::CursorStyle::OpenHand })
-        .child(gpui::canvas(|bounds, _, _| *FRAME.lock().expect("crop frame") = Some(bounds), |_, _, _, _| {}).absolute().inset_0())
-        .child(
-            gpui::img(gpui::ImageSource::Render(k.shown.clone()))
-                .absolute()
-                .left(px(k.crop.x as f32))
-                .top(px(k.crop.y as f32))
-                .w(px((w * s) as f32))
-                .h(px((h * s) as f32)),
-        )
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-            cx.stop_propagation();
-            if let Some(k) = this.card_edit.crop.as_mut() {
-                k.drag = Some(e.position);
-            }
-            cx.notify();
-        }))
-        .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
-            let Some(before) = this.card_edit.crop.as_ref().and_then(|k| k.drag) else { return };
-            if e.pressed_button != Some(MouseButton::Left) {
-                if let Some(k) = this.card_edit.crop.as_mut() {
-                    k.drag = None;
-                }
-                return cx.notify();
-            }
-            let (dx, dy) = (f32::from(e.position.x - before.x) as f64, f32::from(e.position.y - before.y) as f64);
-            move_by(this, dx, dy);
-            if let Some(k) = this.card_edit.crop.as_mut() {
-                k.drag = Some(e.position);
-            }
-            cx.notify();
-        }))
-        .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            if let Some(k) = this.card_edit.crop.as_mut() {
-                k.drag = None;
-            }
-            cx.notify();
-        }))
-        .on_pinch(cx.listener(|this, e: &gpui::PinchEvent, _, cx| {
-            // A pinch is Gryt's two-pointer zoom, about the point between the fingers.
-            let origin = FRAME.lock().expect("crop frame").map(|b| b.origin).unwrap_or_default();
-            let (x, y) = (f32::from(e.position.x - origin.x) as f64, f32::from(e.position.y - origin.y) as f64);
-            zoom_by(this, |z| z * (1.0 + e.delta as f64), x, y);
-            cx.notify();
-        }))
-        .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
-            // Gryt's `deltaY` points the other way, and a browser gives 100px for a 3-line notch.
-            let up = match e.delta {
-                gpui::ScrollDelta::Pixels(p) => f32::from(p.y) as f64,
-                gpui::ScrollDelta::Lines(l) => l.y as f64 * 100.0 / 3.0,
-            };
-            let origin = FRAME.lock().expect("crop frame").map(|b| b.origin).unwrap_or_default();
-            let (x, y) = (f32::from(e.position.x - origin.x) as f64, f32::from(e.position.y - origin.y) as f64);
-            zoom_by(this, |z| z * (up * 0.0015).exp(), x, y);
-            cx.notify();
-        }));
-    let zoom = (k.crop.zoom * 100.0).round() as u32;
-    let slider = crate::display::slider("banner-crop-zoom", zoom, 100, (bc::MAX_ZOOM * 100.0) as u32, 1, |this: &mut Client, v| zoom_by(this, |_| v as f64 / 100.0, FRAME_W / 2.0, FRAME_H / 2.0), cx);
-    let popup = div()
-        .id("banner-crop")
-        .flex()
-        .flex_col()
-        .gap_4()
-        .p_4()
-        .w(px(640.0))
-        .max_w_full()
-        .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .text_color(rgb(t::TEXT))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(t::TEXT_LG)).child(ce::CROP_TITLE))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::CROP_TEXT))
-        .child(div().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).overflow_hidden().child(frame))
-        .child(div().flex().items_center().gap_3().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::ZOOM).child(div().flex_1().child(slider)))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_end()
-                .gap_2()
-                .child(ui::button("banner-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child(ce::CANCEL).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.card_edit.crop = None;
-                        cx.notify();
-                    }),
-                ))
-                .child(ui::button("banner-crop-use", ui::Tone::Primary, ui::Size::Small).child(ce::USE_THIS).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        use_crop(this);
-                        cx.notify();
-                    }),
-                )),
-        );
-    Some(
-        div()
-            .id("banner-crop-backdrop")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.card_edit.crop = None;
-                cx.notify();
-            }))
-            .child(popup)
-            .into_any_element(),
-    )
+    row.banner = Some((key.to_string(), false));
+    row.tag = None;
+    row.fingerprint = None;
+    crate::member_card::draw(&view, &row, 1.0, None, cx)
 }
 
 /// `save` with a banner: it goes up first, and the card is only saved if a server took it.

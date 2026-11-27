@@ -24,6 +24,10 @@ struct Cropping {
     small: image::RgbaImage,
     small_scale: f64,
     preview: Option<Arc<gpui::Image>>,
+    /// A card banner, which goes to the card page's pending banner and previews as a whole card.
+    banner: bool,
+    preview_key: Option<String>,
+    focus: Option<gpui::FocusHandle>,
     bx: pc::Box,
     drag: Option<(Option<Corner>, Point<Pixels>)>,
 }
@@ -75,7 +79,12 @@ pub fn choose(cx: &mut Context<Client>) {
 
 /// The server picture's dialog.
 pub fn open(c: &Client, path: &std::path::Path) {
-    open_as(c, path, &pc::SERVER_ICON, None);
+    open_as(c, path, &pc::SERVER_ICON, None, false);
+}
+
+/// The card page's banner: a still picture is framed first.
+pub fn open_banner(c: &Client, path: &std::path::Path, shape: &'static pc::Shape) {
+    open_as(c, path, shape, None, true);
 }
 
 /// `handleFileChange`: a still PNG, JPEG or WebP is framed first; GIFs, animated WebP and video
@@ -84,14 +93,14 @@ pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
     let Ok(bytes) = std::fs::read(&path) else { return toast(c, pc::CANT_OPEN) };
     let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
     if still {
-        open_as(c, &path, &pc::AVATAR, Some(tab));
+        open_as(c, &path, &pc::AVATAR, Some(tab), false);
     } else {
         crate::avatar_change::upload_bytes(c, &tab, bytes);
     }
 }
 
 /// The checks the dialog makes before it shows a picture, with Gryt's words for each.
-fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>) {
+fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>, banner: bool) {
     let read = || -> Result<image::RgbaImage, &'static str> {
         if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
             return Err(pc::TOO_LARGE);
@@ -115,7 +124,7 @@ fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: O
             // `smallCopy`: the frame never draws it bigger than 280px, so 1200 is plenty.
             let k = (1200.0 / picture.width().max(picture.height()) as f64).min(1.0);
             let small = image::imageops::thumbnail(&picture, ((picture.width() as f64 * k) as u32).max(1), ((picture.height() as f64 * k) as u32).max(1));
-            let mut crop = Cropping { shape, tab, shown: bgra(small.clone()), small, small_scale: k, preview: None, picture: Arc::new(picture), bx, drag: None };
+            let mut crop = Cropping { shape, tab, banner, preview_key: None, focus: None, shown: bgra(small.clone()), small, small_scale: k, preview: None, picture: Arc::new(picture), bx, drag: None };
             refresh_preview(&mut crop);
             *CROP.lock().expect("crop") = Some(crop);
         }
@@ -154,24 +163,33 @@ fn png(out: &image::RgbaImage) -> Option<Vec<u8>> {
 
 /// `previewOf`: a 240px cut for the card beside an avatar's frame.
 fn refresh_preview(k: &mut Cropping) {
-    if k.tab.is_some() {
+    if k.banner {
+        // Pictures are held by key for good, so it waits for the pointer to let go.
+        if k.drag.is_none() {
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let key = format!("crop-preview:{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            crate::banner::put(&key, cut(&k.small, k.bx, k.small_scale, k.shape.aspect, 480));
+            k.preview_key = Some(key);
+        }
+    } else if k.tab.is_some() {
         k.preview = png(&cut(&k.small, k.bx, k.small_scale, k.shape.aspect, 240)).map(|b| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, b)));
     }
 }
 
 /// `renderCrop` at 256 square, as PNG: the encoder Gryt falls back to where there's no WebP.
-fn use_crop(c: &Client) {
+fn use_crop(c: &mut Client) {
     let Some(k) = CROP.lock().expect("crop").take() else { return };
     let out = cut(&k.picture, k.bx, 1.0, k.shape.aspect, k.shape.out_w);
     let Some(png) = png(&out) else { return toast(c, pc::CANT_CROP) };
     match k.tab {
         Some(tab) => crate::avatar_change::upload_bytes(c, &tab, png),
+        None if k.banner => crate::card_page::hold(c, png, "image/png", out),
         None => *PICKED.lock().expect("picked") = Some(Picked { png: Arc::new(png), shown: bgra(out) }),
     }
 }
 
 /// Debug: `use`, `cancel`, `reset`, `move dx dy`, or `resize nw|ne|sw|se dx dy`, in picture pixels.
-pub fn verb(c: &Client, verb: &str) {
+pub fn verb(c: &mut Client, verb: &str) {
     let words: Vec<&str> = verb.split_whitespace().collect();
     let n = |i: usize| words.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
     match words.first().copied() {
@@ -271,9 +289,14 @@ fn card(c: &Client, picture: Arc<gpui::Image>, cx: &mut Context<Client>) -> Opti
     drawn
 }
 
-pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let crop = CROP.lock().expect("crop");
-    let k = crop.as_ref()?;
+pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let mut crop = CROP.lock().expect("crop");
+    let k = crop.as_mut()?;
+    let focus = k.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+    if !focus.is_focused(window) {
+        window.focus(&focus, cx);
+    }
+    let (banner, preview_key) = (k.banner, k.preview_key.clone());
     let shape = k.shape;
     let preview = k.preview.clone();
     let (w, h) = size(k);
@@ -330,11 +353,12 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .on_mouse_up(MouseButton::Left, cx.listener(|_, _, _, cx| {
             if let Some(k) = CROP.lock().expect("crop").as_mut() {
                 k.drag = None;
+                refresh_preview(k);
             }
             cx.notify();
         }));
     drop(crop);
-    let side = preview.and_then(|p| card(c, p, cx)).map(|card| {
+    let side = if banner { preview_key.and_then(|key| crate::card_page::crop_preview(c, &key, cx)) } else { preview.and_then(|p| card(c, p, cx)) }.map(|card| {
         div()
             .flex()
             .flex_col()
@@ -389,6 +413,27 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .absolute()
             .inset_0()
             .occlude()
+            .track_focus(&focus)
+            .on_key_down(cx.listener(|_, e: &gpui::KeyDownEvent, _, cx| {
+                let mut crop = CROP.lock().expect("crop");
+                let Some(k) = crop.as_mut() else { return };
+                let (w, h) = size(k);
+                let a = k.shape.aspect;
+                let step = if e.keystroke.modifiers.shift { 0.05 } else { 0.01 } * w.min(h * a);
+                let min = w.min(h * a) * 0.1;
+                k.bx = match e.keystroke.key.as_str() {
+                    "left" => pc::move_box(k.bx, -step, 0.0, w, h, a),
+                    "right" => pc::move_box(k.bx, step, 0.0, w, h, a),
+                    "up" => pc::move_box(k.bx, 0.0, -step, w, h, a),
+                    "down" => pc::move_box(k.bx, 0.0, step, w, h, a),
+                    "+" | "=" => pc::scale_box(k.bx, step * 2.0, w, h, a, min),
+                    "-" => pc::scale_box(k.bx, -step * 2.0, w, h, a, min),
+                    _ => return,
+                };
+                refresh_preview(k);
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .flex()
             .items_center()
             .justify_center()
