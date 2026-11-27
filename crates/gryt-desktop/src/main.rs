@@ -107,6 +107,7 @@ mod crash;
 mod titlebar;
 mod call_capsule;
 mod call_popout;
+mod video_popout;
 #[cfg(target_os = "macos")]
 mod camera_ui;
 #[cfg(target_os = "macos")]
@@ -10416,6 +10417,9 @@ fn shot(path: String, window: &mut Window, cx: &mut Context<Client>) {
     if let Some(path) = path.strip_prefix("popout:") {
         return call_popout::shot(path.to_string(), cx);
     }
+    if let Some(path) = path.strip_prefix("video:") {
+        return video_popout::debug(path.to_string(), false, cx);
+    }
     window.defer(cx, move |window, cx| {
         window.draw(cx).clear(cx);
         match window.render_to_image().map_err(|e| e.to_string()).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
@@ -10434,6 +10438,9 @@ fn shot(_: String, _: &mut Window, _: &mut Context<Client>) {
 /// The debug socket's DOM: every element of one frame with its bounds, nesting, source
 /// line and text, written to `path` as JSON.
 fn tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
+    if let Some(path) = path.strip_prefix("video:") {
+        return video_popout::debug(path.to_string(), true, cx);
+    }
     window.capture_layout();
     window.defer(cx, move |window, cx| {
         window.draw(cx).clear(cx);
