@@ -2055,9 +2055,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked against the dev server, which names no plugins, then with four
       fake ones and two fake panels on Bokhylla, where the member list is
       short enough to see them. See `findings/server-plugins.md`.
-      Three gaps. The server header menu that opens the dialog isn't ported.
-      The list is read on the first `server:details` only. Addons fill the
-      panels too, as wasm (ADDONS.md).
+      Two gaps. The server header menu that opens the dialog isn't ported.
+      Addons fill the panels too, as wasm (ADDONS.md), and the list is read
+      again on every `server:details`.
 - [x] `EmoteImport`, `EmoteRow` — the same row as the ticked one under
       emoji, which has the details.
 - [x] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt` as
@@ -3088,8 +3088,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `addons.enabled.` and `addons.capabilities.` keys. Open Addons Folder
       opens it. A plugin whose `main` is wasm runs when switched on
       (ADDONS.md, GRYT-2449): its status line and panel show, and turning it
-      off takes them down. `messaging` and the activity card (GRYT-2453)
-      aren't wired yet, and a theme does nothing (GRYT-2452). The update
+      off takes them down. `messaging` goes both ways as `plugin:message`
+      (GRYT-2454): two clients running `presence` on a Rust server running
+      its server half each saw both games in the Playing now panel, and a
+      game stopping left the other's panel. The activity card (GRYT-2453)
+      isn't wired yet, and a theme does nothing (GRYT-2452). The update
       check is left out too. Checked with
       two test addons: both listed, and a stored enable and grant showed
       on. Advanced has its own row below. The update check's logic is in Core now.

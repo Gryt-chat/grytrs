@@ -14,6 +14,7 @@ use crate::Client;
 struct Host {
     commands: Sender<Command>,
     effects: Receiver<(String, Effect)>,
+    world: Arc<Mutex<World>>,
     running: BTreeSet<String>,
     playing: Vec<String>,
 }
@@ -30,8 +31,9 @@ pub fn start() {
     let world = World { version: env!("CARGO_PKG_VERSION").into(), theme: theme(), ..Default::default() };
     let grants: host::Grants = Arc::new(|id| crate::local_store::get_item(&ad::grant_key(id)));
     let (tx, effects) = channel();
-    let commands = host::spawn(Arc::new(Mutex::new(world)), grants, tx, crate::wake);
-    *HOST.lock().expect("addons") = Some(Host { commands, effects, running: BTreeSet::new(), playing: Vec::new() });
+    let world = Arc::new(Mutex::new(world));
+    let commands = host::spawn(world.clone(), grants, tx, crate::wake);
+    *HOST.lock().expect("addons") = Some(Host { commands, effects, world, running: BTreeSet::new(), playing: Vec::new() });
     reconcile();
 }
 
@@ -63,6 +65,27 @@ pub fn theme_changed() {
     }
 }
 
+/// `setAnnouncedPlugins`: what a server's `server:details` says it runs, replaced each time.
+pub fn announce(server: &str, plugins: &[gryt_core::server_plugins::Announced]) {
+    if let Some(h) = HOST.lock().expect("addons").as_ref() {
+        h.world.lock().expect("addon world").servers.insert(server.to_string(), plugins.iter().map(|p| p.id.clone()).collect());
+    }
+}
+
+/// A server that's gone, so `messaging.servers` stops naming it.
+pub fn forget(server: &str) {
+    if let Some(h) = HOST.lock().expect("addons").as_ref() {
+        h.world.lock().expect("addon world").servers.remove(server);
+    }
+}
+
+/// `deliverPluginMessage`: one message in from a server, for the addon with the id the server stamped.
+pub fn deliver(server: &str, id: String, topic: String, data: Value) {
+    if let Some(h) = HOST.lock().expect("addons").as_ref() {
+        let _ = h.commands.send(Command::Message { id, host: server.to_string(), topic, data });
+    }
+}
+
 /// Once a frame: what addons asked for, and the programs list if it moved.
 pub fn sync(c: &mut Client) {
     // Taken out first, so the host lock is never held with the UI state's.
@@ -81,8 +104,14 @@ pub fn sync(c: &mut Client) {
             Effect::Panel(name, panel) => c.shared.lock().expect("ui state").panels.show(&id, &name, panel),
             Effect::ClearPanel => c.shared.lock().expect("ui state").panels.hide(&id),
             Effect::Status(line) => crate::profile::set_activity(c, line),
-            // shortcut: no session route for plugin:message yet, so a send goes nowhere; the messaging PR wires it.
-            Effect::Send { topic, .. } => println!("addons  {id} sent {topic}, which has nowhere to go yet"),
+            // `setPluginApiMessageSender`: the one host, or every server. One running no plugin with this id drops it.
+            Effect::Send { topic, data, host } => {
+                for s in c.servers.iter().filter(|s| host.as_ref().is_none_or(|h| *h == s.host)) {
+                    if s.shared.lock().expect("ui state").link == gryt_core::server_ring::Link::Up {
+                        let _ = s.commands.send(gryt_core::session::Command::PluginMessage { plugin_id: id.clone(), topic: topic.clone(), data: data.clone() });
+                    }
+                }
+            }
             // shortcut: the Rust client draws no addon card yet; GRYT-2453 adds it.
             Effect::Card(card) => println!("addons  {id} card {}", card.map_or("cleared".into(), |c| c.to_string())),
         }
