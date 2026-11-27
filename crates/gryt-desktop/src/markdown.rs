@@ -47,6 +47,9 @@ pub struct Line {
     /// Each mention pill's tint. A highlight's background can't be rounded,
     /// so `chat::Pills` paints these behind the text instead.
     pub pills: Vec<(Range<usize>, gpui::Hsla)>,
+    /// A custom emoji's picture address, over a blank run of the same range. A text run takes no
+    /// inline picture, so `chat::Pills` paints these over the gap.
+    pub emoji: Vec<(Range<usize>, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -304,6 +307,11 @@ fn url_end(s: &str) -> usize {
     end
 }
 
+/// `[a-zA-Z0-9_+-]+`, what `remarkEmoji` reads between two colons.
+fn is_shortcode(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
+}
+
 const PILL_SIDE: &str = "\u{2009}";
 
 struct Out {
@@ -313,11 +321,20 @@ struct Out {
     faces: Vec<(Range<usize>, &'static str)>,
     weights: Vec<(Range<usize>, bool, bool)>,
     pills: Vec<(Range<usize>, gpui::Hsla)>,
+    emoji: Vec<(Range<usize>, String)>,
     /// Pictures on the message's own server, drawn under the line.
     images: Vec<String>,
 }
 
 impl Out {
+    /// A blank run the picture is painted over: `.inline-emoji` is 1.4em tall, and the
+    /// face has no em space, so it is five no-break spaces (about 1.4em in Atkinson).
+    fn emoji(&mut self, url: String, marks: Marks) {
+        let start = self.text.len();
+        self.push("\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}", marks, None);
+        self.emoji.push((start..self.text.len(), url));
+    }
+
     fn push(&mut self, s: &str, marks: Marks, href: Option<&str>) {
         if s.is_empty() {
             return;
@@ -454,9 +471,12 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                     use gryt_core::md_image::{is_emoji_alt, is_local};
                     let local = !src.is_empty() && is_local(src, ctx.server_base);
                     if is_emoji_alt(alt) {
-                        // The port draws no picture inside a line, so an emoji reads as its name,
-                        // which is what Gryt shows for one that may not load.
-                        out.push(alt, marks, None);
+                        // One that isn't ours reads as its name, so no stranger's address is fetched.
+                        if local {
+                            out.emoji(src.to_string(), marks);
+                        } else {
+                            out.push(alt, marks, None);
+                        }
                     } else if src.is_empty() {
                     } else if !local {
                         out.push(if alt.is_empty() { src } else { alt }, Marks { link: true, ..marks }, Some(src));
@@ -515,6 +535,17 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                 continue;
             }
         }
+        if let Some((name, tail)) = rest.strip_prefix(':').and_then(|r| r.split_once(':')) {
+            let url = (!ctx.server_base.is_empty() && is_shortcode(name))
+                .then(|| crate::custom_emoji::cache().get(ctx.server_base).into_iter().find(|c| c.name == name))
+                .flatten();
+            if let Some(custom) = url {
+                flush!();
+                out.emoji(custom.url, marks);
+                rest = tail;
+                continue;
+            }
+        }
         let c = rest.chars().next().expect("not empty");
         plain.push(c);
         rest = &rest[c.len_utf8()..];
@@ -538,9 +569,9 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     // number when the first one is revealed.
     let mut blurs = 0usize;
     let mut styled = |body: &str, blurs: &mut usize| {
-        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), images: Vec::new() };
+        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), emoji: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
-        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills }, o.images)
+        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills, emoji: o.emoji }, o.images)
     };
     let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new(), after_blank: false };
     use gryt_core::md_blocks::{LineKind, Piece};
@@ -595,7 +626,7 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
 pub fn is_plain(text: &str) -> bool {
     // A shortcode is not plain either: it has to go through the parser to
     // come out as a glyph.
-    if text.contains(':') && crate::emoji::shortcodes(text) != text {
+    if text.contains(':') && (crate::emoji::shortcodes(text) != text || text.split(':').skip(1).any(is_shortcode)) {
         return false;
     }
     if text.contains([BLUR_START, BLUR_END]) {
@@ -826,5 +857,20 @@ three")), [0.0, 0.0, 1.5]);
             with_profanity("damn", &[(0, 3), (1, 2)]),
             format!("{BLUR_START}damn{BLUR_END}")
         );
+    }
+
+    #[test]
+    fn a_local_custom_emoji_is_a_gap_with_a_picture() {
+        let ctx = Ctx { server_base: "https://chat.example", ..Ctx::default() };
+        let url = "https://chat.example/api/emojis/img/zork";
+        let b = parse_with(&format!("hi ![:zork:]({url}) there"), &ctx);
+        let line = &b[0].line;
+        assert_eq!(line.emoji, vec![(3..13, url.to_string())]);
+        assert_eq!(line.text, "hi \u{a0}\u{a0}\u{a0}\u{a0}\u{a0} there");
+        // Somebody else's address stays as the name.
+        let b = parse_with("![:zork:](https://other.example/a.png)", &ctx);
+        assert!(b[0].line.emoji.is_empty());
+        assert_eq!(b[0].line.text, ":zork:");
+        assert!(!is_plain("a :zork: b"));
     }
 }
