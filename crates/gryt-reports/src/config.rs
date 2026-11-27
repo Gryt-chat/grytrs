@@ -41,6 +41,25 @@ pub struct AscConfig {
     pub api: String,
 }
 
+#[derive(Clone)]
+pub struct Smtp {
+    pub host: String,
+    pub port: u16,
+    pub user: Option<String>,
+    pub pass: Option<String>,
+    pub from: String,
+    pub from_name: String,
+    pub reply_to: Option<String>,
+}
+
+pub struct Digest {
+    pub enabled: bool,
+    /// Day of week to send on, 0 = Sunday.
+    pub day: i64,
+    pub hour: i64,
+    pub smtp: Smtp,
+}
+
 pub struct Vikunja {
     pub url: Option<String>,
     pub token: Option<String>,
@@ -77,6 +96,7 @@ pub struct Config {
     pub triage: TriageConfig,
     pub vikunja: Vikunja,
     pub asc: Option<AscConfig>,
+    pub digest: Digest,
     pub auto_ban: AutoBan,
     pub ui_dir: String,
     pub oidc: Option<crate::oidc::OidcConfig>,
@@ -130,6 +150,32 @@ fn app_keys(raw: &str) -> HashMap<String, String> {
         }
     }
     keys
+}
+
+/// Quotes survive being read out of a .env by some shells, and an address wrapped in them bounces.
+fn unquote(name: &str) -> Option<String> {
+    let v = env(name)?;
+    let t = json::trim(&json::u(&v)).to_vec();
+    let t = t.strip_prefix(&[u16::from(b'"')]).unwrap_or(&t).to_vec();
+    Some(json::utf8(t.strip_suffix(&[u16::from(b'"')]).unwrap_or(&t))).filter(|v| !v.is_empty())
+}
+
+fn digest() -> Digest {
+    let host = trimmed("GRYT_SMTP_HOST").unwrap_or_default();
+    Digest {
+        enabled: bool("REPORTS_DIGEST_ENABLED", !host.is_empty()),
+        day: int("REPORTS_DIGEST_DAY", 1, 0, 6),
+        hour: int("REPORTS_DIGEST_HOUR", 9, 0, 23),
+        smtp: Smtp {
+            host,
+            port: int("GRYT_SMTP_PORT", 587, 1, 65535) as u16,
+            user: trimmed("GRYT_SMTP_USER"),
+            pass: env("GRYT_SMTP_PASS"),
+            from: unquote("GRYT_SMTP_FROM").unwrap_or("hello@gryt.chat".into()),
+            from_name: unquote("GRYT_SMTP_FROM_NAME").unwrap_or("Gryt".into()),
+            reply_to: unquote("GRYT_SMTP_REPLY_TO"),
+        },
+    }
 }
 
 fn asc() -> Option<AscConfig> {
@@ -218,6 +264,7 @@ impl Config {
             notify_on: env("REPORTS_NOTIFY_ON").unwrap_or("triage".into()),
             triage: triage(),
             asc: asc(),
+            digest: digest(),
             vikunja: Vikunja { url: trimmed("REPORTS_VIKUNJA_URL").map(|v| v.strip_suffix('/').map(str::to_string).unwrap_or(v)), token: trimmed("REPORTS_VIKUNJA_TOKEN"), project_id: int("REPORTS_VIKUNJA_PROJECT", 2, 1, 1_000_000) },
             auto_ban: AutoBan { threshold: int("REPORTS_AUTO_BAN_NOISE", 3, 0, 100), window_hours: int("REPORTS_AUTO_BAN_WINDOW_H", 24, 1, 8760), days: int("REPORTS_AUTO_BAN_DAYS", 7, 1, 3650) },
             ui_dir: env("REPORTS_UI_DIR").unwrap_or("./dist-ui".into()),

@@ -63,6 +63,7 @@ pub struct State {
     pub oidc: crate::oidc::Runtime,
     pub dashboard: Option<crate::dashboard::Dashboard>,
     pub model: crate::models::Model,
+    pub mailer: Option<crate::mail::Mailer>,
     pub triaging: std::sync::atomic::AtomicBool,
     named_proxies: Mutex<Vec<String>>,
     unknown_recent: Mutex<unknown_apps::Recent>,
@@ -405,8 +406,10 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     eprintln!("{}", cfg.oidc.as_ref().map_or("[reports] admin token only".to_string(), |o| format!("[reports] sign in through {}", o.issuer)));
     let dashboard = crate::dashboard::Dashboard::open(&cfg.ui_dir);
     let model = crate::models::Model::new(&cfg.triage);
-    let st = Arc::new(State { cfg, dashboard, model, triaging: Default::default(), db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
+    let mailer = (!cfg.digest.smtp.host.is_empty()).then(|| crate::mail::Mailer::new(&cfg.digest.smtp).map_err(|e| eprintln!("[mail] {e}")).ok()).flatten();
+    let st = Arc::new(State { cfg, dashboard, model, mailer, triaging: Default::default(), db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
     crate::triage::start(&st);
+    crate::digest::start(&st);
     crate::testflight::start(&st);
     scrub(&st);
     let hourly = st.clone();
