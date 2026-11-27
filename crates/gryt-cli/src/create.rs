@@ -208,12 +208,13 @@ pub fn local_ipv4() -> Vec<String> {
     local_addresses().into_iter().map(|(ip, _)| ip).collect()
 }
 
+const VIRTUAL: [&str; 14] =
+    ["bridge", "vmnet", "utun", "awdl", "llw", "ap", "anpi", "docker", "br-", "veth", "virbr", "tun", "tap", "cni"];
+
 /// config.LocalAddresses: IPv4 on up, non-loopback, non-virtual interfaces, sorted as strings,
 /// each with Go's label.
 #[cfg(unix)]
 pub fn local_addresses() -> Vec<(String, String)> {
-    const VIRTUAL: [&str; 14] =
-        ["bridge", "vmnet", "utun", "awdl", "llw", "ap", "anpi", "docker", "br-", "veth", "virbr", "tun", "tap", "cni"];
     let mut found = Vec::new();
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills a list we only read and then free once.
@@ -230,15 +231,11 @@ pub fn local_addresses() -> Vec<(String, String)> {
                 continue;
             }
             let name = std::ffi::CStr::from_ptr(ifa.ifa_name).to_string_lossy();
-            if VIRTUAL.iter().any(|p| name.starts_with(p)) || (*ifa.ifa_addr).sa_family as libc::c_int != libc::AF_INET {
+            if (*ifa.ifa_addr).sa_family as libc::c_int != libc::AF_INET {
                 continue;
             }
             let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
-            let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
-            if !ip.is_loopback() && !ip.is_link_local() {
-                let reach = if ip.is_private() { "local network" } else { "reachable from the internet" };
-                found.push((ip.to_string(), format!("{name}, {reach}")));
-            }
+            push_address(&mut found, &name, "", std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
         }
         libc::freeifaddrs(head);
     }
@@ -246,8 +243,85 @@ pub fn local_addresses() -> Vec<(String, String)> {
     found
 }
 
-// shortcut: no interface list on Windows, so --lan adds nothing there; port GetAdaptersAddresses when someone needs it.
-#[cfg(not(unix))]
+const WINDOWS_VIRTUAL: [&str; 3] = ["vethernet", "tailscale", "hyper-v"];
+
+fn push_address(found: &mut Vec<(String, String)>, name: &str, description: &str, ip: std::net::Ipv4Addr) {
+    let lower = format!("{name}\n{description}").to_lowercase();
+    let cgnat = ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    if VIRTUAL.iter().any(|p| name.starts_with(p)) || WINDOWS_VIRTUAL.iter().any(|p| lower.contains(p)) || cgnat || ip.is_loopback() || ip.is_link_local() {
+        return;
+    }
+    let reach = if ip.is_private() { "local network" } else { "reachable from the internet" };
+    found.push((ip.to_string(), format!("{name}, {reach}")));
+}
+
+/// The same list through GetAdaptersAddresses. Untested on a real machine: needs the Windows PC.
+#[cfg(windows)]
+pub fn local_addresses() -> Vec<(String, String)> {
+    use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK,
+        IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    let mut found = Vec::new();
+    // u64 words keep the buffer aligned for the adapter structs.
+    let mut size = 16384u32;
+    let mut buf = vec![0u64; size as usize / 8];
+    for _ in 0..4 {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        // SAFETY: buf is at least `size` bytes, and the list it receives is only read while buf lives.
+        let rc = unsafe { GetAdaptersAddresses(AF_INET as u32, flags, std::ptr::null(), buf.as_mut_ptr().cast(), &mut size) };
+        if rc == ERROR_BUFFER_OVERFLOW {
+            buf = vec![0u64; size as usize / 8 + 1];
+            continue;
+        }
+        if rc != 0 {
+            break;
+        }
+        // SAFETY: GetAdaptersAddresses linked these structs inside buf; every pointer is null or points into it.
+        unsafe {
+            let mut cur = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+            while !cur.is_null() {
+                let ad = &*cur;
+                cur = ad.Next;
+                if ad.OperStatus != IfOperStatusUp || ad.IfType == IF_TYPE_SOFTWARE_LOOPBACK {
+                    continue;
+                }
+                let name = if ad.FriendlyName.is_null() {
+                    String::new()
+                } else {
+                    let len = (0..).take_while(|&i| *ad.FriendlyName.add(i) != 0).count();
+                    String::from_utf16_lossy(std::slice::from_raw_parts(ad.FriendlyName, len))
+                };
+                let description = if ad.Description.is_null() {
+                    String::new()
+                } else {
+                    let len = (0..).take_while(|&i| *ad.Description.add(i) != 0).count();
+                    String::from_utf16_lossy(std::slice::from_raw_parts(ad.Description, len))
+                };
+                let mut u = ad.FirstUnicastAddress;
+                while !u.is_null() {
+                    let ua = &*u;
+                    u = ua.Next;
+                    let sa = ua.Address.lpSockaddr;
+                    if sa.is_null() || (*sa).sa_family != AF_INET {
+                        continue;
+                    }
+                    let sin = &*sa.cast::<SOCKADDR_IN>();
+                    push_address(&mut found, &name, &description, std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr)));
+                }
+            }
+        }
+        break;
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn local_addresses() -> Vec<(String, String)> {
     Vec::new()
 }
@@ -261,6 +335,21 @@ mod tests {
         assert_eq!(quote_env(""), "\"\"");
         assert_eq!(quote_env("abc+/="), "abc+/=");
         assert_eq!(quote_env("a b\"c\\\n"), "\"a b\\\"c\\\\\\n\"");
+    }
+
+    #[test]
+    fn windows_virtual_adapters_are_skipped() {
+        let ip = |s: &str| s.parse().unwrap();
+        let mut found = Vec::new();
+        push_address(&mut found, "Tailscale", "Tailscale Tunnel", ip("100.96.1.2"));
+        push_address(&mut found, "Ethernet 2", "Tailscale Tunnel", ip("192.168.1.9"));
+        push_address(&mut found, "vEthernet (WSL (Hyper-V firewall))", "Hyper-V Virtual Ethernet Adapter", ip("172.31.0.1"));
+        push_address(&mut found, "Ethernet 3", "Hyper-V Virtual Ethernet Adapter #2", ip("172.20.0.1"));
+        push_address(&mut found, "Ethernet", "Intel(R) Ethernet", ip("100.64.0.5"));
+        assert!(found.is_empty());
+        push_address(&mut found, "Ethernet", "Intel(R) Ethernet", ip("192.168.1.20"));
+        push_address(&mut found, "Wi-Fi", "Intel(R) Wi-Fi", ip("100.128.0.1"));
+        assert_eq!(found.len(), 2);
     }
 
     #[test]
