@@ -71,3 +71,18 @@ CASES+=(
   "create-bad-name|-|create --name '!!!'"
   "create-ipv6|-|create --name v6 --host ::1 --port 5276"
 )
+CASES+=(
+  "start-usage|-|start"
+  "start-flag|-|start --force"
+  "start-two|-|start a b"
+  "start-missing|-|start nope"
+  "start-ok|profile a 'Alpha' 0.0.0.0 5270 '$full'|start a"
+  "start-slug|profile my-srv 'My Srv' 127.0.0.1 5270 '$full'; echo '{\"channel\":\"beta\"}' >preferences.json|start 'My Srv'"
+  "start-shared|profile sh Sh 0.0.0.0 5270 '$shared'|start sh"
+  "start-settles|profile sh Sh 0.0.0.0 5270 '$shared \"extraEnv\": {\"S3_REGION\": \"x\", \"KEEP\": \"1\"},'; mkdir -p servers/sh/data/gryt; touch servers/sh/data/gryt/.migrated-from-minio|start sh"
+  "start-settles-s3|profile s3 S3 0.0.0.0 5270 '$full \"storageBackend\": \"s3\", \"extraEnv\": {\"S3_BUCKET\": \"up\"},'; mkdir -p servers/s3/data/up; touch servers/s3/data/up/.migrated-from-minio|start s3"
+  "start-no-docker|profile a A 0.0.0.0 5270 '$full'|start a|PATH=/usr/bin:/bin"
+  "start-daemon-down|profile a A 0.0.0.0 5270 '$full'|start a|FAKE_DOCKER_DOWN=1"
+  "start-shared-fails|profile a A 0.0.0.0 5270 '$full'|start a|FAKE_DOCKER_FAIL=shared"
+  "start-server-fails|profile a A 0.0.0.0 5270 '$full'|start a|FAKE_DOCKER_FAIL=servers/a"
+)

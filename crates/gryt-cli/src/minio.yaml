@@ -1,0 +1,43 @@
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: gryt-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: "{user}"
+      MINIO_ROOT_PASSWORD: "{password}"
+    volumes:
+      - minio-data:/data
+    networks:
+      - gryt
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Creates the bucket once. Exits, and compose leaves it exited.
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    container_name: gryt-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: "{user}"
+      MINIO_ROOT_PASSWORD: "{password}"
+      S3_BUCKET: "{bucket}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://gryt-minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb -p "local/$$S3_BUCKET" 2>/dev/null || true
+        echo "Bucket ready: $$S3_BUCKET"
+    networks:
+      - gryt
+    restart: "no"
+
+volumes:
+  minio-data:
