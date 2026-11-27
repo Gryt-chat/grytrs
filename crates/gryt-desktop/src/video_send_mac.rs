@@ -113,7 +113,8 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 };
                 let began = Instant::now();
-                if began.duration_since(read) >= STATS_EVERY {
+                // A report is read as it comes, so a cut doesn't wait for the next reading.
+                if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
                     let loss = VIEWER_LOSS[track as usize].swap(0, Ordering::Relaxed) as f64 / 255.0;
                     let delay = VIEWER_DELAY[track as usize].swap(0, Ordering::Relaxed) as f64 * 4.0;
                     let heard = VIEWER_HEARD[track as usize].swap(false, Ordering::Relaxed);
