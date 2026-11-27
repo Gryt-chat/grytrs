@@ -1,11 +1,11 @@
-// @discordjs/voice, DAVE off, against fake-voice.cjs: three packets once ready, then quiet; a packet back when it hears "ff".
+// @discordjs/voice as the bridge runs it (DAVE on; the fake keeps it at protocol 0), against fake-voice.cjs: three packets once ready, then quiet; a packet back when it hears "ff".
 const NM = process.env.NODE_MODULES;
 const { joinVoiceChannel, VoiceConnectionStatus, EndBehaviorType } = require(NM + "/@discordjs/voice");
 const endpoint = process.argv[2];
 const out = [];
 let methods;
 const conn = joinVoiceChannel({
-  channelId: "c1", guildId: "g1", selfDeaf: false, daveEncryption: false, debug: false,
+  channelId: "c1", guildId: "g1", selfDeaf: false, debug: false,
   adapterCreator: (m) => { methods = m; return { sendPayload: () => true, destroy: () => {} }; },
 });
 methods.onVoiceStateUpdate({ session_id: "sess", user_id: "111", channel_id: "c1", guild_id: "g1" });

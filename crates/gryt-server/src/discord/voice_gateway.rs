@@ -1,5 +1,5 @@
-//! Discord's voice connection as `@discordjs/voice`'s `Networking` and `VoiceReceiver` run it,
-//! DAVE off: the voice gateway (v8), IP discovery, keep-alives and RTP in an `*_rtpsize` mode.
+//! Discord's voice connection as `@discordjs/voice`'s `Networking` and `VoiceReceiver` run it:
+//! the voice gateway (v8), IP discovery, keep-alives, RTP in an `*_rtpsize` mode and DAVE.
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
@@ -12,10 +12,13 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
+use super::dave::{Dave, Out};
+
 /// What `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` hand over.
 pub(crate) struct Join {
     pub endpoint: String,
     pub server_id: String,
+    pub channel_id: String,
     pub user_id: String,
     pub session_id: String,
     pub token: String,
@@ -107,6 +110,17 @@ fn open(xchacha: bool, key: &[u8; 32], b: &[u8]) -> Option<Vec<u8>> {
     Some(packet)
 }
 
+/// What the DAVE layer queued, in the order it did.
+fn dave_out(d: &mut Dave) -> Vec<Message> {
+    d.out
+        .drain(..)
+        .map(|o| match o {
+            Out::KeyPackage(kp) => Message::binary([&[26u8][..], &kp].concat()),
+            Out::Invalid(t) => Message::text(json!({ "op": 31, "d": { "transition_id": t } }).to_string()),
+        })
+        .collect()
+}
+
 /// `parseLocalPacket`: the address up to the first zero, which has to be IPv4, and the port last.
 fn discovered(b: &[u8]) -> Option<(String, u16)> {
     if b.len() < 10 || u16::from_be_bytes([b[0], b[1]]) != 2 {
@@ -138,6 +152,8 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
     let mut media: Option<Media> = None;
     let mut ssrcs: HashMap<u32, String> = HashMap::new();
     let mut failed: HashSet<String> = HashSet::new();
+    let mut connected: HashSet<String> = HashSet::new();
+    let mut dave: Option<Dave> = None;
     let mut keep_alive = 0u32;
     let mut alive = tokio::time::interval(KEEP_ALIVE);
     let mut resuming = false;
@@ -156,7 +172,7 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
         let first = if resuming {
             json!({ "op": 7, "d": { "server_id": join.server_id, "session_id": join.session_id, "token": join.token, "seq_ack": seq_ack } })
         } else {
-            json!({ "op": 0, "d": { "server_id": join.server_id, "user_id": join.user_id, "session_id": join.session_id, "token": join.token, "max_dave_protocol_version": 0 } })
+            json!({ "op": 0, "d": { "server_id": join.server_id, "user_id": join.user_id, "session_id": join.session_id, "token": join.token, "max_dave_protocol_version": 1 } })
         };
         let _ = tx.send(Message::text(first.to_string())).await;
         let mut beat: Option<tokio::time::Interval> = None;
@@ -187,8 +203,29 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                             Err(_) => continue,
                         },
                         Some(Ok(Message::Binary(b))) => {
-                            if b.len() >= 2 {
-                                seq_ack = i64::from(u16::from_be_bytes([b[0], b[1]]));
+                            if b.len() < 3 {
+                                continue;
+                            }
+                            seq_ack = i64::from(u16::from_be_bytes([b[0], b[1]]));
+                            let (Some(d), Some(_), false) = (dave.as_mut(), &media, resuming) else { continue };
+                            let payload = &b[3..];
+                            let reply = match b[2] {
+                                25 => {
+                                    d.set_external_sender(payload);
+                                    None
+                                }
+                                27 => {
+                                    let ids: Vec<u64> = connected.iter().filter_map(|u| u.parse().ok()).collect();
+                                    d.process_proposals(payload, &ids).map(|p| Message::binary([&[28u8][..], &p].concat()))
+                                }
+                                op @ (29 | 30) => match d.process_commit_or_welcome(payload, op == 30) {
+                                    Some((tid, true)) if tid != 0 => Some(Message::text(json!({ "op": 23, "d": { "transition_id": tid } }).to_string())),
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
+                            for m in reply.into_iter().chain(dave_out(d)) {
+                                let _ = tx.send(m).await;
                             }
                             continue;
                         }
@@ -242,12 +279,33 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                             let key: Vec<u8> = d["secret_key"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|b| b as u8).collect();
                             let Ok(key) = <[u8; 32]>::try_from(key) else { continue };
                             media = Some(Media { xchacha: d["mode"] == XCHACHA, key, seq: u16::from_be_bytes(random()), ts: u32::from_be_bytes(random()), nonce: 0, speaking: false });
+                            let mut session = Dave::new(d["dave_protocol_version"].as_u64().unwrap_or(0) as u16, join.user_id.parse().unwrap_or(0), join.channel_id.parse().unwrap_or(0));
+                            for m in dave_out(&mut session) {
+                                let _ = tx.send(m).await;
+                            }
+                            dave = Some(session);
                             let _ = events.send(Event::Ready);
                         }
                         Some(9) if resuming => {
                             resuming = false;
                             if let Some(m) = media.as_mut() {
                                 m.speaking = false;
+                            }
+                        }
+                        Some(11) => connected.extend(d["user_ids"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from)),
+                        Some(op @ (21 | 22 | 24)) if dave.is_some() && media.is_some() => {
+                            let Some(dv) = dave.as_mut() else { continue };
+                            let tid = d["transition_id"].as_u64().unwrap_or(0) as u16;
+                            let version = d["protocol_version"].as_u64().unwrap_or(0) as u16;
+                            if op == 21 && dv.prepare_transition(tid, version) {
+                                let _ = tx.send(Message::text(json!({ "op": 23, "d": { "transition_id": tid } }).to_string())).await;
+                            } else if op == 22 {
+                                dv.execute_transition(tid);
+                            } else if op == 24 {
+                                dv.prepare_epoch(d["epoch"].as_u64().unwrap_or(0), version);
+                            }
+                            for m in dave_out(dv) {
+                                let _ = tx.send(m).await;
                             }
                         }
                         Some(5) => {
@@ -258,6 +316,7 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                         }
                         Some(13) => {
                             let user = d["user_id"].as_str().unwrap_or_default();
+                            connected.remove(user);
                             ssrcs.retain(|_, u| u != user);
                         }
                         _ => {}
@@ -290,13 +349,23 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                     if failed.contains(user) || b[1] & 0x7f != OPUS_PT || b[0] >> 6 != 2 {
                         continue;
                     }
-                    let _ = match open(m.xchacha, &m.key, b) {
-                        Some(opus) => events.send(Event::Audio { user_id: user.clone(), opus }),
-                        None => {
+                    let opened = open(m.xchacha, &m.key, b).ok_or(()).and_then(|p| match dave.as_mut() {
+                        Some(d) => d.decrypt(p, user),
+                        None => Ok(Some(p)),
+                    });
+                    let _ = match opened {
+                        Ok(Some(opus)) => events.send(Event::Audio { user_id: user.clone(), opus }),
+                        Ok(None) => Ok(()),
+                        Err(()) => {
                             failed.insert(user.clone());
                             events.send(Event::Failed(user.clone()))
                         }
                     };
+                    if let Some(d) = dave.as_mut() {
+                        for m in dave_out(d) {
+                            let _ = tx.send(m).await;
+                        }
+                    }
                 }
                 cmd = cmds.recv() => {
                     let Some(cmd) = cmd else {
@@ -314,7 +383,12 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                         let op = json!({ "op": 5, "d": { "speaking": u8::from(speaking), "delay": 0, "ssrc": ssrc } });
                         let _ = tx.send(Message::text(op.to_string())).await;
                     }
-                    if let Cmd::Audio(opus) = cmd {
+                    if let Cmd::Audio(opus) = cmd
+                        && let Some(opus) = match dave.as_mut() {
+                            Some(d) => d.encrypt(opus),
+                            None => Some(opus),
+                        }
+                    {
                         let mut header = [0u8; 12];
                         header[0] = 0x80;
                         header[1] = OPUS_PT;
@@ -369,7 +443,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs the fake Discord voice endpoint"]
     async fn fake_voice() {
-        let join = super::Join { endpoint: std::env::var("GRYT_FAKE_VOICE").unwrap(), server_id: "g1".into(), user_id: "111".into(), session_id: "sess".into(), token: "tok".into() };
+        let join = super::Join { endpoint: std::env::var("GRYT_FAKE_VOICE").unwrap(), server_id: "g1".into(), channel_id: "c1".into(), user_id: "111".into(), session_id: "sess".into(), token: "tok".into() };
         let (voice, mut events) = super::connect(join);
         let mut out: Vec<serde_json::Value> = vec![];
         let _ = tokio::time::timeout(std::time::Duration::from_secs(6), async {
@@ -390,6 +464,36 @@ mod tests {
                         out.push(serde_json::json!(["audio", user_id, h]));
                     }
                     super::Event::Failed(_) => out.push(serde_json::json!(["stream error", "Unsupported state or unable to authenticate data"])),
+                    super::Event::Closed(code) => out.push(serde_json::json!(["closed", code])),
+                }
+            }
+        })
+        .await;
+        println!("{}", serde_json::Value::from(out));
+    }
+
+    /// `ts-dave.cjs` against `fake-dave.cjs`: `GRYT_FAKE_VOICE=ws://127.0.0.1:<port> cargo test -p gryt-server fake_dave -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs the fake Discord voice endpoint"]
+    async fn fake_dave() {
+        let join = super::Join { endpoint: std::env::var("GRYT_FAKE_VOICE").unwrap(), server_id: "2002".into(), channel_id: "1001".into(), user_id: "111".into(), session_id: "sess".into(), token: "tok".into() };
+        let (voice, mut events) = super::connect(join);
+        let mut out: Vec<serde_json::Value> = vec![];
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+            while let Some(e) = events.recv().await {
+                match e {
+                    super::Event::Ready => {
+                        out.push(serde_json::json!(["ready"]));
+                        voice.play(hex("bb00"));
+                    }
+                    super::Event::Audio { user_id, opus } => {
+                        let h: String = opus.iter().map(|b| format!("{b:02x}")).collect();
+                        if opus.len() == 2 {
+                            voice.play(hex(&format!("cc{}", &h[2..])));
+                        }
+                        out.push(serde_json::json!(["audio", user_id, h]));
+                    }
+                    super::Event::Failed(user) => out.push(serde_json::json!(["stream error", user])),
                     super::Event::Closed(code) => out.push(serde_json::json!(["closed", code])),
                 }
             }
