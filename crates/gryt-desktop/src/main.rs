@@ -2110,6 +2110,7 @@ impl Client {
                             }
                         }
                         Some(("crop", verb)) => card_page::crop_verb(self, verb),
+                        Some(("avatar-crop", path)) => picture_crop::open_avatar(self, profile::current_tab(), path.trim().into()),
                         Some(("owl", verb)) => owl_designer::verb(self, verb.trim(), cx),
                         Some(("watch", verb)) => watched_programs::verb(self, verb.trim(), window, cx),
                         Some(("pattern", id)) => {
@@ -12323,7 +12324,7 @@ impl Render for Client {
             .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
             .children(pop("invite_accept_leave", &view, |view| invite_accept::leave(&view, cx)))
             .children(pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)))
-            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(cx)))
+            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, cx)))
             .children(pop("terms_prompt", &view, |view| terms::prompt(&view, cx)))
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))

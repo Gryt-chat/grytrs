@@ -174,6 +174,11 @@ impl Images {
         })
     }
 
+    /// A picture made here rather than fetched, such as the crop dialog's preview.
+    pub fn put(&self, url: &str, image: Arc<Image>) {
+        self.held.lock().expect("images").insert(url.to_string(), Some(image));
+    }
+
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
         if let Some(slot) = self.held.lock().expect("images").get(url) {
             return slot.clone();
