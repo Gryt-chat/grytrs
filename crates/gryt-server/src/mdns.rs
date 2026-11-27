@@ -263,7 +263,7 @@ unsafe fn mac(a: *const libc::sockaddr) -> Option<bool> {
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
         if (*a).sa_family as i32 == libc::AF_PACKET {
-            return Some((*(a as *const libc::sockaddr_ll)).sll_addr[..6].iter().any(|b| *b != 0));
+            return Some((&(*(a as *const libc::sockaddr_ll)).sll_addr)[..6].iter().any(|b| *b != 0));
         }
         let _ = a;
         None
