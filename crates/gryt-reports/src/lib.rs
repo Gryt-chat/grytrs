@@ -8,6 +8,7 @@ pub mod db;
 pub mod http;
 pub mod json;
 pub mod limits;
+pub mod notify;
 pub mod oidc;
 pub mod pages;
 pub mod report;
