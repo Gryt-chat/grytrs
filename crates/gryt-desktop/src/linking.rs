@@ -148,7 +148,7 @@ fn ended_alert(reason: &str, text: String) -> gpui::Div {
 }
 
 /// `QrCode`: black on white whatever the theme, 208px at radius-md.
-fn qr_code(text: &str) -> AnyElement {
+pub(crate) fn qr_code(text: &str) -> AnyElement {
     static CACHE: Mutex<Option<(String, Arc<gpui::Image>)>> = Mutex::new(None);
     let mut held = CACHE.lock().expect("qr cache");
     let image = match held.as_ref() {
