@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::Message as Frame;
 
 use crate::commands::{build_help_text, parse_command, split_args, CommandOptions};
 use crate::identity::{load_identity, BotIdentity};
-use crate::types::{Attachment, Channel, Member, Message, ServerInfo};
+use crate::types::{Attachment, Channel, Member, Message, SearchHit, ServerInfo, ThreadSummary};
 use crate::{Error, Permission, PERMISSIONS_BEFORE_CATALOGUE};
 
 const DEFAULT_PREFIX: &str = "!";
@@ -115,6 +115,44 @@ pub struct SendOptions {
     pub thread_id: Option<String>,
 }
 
+/// What `history` and `thread` take: a page size and a message's ISO timestamp to read before.
+#[derive(Debug, Clone, Default)]
+pub struct Page {
+    pub limit: Option<u32>,
+    pub before: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchOptions {
+    pub query: Option<String>,
+    pub conversation_id: Option<String>,
+    pub sender_server_user_id: Option<String>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct History {
+    pub messages: Vec<Message>,
+    pub threads: Vec<ThreadSummary>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ThreadPage {
+    pub thread: Option<ThreadSummary>,
+    pub root: Option<Message>,
+    pub replies: Vec<Message>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchResults {
+    pub hits: Vec<SearchHit>,
+    pub total: u64,
+}
+
 struct Waiter {
     id: u64,
     reply: &'static str,
@@ -149,6 +187,7 @@ struct Inner {
     commands: Mutex<Vec<Registered>>,
     state: Mutex<State>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<Event>>>,
+    raw: Mutex<Vec<mpsc::UnboundedSender<(String, Value)>>>,
     stop: Notify,
 }
 
@@ -193,6 +232,39 @@ fn to_error(payload: &Value) -> Error {
     Error { message: message.unwrap_or_else(|| "Server refused".into()), code }
 }
 
+fn set_some(payload: &mut Value, key: &str, value: &Option<String>) {
+    if let Some(v) = value {
+        payload[key] = v.as_str().into();
+    }
+}
+
+fn to_thread(raw: &Value) -> Option<ThreadSummary> {
+    let thread_id = str_of(&raw["thread_id"]).filter(|s| !s.is_empty())?;
+    let root_message_id = str_of(&raw["root_message_id"]).filter(|s| !s.is_empty())?;
+    Some(ThreadSummary {
+        thread_id,
+        conversation_id: str_of(&raw["conversation_id"]).unwrap_or_default(),
+        root_message_id,
+        title: str_of(&raw["title"]),
+        reply_count: raw["reply_count"].as_u64().unwrap_or(0),
+        status: str_of(&raw["status"]).unwrap_or_else(|| "open".into()),
+        last_message_at: str_of(&raw["last_message_at"]).unwrap_or_default(),
+    })
+}
+
+fn to_hit(h: &Value) -> SearchHit {
+    let text = |k: &str| str_of(&h[k]).unwrap_or_default();
+    SearchHit {
+        conversation_id: text("conversation_id"),
+        message_id: text("message_id"),
+        thread_id: str_of(&h["thread_id"]),
+        sender_server_user_id: text("sender_server_id"),
+        sender_nickname: str_of(&h["sender_display_name"]),
+        created_at: text("created_at"),
+        snippet: text("snippet"),
+    }
+}
+
 /// This bot's own id, read unverified out of the token it was just handed.
 fn server_user_id_of(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
@@ -213,6 +285,7 @@ impl GrytBot {
             commands: Mutex::new(Vec::new()),
             state: Mutex::new(State { server_knows: PERMISSIONS_BEFORE_CATALOGUE.iter().map(|p| p.to_string()).collect(), ..State::default() }),
             subscribers: Mutex::new(Vec::new()),
+            raw: Mutex::new(Vec::new()),
             stop: Notify::new(),
         }));
         if bot.0.options.help_command {
@@ -261,6 +334,14 @@ impl GrytBot {
     pub fn events(&self) -> mpsc::UnboundedReceiver<Event> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+
+    /// Every socket event as it arrives, name and first argument, for what `Event` does not cover.
+    /// The counterpart of `bot.socket` in TS.
+    pub fn raw_events(&self) -> mpsc::UnboundedReceiver<(String, Value)> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.0.raw.lock().unwrap().push(tx);
         rx
     }
 
@@ -353,6 +434,118 @@ impl GrytBot {
         Ok(())
     }
 
+    /// A page of a channel, oldest first. `before` is a message's ISO timestamp.
+    pub async fn history(&self, conversation_id: &str, page: Page) -> Result<History, Error> {
+        self.require("read_messages")?;
+        let mut payload = json!({ "conversationId": conversation_id, "limit": page.limit.unwrap_or(50) });
+        set_some(&mut payload, "before", &page.before);
+        let (id, before) = (conversation_id.to_string(), page.before);
+        let raw = self
+            .request("chat:history", &["chat:error"], move |raw| raw["conversation_id"] == id.as_str() && str_of(&raw["before"]) == before, || {
+                self.emit_raw("chat:fetch", payload);
+                Ok(())
+            })
+            .await?;
+        Ok(History {
+            messages: self.to_messages(&raw["items"]),
+            threads: raw["threads"].as_array().map(|a| a.iter().filter_map(to_thread).collect()).unwrap_or_default(),
+            has_more: raw["hasMore"] == true,
+        })
+    }
+
+    /// A thread's root and replies, oldest first.
+    pub async fn thread(&self, conversation_id: &str, thread_id: &str, page: Page) -> Result<ThreadPage, Error> {
+        self.require("read_messages")?;
+        let mut payload = json!({ "conversationId": conversation_id, "threadId": thread_id, "limit": page.limit.unwrap_or(50) });
+        set_some(&mut payload, "before", &page.before);
+        let (id, before) = (thread_id.to_string(), page.before);
+        let raw = self
+            .request(
+                "thread:history",
+                &["thread:error"],
+                move |raw| to_thread(&raw["thread"]).is_some_and(|t| t.thread_id == id) && str_of(&raw["before"]) == before,
+                || {
+                    self.emit_raw("thread:fetch", payload);
+                    Ok(())
+                },
+            )
+            .await?;
+        Ok(ThreadPage {
+            thread: to_thread(&raw["thread"]),
+            root: self.to_message(&raw["root"]),
+            replies: self.to_messages(&raw["items"]),
+            has_more: raw["hasMore"] == true,
+        })
+    }
+
+    /// Text channels this bot can read. Something has to narrow it, or the server returns nothing.
+    pub async fn search(&self, opts: SearchOptions) -> Result<SearchResults, Error> {
+        self.require("read_messages")?;
+        let request_id = uuid_v4();
+        let mut payload = json!({ "requestId": request_id });
+        set_some(&mut payload, "query", &opts.query);
+        set_some(&mut payload, "conversationId", &opts.conversation_id);
+        set_some(&mut payload, "senderServerId", &opts.sender_server_user_id);
+        set_some(&mut payload, "before", &opts.before);
+        set_some(&mut payload, "after", &opts.after);
+        if let Some(l) = opts.limit {
+            payload["limit"] = l.into();
+        }
+        let raw = self
+            .request("chat:search:results", &[], move |raw| raw["requestId"] == request_id.as_str(), || {
+                self.emit_raw("chat:search", payload);
+                Ok(())
+            })
+            .await?;
+        if let Some(e) = str_of(&raw["error"]).filter(|e| !e.is_empty()) {
+            return Err(Error::new(format!("Search refused: {e}")));
+        }
+        let hits = raw["items"].as_array().map(|a| a.iter().map(to_hit).collect()).unwrap_or_default();
+        Ok(SearchResults { hits, total: raw["total"].as_u64().unwrap_or(0) })
+    }
+
+    /// Start a thread on a message. Starting one that exists returns that one.
+    pub async fn start_thread(&self, conversation_id: &str, root_message_id: &str, title: Option<&str>) -> Result<ThreadSummary, Error> {
+        self.require("send_messages")?;
+        let mut payload = json!({ "conversationId": conversation_id, "rootMessageId": root_message_id });
+        if let Some(t) = title {
+            payload["title"] = t.into();
+        }
+        let root = root_message_id.to_string();
+        let raw = self
+            .request("thread:created", &["thread:error"], move |raw| to_thread(raw).is_some_and(|t| t.root_message_id == root), || {
+                self.emit_authed("thread:create", payload)
+            })
+            .await?;
+        to_thread(&raw).ok_or_else(|| Error::new("the server sent a thread without an id"))
+    }
+
+    /// Voice rooms, latency and SFU numbers. Needs `view_diagnostics`, which owners hold.
+    pub async fn diagnostics(&self) -> Result<Value, Error> {
+        self.require("view_diagnostics")?;
+        self.request("server:diagnostics", &["server:error"], |_| true, || self.emit_authed("server:diagnostics", json!({}))).await
+    }
+
+    /// Upload a picture as this bot's avatar, the way a person sets theirs. Gives its file id.
+    pub async fn set_avatar(&self, image: &[u8], filename: &str, mime: &str) -> Result<String, Error> {
+        self.require("upload_avatar_image")?;
+        let token = self.state().access_token.clone().ok_or_else(|| self.not_joined())?;
+        let (host, secure) = ws_target(&self.0.host, self.0.options.secure);
+        let url = format!("{}://{host}/api/uploads/avatar", if secure { "https" } else { "http" });
+        let boundary = gryt_core::http::boundary();
+        let form = gryt_core::http::multipart(&[], "file", filename, mime, image, &boundary);
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let body = gryt_core::http::Body { content_type: &content_type, bytes: &form };
+        let res = gryt_core::http::send("POST", &url, 1 << 20, Some(&token), Some(&body)).await.map_err(|e| Error::new(e.0))?;
+        let json: Value = serde_json::from_slice(&res.body).unwrap_or(Value::Null);
+        match str_of(&json["avatarFileId"]).filter(|_| (200..300).contains(&res.status)) {
+            Some(id) => Ok(id),
+            None => Err(Error::new(
+                str_of(&json["message"]).or_else(|| str_of(&json["error"])).unwrap_or_else(|| format!("{} refused the avatar ({}).", self.0.host, res.status)),
+            )),
+        }
+    }
+
     /// Ask for the last `limit` messages in a channel. The server answers with `chat:history`.
     pub fn fetch(&self, conversation_id: &str, limit: u32) -> Result<(), Error> {
         self.require("read_messages")?;
@@ -434,6 +627,10 @@ impl GrytBot {
                 Err(Error::new(format!("{} did not answer {reply} within {}s.", self.0.host, REQUEST_TIMEOUT.as_secs())))
             }
         }
+    }
+
+    fn to_messages(&self, items: &Value) -> Vec<Message> {
+        items.as_array().map(|a| a.iter().filter_map(|m| self.to_message(m)).collect()).unwrap_or_default()
     }
 
     fn help_text(&self) -> String {
@@ -563,6 +760,7 @@ impl GrytBot {
     }
 
     fn on_event(&self, name: &str, payload: Value) {
+        self.0.raw.lock().unwrap().retain(|s| s.send((name.to_string(), payload.clone())).is_ok());
         self.answer_waiters(name, &payload);
         match name {
             "server:challenge" => {
@@ -754,5 +952,39 @@ mod tests {
         bot.command("ping", |_| async { Ok(()) }, CommandOptions { description: Some("again".into()), requires: vec![] });
         bot.absorb_details(&json!({ "server_info": { "permissions": ["send_messages"] } }));
         assert_eq!(bot.help_text(), "`!help` — What I can do here\n`!ping` — again\n`!say`");
+    }
+
+    #[test]
+    fn a_thread_needs_both_ids_and_defaults_the_rest() {
+        assert_eq!(to_thread(&json!({ "thread_id": "t" })), None);
+        let t = to_thread(&json!({ "thread_id": "t", "root_message_id": "m" })).unwrap();
+        assert_eq!((t.status.as_str(), t.reply_count, t.title, t.last_message_at.as_str()), ("open", 0, None, ""));
+    }
+
+    #[tokio::test]
+    async fn set_avatar_posts_the_file_with_the_token_and_reads_the_id() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut got = vec![0u8; 4096];
+            let n = sock.read(&mut got).await.unwrap();
+            let reply = r#"{"avatarFileId":"f_1"}"#;
+            sock.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len()).as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&got[..n]).into_owned()
+        });
+        let bot = GrytBot::new(GrytBotOptions { host, ..Default::default() });
+        assert!(bot.set_avatar(b"x", "a.png", "image/png").await.unwrap_err().message.contains("upload_avatar_image"));
+        {
+            let mut s = bot.state();
+            s.permissions = vec!["upload_avatar_image".into()];
+            s.access_token = Some("tok".into());
+        }
+        assert_eq!(bot.set_avatar(b"PNGDATA", "a.png", "image/png").await.unwrap(), "f_1");
+        let request = server.await.unwrap();
+        assert!(request.starts_with("POST /api/uploads/avatar HTTP/1.1"));
+        assert!(request.to_lowercase().contains("authorization: bearer tok"));
+        assert!(request.contains("filename=\"a.png\"") && request.contains("PNGDATA"));
     }
 }
