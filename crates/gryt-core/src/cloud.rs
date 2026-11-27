@@ -83,6 +83,110 @@ pub fn manage_url(u: &Usage) -> String {
     format!("{CONSOLE}{}", u.manage)
 }
 
+/// `CloudStatus`: what the console knows about one of its servers when the server can't say.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct Status {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub deleted_on: Option<String>,
+}
+
+/// Only Gryt Cloud addresses are asked about, so a self-hosted address never goes to Gryt.
+pub fn is_cloud_host(host: &str) -> bool {
+    host.to_ascii_lowercase().ends_with(".gryt.host")
+}
+
+pub fn status_url(host: &str) -> String {
+    format!("{CONSOLE}/api/public/servers/{}", encode(&host.to_ascii_lowercase()))
+}
+
+/// `useServerGone`: a deleted Cloud server's address answers 410 with the day it went.
+pub fn deleted_on(status: u16, body: &[u8]) -> Option<String> {
+    if status != 410 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    (v.get("error")?.as_str()? == "deleted").then(|| v.get("deleted_on")?.as_str().map(str::to_string)).flatten()
+}
+
+/// `cloudDay`: `2026-12-03` as `3 Dec`.
+pub fn day(iso: &str) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut parts = iso.splitn(3, '-').skip(1);
+    let (Some(m), Some(d)) = (parts.next().and_then(|m| m.parse::<usize>().ok()), parts.next().and_then(|d| d.get(..2)?.parse::<u32>().ok())) else {
+        return iso.to_string();
+    };
+    MONTHS.get(m.wrapping_sub(1)).map_or_else(|| iso.to_string(), |mon| format!("{d} {mon}"))
+}
+
+/// What a Cloud server that doesn't answer shows instead of "isn't answering".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Away {
+    Gone { title: String, line: String },
+    Paused { title: String, text: String },
+    Down { title: String, text: String },
+}
+
+/// `UnreachableServer`'s order: the console's deleted, the address's 410, paused, then down.
+pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Option<Away> {
+    let gone = |on: &str, reason: Option<&str>| Away::Gone {
+        title: if reason == Some("payment") { format!("{server} was closed") } else { format!("{server} was closed by its owner") },
+        line: format!("It was deleted on {}, with its messages and files.", day(on)),
+    };
+    if let Some(s) = status.filter(|s| s.state == "deleted")
+        && let Some(on) = &s.deleted_on
+    {
+        return Some(gone(on, s.reason.as_deref()));
+    }
+    if let Some(on) = gone_on {
+        return Some(gone(on, None));
+    }
+    let s = status?;
+    match s.state.as_str() {
+        "paused" => {
+            let why = if s.reason.as_deref() == Some("payment") { "Its plan wasn\u{2019}t renewed." } else { "Its owner cancelled it." };
+            let until = s.until.as_deref().map(|u| format!(" They can still restore it until {}, and then it\u{2019}s deleted.", day(u))).unwrap_or_default();
+            Some(Away::Paused { title: format!("{server} is paused"), text: format!("{why}{until}") })
+        }
+        "down" => Some(Away::Down {
+            title: format!("{server} is down"),
+            text: "The Gryt Cloud machine it runs on stopped answering. That\u{2019}s on our side, and nothing you did. It comes back by itself.".into(),
+        }),
+        _ => None,
+    }
+}
+
+pub const STATUS_PAGE: &str = "https://status.gryt.chat";
+pub const LEAVE: &str = "Leave server";
+pub const START_NEW: &str = "Start a new server";
+
+/// `cloudWelcomeKey`: set by an Open in Gryt link with `welcome=1`.
+pub fn welcome_key(host: &str) -> String {
+    format!("gryt:cloud-welcome:{host}")
+}
+
+pub const WELCOME_TITLE: &str = "Welcome to your brand new server! \u{1f389}";
+pub const WELCOME_INVITE: &str = "Invite your friends";
+pub const WELCOME_COPY: &str = "Copy invite";
+pub const WELCOME_COPIED: &str = "Copied";
+pub const WELCOME_SETTINGS: &str = "Server settings";
+pub const WELCOME_SETTINGS_LINE: &str = "Channels, roles, members";
+
+pub fn welcome_line(server: &str) -> String {
+    format!("{server} is yours. Here\u{2019}s where to start.")
+}
+
+pub fn server_url(host: &str) -> String {
+    format!("{CONSOLE}/servers/{}", encode(host))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +200,20 @@ mod tests {
         assert_eq!(manage_url(&u), "https://cloud.gryt.chat/servers/a");
         assert_eq!(usage_url("a.gryt.host:443"), "https://cloud.gryt.chat/api/app/servers/a.gryt.host%3A443/usage");
         assert!(usage_from(br#"{"plan":{"id":"p","name":"S"}}"#).is_none());
+    }
+
+    #[test]
+    fn away_follows_the_unreachable_order() {
+        assert!(is_cloud_host("Home.GRYT.host") && !is_cloud_host("chat.example.com"));
+        assert_eq!(day("2026-12-03"), "3 Dec");
+        assert_eq!(deleted_on(410, br#"{"error":"deleted","deleted_on":"2026-12-03"}"#).as_deref(), Some("2026-12-03"));
+        assert_eq!(deleted_on(404, br#"{"error":"deleted","deleted_on":"2026-12-03"}"#), None);
+        let s = Status { state: "deleted".into(), reason: Some("payment".into()), deleted_on: Some("2026-12-03".into()), ..Default::default() };
+        assert_eq!(away("Home", Some(&s), None), Some(Away::Gone { title: "Home was closed".into(), line: "It was deleted on 3 Dec, with its messages and files.".into() }));
+        assert!(matches!(away("Home", None, Some("2026-12-03")), Some(Away::Gone { title, .. }) if title == "Home was closed by its owner"));
+        let p = Status { state: "paused".into(), until: Some("2027-01-02".into()), ..Default::default() };
+        assert!(matches!(away("Home", Some(&p), None), Some(Away::Paused { text, .. }) if text == "Its owner cancelled it. They can still restore it until 2 Jan, and then it\u{2019}s deleted."));
+        assert!(matches!(away("Home", Some(&Status { state: "down".into(), ..Default::default() }), None), Some(Away::Down { .. })));
+        assert_eq!(away("Home", Some(&Status { state: "live".into(), ..Default::default() }), None), None);
     }
 }
