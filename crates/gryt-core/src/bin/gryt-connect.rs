@@ -861,6 +861,7 @@ async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool
                     println!("video    a viewer asked for a keyframe of track {track}");
                     restart.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
+                Ok(Incoming::Demanded { track, watchers, demand }) => println!("video    track {track}: {watchers} watching, {demand:?}"),
                 Err(e) => return println!("video    recv: {e}"),
             },
             _ = poll.tick() => {
