@@ -206,6 +206,7 @@ mod poll_dialog;
 mod previews;
 mod scope_picker;
 mod server_notice;
+mod plan_mode;
 mod server_home;
 mod storage_files;
 mod storage_full;
@@ -862,6 +863,10 @@ pub struct Shared {
     /// `DiscordLinkDialog`, and while its code is out.
     pub discord_link_open: bool,
     pub discord_link_busy: bool,
+    /// `server_info.plan_mode` and its dates, and whether the owner opened "Your card was declined".
+    pub plan_mode: Option<String>,
+    pub plan_dates: gryt_core::plan_mode::Dates,
+    pub plan_why: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -3102,6 +3107,8 @@ impl Client {
                     }
                     ["discord", ref rest @ ..] => self.discord_debug(rest, cx),
                     ["discordlink", ref rest @ ..] => self.discord_link_debug(rest, cx),
+                    ["planwhy"] => self.shared.lock().expect("ui state").plan_why = true,
+                    ["plan", mode] => self.shared.lock().expect("ui state").plan_mode = Some(mode.to_string()),
                     // The answer Gryt Cloud would give, since this machine can't ask it.
                     ["cloud", ref json @ ..] => {
                         self.shared.lock().expect("ui state").cloud_usage = gryt_core::cloud::usage_from(json.join(" ").as_bytes());
@@ -12371,6 +12378,7 @@ impl Render for Client {
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
             .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))
+            .children(pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)))
             .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
@@ -12854,6 +12862,12 @@ fn spawn_session(
                                 st.takes_video = info.video_profiles;
                                 st.discord_bridge = info.discord_bridge;
                                 (st.discord_offer, st.discord_live) = (info.discord_offer, info.discord_live);
+                                st.plan_mode = info.plan_mode.clone();
+                                st.plan_dates = gryt_core::plan_mode::Dates {
+                                    read_only_at: info.plan_read_only_at.map(|v| v as i64),
+                                    paused_at: info.plan_paused_at.map(|v| v as i64),
+                                    deleted_at: info.plan_deleted_at.map(|v| v as i64),
+                                };
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);

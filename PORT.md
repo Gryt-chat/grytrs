@@ -1706,6 +1706,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       plan; where it answers, Hosting shows (with the cloud icon) and starts
       with the plan, storage and this month's transfer, and the home page
       gets the plan chip and both meters.
+- [x] `PlanModeBanner`, its "Your card was declined" dialog, and
+      `PausedServer` (GRYT-2442, part 9), as `plan_mode.rs` in Core and here,
+      from `server_info.plan_mode` and its three dates. The banner sits over
+      the channel like `SecurityNoticeBanner`; a paused server shows in place
+      of its channels. The renew amount and the declined day come from Cloud
+      usage, which isn't asked for outside settings yet, so those lines take
+      their wording without them.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.
