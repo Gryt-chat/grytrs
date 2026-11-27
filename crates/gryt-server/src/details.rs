@@ -18,8 +18,8 @@ fn public_voice_room<'a>(id: &'a str, visible: Option<&HashSet<&str>>) -> &'a st
     if id.starts_with("dm_") || visible.is_some_and(|v| !v.contains(id)) { "" } else { id }
 }
 
-/// `publicClientList`: each field named, so the access token is never copied.
-/// shortcut: no Discord voice participants until the bridge is ported (slice 9).
+/// `publicClientList`: each field named, so the access token is never copied. People in a
+/// bridged Discord voice channel come last, as `discord-voice:<id>`.
 pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Option<&HashSet<&str>>) -> Map<String, Value> {
     let mut joined: Vec<(&String, &Client)> = clients
         .iter()
@@ -41,6 +41,10 @@ pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Opt
             });
             (id.clone(), record)
         })
+        .chain(crate::discord::voice_participants::all().into_iter().filter_map(|p| {
+            let room = public_voice_room(&p.channel_id, visible);
+            (!room.is_empty()).then(|| (format!("discord-voice:{}", p.server_user_id), crate::discord::voice_participants::record(&p, room)))
+        }))
         .collect()
 }
 
