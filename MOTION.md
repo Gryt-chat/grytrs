@@ -20,7 +20,7 @@ no overshoot when critically damped, velocity carried through a retarget and a r
 | `SNAPPY` | 520 / 34 / 1 | `ComposerFormatBar` | format bar (`chat.rs`) |
 | `LIST` | 350 / 30 / 1 | `ChannelList` `layout` | `channel_motion.rs` uses the same numbers through `theme::spring` |
 | `BOUNCY` | 500 / 25 / 1 | `MessageRow` reactions and hover bar | next: reaction chips |
-| `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | typing line; next: hover colours, small fades |
+| `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | typing line, hover colours (`fade.rs`) |
 
 A TS spring with its own numbers keeps them (call bubbles 420/30, lightbox 380/36, rail drag
 400/30, voice panel 300/30, MobileSheet 400/36, VoiceSheetButton 400/24). A tween maps to the
@@ -99,7 +99,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Folder opens | `ChannelList` | height+opacity 0.25s | no |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s | no |
-| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | no: GPUI hover styles switch at once |
+| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade::fill`: the server menu, folder names and the call's face strip. Next: `ui::button` and `ui::icon_button`, then the rows that use `group_hover` |
 | Unread scroller pill | `UnreadScroller` | transition | no |
 
 ### Call
@@ -178,10 +178,10 @@ The member list, thread panel and DM panels are fixed widths in Gryt, with no ha
   the clock says. Springs land on their curve; `with_animation` resumes by its start time.
 - No scale on a `div`: press scale and the 0.94/0.98 pop-ins draw the element larger or
   smaller round its centre instead.
-- Hover styles switch at once: a colour transition needs its own state per element.
+- Hover styles switch at once. `fade::fill` wraps a `Stateful<Div>`, keeps a spring in GPUI's element state and sets the colour at paint, reading hover off the element's hitbox.
 - No scroll timeline, no blur filter on a subtree, no HTML drag and drop. `on_drag` /
   `on_drop` are GPUI's own, and the source isn't told when a drag ends: `drag_list` hears the
   release as a mouse-up on its list, inside or out.
 - Layout happens before measuring: an element entering is drawn invisible for one frame
   before it can move from where it was (`channel_motion.rs`).
-- No reduced-motion preference is read yet; Gryt honours `prefers-reduced-motion`.
+- Reduced motion: `reduced_motion.rs` reads macOS Reduce motion or Windows' animation effects every 2s, and while it's on every `gryt_core::spring` lands on its target at once. `GRYT_RS_REDUCE_MOTION=1` or `0` overrides it. `theme::spring` (channel rows) does too; `with_animation` and `press_scale.rs` don't yet.

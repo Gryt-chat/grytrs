@@ -14,6 +14,8 @@
 
 mod call_bubbles;
 mod call_motion;
+mod fade;
+mod reduced_motion;
 #[allow(dead_code)]
 mod addon_host;
 mod addons;
@@ -10013,8 +10015,11 @@ fn sidebar_row(
             let (waiting, named) = if collapsed { (inside.unread, inside.mentions) } else { (0, 0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let (menu_item_id, menu_label) = (row.item.id.clone(), label.clone());
-            div()
-                .id(("folder", n as u64))
+            // `folderTone`: accent holding the open channel, the text colour with something
+            // waiting, and otherwise muted until the pointer is over it.
+            let tone = if holds_selected { t::ACCENT } else if indicator.is_some() { t::TEXT } else { t::MUTED };
+            fade::fill(div().id(("folder", n as u64)), rgba(0), rgba(0))
+                .text(rgb(tone), rgb(if tone == t::MUTED { t::TEXT } else { tone }))
                 .flex()
                 .w_full()
                 .items_center()
@@ -10027,11 +10032,6 @@ fn sidebar_row(
                 .line_height(px(16.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                // `folderTone`: accent holding the open channel, the text colour with something
-                // waiting, and otherwise muted until the pointer is over it.
-                .when(holds_selected, |d| d.text_color(rgb(t::ACCENT)))
-                .when(!holds_selected && indicator.is_some(), |d| d.text_color(rgb(t::TEXT)))
-                .when(!holds_selected && indicator.is_none(), |d| d.text_color(rgb(t::MUTED)).hover(|d| d.text_color(rgb(t::TEXT))))
                 .child(
                     div()
                         .min_w(px(0.0))
@@ -10345,10 +10345,7 @@ fn sidebar(
                 .flex()
                 .flex_col()
                 .child(
-                    div()
-                        .id(server_menu::TRIGGER)
-                        .role(gpui::Role::Button)
-                        .aria_label("Server menu")
+                    fade::fill(div().id(server_menu::TRIGGER).role(gpui::Role::Button).aria_label("Server menu"), rgba(t::NEUTRAL_3 << 8), rgb(t::NEUTRAL_3))
                         .relative()
                         .flex()
                         .w_full()
@@ -10357,7 +10354,6 @@ fn sidebar(
                         .gap_2()
                         .rounded(px(t::radius_lg()))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
                         .child(probe::probe(server_menu::TRIGGER))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -11199,16 +11195,14 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let face = |m: &Row, cx: &mut Context<Client>| {
         let id = m.id.clone();
         let picture = view.avatar_url(&m.id).and_then(|url| images::cache().get(&url));
-        div()
-            .id(gpui::SharedString::from(format!("face-{}", m.id)))
+        let shown = if view.card.as_deref() == Some(m.id.as_str()) { rgb(t::NEUTRAL_4) } else { rgba(t::NEUTRAL_4 << 8) };
+        fade::fill(div().id(gpui::SharedString::from(format!("face-{}", m.id))), shown, rgb(t::NEUTRAL_4))
             .relative()
             .child(probe::probe(format!("member-row:{}", m.id)))
             .flex()
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-            .when(view.card.as_deref() == Some(m.id.as_str()), |d| d.bg(rgb(t::NEUTRAL_4)))
             .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, 24.0).text_size(px(10.0)).when(m.presence == "offline", |d| d.opacity(0.4)))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                 this.toggle_card(&id);
@@ -11731,6 +11725,7 @@ fn voice_rail_controls(
 /// Redraws when `WAKE` moves. Motion asks the display for its next frame in
 /// `render` instead, and nothing redraws while the window is still.
 fn start_frames(window: &Window, cx: &mut Context<Client>) {
+    reduced_motion::watch();
     let handle = window.window_handle();
     cx.spawn(async move |this, cx| {
         let mut last = u64::MAX;
