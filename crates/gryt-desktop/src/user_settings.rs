@@ -115,8 +115,10 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
         let here = d.value == active;
         let has_pages = !d.pages.is_empty();
         list = list.child(nav(format!("settings-{}", d.value), d.label, Some(glyph(d.value)), here && !has_pages, here && has_pages, cx, d.value.to_string()));
-        if here && has_pages {
-            list = list.child(div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))));
+        // Only the category you're in opens, on `QUICK` for its 0.18s height and opacity.
+        if has_pages {
+            let pages = || div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))).into_any_element();
+            list = list.children(crate::reveal::reveal(&format!("settings-{}", d.value), here, gryt_core::spring::QUICK, false, 4.0, pages));
         }
     }
     list.into_any_element()
