@@ -1,4 +1,4 @@
-//! `IdentityClaimPrompt`, `KeyResetDialog` and `SaveWordsDialog`. The claim's
+//! `IdentityClaimPrompt` and `SaveWordsDialog`. The claim's
 //! answers are `guest_claim.rs`'s.
 
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -104,38 +104,6 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 }, cx)),
         );
     Some(backdrop("claim-prompt", p))
-}
-
-/// `KeyResetDialog`, 28rem.
-pub fn key_reset(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let asking = std::collections::HashSet::new();
-    let pending = ip::pending(&view.key_resets, &asking, &view.key_seen)?.clone();
-    let seen = ip::seen_key(&pending);
-    let close = move |c: &mut Client| {
-        c.shared.lock().expect("ui state").key_seen.insert(seen.clone());
-    };
-    let p = popup(448.0)
-        .child(title(ip::RESET_TITLE))
-        .child(
-            div()
-                .mt_3()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .text_size(px(t::TEXT_SM))
-                .child(ip::reset_body(&pending.host, pending.at))
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(button("reset-stop", ui::Tone::Danger, ui::Size::Medium, ip::RESET_STOP, |c| {
-                            c.say_not_ported("Stopping a key reset");
-                        }, cx))
-                        .child(button("reset-me", ui::Tone::Neutral, ui::Size::Medium, ip::RESET_ME, close, cx)),
-                ),
-        );
-    Some(backdrop("key-reset", p))
 }
 
 /// `SaveWordsDialog`, 30rem: the ask, then the words.
