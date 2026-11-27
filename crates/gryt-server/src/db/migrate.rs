@@ -1,7 +1,9 @@
 //! `runMigrations` from the TS server's `db/sqlite/connection.ts`, in its order, so an
 //! older `gryt.db` upgrades here exactly as it would there.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
+
+use crate::time::{iso_now, now_ms};
 
 /// `ALTER TABLE t ADD COLUMN` for each definition, when the first one's column is missing.
 /// The text is TS's, since SQLite appends it to the table's stored SQL.
@@ -115,6 +117,8 @@ fn exists(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
 
 /// Runs inside the caller's transaction; `check` decides afterwards whether it commits.
 pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()> {
+    let had_fts = exists(conn, "messages_fts")?;
+    let had_attachments = exists(conn, "message_attachments")?;
     // createSchema's CREATE ... IF NOT EXISTS: what a fresh file has and this one lacks.
     // Tables first, as TS has them before any ALTER; the rest after, as some index a new column.
     let mut stmt = fresh.prepare(
@@ -139,9 +143,74 @@ pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()>
         for def in *defs {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {def}"))?;
         }
+        match (*table, first) {
+            // From this upgrade on, or every unopened channel lights up with old messages.
+            ("server_config", "unread_from") => _ = conn.execute("UPDATE server_config SET unread_from = ?1", [iso_now()])?,
+            ("users", "dm_key_seen_at") => {
+                _ = conn.execute("UPDATE users SET dm_key_seen_at = ?1 WHERE dm_key_binding IS NOT NULL", [now_ms()])?
+            }
+            _ => {}
+        }
     }
+    conn.execute("UPDATE users SET created_at = last_seen WHERE created_at = '' OR created_at IS NULL", [])?;
     for sql in later {
         conn.execute_batch(sql)?;
     }
+    if !had_fts {
+        conn.execute_batch("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")?;
+    }
+    if !had_attachments {
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id)
+               SELECT j.value, m.conversation_id, m.message_id
+               FROM messages m,
+                 json_each(CASE WHEN json_valid(m.attachments) THEN m.attachments ELSE '[]' END) j
+               WHERE j.type = 'text';",
+        )?;
+    }
+    clear_hidden_conversations(conn)?;
+    roles_to_multiple(conn)
+}
+
+fn read_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT value FROM schema_meta WHERE key = ?1", [key], |r| r.get(0)).optional()
+}
+
+fn write_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    conn.execute("INSERT INTO schema_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", [key, value])?;
     Ok(())
 }
+
+/// Anything hidden before per-device hiding is still filtered by old clients. Once, then stamped.
+fn clear_hidden_conversations(conn: &Connection) -> rusqlite::Result<()> {
+    if read_meta(conn, "hidden_conversations_cleared")?.is_some() {
+        return Ok(());
+    }
+    conn.execute("UPDATE conversation_members SET hidden_at = NULL WHERE hidden_at IS NOT NULL", [])?;
+    write_meta(conn, "hidden_conversations_cleared", "1")
+}
+
+/// SQLite can't widen a primary key in place, so this is the standard rebuild, as TS does it.
+fn roles_to_multiple(conn: &Connection) -> rusqlite::Result<()> {
+    let keyed: bool = conn.query_row("SELECT count(*) > 0 FROM pragma_table_info('roles') WHERE pk > 0 AND name = 'role'", [], |r| r.get(0))?;
+    if keyed {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "
+      CREATE TABLE roles_multi (
+        server_user_id TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (server_user_id, role)
+      );
+      INSERT INTO roles_multi (server_user_id, role, created_at, updated_at)
+        SELECT server_user_id, role, created_at, updated_at FROM roles;
+      DROP TABLE roles;
+      ALTER TABLE roles_multi RENAME TO roles;
+      CREATE INDEX IF NOT EXISTS idx_roles_role ON roles(role);
+    ",
+    )
+}
+
