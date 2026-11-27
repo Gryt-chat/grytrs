@@ -64,17 +64,27 @@ fn a_missing_table_or_column_is_added_as_ts_adds_it() {
 }
 
 #[test]
-fn column_order_and_sql_text_from_a_ts_migration_still_match() {
+fn an_older_files_data_is_migrated_as_ts_migrates_it() {
     let dir = scratch();
     open(&dir).unwrap();
     let conn = Connection::open(dir.join("gryt.db")).unwrap();
     conn.execute_batch(
-        "DROP TABLE schema_meta; CREATE TABLE schema_meta (value   TEXT NOT NULL, key TEXT PRIMARY KEY);",
+        "DELETE FROM schema_meta WHERE key = 'hidden_conversations_cleared'; DROP TABLE message_attachments; DROP TABLE messages_fts;
+         DROP TRIGGER messages_fts_insert; DROP TRIGGER messages_fts_delete; DROP TRIGGER messages_fts_update;
+         DROP TABLE roles; CREATE TABLE roles (server_user_id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'member', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+         INSERT INTO roles VALUES ('u1', 'admin', '', '');
+         INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('g1', 'u1', 'Kari', '', '2026-01-01T00:00:00.000Z');
+         INSERT INTO messages (conversation_id, message_id, sender_server_id, text, attachments, created_at) VALUES ('c1', 'm1', 'u1', 'skål', '[\"f1\",2]', '');
+         INSERT INTO conversation_members (conversation_id, server_user_id, created_at, hidden_at) VALUES ('d1', 'u1', '', 'x');",
     )
     .unwrap();
-    drop(conn);
-    // The table came back empty, so the migrations look like they never ran.
-    assert!(schema_error(&dir).iter().all(|d| d.ends_with("hasn't run")));
+    open(&dir).unwrap();
+    let one = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!(one("SELECT file_id FROM message_attachments"), "f1");
+    assert_eq!(one("SELECT rowid || '' FROM messages_fts WHERE messages_fts MATCH 'skal'"), "1");
+    assert_eq!(one("SELECT group_concat(name) FROM pragma_table_info('roles') WHERE pk > 0"), "server_user_id,role");
+    assert_eq!(one("SELECT created_at FROM users"), "2026-01-01T00:00:00.000Z");
+    assert_eq!(one("SELECT count(*) || '' FROM conversation_members WHERE hidden_at IS NOT NULL"), "0");
 }
 
 #[test]
