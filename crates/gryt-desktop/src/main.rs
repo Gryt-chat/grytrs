@@ -1028,6 +1028,8 @@ pub struct Shared {
     pub replace_open: Option<u8>,
     pub replace_confirm: bool,
     pub replace_since: Option<i64>,
+    /// The member a Replace with another account dialog is for, by name.
+    pub replace_dialog: Option<String>,
     /// `ServerInvitesTab`: the list, what the form holds, and the roles an
     /// invite may hand out as id and name.
     pub invites: Vec<gryt_core::invites::Invite>,
@@ -2944,7 +2946,11 @@ impl Client {
                         ["go"] => self.replace_user(),
                         ["busy"] => self.shared.lock().expect("ui state").replace_since = Some(now_ms()),
                         ["close"] => self.shared.lock().expect("ui state").replace_open = None,
-                        _ => println!("replace usage: focus|pick|type|confirm|go|busy|close"),
+                        ["open", id] => {
+                            let name = self.shared.lock().expect("ui state").members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_default();
+                            self.open_replace_dialog(id, &name);
+                        }
+                        _ => println!("replace usage: focus|pick|type|confirm|go|busy|close|open <member id>"),
                     }
                 }
                 R::Invite(rest) => {
@@ -5835,6 +5841,7 @@ impl Client {
         st.server_settings_tab = "overview".into();
         st.server_settings_page.clear();
         st.storage_ui.view.files = None;
+        st.replace_dialog = None;
         st.cloud_usage = None;
     }
 
@@ -12386,6 +12393,7 @@ impl Render for Client {
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
+            .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, cx)))
             .children(pop("user_replace_confirm", &view, |view| user_replace::confirm(&view, cx)))
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))

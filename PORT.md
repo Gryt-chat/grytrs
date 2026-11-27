@@ -1659,9 +1659,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       was redrawn. Settings is `ServerOverviewTab` a part at a time: Profile,
       Uploads, Chat, Joining. `MOVED_TABS` is `moved`, so `bans` or
       `role-editor` from older callers still land.
-      Members keeps a "Replace user" page, because Gryt moved that
-      into each member's menu and that menu isn't ported. Discord, Storage
-      and Cloud are their own rows.
+      Replace user is "Replace with another account" in each member's menu
+      on Everyone (GRYT-2462), opening `ServerUserReplaceTab` in a dialog
+      with that member picked; `replace-user` lands on Everyone.
 - [x] `ServerHomeTab` (GRYT-2442, part 2), as `server_home.rs` in Core
       and in the client: the server's picture, name and address, Invite a
       friend, the member, message and online counts, the storage meter for
