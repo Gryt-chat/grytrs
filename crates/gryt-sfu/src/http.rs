@@ -247,7 +247,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             }
         },
     };
-    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp, wt });
+    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp, wt, virtual_users: Default::default() });
     if let Some(u) = &sfu.udp {
         tokio::spawn(u.clone().serve());
     }

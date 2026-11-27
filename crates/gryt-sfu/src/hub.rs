@@ -60,6 +60,8 @@ pub struct Member {
     pub id: u32,
     pub peer_id: String,
     pub room_id: String,
+    /// Spoken for by the Gryt server; virtual members don't hear each other, or a bridge would echo.
+    is_virtual: bool,
     out: Box<dyn Out>,
     close: Option<Box<dyn Fn() + Send + Sync>>,
     /// Its room's server, once the room's owner is known.
@@ -121,10 +123,19 @@ impl Hub {
 
     /// A peer already there (a reconnect) has its old session closed.
     pub fn join(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Arc<Member> {
+        self.join_as(room_id, peer_id, out, close, false)
+    }
+
+    /// `JoinVirtual`: out gets the clients' datagrams, never another virtual member's.
+    pub fn join_virtual(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>) -> Arc<Member> {
+        self.join_as(room_id, peer_id, out, None, true)
+    }
+
+    fn join_as(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>, is_virtual: bool) -> Arc<Member> {
         let old = {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
-            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), out, close, bytes: OnceLock::new(), st: Mutex::default() });
+            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), is_virtual, out, close, bytes: OnceLock::new(), st: Mutex::default() });
             let old = s.rooms.entry(room_id.into()).or_default().insert(peer_id.into(), m.clone());
             (m, old)
         };
@@ -190,7 +201,7 @@ impl Hub {
         if !(self.kind.valid)(b) || !allow(m) {
             return;
         }
-        let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
+        let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && !(o.is_virtual && m.is_virtual) && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
         let mut out = Vec::with_capacity(SENDER_BYTES + b.len());
         out.extend_from_slice(&m.id.to_be_bytes());
         out.extend_from_slice(b);
@@ -241,5 +252,19 @@ mod tests {
         assert_eq!(hub.senders("r").len(), 2);
         hub.drop_peer("pa");
         assert_eq!(hub.senders("r").keys().collect::<Vec<_>>(), ["pb"]);
+    }
+
+    #[test]
+    fn virtual_members_do_not_hear_each_other() {
+        let hub = Hub::new(AUDIO);
+        let (a, v) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let ma = hub.join("r", "pa", Box::new(Rec(a.clone())), None);
+        let v1 = hub.join_virtual("r", "virtual:1", Box::new(Rec(v.clone())));
+        let _v2 = hub.join_virtual("r", "virtual:2", Box::new(Rec(v.clone())));
+        let now = Instant::now();
+        hub.forward(&v1, &[1, 0, 0, 0, 0, 0, 0, 0, 7], now);
+        hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        assert_eq!(a.lock().unwrap().len(), 1);
+        assert_eq!(v.lock().unwrap().iter().map(|b| b[12]).collect::<Vec<_>>(), [9, 9]);
     }
 }
