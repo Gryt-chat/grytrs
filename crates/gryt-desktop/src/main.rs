@@ -13,6 +13,8 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+#[allow(dead_code)]
+mod addon_host;
 mod mls_desktop;
 mod sealed_files;
 mod embedded_server;
