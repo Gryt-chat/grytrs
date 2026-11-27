@@ -1,6 +1,10 @@
 //! `gain.ts`'s level and gate, for what Gryt says into Discord: each 20 ms frame brought toward
 //! one loudness, and nothing sent during silence. In f64, as JS computes it, so both round alike.
 
+use super::opus::{Decoder, Encoder};
+
+const FRAME: usize = 960;
+
 /// Speech is brought to about -25 dBFS RMS, which measured the same as Discord's own processing (-24 LUFS).
 const TARGET_RMS: f64 = 0.055;
 /// Under this a frame is quiet. The gate opens after `OPEN_AFTER` loud frames, so a lone key click isn't sent.
@@ -69,6 +73,54 @@ impl Gate {
     }
 }
 
+/// `Leveller`: one speaker's packets in, louder 20 ms packets out, nothing during silence.
+pub(crate) struct Leveller {
+    decoder: Decoder,
+    encoder: Encoder,
+    buf: [f32; FRAME],
+    filled: usize,
+    level: Level,
+    gate: Gate,
+}
+
+impl Leveller {
+    pub(crate) fn new() -> Option<Self> {
+        Some(Leveller { decoder: Decoder::new(FRAME, 1)?, encoder: Encoder::new(FRAME, 64000, 5, 1)?, buf: [0.0; FRAME], filled: 0, level: Level::default(), gate: Gate::default() })
+    }
+
+    /// A packet libopus can't decode gives nothing; in TS the throw takes the server down (GRYT-2422).
+    pub(crate) fn push(&mut self, packet: &[u8]) -> Vec<Vec<u8>> {
+        let Ok(pcm) = self.decoder.decode(Some(packet)) else { return vec![] };
+        let mut out = vec![];
+        let mut at = 0;
+        while at < pcm.len() {
+            let n = (FRAME - self.filled).min(pcm.len() - at);
+            self.buf[self.filled..self.filled + n].copy_from_slice(&pcm[at..at + n]);
+            self.filled += n;
+            at += n;
+            if self.filled < FRAME {
+                continue;
+            }
+            self.filled = 0;
+            // Encoded even when gated, so the encoder never jumps across a gap.
+            let loud = level_frame(&mut self.buf, &mut self.level);
+            let Ok(p) = self.encoder.encode(&self.buf) else { return vec![] };
+            out.extend(self.gate.push(p, loud));
+        }
+        out
+    }
+
+    /// A new speaker: their decoder state and level start fresh.
+    pub(crate) fn reset(&mut self) {
+        if let Some(d) = Decoder::new(FRAME, 1) {
+            self.decoder = d;
+        }
+        self.filled = 0;
+        self.level = Level::default();
+        self.gate = Gate::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use sha2::{Digest, Sha256};
@@ -102,5 +154,40 @@ mod tests {
         assert_eq!(got, "2b12619dc986d99f5e1fb8fa398a81e0a5e8c75a6e553d0687364e9e6e4af719");
         let want: Vec<u8> = (12..=45).chain(54..=87).chain(96..=119).collect();
         assert_eq!(sent, want);
+    }
+
+    /// `ts-leveller.ts` in `scripts/bridge-voice-parity/`: the same packets through `Leveller`, an
+    /// undecodable one at 50 and a new speaker at 300, hashed with each packet's u16 length in front.
+    #[test]
+    fn levels_packets_as_the_ts_leveller_does() {
+        let n = 144000;
+        let mut seed = 11f64;
+        let pcm: Vec<f32> = (0..n)
+            .map(|i| {
+                seed = (seed * 1103515245.0 + 12345.0) % 2f64.powi(31);
+                let (t, tau) = (i as f64 / 48000.0, 2.0 * std::f64::consts::PI);
+                let amp = [0.0, 0.02, 1.0, 0.3, 0.0][(i / 24000) % 5];
+                (amp * (0.3 * (tau * 220.0 * t).sin() + 0.15 * (tau * 1760.0 * t).sin() + 0.02 * (seed / 2f64.powi(31) - 0.5))) as f32
+            })
+            .collect();
+        let mut packets = vec![];
+        for (from, to, frame) in [(0, 72000, 480), (72000, n, 120)] {
+            let mut enc = super::Encoder::new(frame, 64000, 5, 1).unwrap();
+            packets.extend(pcm[from..to].chunks_exact(frame).map(|c| enc.encode(c).unwrap()));
+        }
+        packets.insert(50, vec![0xff, 0x00]);
+        let (mut lev, mut hash, mut sent) = (super::Leveller::new().unwrap(), Sha256::new(), 0);
+        for (i, p) in packets.iter().enumerate() {
+            if i == 300 {
+                lev.reset();
+            }
+            for o in lev.push(p) {
+                hash.update((o.len() as u16).to_be_bytes());
+                hash.update(&o);
+                sent += 1;
+            }
+        }
+        let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!((packets.len(), sent, got.as_str()), (751, 85, "aaa2846a002f88e17b6bc711c0ecd31bfebf5719e4f8f46c71413d25638b60e5"));
     }
 }
