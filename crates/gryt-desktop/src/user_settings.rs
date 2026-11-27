@@ -340,14 +340,18 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
     )
 }
 
-/// `DesktopSettings`: the tray switch, while the tray is up.
+/// `DesktopSettings`: Open at login in a packaged app, then the tray switch while the tray is up.
 fn desktop(cx: &mut Context<Client>) -> AnyElement {
-    let page = container().child(plain_heading(us::DESKTOP_TITLE));
-    if !crate::tray::running() {
-        return page.into_any_element();
+    let mut page = container().child(plain_heading(us::DESKTOP_TITLE));
+    if crate::login_item::supported() {
+        page = page
+            .child(toggle("open-at-login", us::OPEN_AT_LOGIN, us::OPEN_AT_LOGIN_TEXT, crate::login_item::enabled(), |_, on| crate::login_item::set(on), cx))
+            .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)));
     }
-    page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, us::CLOSE_TO_TRAY_TEXT, crate::tray::close_to_tray(), |_, on| crate::tray::set_close_to_tray(on), cx))
-        .into_any_element()
+    if crate::tray::running() {
+        page = page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, us::CLOSE_TO_TRAY_TEXT, crate::tray::close_to_tray(), |_, on| crate::tray::set_config("closeToTray", on), cx));
+    }
+    page.into_any_element()
 }
 
 /// `ChatSettings`, with `SmileySettings` under the divider.
