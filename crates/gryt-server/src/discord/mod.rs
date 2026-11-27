@@ -25,6 +25,9 @@ pub(crate) mod route;
 // shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
 #[allow(dead_code)]
 pub(crate) mod voice_gateway;
+// shortcut: nobody is added until the voice bridge lands (BRIDGE-VOICE.md).
+#[allow(dead_code)]
+pub(crate) mod voice_participants;
 
 /// Guilds, members, presences, voice states, messages, message content and reactions, as the
 /// bridge's `new Client({ intents })` asks for.

@@ -289,7 +289,7 @@ pub(crate) fn sync_all_clients(state: &State) {
         json!([id, c.server_user_id, c.nickname, v.has_joined_channel, room, v.is_connected_to_voice, v.is_muted, v.is_deafened, v.is_afk,
             v.camera_enabled, v.camera_stream_id, v.screen_share_enabled, v.screen_share_video_stream_id, v.screen_share_audio_stream_id, v.screen_shares,
             c.is_server_muted, c.is_server_deafened])
-    }).collect::<Vec<_>>()).to_string();
+    }).collect::<Vec<_>>()).to_string() + &crate::discord::voice_participants::hash();
     {
         let mut last = state.last_clients.lock().unwrap();
         if *last == hash {
