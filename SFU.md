@@ -80,3 +80,33 @@ and the relayed packets compared.
 
 WebRTC: it goes away with the move above, so it isn't ported. Until the clients move, a room
 with WebRTC video members needs the Go SFU.
+
+## Video control datagrams
+
+A viewer's requests to the video hub are 16 bytes and more, starting with version 3:
+`[3, type, track, count, sender u32, eight bytes]`, `sender` being the video id of the member asked
+about. What the SFU itself sends a member has sender id 0 in front, where a forwarded piece has the
+sender's id.
+
+| Type | Viewer to SFU | What happens |
+|---|---|---|
+| 1 KEYFRAME | count 0 | Passed to the sender as it came, one per sender and track in 300 ms |
+| 2 RESEND | count pairs of frame u16, piece u16 after the header, at most 32 | The kept pieces go back to the viewer |
+| 3 LAYERS | byte 8 the top temporal layer, `0xff` all, `0xfe` none | Pieces above it aren't forwarded to this viewer |
+| 4 DEMAND | count 0; bytes 8 to 15 below | Summed with the sender's other viewers and passed to the sender |
+
+A demand says what one viewer draws and how the stream reaches it (GRYT-2388, GRYT-2414). The
+browser engine in `@gryt/voice` and the Rust client send and read the same bytes.
+
+| Byte | Field |
+|---|---|
+| 8–9, 10–11, 12–13 | Width, height and fps drawn, u16 each. All three 0: not drawn. `0xffff`: no limit |
+| 14 | Share of pieces asked for again over the last second, out of 255 |
+| 15 | Queueing delay in 4 ms steps: how far frames arrive behind the quickest one seen lately. 0 if unknown |
+
+A viewer sends one when what it draws changes, and once a second while it draws. The SFU keeps each
+viewer's latest per sender and track, and takes at most one per viewer and track in 100 ms. Each
+time it takes one, and each time a viewer leaves the hub, the sender gets
+`[0, 0, 0, 0, 3, 4, track, watchers, 0 u32, width, height, fps, loss, delay]`. That's 20 bytes: how
+many viewers draw it, the largest width, height and fps among them, and the worst loss and delay.
+With 0 watchers the rest is 0, and the sender can pause. The Go SFU drops type 4 as malformed.

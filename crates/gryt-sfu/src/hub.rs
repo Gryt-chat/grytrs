@@ -148,21 +148,29 @@ impl Hub {
 
     /// Removes m, but not a newer session that has replaced it.
     pub fn leave(&self, m: &Arc<Member>) {
-        let left = {
+        let (left, sends) = {
             let mut s = self.state.lock().unwrap();
             let Some(room) = s.rooms.get_mut(&m.room_id) else { return };
             let left = room.get(&m.peer_id).is_some_and(|x| Arc::ptr_eq(x, m));
+            let mut sends = vec![];
             if left {
                 room.remove(&m.peer_id);
                 for o in room.values() {
                     o.st.lock().unwrap().wants.remove(&m.id);
                 }
             }
+            // A replaced session's id is gone too, so its demands go whether or not it was the current one.
+            if self.kind.controls {
+                sends = crate::video::viewer_left(room, m.id);
+            }
             if room.is_empty() {
                 s.rooms.remove(&m.room_id);
             }
-            left
+            (left, sends)
         };
+        for (to, out) in sends {
+            to.send(&out);
+        }
         if left {
             self.notify(&m.room_id);
         }
