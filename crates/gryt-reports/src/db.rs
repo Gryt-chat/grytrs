@@ -247,6 +247,10 @@ pub fn mark_read(db: &Connection, id: &str, at: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE reports SET read_at = COALESCE(read_at, ?) WHERE id = ?", params![at, id]).map(|_| ())
 }
 
+pub fn set_notified(db: &Connection, id: &str, at: &str) -> rusqlite::Result<()> {
+    db.execute("UPDATE reports SET notified_at = ? WHERE id = ?", params![at, id]).map(|_| ())
+}
+
 pub fn reset_triage(db: &Connection, id: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE reports SET triage_status = 'pending', triage_attempts = 0, triage_error = NULL WHERE id = ?", [id]).map(|_| ())
 }

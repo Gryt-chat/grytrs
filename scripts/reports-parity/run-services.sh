@@ -1,0 +1,30 @@
+#!/bin/sh
+# TS and Rust reports services on fresh data dirs, each with its own fakes for Discord, Gryt, the model, the board, App Store Connect and mail.
+# Usage: run-services.sh <mode> <reports checkout with node_modules> <gryt-reports binary> <scratch dir> <base port>
+# Uses base+0..3: TS service, Rust service, TS fakes, Rust fakes.
+set -u
+MODE=$1 TS_DIR=$2 BIN=$3 OUT=$4 BASE=$5
+HERE=$(cd "$(dirname "$0")" && pwd)
+TS_PORT=$BASE RS_PORT=$((BASE + 1)) TS_FAKE=$((BASE + 2)) RS_FAKE=$((BASE + 3))
+rm -rf "$OUT/svc-ts-data" "$OUT/svc-rs-data"
+node "$HERE/fake-services.mjs" $TS_FAKE & F1=$!
+node "$HERE/fake-services.mjs" $RS_FAKE & F2=$!
+# Sets the environment for one side: its own port and its own fakes.
+env_for() {
+  export REPORTS_APP_KEYS=mobile:k1 REPORTS_ADMIN_TOKEN=admin-tok HOST=127.0.0.1 REPORTS_MIN_INTERVAL_SEC=0 REPORTS_PUBLIC_URL=http://127.0.0.1:$1 \
+    REPORTS_DISCORD_WEBHOOK_URL=http://127.0.0.1:$2/discord REPORTS_GRYT_WEBHOOK_URL=http://127.0.0.1:$2/gryt
+  case $MODE in
+    notify) export REPORTS_NOTIFY_ON=receive ;;
+  esac
+}
+sleep 1
+(env_for $TS_PORT $TS_FAKE; cd "$TS_DIR" && DATA_DIR="$OUT/svc-ts-data" PORT=$TS_PORT exec node --experimental-strip-types src/index.ts) > "$OUT/svc-ts.log" 2>&1 &
+TS=$!
+(env_for $RS_PORT $RS_FAKE; DATA_DIR="$OUT/svc-rs-data" PORT=$RS_PORT exec "$BIN") > "$OUT/svc-rs.log" 2>&1 &
+RS=$!
+sleep 3
+node "$HERE/drive-services.mjs" $MODE $TS_PORT "$OUT/svc-ts-data" $TS_FAKE > "$OUT/svc-ts.json"
+node "$HERE/drive-services.mjs" $MODE $RS_PORT "$OUT/svc-rs-data" $RS_FAKE > "$OUT/svc-rs.json"
+kill $TS $RS $F1 $F2
+diff "$OUT/svc-ts.json" "$OUT/svc-rs.json" > "$OUT/svc-diff.txt"
+echo "diff lines: $(grep -c '^[<>]' "$OUT/svc-diff.txt")"
