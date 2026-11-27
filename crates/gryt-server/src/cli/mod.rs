@@ -3,6 +3,7 @@
 
 mod archive;
 mod consola;
+mod set_icon;
 
 use std::path::PathBuf;
 
@@ -20,6 +21,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         "reset-dm-key" => reset_dm_key(rest),
         "rotate-identity" => rotate_identity(rest),
         "archive" => archive::main(rest),
+        "set-icon" => set_icon::main(rest),
         _ => return None,
     })
 }
