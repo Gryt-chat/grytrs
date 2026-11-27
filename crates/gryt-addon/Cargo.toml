@@ -1,0 +1,14 @@
+[package]
+name = "gryt-addon"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# `cargo build --example presence --release --target wasm32-unknown-unknown`, then copy the .wasm next to manifest.json.
+[[example]]
+name = "presence"
+path = "examples/presence/lib.rs"
+crate-type = ["cdylib"]
