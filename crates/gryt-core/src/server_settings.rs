@@ -113,9 +113,9 @@ pub const ALL: &[Tab] = &[
     },
 ];
 
-/// The one tab that is not about a permission: it exists where this machine
-/// is running the server.
-pub const HOSTING: Tab = one!("hosting", "Hosting", &[], "hosting");
+/// Storage, for `manage_server`. It also shows where this machine runs the
+/// server, whatever the role.
+pub const HOSTING: Tab = one!("hosting", "Hosting", &[], "storage");
 
 /// `MOVED_TABS`: old tab names still land somewhere, since other screens and older links ask for them.
 pub fn moved(asked: &str) -> (&str, &str) {
@@ -172,7 +172,7 @@ pub fn visible(known: bool, has: &dyn Fn(&str) -> bool, hosted_here: bool) -> Ve
         .copied()
         .filter(|t| !known || t.needs.is_empty() || t.needs.iter().any(|p| has(p)))
         .collect();
-    if hosted_here {
+    if hosted_here || !known || has("manage_server") {
         out.push(HOSTING);
     }
     out.retain(|t| !pages(known, has, t).is_empty());
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn a_server_that_predates_permissions_shows_everything() {
-        assert_eq!(visible(false, &none, false).len(), ALL.len());
+        assert_eq!(visible(false, &none, false).len(), ALL.len() + 1);
         assert!(can_manage(false, none, false));
     }
 
@@ -235,6 +235,7 @@ mod tests {
             vec!["overview", "settings", "members", "invites", "roles", "emoji", "moderation", "integrations", "hosting"]
         );
         assert!(!values(&visible(true, &none, false)).contains(&"hosting"));
+        assert!(values(&visible(true, &|p| p == "manage_server", false)).contains(&"hosting"));
     }
 
     #[test]
