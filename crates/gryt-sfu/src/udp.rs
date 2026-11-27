@@ -136,7 +136,7 @@ impl Udp {
             return;
         }
         let Some(s) = self.sessions.lock().unwrap().get(&u32::from_be_bytes([b[0], b[1], b[2], b[3]])).cloned() else { return };
-        let (opened, member) = {
+        let (opened, member, echo) = {
             let mut l = s.live.lock().unwrap();
             let newest = l.replay.newest(u32::from_be_bytes([b[4], b[5], b[6], b[7]]));
             let Some(opened) = seal::open(&s.key, TO_SFU, b, s.hub.kind.header, &mut l.replay) else { return };
@@ -144,7 +144,11 @@ impl Udp {
             if newest {
                 l.addr = Some(addr);
             }
-            (opened, l.member.clone())
+            let echo = opened.1.is_empty().then(|| {
+                l.out = l.out.wrapping_add(1);
+                l.out
+            });
+            (opened, l.member.clone(), echo)
         };
         let m = member.unwrap_or_else(|| {
             let (udp, id) = (Arc::downgrade(self), s.id);
@@ -157,6 +161,10 @@ impl Udp {
             s.live.lock().unwrap().member = Some(m.clone());
             m
         });
+        // Answered so a client knows UDP gets back to it, even alone in the room.
+        if let Some(counter) = echo {
+            let _ = self.sock.try_send_to(&seal::seal(&s.key, FROM_SFU, s.id, counter, &vec![0; 4 + s.hub.kind.header], &[]), addr);
+        }
         let mut packet = opened.0;
         packet.extend_from_slice(&opened.1);
         s.hub.forward(&m, &packet, now);
@@ -195,6 +203,24 @@ mod tests {
         assert_eq!(u32::from_be_bytes(got.0[..4].try_into().unwrap()), hub.senders("room")["a"]);
         hub.drop_peer("a");
         assert_eq!(udp.sessions.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_keep_alive_is_answered_with_an_empty_packet() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let port = udp.sock.local_addr().unwrap().port();
+        tokio::spawn(udp.clone().serve());
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        sock.send_to(&seal::seal(&key, TO_SFU, id, 1, &[0; 8], &[]), ("127.0.0.1", port)).unwrap();
+        let mut buf = [0u8; 2048];
+        let n = tokio::task::spawn_blocking(move || sock.recv(&mut buf).map(|n| buf[..n].to_vec())).await.unwrap().unwrap();
+        let got = seal::open(&key, FROM_SFU, &n, 12, &mut Replay::default()).unwrap();
+        assert_eq!((got.0.as_slice(), got.1.as_slice()), (&[0u8; 12][..], &[][..]));
     }
 
     struct Count(Arc<Mutex<usize>>);
