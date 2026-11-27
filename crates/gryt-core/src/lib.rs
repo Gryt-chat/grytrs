@@ -39,6 +39,7 @@ pub mod mls;
 pub mod mls_driver;
 pub mod mls_notice;
 pub mod mls_store;
+pub mod discord_bridge;
 pub mod discord_import;
 pub mod discord_import_job;
 pub mod discord_package;

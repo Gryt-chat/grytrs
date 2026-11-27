@@ -103,7 +103,7 @@ pub fn set_mode(mode: &str) {
 
 /// `Radio`: 20px round on surface-raised with a border, the border and a 10px dot in the
 /// accent once picked.
-fn radio(on: bool) -> AnyElement {
+pub(crate) fn radio(on: bool) -> AnyElement {
     div()
         .flex()
         .flex_none()
