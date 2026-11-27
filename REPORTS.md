@@ -57,7 +57,8 @@ and the `content-length: 0` hyper adds to its own 400 for a request it can't par
    identifiers. **Done**, 0 diffs.
 2. `/v1/unknown-apps` (POST from the desktop app, GET with its own token). **Done**, 0 diffs.
 3. The admin JSON API under `/admin/api` with the admin token, and bans. This is what the
-   reports MCP reads.
+   reports MCP reads. **Done**, 0 diffs, for the static token only: `REPORTS_OIDC_*` is ignored
+   until slice 4, and the pages, task filing and the digest still answer 404.
 4. Admin sign-in through OIDC, and the dashboard and plain pages.
 5. Notifications, triage (Anthropic and Ollama over HTTPS) and Vikunja filing.
 6. TestFlight feedback polling.
