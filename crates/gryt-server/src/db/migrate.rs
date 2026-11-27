@@ -169,7 +169,11 @@ pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()>
         )?;
     }
     clear_hidden_conversations(conn)?;
-    roles_to_multiple(conn)
+    roles_to_multiple(conn)?;
+    seed_built_in_roles(conn)?;
+    backfill_role_permissions(conn)?;
+    rank_gates_to_scopes(conn)?;
+    reissue_access_tokens(conn)
 }
 
 fn read_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
@@ -214,3 +218,140 @@ fn roles_to_multiple(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+/// INSERT OR IGNORE, never a replace: an operator may have edited these, and a deleted one comes back.
+fn seed_built_in_roles(conn: &Connection) -> rusqlite::Result<()> {
+    for line in super::SEED.lines().filter(|l| l.starts_with("INSERT INTO role_definitions ")) {
+        conn.execute_batch(&line.replacen("INSERT INTO", "INSERT OR IGNORE INTO", 1))?;
+    }
+    conn.execute("UPDATE role_definitions SET is_system = 1 WHERE role_id IN ('owner', 'admin', 'mod', 'member', 'guest')", [])?;
+    Ok(())
+}
+
+const PERMISSION_SCHEMA_VERSION: f64 = 11.0;
+
+/// `PERMISSION_BACKFILLS`: the version a permission arrived in, and the one it was carved out of.
+const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
+    (2.0, "read_messages", None),
+    (2.0, "view_members", None),
+    (2.0, "report_messages", None),
+    (2.0, "use_link_previews", None),
+    (2.0, "edit_own_messages", Some("send_messages")),
+    (2.0, "delete_own_messages", Some("send_messages")),
+    (2.0, "deafen_members", Some("mute_members")),
+    (2.0, "disconnect_members", Some("mute_members")),
+    (2.0, "view_bans", Some("ban_members")),
+    (2.0, "view_reports", Some("manage_reports")),
+    (2.0, "manage_sidebar", Some("manage_channels")),
+    (2.0, "replace_identity", Some("manage_server")),
+    (2.0, "view_server_status", Some("view_audit_log")),
+    (3.0, "manage_bots", Some("manage_server")),
+    (4.0, "send_direct_messages", Some("send_messages")),
+    (5.0, "start_calls", Some("send_direct_messages")),
+    (6.0, "upload_avatar_image", Some("change_avatar")),
+    (7.0, "set_activity", Some("change_nickname")),
+    (8.0, "create_groups", Some("send_direct_messages")),
+    (9.0, "mention_everyone", Some("manage_channels")),
+    (10.0, "upload_banner_image", Some("upload_avatar_image")),
+    (11.0, "view_diagnostics", Some("manage_server")),
+];
+
+/// `backfillFor`. A NaN version compares false both ways, so it gets every entry, as in TS.
+fn backfill_for(held: &mut Vec<String>, from: f64) -> bool {
+    let before = held.len();
+    for &(version, permission, granted_with) in PERMISSION_BACKFILLS {
+        if version <= from || version > PERMISSION_SCHEMA_VERSION || held.iter().any(|h| h == permission) {
+            continue;
+        }
+        if granted_with.is_some_and(|g| !held.iter().any(|h| h == g)) {
+            continue;
+        }
+        held.push(permission.to_string());
+    }
+    held.len() > before
+}
+
+/// Grants only: a build that adds a permission changes no stored role otherwise.
+fn backfill_role_permissions(conn: &Connection) -> rusqlite::Result<()> {
+    let key = "permission_schema_version";
+    let stamped = read_meta(conn, key)?.map_or(0.0, |v| crate::js::number(&v));
+    if stamped >= PERMISSION_SCHEMA_VERSION {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare("SELECT role_id, permissions FROM role_definitions")?;
+    let rows: Vec<(String, Option<String>)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    let now = iso_now();
+    for (role_id, permissions) in rows {
+        // Unparseable reads as none, so the role gets the ungated set.
+        let mut held: Vec<String> = match serde_json::from_str(permissions.as_deref().unwrap_or("null")) {
+            Ok(serde_json::Value::Array(a)) => a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            _ => Vec::new(),
+        };
+        if backfill_for(&mut held, stamped) {
+            let json = serde_json::to_string(&held).unwrap_or_default();
+            conn.execute("UPDATE role_definitions SET permissions = ?1, updated_at = ?2 WHERE role_id = ?3", [&json, &now, &role_id])?;
+        }
+    }
+    write_meta(conn, key, "11")
+}
+
+/// A gate at 60 becomes a private scope denying every role below it. The rank columns stay.
+fn rank_gates_to_scopes(conn: &Connection) -> rusqlite::Result<()> {
+    let key = "channel_rank_gates_migrated";
+    if read_meta(conn, key)?.is_some() {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT channel_id, post_min_rank, view_min_rank, permission_scope_id FROM channels
+         WHERE post_min_rank IS NOT NULL OR view_min_rank IS NOT NULL",
+    )?;
+    let channels: Vec<(String, Option<f64>, Option<f64>, Option<String>)> =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
+    let mut stmt = conn.prepare("SELECT role_id, rank FROM role_definitions")?;
+    let roles: Vec<(String, f64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    let now = iso_now();
+    for (channel_id, post, view, scope) in channels {
+        if scope.is_some_and(|s| !s.is_empty()) {
+            continue;
+        }
+        let mut rules = Vec::new();
+        for (role_id, rank) in &roles {
+            if view.is_some_and(|v| *rank < v) {
+                rules.push((role_id, "read_messages"));
+            }
+            if post.is_some_and(|p| *rank < p) {
+                rules.push((role_id, "send_messages"));
+            }
+        }
+        if rules.is_empty() {
+            continue;
+        }
+        let scope_id = crate::js::slice(&format!("scope_migrated_{channel_id}"), 64).to_string();
+        conn.execute(
+            "INSERT OR REPLACE INTO channel_permission_scopes (scope_id, name, is_template, is_system, created_at, updated_at)
+             VALUES (?1, NULL, 0, 0, ?2, ?2)",
+            [&scope_id, &now],
+        )?;
+        for (role_id, permission) in rules {
+            conn.execute(
+                "INSERT OR REPLACE INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at)
+                 VALUES (?1, ?2, ?3, 'deny', ?4)",
+                [scope_id.as_str(), role_id, permission, &now],
+            )?;
+        }
+        conn.execute("UPDATE channels SET permission_scope_id = ?1, updated_at = ?2 WHERE channel_id = ?3", [&scope_id, &now, &channel_id])?;
+    }
+    write_meta(conn, key, &now)
+}
+
+/// Access tokens leaked before GRYT-1239 and can't be recalled, so an upgrade with members retires them once.
+fn reissue_access_tokens(conn: &Connection) -> rusqlite::Result<()> {
+    let key = "access_token_reissue_gryt1239";
+    if read_meta(conn, key)?.is_some() {
+        return Ok(());
+    }
+    let members: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0))?;
+    if members > 0 {
+        conn.execute("UPDATE server_config SET token_version = token_version + 1", [])?;
+    }
+    write_meta(conn, key, &iso_now())
+}
