@@ -147,7 +147,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
         }
         crate::mdns::start(c, &db.lock().unwrap());
     }
-    crate::plugins::start();
+    crate::plugins::start(Arc::downgrade(&cfg));
     crate::sfu::start(&cfg);
     crate::media::start(&cfg);
     crate::upload_post::start();
