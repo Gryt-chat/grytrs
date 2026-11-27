@@ -428,3 +428,67 @@ pub fn stats(db: &Connection) -> rusqlite::Result<Vec<(&'static str, Value)>> {
         ("waitlistNews", n("SELECT COUNT(*) AS n FROM waitlist WHERE news = 1", &[])?),
     ])
 }
+
+/// How many of each type arrived in a window: two counts, so a week with no feedback reports zero.
+pub fn count_by_type_between(db: &Connection, from: &str, to: &str) -> rusqlite::Result<(i64, i64)> {
+    let one = |ty: &str| count(db, "SELECT COUNT(*) AS n FROM reports WHERE type = ? AND received_at >= ? AND received_at < ?", &[ty.to_string().into(), from.to_string().into(), to.to_string().into()]);
+    Ok((one("bug")?, one("feedback")?))
+}
+
+pub fn totals_by_type(db: &Connection) -> rusqlite::Result<(i64, i64)> {
+    let one = |ty: &str| count(db, "SELECT COUNT(*) AS n FROM reports WHERE type = ?", &[ty.to_string().into()]);
+    Ok((one("bug")?, one("feedback")?))
+}
+
+/// Which app they came from, most first.
+pub fn totals_by_app(db: &Connection) -> rusqlite::Result<Vec<(String, i64)>> {
+    db.prepare("SELECT app_id AS app, COUNT(*) AS n FROM reports GROUP BY app_id ORDER BY n DESC")?
+        .query_map([], |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or("unknown".into()), r.get(1)?)))?
+        .collect()
+}
+
+/// Everyone on the allowlist who can actually be reached: the stored address, or what was typed to add them if that was one.
+pub fn admin_emails(db: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for row in objects(db, "SELECT * FROM admins", &[])? {
+        let get = |k: &str| match row.get(k) {
+            Some(Value::Str(s)) => Some(json::utf8(s)),
+            _ => None,
+        };
+        let identifier = get("identifier").unwrap_or_default();
+        let Some(email) = get("email").or_else(|| identifier.contains('@').then(|| identifier.clone())).filter(|e| !e.is_empty()) else { continue };
+        let key = json::utf8(&json::lower(&json::u(&email)));
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push((get("name").unwrap_or(identifier), email));
+    }
+    Ok(out)
+}
+
+pub fn record_digest(db: &Connection, sent_at: &str, covering: &str, sent_to: i64) -> rusqlite::Result<()> {
+    db.execute("INSERT INTO digest_runs (sent_at, covering, sent_to) VALUES (?, ?, ?)", params![sent_at, covering, sent_to]).map(|_| ())
+}
+
+/// When the last digest went out, so a restart does not send a second one.
+pub fn last_digest_at(db: &Connection) -> rusqlite::Result<Option<String>> {
+    Ok(db.query_row("SELECT sent_at FROM digest_runs ORDER BY sent_at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?.filter(|s| !s.is_empty()))
+}
+
+pub fn waitlist_by_plan(db: &Connection) -> rusqlite::Result<Vec<(String, i64)>> {
+    db.prepare("SELECT COALESCE(plan, 'none') AS plan, COUNT(*) AS n FROM waitlist GROUP BY plan")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+}
+
+pub fn waitlist_news_count(db: &Connection) -> rusqlite::Result<i64> {
+    count(db, "SELECT COUNT(*) AS n FROM waitlist WHERE news = 1", &[])
+}
+
+pub fn waitlist_joined_between(db: &Connection, from: &str, to: &str) -> rusqlite::Result<i64> {
+    count(db, "SELECT COUNT(*) AS n FROM waitlist WHERE joined_at >= ? AND joined_at < ?", &[from.to_string().into(), to.to_string().into()])
+}
+
+pub fn waitlist_count(db: &Connection) -> rusqlite::Result<i64> {
+    count(db, "SELECT COUNT(*) AS n FROM waitlist", &[])
+}

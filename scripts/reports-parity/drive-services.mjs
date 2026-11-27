@@ -6,10 +6,11 @@ const [mode, port, dataDir, fakePort] = [process.argv[2], Number(process.argv[3]
 let ipSeq = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function post(r, ip) {
+const KEYS = { mobile: "k1", desktop: "k2", web: "k3", cli: "k4", zeta: "k5" };
+async function post(r, ip, app = "mobile") {
   const res = await fetch(`http://127.0.0.1:${port}/v1/reports`, {
     method: "POST",
-    headers: { "x-gryt-app": "mobile", "x-gryt-app-key": "k1", "x-forwarded-for": ip ?? `203.0.113.${++ipSeq}`, "content-type": "application/json" },
+    headers: { "x-gryt-app": app, "x-gryt-app-key": KEYS[app], "x-forwarded-for": ip ?? `203.0.113.${++ipSeq}`, "content-type": "application/json" },
     body: typeof r === "string" ? r : JSON.stringify(r),
   });
   await res.text();
@@ -42,6 +43,37 @@ const idOf = (message) => {
 
 const long = (n, c = "x") => c.repeat(n);
 const modes = {
+  digest: async () => {
+    const out = {};
+    const each = async (list) => { for (const r of list) { await post(...r); await sleep(50); } };
+    await each([
+      [{ type: "bug", message: "one" }], [{ type: "bug", message: "two" }, undefined, "desktop"], [{ type: "bug", message: "three" }, undefined, "desktop"],
+      [{ type: "feedback", message: "four" }, undefined, "web"], [{ type: "feedback", message: "five" }, undefined, "zeta"], [{ type: "bug", message: "six" }, undefined, "cli"],
+    ]);
+    const d = new DatabaseSync(`${dataDir}/reports.db`);
+    const at = new Date().toISOString();
+    const join = d.prepare("INSERT INTO waitlist (email, news, plan, token_hash, joined_at) VALUES (?,?,?,?,?)");
+    join.run("w1@example.test", 1, "friends", "h1", at);
+    join.run("w2@example.test", 0, "community", "h2", at);
+    join.run("w3@example.test", 1, "community", "h3", "2000-01-01T00:00:00.000Z");
+    join.run("w4@example.test", 0, null, "h4", at);
+    d.close();
+    for (const identifier of ["a@example.test", "B@Example.test", "b@example.test", "nobody"]) out[`person ${identifier}`] = await admin("POST", "/admin/api/people", JSON.stringify({ identifier, note: "n" }), { "content-type": "application/json" });
+    out.send = await admin("POST", "/admin/api/digest/send", "");
+    out.sendGet = await admin("GET", "/admin/api/digest/send");
+    out.preview = await admin("GET", "/admin/digest/preview");
+    out.previewLive = await admin("GET", "/admin/digest/preview?live=1");
+    out.previewLiveZero = await admin("GET", "/admin/digest/preview?live=0");
+    out.previewNoAuth = await fetch(`http://127.0.0.1:${port}/admin/digest/preview`).then(async (r) => ({ status: r.status, body: await r.text() }));
+    const mark = await fetch(`http://127.0.0.1:${port}/admin/digest/mark.png`, { headers: A });
+    const bytes = Buffer.from(await mark.arrayBuffer());
+    out.mark = { status: mark.status, type: mark.headers.get("content-type"), cache: mark.headers.get("cache-control"), length: bytes.length, sha: (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex") };
+    const w = new DatabaseSync(`${dataDir}/reports.db`);
+    w.exec("DELETE FROM reports; DELETE FROM waitlist;");
+    w.close();
+    out.sendQuiet = await admin("POST", "/admin/api/digest/send", "");
+    return out;
+  },
   testflight: async () => [],
   task: async () => {
     await each([
@@ -122,17 +154,18 @@ const modes = {
   },
 };
 
-const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode.startsWith('task') ? 'task' : mode]();
+const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode.startsWith('task') ? 'task' : mode.startsWith('digest') ? 'digest' : mode]();
 await sleep(Number(process.env.SETTLE_MS ?? 1500));
 
 const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\b20(?!25-)\d\d-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
 const walk = (v) => typeof v === "string" ? mask(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
 
-const calls = walk(await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+const fakeLog = await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json();
+const calls = walk(fakeLog.http).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 const d = new DatabaseSync(`${dataDir}/reports.db`);
 const maskBody = (x) => (typeof x === "object" && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, maskBody(v)])) : typeof x === "string" ? mask(x) : x);
-const out = { statuses: maskBody(statuses), calls, db: {} };
-for (const table of (process.env.TABLES ?? "reports,bans").split(",")) {
+const out = { statuses: maskBody(statuses), calls, mail: walk(fakeLog.mail), db: {} };
+for (const table of (process.env.TABLES ?? (mode.startsWith("digest") ? "reports,admins,waitlist,digest_runs" : "reports,bans")).split(",")) {
   const cols = d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   const rows = d.prepare(`SELECT ${cols.map((c) => `typeof("${c}") AS "t_${c}", "${c}"`).join(", ")} FROM ${table} ORDER BY rowid`).all();
   out.db[table] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["received_at", "notified_at", "triage_at", "created_at", "expires_at"].includes(k) && typeof v === "string" && !(k === "received_at" && v.startsWith("2025-")) ? "<time>" : typeof v === "string" ? mask(v) : v])));

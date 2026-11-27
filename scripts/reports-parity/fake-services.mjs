@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 
 const log = [];
 const SEEN = ["content-type", "authorization", "x-api-key", "anthropic-version"];
@@ -14,7 +15,7 @@ const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     if (url.pathname === "/__log") {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(log));
+      res.end(JSON.stringify({ http: log, mail }));
       return;
     }
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -159,5 +160,80 @@ function send(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 }
+
+// A mail server that takes everything. No STARTTLS is offered, so both mailers go on in the clear.
+const mail = [];
+const unq = (s) => s.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+function decodeBody(body, enc) {
+  if (/base64/i.test(enc)) return Buffer.from(body.replace(/\s+/g, ""), "base64");
+  if (/quoted-printable/i.test(enc)) return Buffer.from(unq(body), "latin1");
+  return Buffer.from(body, "latin1");
+}
+function decodeWords(v) {
+  return v.replace(/\?=\s+=\?/g, "?==?").replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, k, t) => (k.toLowerCase() === "b" ? Buffer.from(t, "base64") : Buffer.from(t.replace(/_/g, " ").replace(/=([0-9A-F]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16))), "latin1")).toString("utf8"));
+}
+function parseMime(raw) {
+  const cut = raw.indexOf("\r\n\r\n");
+  const head = raw.slice(0, cut).replace(/\r\n[ \t]+/g, " ");
+  const body = raw.slice(cut + 4);
+  const headers = {};
+  for (const l of head.split("\r\n")) { const i = l.indexOf(":"); headers[l.slice(0, i).toLowerCase()] = l.slice(i + 1).trim(); }
+  const type = (headers["content-type"] ?? "text/plain").split(";")[0].trim().toLowerCase();
+  const boundary = /boundary="?([^";]+)"?/i.exec(headers["content-type"] ?? "")?.[1];
+  const keep = {};
+  for (const k of ["from", "to", "reply-to", "subject", "mime-version", "content-id", "content-disposition"]) if (headers[k] !== undefined) keep[k] = decodeWords(headers[k]).replace(/"/g, "").replace(/\s+/g, " ");
+  const out = { headers: keep, type };
+  if (boundary) {
+    out.parts = body.split(`--${boundary}`).slice(1).filter((p) => !p.startsWith("--")).map((p) => parseMime(p.replace(/^\r\n/, "").replace(/\r\n$/, "")));
+  } else {
+    const data = decodeBody(body, headers["content-transfer-encoding"] ?? "");
+    if (type.startsWith("text/")) out.text = data.toString("utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    else out.bytes = { length: data.length, sha: crypto.createHash("sha256").update(data).digest("hex") };
+  }
+  return out;
+}
+net.createServer((sock) => {
+  let buf = "", data = null, rec = { auth: null, from: null, rcpt: [] }, authStep = null;
+  const say = (l) => sock.write(`${l}\r\n`);
+  say("220 sink ESMTP");
+  sock.on("data", (d) => {
+    buf += d.toString("latin1");
+    for (;;) {
+      if (data !== null) {
+        const end = buf.indexOf("\r\n.\r\n");
+        if (end < 0) return;
+        const raw = buf.slice(0, end).replace(/\r\n\.\./g, "\r\n.");
+        buf = buf.slice(end + 5);
+        data = null;
+        if (process.env.RAW_OUT) fs.appendFileSync(process.env.RAW_OUT, raw + "\n=====\n");
+        mail.push({ ...rec, mime: parseMime(raw) });
+        rec = { auth: rec.auth, from: null, rcpt: [] };
+        say("250 queued");
+        continue;
+      }
+      const nl = buf.indexOf("\r\n");
+      if (nl < 0) return;
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 2);
+      if (authStep) {
+        const v = Buffer.from(line, "base64").toString();
+        if (authStep === "plain") { const [, u, p] = v.split("\0"); rec.auth = { user: u, pass: p }; authStep = null; say("235 ok"); }
+        else if (authStep === "user") { rec.auth = { user: v }; authStep = "pass"; say("334 UGFzc3dvcmQ6"); }
+        else { rec.auth.pass = v; authStep = null; say("235 ok"); }
+        continue;
+      }
+      const cmd = line.toUpperCase();
+      if (cmd.startsWith("EHLO") || cmd.startsWith("HELO")) sock.write("250-sink\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n");
+      else if (cmd.startsWith("AUTH PLAIN")) { const arg = line.slice(10).trim(); if (arg) { const [, u, p] = Buffer.from(arg, "base64").toString().split("\0"); rec.auth = { user: u, pass: p }; say("235 ok"); } else { authStep = "plain"; say("334 "); } }
+      else if (cmd.startsWith("AUTH LOGIN")) { authStep = "user"; say("334 VXNlcm5hbWU6"); }
+      else if (cmd.startsWith("MAIL FROM")) { rec.from = line.slice(10).replace(/ .*/, ""); say("250 ok"); }
+      else if (cmd.startsWith("RCPT TO")) { rec.rcpt.push(line.slice(8).replace(/ .*/, "")); say("250 ok"); }
+      else if (cmd === "DATA") { data = ""; say("354 go"); }
+      else if (cmd === "QUIT") { say("221 bye"); sock.end(); }
+      else say("250 ok");
+    }
+  });
+  sock.on("error", () => {});
+}).listen(Number(process.argv[3] ?? 0), "127.0.0.1");
 
 server.listen(Number(process.argv[2]), "127.0.0.1");
