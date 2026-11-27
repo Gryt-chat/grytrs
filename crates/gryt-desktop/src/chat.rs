@@ -4153,8 +4153,7 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
 ///
 /// Two gaps. There is no link field: the real bar opens one over itself to
 /// type the address into, and this inserts `https://` as a placeholder with
-/// the caret on it. And the bar does not animate in, because a GPUI window
-/// that is not drawing has no animation clock.
+/// the caret on it.
 fn format_bar(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
@@ -4164,14 +4163,16 @@ fn format_bar(
         let c = composer.read(cx);
         (c.text().to_string(), c.selection())
     };
-    if selection.is_empty() {
-        return None;
-    }
+    let open = !selection.is_empty();
+    let v = crate::chat_motion::amount("format-bar", open, gryt_core::spring::SNAPPY);
+    let (text, selection) = FORMAT_BAR.with(|g| g.hold(open.then_some((text, selection)), v))?;
 
+    // `y: 6` to 0; the 0.94 scale is left out, since GPUI can't scale a div.
     let mut bar = div()
         .absolute()
-        .bottom(px(8.0))
+        .bottom(px(8.0 - 6.0 * (1.0 - v)))
         .left_0()
+        .opacity(v.clamp(0.0, 1.0))
         .flex()
         .items_center()
         .gap(px(2.0))
@@ -4210,13 +4211,15 @@ fn format_bar(
                         16.0,
                         if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     ))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |_, _, window, cx| {
-                            composer.update(cx, |c, cx| c.format(format, window, cx));
-                            cx.notify();
-                        }),
-                    ),
+                    .when(open, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, window, cx| {
+                                composer.update(cx, |c, cx| c.format(format, window, cx));
+                                cx.notify();
+                            }),
+                        )
+                    }),
             );
         }
         bar = bar.child(row);
@@ -4235,6 +4238,37 @@ fn format_bar(
             .child(bar)
             .into_any_element(),
     )
+}
+
+thread_local! {
+    static FORMAT_BAR: crate::chat_motion::Ghost<(String, std::ops::Range<usize>)> = const { crate::chat_motion::Ghost::new() };
+    static TYPING: crate::chat_motion::Ghost<(String, Option<(String, String)>)> = const { crate::chat_motion::Ghost::new() };
+}
+
+/// `TypingIndicator`: above the composer, and no height at all while nobody types. Height and
+/// opacity come and go over 0.15s; `2px 12px 4px`, a 16px avatar of the first typer, 13px `neutral-11`.
+fn typing_line(view: &Shared) -> Option<AnyElement> {
+    let now = view.typing_line().map(|label| (label, view.typing.first().cloned()));
+    let v = crate::chat_motion::amount("typing-line", now.is_some(), gryt_core::spring::QUICK);
+    let (label, first) = TYPING.with(|g| g.hold(now, v))?;
+    let first = first.map(|(id, name)| {
+        let worn = view.members.iter().find(|m| m.id == id).and_then(|m| m.worn.clone());
+        crate::ui::avatar_for(&name, worn.as_deref(), None, 16.0).flex_none()
+    });
+    let full = crate::probe::bounds("typing-line").map_or(22.0, |b| f32::from(b.size.height));
+    let line = div()
+        .relative()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_1()
+        .pt(px(2.0))
+        .px(px(12.0))
+        .pb(px(4.0))
+        .child(crate::probe::probe("typing-line"))
+        .children(first)
+        .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
+    Some(div().flex_none().overflow_hidden().h(px(full * v.clamp(0.0, 1.0))).opacity(v.clamp(0.0, 1.0)).child(line).into_any_element())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4577,21 +4611,7 @@ pub fn pane(
                 .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
                 // `TypingIndicator`: above the composer, and no height at all while nobody types.
                 // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
-                .children(view.typing_line().map(|label| {
-                    let first = view.typing.first().map(|(id, name)| {
-                        let worn = view.members.iter().find(|m| &m.id == id).and_then(|m| m.worn.clone());
-                        crate::ui::avatar_for(name, worn.as_deref(), None, 16.0).flex_none()
-                    });
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .pt(px(2.0))
-                        .px(px(12.0))
-                        .pb(px(4.0))
-                        .children(first)
-                        .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label))
-                }))
+                .children(typing_line(view))
                 .child(
                     div()
                         .relative()
