@@ -1,7 +1,6 @@
 //! `discord/copy.ts` and `runCopy` in `bridge.ts`: the Discord server's channels, history and public
 //! threads copied in. Safe to rerun: rows carry ids derived from Discord's, and each channel
-//! resumes where it stopped. shortcut: taking the server's name and icon waits for the image
-//! worker's AVIF encode (GRYT-2355); `identity` is kept but not acted on yet.
+//! resumes where it stopped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -347,12 +346,49 @@ impl Run<'_> {
     }
 }
 
+/// `takeDiscordIdentity`: the Discord server's name, and its icon sized like an uploaded one.
+fn take_identity(state: &State, rt: &Handle, guild: &Guild, tmp: &std::path::Path, max: u64) -> rusqlite::Result<()> {
+    let Some(db) = &state.db else { return Ok(()) };
+    let previous = crate::db::members::server_config(&db.lock().unwrap())?.and_then(|c| c.icon_url);
+    // discord.js's `iconURL({ extension: "png" })` still gives a GIF for an animated icon.
+    let icon = guild.info.get("icon").and_then(Value::as_str).map(|h| format!("https://cdn.discordapp.com/icons/{}/{h}.{}?size=256", guild.id(), if h.starts_with("a_") { "gif" } else { "png" }));
+    let mut key = None;
+    if let Some(url) = icon {
+        let files = rt.block_on(Cdn::fetch(tmp.join(crate::db::members::random_uuid()), max, [url.clone()]));
+        if let Some((path, _)) = files.resolve(&url) {
+            let k = format!("server-icons/discord-bridge/{}.avif", crate::db::members::random_uuid());
+            let stored = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| crate::picture::server_icon(&b, false)).and_then(|body| crate::upload_post::put_bytes(&state.cfg.data_dir, &k, &body, "image/avif").map_err(|e| e.to_string()));
+            match stored {
+                Ok(()) => key = Some(k),
+                Err(e) => eprintln!("[DiscordBridge] couldn't store the Discord icon {e}"),
+            }
+        }
+    }
+    let db = db.lock().unwrap();
+    crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms())?;
+    let name = guild.info.get("name").and_then(Value::as_str).unwrap_or_default();
+    db.execute(
+        "UPDATE server_config SET updated_at = ?, display_name = ?, icon_url = COALESCE(?, icon_url), is_configured = 1 WHERE id = ?",
+        rusqlite::params![crate::time::iso_now(), crate::js::slice(name, 100), key, crate::db::members::SERVER_CONFIG_ID],
+    )?;
+    if let (Some(k), Some(prev)) = (&key, previous.filter(|p| !p.is_empty()))
+        && prev != *k
+    {
+        drop(crate::storage::remove(&state.cfg.data_dir, &prev));
+    }
+    Ok(())
+}
+
 /// `copyGuild`, on a blocking thread: REST calls wait on the runtime.
-fn copy_guild(state: &State, rest: Rest, guild: Guild, started_by: &str, media: &Media) -> Result<Progress, String> {
+fn copy_guild(state: &State, rest: Rest, guild: Guild, started_by: &str, media: &Media, identity: bool) -> Result<Progress, String> {
     let rt = Handle::current();
     let db = state.db.as_ref().ok_or("no database")?;
     let max = super::live::upload_max(&db.lock().unwrap());
     let gid = guild.id().to_string();
+    let tmp = state.cfg.data_dir.join("tmp").join("discord-bridge");
+    if identity && let Err(e) = take_identity(state, &rt, &guild, &tmp, max) {
+        eprintln!("[DiscordBridge] name and icon: {e}");
+    }
     match rt.block_on(rest.get(&format!("/guilds/{gid}/roles"))) {
         Ok(roles) => drop(super::roles::import(&db.lock().unwrap(), &gid, &roles)),
         Err(e) => eprintln!("[DiscordBridge] roles: {}", e.message),
@@ -373,7 +409,6 @@ fn copy_guild(state: &State, rest: Rest, guild: Guild, started_by: &str, media: 
     import.progress.channels = Some(plans.iter().map(|p| (p.name.clone(), 0, false)).collect());
     create_channels(&db.lock().unwrap(), &plans).map_err(|e| e.to_string())?;
     crate::details::broadcast_ui_update(state);
-    let tmp = state.cfg.data_dir.join("tmp").join("discord-bridge");
     let mut run = Run { state, rt, rest, guild, import, rows: RowBuilder::new(media), tmp, max, notices: HashMap::new() };
     let result = run.body(&plans, &channels, started_by, media);
     run.import.progress.current_channel = None;
@@ -396,7 +431,7 @@ pub(crate) fn run(state: &Arc<State>) {
     let rest = Rest::new(&b.bot_token);
     tokio::task::spawn_blocking(move || {
         let media = if state.cfg.uploads_disabled { Media::Off } else { Media::Uploads(state.clone()) };
-        let result = copy_guild(&state, rest, guild, &started_by, &media);
+        let result = copy_guild(&state, rest, guild, &started_by, &media, b.copy_identity);
         if let Some(db) = &state.db {
             let db = db.lock().unwrap();
             let patch: Vec<(&str, rusqlite::types::Value)> = match result {
