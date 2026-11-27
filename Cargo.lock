@@ -2473,11 +2473,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "gryt-core",
  "http-body-util",
  "hyper",
  "hyper-util",
  "p256",
  "rand_core 0.6.4",
+ "ring",
  "rusqlite",
  "sha2 0.10.9",
  "tokio",
