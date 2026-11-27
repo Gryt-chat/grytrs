@@ -9,6 +9,8 @@ use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering::Relaxed;
 
 use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::WebSocketStream;
@@ -20,6 +22,7 @@ pub type Stream = WebSocketStream<TokioIo<Upgraded>>;
 
 enum Out {
     Text(String),
+    Binary(Vec<u8>),
     Close(u16, String),
     /// A bare close: the peer sees 1006, as Go's `Conn.Close` gives it.
     Drop,
@@ -30,7 +33,11 @@ enum Out {
 pub struct Conn {
     pub id: String,
     tx: mpsc::UnboundedSender<Out>,
+    binary_queued: Arc<AtomicUsize>,
 }
+
+/// Virtual voice frames waiting to be written; past this a slow server connection loses them.
+const MAX_BINARY_QUEUED: usize = 256;
 
 impl Conn {
     /// `WriteJSON` of the envelope, with Go's trailing newline.
@@ -40,6 +47,13 @@ impl Conn {
 
     pub fn send_json(&self, event: &str, data: &Value) {
         self.send(event, data.to_string());
+    }
+
+    /// Dropped rather than queued when the connection is behind, so a room never waits on it.
+    pub fn send_binary(&self, b: Vec<u8>) {
+        if self.binary_queued.fetch_add(1, Relaxed) >= MAX_BINARY_QUEUED || self.tx.send(Out::Binary(b)).is_err() {
+            self.binary_queued.fetch_sub(1, Relaxed);
+        }
     }
 
     pub fn close(&self) {
@@ -121,6 +135,8 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
     let (tx, mut out) = mpsc::unbounded_channel::<Out>();
     let dropped = Arc::new(Notify::new());
     let told = dropped.clone();
+    let binary_queued = Arc::new(AtomicUsize::new(0));
+    let queued = binary_queued.clone();
     let writer = tokio::spawn(async move {
         let mut ticker = (!ping.is_zero() && !pong_timeout.is_zero()).then(|| tokio::time::interval_at(tokio::time::Instant::now() + ping, ping));
         loop {
@@ -136,6 +152,12 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
                 msg = out.recv() => match msg {
                     Some(Out::Text(t)) => {
                         if sink.send(Message::text(t)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Some(Out::Binary(b)) => {
+                        queued.fetch_sub(1, Relaxed);
+                        if sink.send(Message::binary(b)).await.is_err() {
                             return;
                         }
                     }
@@ -157,7 +179,7 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
         }
     });
     let deadline = if ping.is_zero() || pong_timeout.is_zero() { Duration::ZERO } else { pong_timeout };
-    (Conn { id, tx }, Reader { rx, deadline, dropped, done: false }, writer)
+    (Conn { id, tx, binary_queued }, Reader { rx, deadline, dropped, done: false }, writer)
 }
 
 /// `CloseWithReason`, once the handler is done; nothing when the socket is already closing.

@@ -27,7 +27,8 @@ and the relayed packets compared.
 2. Signalling: the control WebSocket (`server_register`, `sync_request`, `disconnect_user`,
    `user_audio_control`, `user_hidden_peers`, `user_capabilities`, keep-alives) and the client
    WebSocket (`client_join` → `room_joined`, `peer_joined` and `peer_left`, `still_here`,
-   the alone-in-a-call timer). **Done**, apart from virtual voice.
+   the alone-in-a-call timer). **Done.** Virtual voice too (`virtual_voice.rs`): the members a
+   Gryt server speaks for, such as the Discord bridge's, and their binary frames.
 3. The UDP audio relay: sessions offered in `room_joined`, sealing, replay and rate limits,
    `audio_senders` and `webrtc_audio_wanted`. **Done.** It runs when `AUDIO_UDP_PORT` and
    `ICE_ADVERTISE_IP` are set; with no WebTransport, the offer's `urls`, `certHash` and
@@ -77,6 +78,5 @@ and the relayed packets compared.
 
 ## Not in these slices
 
-WebRTC: it goes away with the move above, so it isn't ported. Virtual voice (the bridge's way
-into a room, GRYT-2320). Until the clients move, a room with WebRTC video members needs the Go
-SFU.
+WebRTC: it goes away with the move above, so it isn't ported. Until the clients move, a room
+with WebRTC video members needs the Go SFU.
