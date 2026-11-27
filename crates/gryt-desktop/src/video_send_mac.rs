@@ -3,7 +3,7 @@
 //! out through the call's video session. The same calls as Windows' `video_send`.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use gryt_core::video_wire::{Codec, Header};
@@ -33,6 +33,7 @@ static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
 /// Per track, the worst loss and delay the SFU's demand sums carried since the encoder last looked.
 static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
+static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -115,7 +116,8 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                 if began.duration_since(read) >= STATS_EVERY {
                     let loss = VIEWER_LOSS[track as usize].swap(0, Ordering::Relaxed) as f64 / 255.0;
                     let delay = VIEWER_DELAY[track as usize].swap(0, Ordering::Relaxed) as f64 * 4.0;
-                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, loss, delay) / 1000.0) as u32;
+                    let heard = VIEWER_HEARD[track as usize].swap(false, Ordering::Relaxed);
+                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, heard.then_some((loss, delay))) / 1000.0) as u32;
                     if want != set_kbps && encoder.set_kbps(want).is_ok() {
                         set_kbps = want;
                         *TARGET_KBPS.lock().unwrap() = want;
@@ -280,9 +282,10 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
 
 /// The SFU's sum of what the viewers of `track` draw and how it reaches them; the encoder reads it.
 pub fn demanded(track: u8, demand: &gryt_core::video_wire::Demand) {
-    if let (Some(loss), Some(delay)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize)) {
+    if let (Some(loss), Some(delay), Some(heard)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize), VIEWER_HEARD.get(track as usize)) {
         loss.fetch_max(demand.loss, Ordering::Relaxed);
         delay.fetch_max(demand.delay, Ordering::Relaxed);
+        heard.store(true, Ordering::Relaxed);
     }
 }
 
