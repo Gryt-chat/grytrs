@@ -129,6 +129,11 @@ fn changed(m: &mut Manager) {
     crate::wake();
 }
 
+/// `embeddedStatusByHost[host] === "starting"`: a rail entry this app is booting.
+pub fn starting_at(host: &str) -> bool {
+    states().iter().any(|s| s.status == Status::Starting && gryt_core::invites::normalize_host(&s.server_url()) == host)
+}
+
 pub fn progress() -> Option<&'static str> {
     with(|m| m.progress)
 }
