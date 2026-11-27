@@ -336,6 +336,10 @@ async fn main() {
             println!("settings {}", s.display_name);
             true
         }
+        Event::StorageOverview(o) => {
+            println!("storage  {} bytes used", o.used);
+            true
+        }
         Event::MemberRoleUpdated(one) => {
             println!("roles    {} now {:?}", one.server_user_id, one.held());
             true

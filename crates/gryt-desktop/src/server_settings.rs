@@ -313,11 +313,9 @@ fn page(
         );
     }
     match open.map(|(_, p)| p.shows) {
-        Some("overview") => {
-            return page.child(crate::server_overview::tab(view, overview, None, cx)).into_any_element()
-        }
+        Some("home") => return page.child(crate::server_home::tab(view, cx)).into_any_element(),
         Some(shows) if shows.starts_with("settings-") => {
-            return page.child(crate::server_overview::tab(view, overview, shows.strip_prefix("settings-"), cx)).into_any_element()
+            return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
         }
         Some("roles") => {
             return page.child(crate::server_roles::tab(view, cx)).into_any_element()
