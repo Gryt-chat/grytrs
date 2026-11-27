@@ -801,17 +801,20 @@ fn read_clip(path: &str) -> Result<Vec<(bool, Vec<u8>)>, String> {
 }
 
 /// Sends a clip at 30 fps on `track`, and/or takes what others send. Prints a line a second.
-async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool, track: u8) {
+async fn video(offer: gryt_core::sfu::VideoOffer, send: Option<String>, recv: bool, track: u8) {
     use gryt_core::video_assembly::Assembler;
     use gryt_core::video_link::{Incoming, VideoLink};
     use gryt_core::video_wire::{Codec, Header};
     use std::time::{Duration, Instant};
 
-    let link = match VideoLink::open(&offer).await {
+    let link = match VideoLink::connect(&offer).await {
         Ok(l) => l,
         Err(e) => return println!("video    {e}"),
     };
-    println!("video    session {} to {}", offer.session, offer.addrs.join(", "));
+    match (&offer.udp, link.is_websocket()) {
+        (Some(u), false) => println!("video    session {} to {}", u.session, u.addrs.join(", ")),
+        _ => println!("video    over /video-ws"),
+    }
     let clip = match send.as_deref().map(read_clip).transpose() {
         Ok(c) => c,
         Err(e) => return println!("video    {e}"),
