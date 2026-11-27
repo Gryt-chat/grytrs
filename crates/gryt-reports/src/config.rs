@@ -31,6 +31,16 @@ pub struct TriageConfig {
     pub duplicate_window: i64,
 }
 
+pub struct AscConfig {
+    pub key_id: String,
+    pub issuer_id: String,
+    pub key_path: String,
+    pub app_id: String,
+    pub poll_minutes: i64,
+    /// Apple's address, unless REPORTS_ASC_API_URL points a test at a stand-in.
+    pub api: String,
+}
+
 pub struct Vikunja {
     pub url: Option<String>,
     pub token: Option<String>,
@@ -66,6 +76,7 @@ pub struct Config {
     pub notify_on: String,
     pub triage: TriageConfig,
     pub vikunja: Vikunja,
+    pub asc: Option<AscConfig>,
     pub auto_ban: AutoBan,
     pub ui_dir: String,
     pub oidc: Option<crate::oidc::OidcConfig>,
@@ -119,6 +130,17 @@ fn app_keys(raw: &str) -> HashMap<String, String> {
         }
     }
     keys
+}
+
+fn asc() -> Option<AscConfig> {
+    Some(AscConfig {
+        key_id: trimmed("REPORTS_ASC_KEY_ID")?,
+        issuer_id: trimmed("REPORTS_ASC_ISSUER_ID")?,
+        key_path: trimmed("REPORTS_ASC_KEY_PATH")?,
+        app_id: trimmed("REPORTS_ASC_APP_ID")?,
+        poll_minutes: int("REPORTS_ASC_POLL_MINUTES", 15, 5, 1440),
+        api: trimmed("REPORTS_ASC_API_URL").unwrap_or("https://api.appstoreconnect.apple.com".into()),
+    })
 }
 
 fn triage() -> TriageConfig {
@@ -195,6 +217,7 @@ impl Config {
             gryt_webhook_url: trimmed("REPORTS_GRYT_WEBHOOK_URL"),
             notify_on: env("REPORTS_NOTIFY_ON").unwrap_or("triage".into()),
             triage: triage(),
+            asc: asc(),
             vikunja: Vikunja { url: trimmed("REPORTS_VIKUNJA_URL").map(|v| v.strip_suffix('/').map(str::to_string).unwrap_or(v)), token: trimmed("REPORTS_VIKUNJA_TOKEN"), project_id: int("REPORTS_VIKUNJA_PROJECT", 2, 1, 1_000_000) },
             auto_ban: AutoBan { threshold: int("REPORTS_AUTO_BAN_NOISE", 3, 0, 100), window_hours: int("REPORTS_AUTO_BAN_WINDOW_H", 24, 1, 8760), days: int("REPORTS_AUTO_BAN_DAYS", 7, 1, 3650) },
             ui_dir: env("REPORTS_UI_DIR").unwrap_or("./dist-ui".into()),

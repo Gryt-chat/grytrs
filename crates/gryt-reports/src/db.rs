@@ -63,7 +63,7 @@ pub struct NewReport<'a> {
     pub os_version: Option<String>,
     pub device_model: Option<String>,
     pub identity_subject: Option<&'a str>,
-    pub ip: &'a str,
+    pub ip: Option<&'a str>,
     pub user_agent: Option<String>,
     pub payload: String,
 }

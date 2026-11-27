@@ -14,6 +14,7 @@ pub mod oidc;
 pub mod pages;
 pub mod report;
 pub mod task;
+pub mod testflight;
 pub mod time;
 pub mod triage;
 pub mod unknown_apps;

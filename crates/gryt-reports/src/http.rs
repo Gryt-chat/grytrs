@@ -338,7 +338,7 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
             os_version: r.field(&["device", "osVersion"]),
             device_model: r.field(&["device", "model"]),
             identity_subject: who.subject.as_deref(),
-            ip: &who.ip,
+            ip: Some(&who.ip),
             user_agent: r.field(&["runtime", "userAgent"]).or(header_ua),
             payload: json::stringify(&r.payload),
         };
@@ -407,6 +407,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     let model = crate::models::Model::new(&cfg.triage);
     let st = Arc::new(State { cfg, dashboard, model, triaging: Default::default(), db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
     crate::triage::start(&st);
+    crate::testflight::start(&st);
     scrub(&st);
     let hourly = st.clone();
     tokio::spawn(async move {
