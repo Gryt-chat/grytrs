@@ -17,7 +17,6 @@ use crate::http::{Res, State, json};
 use crate::multipart::{Event, Parser};
 
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
-const VIDEO_MAX_SIDE: i64 = 32_768;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
@@ -358,8 +357,7 @@ const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
-/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: a video's size is
-/// the client's claim, not read from its headers.
+/// `storeUploadedFile`: the key, and whether the worker has it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
@@ -395,8 +393,8 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
         return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string())));
     }
     if s.video {
-        let (w, h) = claimed;
-        let fits = |n: Option<i64>| n.is_some_and(|n| n <= VIDEO_MAX_SIDE);
+        let (w, h) = crate::video_dims::from_file(path).map_or(claimed, |(w, h)| (Some(w), Some(h)));
+        let fits = |n: Option<i64>| n.is_some_and(|n| n <= crate::video_dims::MAX_SIDE);
         if fits(w) && fits(h) {
             (width, height) = (w, h);
         }
