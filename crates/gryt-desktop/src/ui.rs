@@ -324,12 +324,21 @@ pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: 
     tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
-/// An overlay fading in the way @gryt/ui's dialogs and popups open: opacity 0 to 1 over
-/// `--gryt-dur-spring` on `--ease-spring`. Gryt also scales from 0.98, which GPUI can't do to a div.
+/// How far an overlay drops while it opens and shuts: what 0.98 does to the top edge of a 400px dialog.
+const SETTLE_PX: f32 = 4.0;
+
+/// An overlay coming in the way @gryt/ui's dialogs and popups open, over `--gryt-dur-spring` on
+/// `--ease-spring`: opacity 0 to 1, and up from `SETTLE_PX` lower in place of the 0.98 scale.
 pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
     use gpui::AnimationExt;
-    div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| d.opacity(v.min(1.0))).into_any_element()
+    div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| settle(d, v)).into_any_element()
+}
+
+/// Opacity and drop at `v` of the way in.
+fn settle(d: Div, v: f32) -> Div {
+    let dy = SETTLE_PX * (1.0 - v);
+    d.opacity(v.clamp(0.0, 1.0)).top(px(dy)).bottom(px(-dy))
 }
 
 /// How long a shutting overlay is drawn: `--ease-spring` peaks at 1.12 at 7/26 of the way, where
@@ -345,7 +354,7 @@ pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElemen
         .absolute()
         .inset_0()
         .child(overlay)
-        .with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |d, v| d.opacity((1.0 - v).max(0.0)))
+        .with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |d, v| settle(d, 1.0 - v))
         .into_any_element()
 }
 

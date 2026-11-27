@@ -267,9 +267,7 @@ fn mark(status: Status) -> AnyElement {
         Status::Pass => (icons::CHECK_CIRCLE_FILL, t::SUCCESS_9),
         Status::Warn => (icons::WARNING_CIRCLE_FILL, t::WARNING_9),
         Status::Fail => (icons::XCIRCLE_FILL, t::DANGER_9),
-        // `running` is a spinner there; a GPUI window that is not drawing has
-        // no animation clock, so it is the same mark in the accent.
-        Status::Running => (icons::MINUS_CIRCLE_FILL, t::ACCENT_11),
+        Status::Running => return crate::ui::spinner("doctor-running", 16.0),
         Status::Pending | Status::Skipped => (icons::MINUS_CIRCLE_FILL, t::MUTED),
     };
     icons::icon(glyph, 18.0, colour)
