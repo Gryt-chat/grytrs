@@ -1668,6 +1668,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `manage_server`, and Needs you for people waiting and open reports.
       `storage.rs` in Core reads `storage:overview`. The Cloud plan chip and
       transfer meter wait for the Cloud screens.
+- [x] `storage/StorageTab` and `FreeUpSpaceDialog` (GRYT-2442, part 3), as
+      `storage.rs` in Core and `storage_tab.rs` here. Hosting now shows for
+      `manage_server`, as in Gryt, and holds it: space used by kind, the
+      biggest channels and files, and Free up space, which asks the server to
+      count before it deletes. Not yet: the Files view behind Review and See
+      all files, and `StorageFull` above the composer.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

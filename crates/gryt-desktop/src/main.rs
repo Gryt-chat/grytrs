@@ -203,6 +203,7 @@ mod previews;
 mod scope_picker;
 mod server_notice;
 mod server_home;
+mod storage_tab;
 mod server_overview;
 mod server_plugins;
 mod role_editor;
@@ -1024,6 +1025,7 @@ pub struct Shared {
     pub join_requests_loaded: bool,
     /// `storage:overview`, for the home page and Storage.
     pub storage: Option<gryt_core::storage::Overview>,
+    pub storage_ui: storage_tab::Ui,
     pub deciding: Option<String>,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
@@ -3083,6 +3085,7 @@ impl Client {
                             names.iter().map(|n| (*n).to_string()).collect();
                         st.permissions_known = true;
                     }
+                    ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["unknown"] => {
                         let mut st = self.shared.lock().expect("ui state");
                         st.permissions.clear();
@@ -3097,7 +3100,7 @@ impl Client {
                         self.set_server_settings_tab(&tab, &page, cx);
                     }
                     [] => self.open_server_settings("overview"),
-                    _ => println!("settings usage: [tab]|close|perms <names>|unknown"),
+                    _ => println!("settings usage: [tab]|close|perms <names>|unknown|storage free|age <days>|size <bytes>|where <id|all>|yes|no"),
                 },
                 R::Group(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["open", id] => self.open_group_dialog(id),
@@ -5846,6 +5849,7 @@ impl Client {
             }
             "webhooks" => self.refresh_webhooks(cx),
             "home" => self.ask_home(),
+            "storage" => self.ask_storage(cx),
             s if s.starts_with("settings-") => self.ask_overview(cx),
             _ => {}
         }
@@ -12339,6 +12343,7 @@ impl Render for Client {
             // Both are above the card, since both are opened from one.
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
+            .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
@@ -13469,6 +13474,12 @@ fn spawn_session(
                             }
                         }
                         Event::StorageOverview(o) => st.storage = Some(*o),
+                        Event::StoragePurged(p) => {
+                            if storage_tab::purged(&mut st, p) {
+                                let _ = auto_tx.send(Command::StorageOverview);
+                            }
+                        }
+                        Event::StorageError(why) => storage_tab::refused(&mut st, why),
                         // `ServerRolesTab` toasts it, so only while that tab is open.
                         Event::MemberRoleUpdated(one) => {
                             let held = one.held();

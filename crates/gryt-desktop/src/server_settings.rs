@@ -314,6 +314,7 @@ fn page(
     }
     match open.map(|(_, p)| p.shows) {
         Some("home") => return page.child(crate::server_home::tab(view, cx)).into_any_element(),
+        Some("storage") => return page.child(crate::storage_tab::tab(view, cx)).into_any_element(),
         Some(shows) if shows.starts_with("settings-") => {
             return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
         }
