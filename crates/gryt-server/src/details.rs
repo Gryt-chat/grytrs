@@ -290,8 +290,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     }
     for (k, v) in [
         ("version", state.cfg.server_version.clone().into()),
-        // Plugins are JavaScript, so none load here.
-        ("plugins", json!([])),
+        ("plugins", crate::plugins::announced()),
         ("folder_permissions", true.into()),
     ] {
         info.insert(k.into(), v);

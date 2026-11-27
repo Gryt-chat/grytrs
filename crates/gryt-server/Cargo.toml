@@ -55,6 +55,9 @@ libc = "0.2"
 # The 128px PNG of a member's picture for Discord, and `validateImage`. Same crate as gryt-desktop, with the formats an upload can be.
 image = { version = "0.25.10", default-features = false, features = ["avif-native", "jpeg", "png", "webp", "gif", "tiff"] }
 
+# Runs server plugins in a sandbox: no WASI, compiled with Cranelift. Approved in GRYT-2319.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+
 # Our own crate: the DM and person key binding checks the client already makes, as @gryt/crypto.
 gryt-core = { path = "../gryt-core" }
 # Cutting pictures with no image worker: the worker's own resize and AVIF/WebP encoders (GRYT-2367).
@@ -66,4 +69,6 @@ cc = "1"
 sha2 = "0.10"
 
 [dev-dependencies]
+# Test plugins written as text, so a misbehaving module can be read in the test.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
