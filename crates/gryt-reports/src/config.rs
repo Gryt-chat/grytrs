@@ -14,6 +14,29 @@ pub struct RateLimits {
     pub per_day_per_ip: i64,
 }
 
+#[derive(Clone)]
+pub struct TriageConfig {
+    pub enabled: bool,
+    pub provider: String,
+    pub model: String,
+    pub ollama_url: String,
+    pub keep_alive: String,
+    pub timeout_ms: i64,
+    pub think: bool,
+    pub draft_think: bool,
+    pub num_ctx: i64,
+    pub poll_ms: i64,
+    pub batch: i64,
+    pub max_attempts: i64,
+    pub duplicate_window: i64,
+}
+
+pub struct AutoBan {
+    pub threshold: i64,
+    pub window_hours: i64,
+    pub days: i64,
+}
+
 pub struct Config {
     pub host: String,
     pub port: u16,
@@ -35,6 +58,8 @@ pub struct Config {
     pub discord_webhook_url: Option<String>,
     pub gryt_webhook_url: Option<String>,
     pub notify_on: String,
+    pub triage: TriageConfig,
+    pub auto_ban: AutoBan,
     pub ui_dir: String,
     pub oidc: Option<crate::oidc::OidcConfig>,
     pub started_at: i64,
@@ -89,6 +114,34 @@ fn app_keys(raw: &str) -> HashMap<String, String> {
     keys
 }
 
+fn triage() -> TriageConfig {
+    let key = trimmed("ANTHROPIC_API_KEY");
+    let ollama_url = trimmed("REPORTS_OLLAMA_URL").unwrap_or_default();
+    // A URL is all Ollama needs, so having one picks it; naming the provider outright wins.
+    let provider = trimmed("REPORTS_TRIAGE_PROVIDER").unwrap_or(if ollama_url.is_empty() { "anthropic" } else { "ollama" }.into());
+    let configured = if provider == "ollama" { !ollama_url.is_empty() } else { key.is_some() };
+    let enabled = bool("REPORTS_TRIAGE_ENABLED", configured);
+    if enabled && !configured {
+        eprintln!("[config] Triage is on with provider \"{provider}\" but nothing is configured for it. Reports will queue as pending until there is.");
+    }
+    let think = bool("REPORTS_TRIAGE_THINK", false);
+    TriageConfig {
+        enabled,
+        model: trimmed("REPORTS_TRIAGE_MODEL").unwrap_or(if provider == "ollama" { "qwen3:8b" } else { "claude-opus-5" }.into()),
+        provider,
+        ollama_url: if ollama_url.is_empty() { "http://127.0.0.1:11434".into() } else { ollama_url },
+        keep_alive: trimmed("REPORTS_OLLAMA_KEEP_ALIVE").unwrap_or("5m".into()),
+        timeout_ms: int("REPORTS_TRIAGE_TIMEOUT_MS", 120_000, 5_000, 900_000),
+        think,
+        draft_think: bool("REPORTS_DRAFT_THINK", think),
+        num_ctx: int("REPORTS_OLLAMA_NUM_CTX", 16_384, 2048, 262_144),
+        poll_ms: int("REPORTS_TRIAGE_POLL_MS", 15_000, 1000, 3_600_000),
+        batch: int("REPORTS_TRIAGE_BATCH", 5, 1, 50),
+        max_attempts: int("REPORTS_TRIAGE_MAX_ATTEMPTS", 3, 1, 20),
+        duplicate_window: int("REPORTS_TRIAGE_DUPLICATE_WINDOW", 25, 0, 200),
+    }
+}
+
 impl Config {
     pub fn from_env() -> Result<Config, String> {
         let app_keys = app_keys(&env("REPORTS_APP_KEYS").unwrap_or_default());
@@ -134,6 +187,8 @@ impl Config {
             discord_webhook_url: trimmed("REPORTS_DISCORD_WEBHOOK_URL"),
             gryt_webhook_url: trimmed("REPORTS_GRYT_WEBHOOK_URL"),
             notify_on: env("REPORTS_NOTIFY_ON").unwrap_or("triage".into()),
+            triage: triage(),
+            auto_ban: AutoBan { threshold: int("REPORTS_AUTO_BAN_NOISE", 3, 0, 100), window_hours: int("REPORTS_AUTO_BAN_WINDOW_H", 24, 1, 8760), days: int("REPORTS_AUTO_BAN_DAYS", 7, 1, 3650) },
             ui_dir: env("REPORTS_UI_DIR").unwrap_or("./dist-ui".into()),
             oidc,
             started_at: crate::time::now_ms(),
