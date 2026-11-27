@@ -26,6 +26,8 @@ image = { version = "0.25.10", default-features = false, features = ["avif-nativ
 # the session, because what it is testing is whether the upgrade works at all.
 # Already in the tree under gryt-core.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# Runs addon plugins in a sandbox, as gryt-server runs its plugins: no WASI, compiled with Cranelift (GRYT-2449).
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 # The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
@@ -49,6 +51,10 @@ objc2-user-notifications = { version = "=0.3.2", default-features = false, featu
 block2 = "0.6"
 # For register_underlay, which video tiles hand their display layers to.
 gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "cd23daaf1ad2dc4f93fe4ef9fc72f68ee87c65f1", features = ["screen-capture"] }
+
+[dev-dependencies]
+# Test addons written as text, so a misbehaving module can be read in the test.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 
 [features]
 # Dev builds: the debug socket's `shot` renders a frame offscreen, so a hidden window can be captured.
