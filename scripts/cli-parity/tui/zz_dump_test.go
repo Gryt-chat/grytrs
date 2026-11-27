@@ -4,6 +4,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Gryt-chat/cli/internal/config"
@@ -28,9 +29,14 @@ func TestZZDump(t *testing.T) {
 	}
 	f, _ := os.Create(out)
 	defer f.Close()
-	emit := func(name string, m Model) { fmt.Fprintf(f, "=== %s\n%s\n", name, m.View().Content) }
+	emit := func(name string, m Model) {
+		fmt.Fprintf(f, "=== %s\n%s\n", name, m.View().Content)
+	}
+	n := 0
 	base := func(beta bool) Model {
-		dir := t.TempDir()
+		n++
+		dir := filepath.Join(os.Getenv("VIEW_ROOT"), fmt.Sprintf("g%d", n))
+		_ = os.RemoveAll(dir)
 		store := config.NewStore(dir)
 		if beta {
 			_ = store.SetChannel("beta")
@@ -76,4 +82,18 @@ func TestZZDump(t *testing.T) {
 	m.height = 8
 	m.logs = "1\n2\n3\n4\n5\n6\n7"
 	emit("logs-tail", m)
+	m = full(base(false))
+	m.mode, m.selected = modeDetail, 0
+	m.versions = map[string]string{"alpha": "1.2.0"}
+	m.serverLatest = "v1.3.0"
+	emit("detail-behind", m)
+	m.serverLatest, m.publicIP, m.updateTag, m.err = "v1.2.0", "203.0.113.7", "v9.9.9", "boom"
+	emit("detail-current-public", m)
+	m.selected = 2
+	emit("detail-bound", m)
+	m.mode, m.selected, m.removeInput = modeRemove, 0, "alx"
+	emit("remove-wrong", m)
+	m.removeInput = "al"
+	m.profiles = m.profiles[:1]
+	emit("remove-last", m)
 }

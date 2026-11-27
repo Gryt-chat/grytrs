@@ -204,9 +204,14 @@ impl Store {
     }
 }
 
-/// config.LocalAddresses: IPv4 on up, non-loopback, non-virtual interfaces, sorted as strings.
-#[cfg(unix)]
 pub fn local_ipv4() -> Vec<String> {
+    local_addresses().into_iter().map(|(ip, _)| ip).collect()
+}
+
+/// config.LocalAddresses: IPv4 on up, non-loopback, non-virtual interfaces, sorted as strings,
+/// each with Go's label.
+#[cfg(unix)]
+pub fn local_addresses() -> Vec<(String, String)> {
     const VIRTUAL: [&str; 14] =
         ["bridge", "vmnet", "utun", "awdl", "llw", "ap", "anpi", "docker", "br-", "veth", "virbr", "tun", "tap", "cni"];
     let mut found = Vec::new();
@@ -231,18 +236,19 @@ pub fn local_ipv4() -> Vec<String> {
             let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
             let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
             if !ip.is_loopback() && !ip.is_link_local() {
-                found.push(ip.to_string());
+                let reach = if ip.is_private() { "local network" } else { "reachable from the internet" };
+                found.push((ip.to_string(), format!("{name}, {reach}")));
             }
         }
         libc::freeifaddrs(head);
     }
-    found.sort();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
     found
 }
 
 // shortcut: no interface list on Windows, so --lan adds nothing there; port GetAdaptersAddresses when someone needs it.
 #[cfg(not(unix))]
-pub fn local_ipv4() -> Vec<String> {
+pub fn local_addresses() -> Vec<(String, String)> {
     Vec::new()
 }
 
