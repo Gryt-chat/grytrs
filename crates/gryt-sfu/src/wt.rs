@@ -1,13 +1,56 @@
 //! `server.go`: WebTransport over HTTP/3 on `AUDIO_TRANSPORT_PORT`, for browsers, into the same
 //! hubs as the UDP sessions.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hyper::{Response, StatusCode};
 
 use crate::cert::Certs;
+use crate::hub::{Hub, Out};
+
+/// Handed out over the authenticated signalling WebSocket after a join, used once.
+const TICKET_TTL: Duration = Duration::from_secs(30);
+
+struct Ticket {
+    peer_id: String,
+    room_id: String,
+    expires: Instant,
+}
+
+#[derive(Default)]
+pub struct Tickets(Mutex<HashMap<String, Ticket>>);
+
+impl Tickets {
+    pub fn issue(&self, peer_id: &str, room_id: &str) -> String {
+        let mut raw = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut raw);
+        let token = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, raw);
+        let now = Instant::now();
+        let mut m = self.0.lock().unwrap();
+        m.retain(|_, t| now <= t.expires);
+        m.insert(token.clone(), Ticket { peer_id: peer_id.into(), room_id: room_id.into(), expires: now + TICKET_TTL });
+        token
+    }
+
+    /// Its peer and room once; a second try, or one after it expired, fails.
+    pub fn redeem(&self, token: &str) -> Option<(String, String)> {
+        let t = self.0.lock().unwrap().remove(token)?;
+        (Instant::now() <= t.expires).then_some((t.peer_id, t.room_id))
+    }
+}
+
+/// A session's datagrams out; quinn drops the oldest when the send buffer is full.
+struct DatagramOut(Mutex<h3_datagram::datagram_handler::DatagramSender<h3_quinn::datagram::SendDatagramHandler, Bytes>>);
+
+impl Out for DatagramOut {
+    fn send(&self, b: &[u8]) {
+        let _ = self.0.lock().unwrap().send_datagram(Bytes::copy_from_slice(b));
+    }
+}
 
 type Stream = h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
@@ -15,12 +58,14 @@ pub struct Wt {
     port: u16,
     hosts: Vec<String>,
     pub certs: Arc<Certs>,
+    pub tickets: Tickets,
+    audio: Arc<Hub>,
 }
 
 impl Wt {
-    pub fn new(port: u16, hosts: Vec<String>) -> Arc<Wt> {
+    pub fn new(port: u16, hosts: Vec<String>, audio: Arc<Hub>) -> Arc<Wt> {
         let ips: Vec<IpAddr> = hosts.iter().filter_map(|h| h.parse().ok()).collect();
-        Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)) })
+        Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio })
     }
 
     /// `https://<host>:<port>/<path>` for each public address.
@@ -58,12 +103,47 @@ impl Wt {
         let Ok(mut h3c) = built else { return };
         while let Ok(Some(resolver)) = h3c.accept().await {
             let Ok((req, mut stream)) = resolver.resolve_request().await else { return };
-            match req.uri().path() {
-                "/audio" | "/video" => refuse(&mut stream, StatusCode::UNAUTHORIZED, "no such ticket\n").await,
-                _ => refuse(&mut stream, StatusCode::NOT_FOUND, "404 page not found\n").await,
+            let (hub, tickets) = match req.uri().path() {
+                "/audio" => (&self.audio, &self.tickets),
+                _ => {
+                    refuse(&mut stream, StatusCode::NOT_FOUND, "404 page not found\n").await;
+                    continue;
+                }
+            };
+            let protocol = req.extensions().get::<h3::ext::Protocol>();
+            if req.method() != hyper::Method::CONNECT || protocol != Some(&h3::ext::Protocol::WEB_TRANSPORT) {
+                refuse(&mut stream, StatusCode::BAD_REQUEST, "webtransport only\n").await;
+                continue;
             }
+            let token = req.uri().query().unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("ticket=")).unwrap_or("");
+            let Some((peer_id, room_id)) = tickets.redeem(token) else {
+                refuse(&mut stream, StatusCode::UNAUTHORIZED, "no such ticket\n").await;
+                continue;
+            };
+            let Ok(session) = h3_webtransport::server::WebTransportSession::accept(req, stream, h3c).await else { return };
+            return session_loop(hub, &peer_id, &room_id, session).await;
         }
     }
+}
+
+async fn session_loop(hub: &Arc<Hub>, peer_id: &str, room_id: &str, session: h3_webtransport::server::WebTransportSession<h3_quinn::Connection, Bytes>) {
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let s = stop.clone();
+    let m = hub.join(room_id, peer_id, Box::new(DatagramOut(Mutex::new(session.datagram_sender()))), Some(Box::new(move || s.notify_one())));
+    let mut reader = session.datagram_reader();
+    loop {
+        tokio::select! {
+            _ = stop.notified() => break,
+            d = reader.read_datagram() => match d {
+                Ok(d) => hub.forward(&m, d.payload(), Instant::now()),
+                Err(e) => {
+                    eprintln!("[AUDIO] session {peer_id} ended: {e}");
+                    break;
+                }
+            },
+        }
+    }
+    hub.leave(&m);
 }
 
 /// `http.Error`.
@@ -71,5 +151,18 @@ async fn refuse(stream: &mut Stream, status: StatusCode, body: &'static str) {
     let res = Response::builder().status(status).header("content-type", "text/plain; charset=utf-8").header("x-content-type-options", "nosniff").body(()).expect("static headers");
     if stream.send_response(res).await.is_ok() && stream.send_data(Bytes::from_static(body.as_bytes())).await.is_ok() {
         let _ = stream.finish().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_ticket_redeems_once() {
+        let t = super::Tickets::default();
+        let token = t.issue("p", "r");
+        assert_eq!(token.len(), 43);
+        assert_eq!(t.redeem(&token), Some(("p".into(), "r".into())));
+        assert_eq!(t.redeem(&token), None);
+        assert_eq!(t.redeem(""), None);
     }
 }

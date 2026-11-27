@@ -185,6 +185,7 @@ where
 
 /// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
+    let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
     let wt = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
         (0, _) => {
             eprintln!("🎙️ Audio transport off (AUDIO_TRANSPORT_PORT=0)");
@@ -194,7 +195,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             eprintln!("🎙️ Audio transport off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
             None
         }
-        (port, false) => Some(crate::wt::Wt::new(port, cfg.ice_advertise_ips.clone())),
+        (port, false) => Some(crate::wt::Wt::new(port, cfg.ice_advertise_ips.clone(), audio.clone())),
     };
     let video = (wt.is_some() && cfg.video_transport).then(|| {
         eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
@@ -218,7 +219,6 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             }
         },
     };
-    let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
     let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp, wt });
     if let Some(u) = &sfu.udp {
         tokio::spawn(u.clone().serve());
