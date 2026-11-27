@@ -82,6 +82,13 @@ pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     push_activity(c);
 }
 
+/// `setActivity` from an addon: the typed line, stored and sent, as `updateActivity` does.
+pub fn set_activity(c: &Client, line: String) {
+    *ACTIVITY.lock().expect("activity") = line.clone();
+    crate::local_store::set_item("activity", line);
+    push_activity(c);
+}
+
 /// Tells every server the line when it changed: a watched program running wins over the typed one.
 pub fn push_activity(c: &Client) {
     let typed = ACTIVITY.lock().expect("activity").clone();

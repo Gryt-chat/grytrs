@@ -15,6 +15,7 @@
 mod call_bubbles;
 #[allow(dead_code)]
 mod addon_host;
+mod addons;
 mod mls_desktop;
 mod sealed_files;
 mod embedded_server;
@@ -950,7 +951,7 @@ pub struct Shared {
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
-    /// `PluginPanels`. Nothing fills it but the debug verb: the port runs no client plugins.
+    /// `PluginPanels`, filled by addons and by the debug verb.
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
@@ -11806,6 +11807,7 @@ impl Render for Client {
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
         watched_programs::sync(self);
+        addons::sync(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
@@ -14050,6 +14052,7 @@ fn main() {
     tray::start();
     global_hotkeys::start();
     watched_programs::start();
+    addons::start();
     hotkeys::load();
     if let Some(url) = &args.link {
         links::queue(url);

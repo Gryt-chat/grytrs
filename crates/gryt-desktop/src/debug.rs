@@ -807,6 +807,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | pane <id> open|shut|source <s>|level <l>: the card's Server logs
         // | logs <id> [all|server|sfu|worker] [debug|info|warn|error]: the servers this machine runs
         "hosting" => crate::embedded_server::debug(rest).to_string(),
+        // addons | addons on|off <id>: the Addons page switch, and the addons started
+        "addons" => crate::addons::debug(rest).to_string(),
         // adddialog [address] [refused] | join | off: the add-server dialog with
         // that typed in, `refused` as a join turned away for want of a code
         // | step choose|create|host|join | name <text> | port <n> | lan | create: the create steps
