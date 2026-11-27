@@ -2,9 +2,12 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+static REFRESH_US: AtomicU64 = AtomicU64::new(0);
+static BUILDS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
 static SAMPLES: Mutex<VecDeque<(f32, f32)>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 2000;
 
@@ -35,8 +38,29 @@ fn leave(start: Instant) {
     }
 }
 
+/// What the window's display says its refresh interval is, the maximum on a variable-rate one.
+pub fn display(interval: Option<Duration>) {
+    REFRESH_US.store(interval.map_or(0, |d| d.as_micros() as u64), Ordering::Relaxed);
+}
+
+/// Drawn last in the root: render start to here is the whole frame's layout, prepaint and most of paint.
+pub fn painted() -> impl gpui::IntoElement {
+    use gpui::Styled;
+    gpui::canvas(|_, _, _| {}, |_, _, _, _| {
+        let Some(start) = *LAST.lock().unwrap() else { return };
+        let mut b = BUILDS.lock().unwrap();
+        if b.len() == KEEP {
+            b.pop_front();
+        }
+        b.push_back(start.elapsed().as_secs_f32() * 1000.0);
+    })
+    .absolute()
+    .size_0()
+}
+
 pub fn reset() {
     SAMPLES.lock().unwrap().clear();
+    BUILDS.lock().unwrap().clear();
     *LAST.lock().unwrap() = None;
 }
 
@@ -53,9 +77,13 @@ pub fn summary() -> serde_json::Value {
     let s = SAMPLES.lock().unwrap();
     let gaps: Vec<f32> = s.iter().map(|x| x.0).collect();
     let renders: Vec<f32> = s.iter().map(|x| x.1).collect();
+    let builds: Vec<f32> = BUILDS.lock().unwrap().iter().copied().collect();
     serde_json::json!({
         "frames": s.len(),
+        "fps": if gaps.is_empty() { 0.0 } else { 1000.0 / pct(gaps.clone(), 0.5) },
+        "displayHz": match REFRESH_US.load(Ordering::Relaxed) { 0 => 0.0, us => 1e6 / us as f32 },
         "gap": [pct(gaps.clone(), 0.5), pct(gaps.clone(), 0.95), pct(gaps, 1.0)],
         "render": [pct(renders.clone(), 0.5), pct(renders.clone(), 0.95), pct(renders, 1.0)],
+        "build": [pct(builds.clone(), 0.5), pct(builds.clone(), 0.95), pct(builds, 1.0)],
     })
 }

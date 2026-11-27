@@ -129,6 +129,8 @@ pub struct Composer {
     last_layout: Option<Laid>,
     /// How far a box taller than 66vh is scrolled, to keep the caret in it.
     scroll_y: Pixels,
+    /// `.chat-editor-textarea`'s `transition: height`, as a spring, and when it last stepped.
+    grow: Option<(gryt_core::spring::Spring, std::time::Instant)>,
     last_bounds: Option<Bounds<Pixels>>,
     /// Read through on every use rather than captured, so switching servers
     /// re-points the composer without rebuilding it and losing a half-typed
@@ -350,6 +352,7 @@ impl Composer {
             min_rows: 0,
             height: None,
             scroll_y: px(0.0),
+            grow: None,
             last_bounds: None,
             target,
             role: Role::Composer,
@@ -1514,6 +1517,16 @@ fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<P
     Laid { text, rows, line_height }
 }
 
+/// The box's height this frame, springing towards `natural` (0.36s `cubic-bezier(0.4, 0, 0.2, 1)` in Gryt).
+fn grow(state: &mut Option<(gryt_core::spring::Spring, std::time::Instant)>, natural: f32) -> f32 {
+    let now = std::time::Instant::now();
+    let (spring, at) = state.get_or_insert_with(|| (gryt_core::spring::Spring::new(natural as f64, gryt_core::spring::PANEL), now));
+    spring.set_target(natural as f64);
+    spring.step(now.duration_since(*at).as_secs_f64());
+    *at = now;
+    spring.value as f32
+}
+
 /// The text. A `div` cannot paint a cursor, so this shapes the text and draws
 /// the caret and selection by hand. The composer's wraps to its width and grows to 66vh.
 struct Line {
@@ -1581,7 +1594,11 @@ impl Element for Line {
             let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
             let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, ..Default::default() };
             let laid = shape(text, &[run], font_size, width, line_height, window);
-            size(width.unwrap_or_default(), laid.height().min(most).max(least))
+            let natural = laid.height().min(most).max(least);
+            if rows > 0 {
+                return size(width.unwrap_or_default(), natural);
+            }
+            size(width.unwrap_or_default(), px(composer.update(cx, |c, _| grow(&mut c.grow, f32::from(natural)))))
         });
         (id, ())
     }
@@ -1596,6 +1613,10 @@ impl Element for Line {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let composer = self.composer.read(cx);
+        // Not from the measure, which runs outside any view.
+        if composer.grow.is_some_and(|(s, _)| !s.is_settled()) {
+            window.request_animation_frame();
+        }
         let content = composer.content.clone();
         let selected = composer.selected_range.clone();
         let cursor = composer.cursor();

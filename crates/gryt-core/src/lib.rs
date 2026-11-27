@@ -180,6 +180,7 @@ pub mod scope;
 pub mod security_notices;
 pub mod sender_merge;
 pub mod speaking;
+pub mod spring;
 pub mod stream_quality;
 pub mod templates;
 pub mod sidebar;
