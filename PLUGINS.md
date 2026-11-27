@@ -30,9 +30,26 @@ Everything except the language the plugin is written in:
 
 ## Building one
 
-`rustup target add wasm32-unknown-unknown`, then
-`cargo build --release --target wasm32-unknown-unknown`. The `presence`
-example in `crates/gryt-plugin/examples` is the TS example ported.
+Stable Rust builds plugins once it has the target:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown
+```
+
+If the target is on another toolchain instead, name it: `cargo +1.98.1 build …`.
+The `presence` example in `crates/gryt-plugin/examples` is the TS example
+ported, and `cargo build -p gryt-plugin --example presence --release --target
+wasm32-unknown-unknown` builds it.
+
+## Checking it against TS
+
+`scripts/plugins-parity` runs a TS server with JS plugins and a Rust server
+with the same logic as wasm, and diffs what clients, the database and the log
+see. `build.sh <out>` builds the wasm side, then `run.sh <TS server checkout>
+<gryt-server binary> <out>` runs every script. The two corpus generators
+(`manifest-corpus.ts`, `messaging-corpus.ts`) remake the JSON the unit tests
+read, with `TS_DIR` pointing at the TS checkout.
 
 ## The ABI
 
