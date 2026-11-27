@@ -8,31 +8,20 @@ pub(crate) mod cache;
 pub(crate) mod commands;
 pub(crate) mod copy;
 pub(crate) mod db;
-// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
 pub(crate) mod dave;
-// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
 pub(crate) mod dave_frame;
-// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
 pub(crate) mod gain;
 pub(crate) mod gateway;
 pub(crate) mod live;
 pub(crate) mod matching;
-// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
 pub(crate) mod opus;
 pub(crate) mod outbound;
 pub(crate) mod presence;
 pub(crate) mod rest;
 pub(crate) mod roles;
 pub(crate) mod route;
-// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
+pub(crate) mod voice;
 pub(crate) mod voice_gateway;
-// shortcut: nobody is added until the voice bridge lands (BRIDGE-VOICE.md).
-#[allow(dead_code)]
 pub(crate) mod voice_participants;
 
 /// Guilds, members, presences, voice states, messages, message content and reactions, as the

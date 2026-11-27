@@ -46,6 +46,13 @@ pub(crate) async fn fetch_members(guild_id: &str) -> bool {
     done
 }
 
+/// An op on the main gateway, such as joining a voice channel; dropped while it isn't connected.
+pub(crate) fn send_gateway(op: Value) {
+    if let Some(gw) = RUNNING.lock().unwrap().as_ref().and_then(|r| r._gateway.as_ref()) {
+        gw.send(op);
+    }
+}
+
 /// `bridgeClient()`: the running bot's REST client and cache.
 pub(crate) fn client() -> Option<(Rest, Arc<Mutex<Cache>>)> {
     RUNNING.lock().unwrap().as_ref().map(|r| (r.rest.clone(), r.cache.clone()))
@@ -158,12 +165,19 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
     }
     let (mut ready, mut pending) = (false, HashSet::new());
     let mut deadline = tokio::time::Instant::now() + GUILD_WAIT;
+    // Gryt members joining or leaving voice don't reach the bot, so it looks every few seconds.
+    let mut look = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(3), Duration::from_secs(3));
     loop {
         let next = tokio::select! {
             e = events.recv() => e,
+            _ = look.tick() => {
+                super::voice::reconcile(&state);
+                continue;
+            }
             _ = tokio::time::sleep_until(deadline), if !ready => {
                 ready = true;
                 settle(&state, &rest, &cache).await;
+                super::voice::reconcile(&state);
                 continue;
             }
         };
@@ -176,6 +190,13 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
             }
         };
         let before = cache.lock().unwrap().apply(&t, &d);
+        if t == "VOICE_STATE_UPDATE" || t == "VOICE_SERVER_UPDATE" {
+            let bot = cache.lock().unwrap().user.as_ref().and_then(|u| u["id"].as_str().map(String::from));
+            super::voice::voice_update(&state, &t, &d, bot.as_deref());
+            if t == "VOICE_STATE_UPDATE" {
+                super::voice::reconcile(&state);
+            }
+        }
         match t.as_str() {
             "MESSAGE_CREATE" => {
                 let (state, cache) = (state.clone(), cache.clone());
@@ -206,6 +227,7 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 if pending.is_empty() {
                     ready = true;
                     settle(&state, &rest, &cache).await;
+                    super::voice::reconcile(&state);
                 }
             }
             "GUILD_CREATE" if !ready => {
@@ -213,6 +235,7 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 if pending.is_empty() {
                     ready = true;
                     settle(&state, &rest, &cache).await;
+                    super::voice::reconcile(&state);
                 }
             }
             "GUILD_CREATE" => settle(&state, &rest, &cache).await,
@@ -253,7 +276,7 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
 
 /// `startDiscordBridge`: whatever ran stops first; nothing starts without a saved app.
 pub(crate) fn start(state: &Arc<State>) {
-    stop();
+    stop(state);
     let Some(db) = &state.db else { return };
     let Some(config) = super::db::get(&db.lock().unwrap()).ok().flatten() else { return };
     set_status(state, "connecting", None);
@@ -263,7 +286,8 @@ pub(crate) fn start(state: &Arc<State>) {
     *RUNNING.lock().unwrap() = Some(Running { _gateway: None, rest, cache, task });
 }
 
-pub(crate) fn stop() {
+pub(crate) fn stop(state: &State) {
+    super::voice::stop(state);
     if let Some(r) = RUNNING.lock().unwrap().take() {
         r.task.abort();
     }
