@@ -1,13 +1,17 @@
 //! Write bots for Gryt in Rust, as `@gryt/bot` does in TypeScript. The identity file is the
 //! same bytes, so a bot can move between the two SDKs and stay the same member.
 
+pub mod client;
 pub mod commands;
 pub mod identity;
 pub mod permissions;
+pub mod types;
 
+pub use client::{Event, GrytBot, GrytBotOptions};
 pub use commands::{build_help_text, parse_command, split_args, CommandOptions, ParsedCommand};
 pub use identity::{create_identity, load_identity, BotIdentity, PrivateJwk};
 pub use permissions::PERMISSIONS_BEFORE_CATALOGUE;
+pub use types::{Attachment, Channel, Member, Message, ServerInfo};
 
 /// A permission id. The server owns the list.
 pub type Permission = String;
