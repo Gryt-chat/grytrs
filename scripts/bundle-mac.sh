@@ -48,6 +48,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Gryt</string><key>CFBundleURLSchemes</key><array><string>gryt</string></array></dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Gryt Chat uses your microphone for voice chat.</string>
   <key>NSCameraUsageDescription</key><string>Gryt Chat uses your camera for video chat.</string>

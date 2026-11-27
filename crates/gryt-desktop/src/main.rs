@@ -7864,10 +7864,6 @@ impl Client {
 
     /// `fileInputRef.current?.click()`: the platform picker, any number of files, staged in the composer.
     fn choose_attachments(&self, cx: &mut Context<Self>) {
-        if self.shared.lock().expect("ui state").dm_open.is_some() {
-            self.say_not_ported("Attaching files in a direct message");
-            return;
-        }
         let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         let composer = self.composer.clone();
         cx.spawn(async move |_, cx| {
@@ -14095,7 +14091,9 @@ fn main() {
         spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
     }
 
-    application().with_assets(icons::Assets).run(move |cx: &mut App| {
+    let app = application().with_assets(icons::Assets);
+    app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
+    app.run(move |cx: &mut App| {
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         icons::load_fonts(cx);

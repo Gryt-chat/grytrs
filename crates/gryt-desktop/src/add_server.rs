@@ -489,7 +489,7 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
         return;
     }
     match action(&s, c, cx) {
-        (Join::SignIn, _) => c.say_not_ported("Signing in to a Gryt account"),
+        (Join::SignIn, _) => crate::account::sign_in(c.shared.clone(), false, cx),
         (Join::Join { disabled: false, .. }, invite) => {
             let note = c.add_note.read(cx).text().to_string();
             if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {

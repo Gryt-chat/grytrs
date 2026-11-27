@@ -3218,16 +3218,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       values, and anything else is the sign-in coming back. `links.rs` opens
       them. An invite opens the join dialog, an owl opens the designer on its
       look, a card opens the editor with its style unsaved, and a sign-in
-      says it isn't ported. A link on the command line is opened once the
+      link is left to the loopback listener `account.rs` already waits on. A link on the command line is opened once the
       window is up. A later launch with a link hands it to the port already
       running over loopback port 47801, then exits, which is Electron's
       `second-instance`. It isn't a single-instance lock, so a second port
       can still run as the Echo member. Windows only sends links here after
-      `--register-protocol`. Gryt registers on every launch, and doing that
+      `--register-protocol`. On macOS the bundle's `CFBundleURLTypes` claims
+      `gryt://` and GPUI's `on_open_urls` queues what the system opens. Gryt registers on every launch, and doing that
       here would take `gryt://` from an installed Gryt. Checked: an owl, a
       card and an invite each opened from a second launch, an owl opened on
       a cold launch, junk was refused, and a link with nothing running and no
-      server named exits with a message. Registering wasn't run.
+      server named exits with a message. Registering wasn't run. On macOS an
+      `open -a` of a scratch bundle delivered a link to a cold and a running app.
 - [x] `trayVoiceState`, `MobileServerView`. The tray is in, as `tray.rs`.
       GPUI has none, so it's `Shell_NotifyIconW` on a thread of its own, with
       a hidden window for its clicks, through a few `user32`, `shell32` and
