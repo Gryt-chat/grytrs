@@ -44,6 +44,13 @@ impl Session {
     }
 }
 
+/// What the SFU sends, for tests standing in for it.
+#[cfg(test)]
+pub(crate) fn seal_from_sfu(key_b64: &str, session: u32, counter: u32, clear: &[u8]) -> Vec<u8> {
+    let raw = base64::engine::general_purpose::STANDARD.decode(key_b64).unwrap();
+    seal_with(&LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &raw).unwrap()), FROM_SFU, session, counter, clear, &[])
+}
+
 fn seal_with(key: &LessSafeKey, dir: u8, session: u32, counter: u32, clear: &[u8], secret: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(PREFIX + clear.len() + secret.len() + TAG);
     out.extend_from_slice(&session.to_be_bytes());
