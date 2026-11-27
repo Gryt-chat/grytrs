@@ -30,7 +30,8 @@ for side in ${SIDES:-ts rs}; do
   line=$(grep '^  start ' "$D/connect.log" | head -1 | sed 's/^  start  //')
   (echo "$line"; sleep 30) | GV_TONE=440 "$VOICE_TONE" > /dev/null 2> "$D/tone.log" & T=$!
   # The Gryt member stops after 12 s, so what the bot sends once nobody talks shows up too.
-  sleep 12; kill $T 2>/dev/null || true; sleep 8
+  sleep 12; kill $T 2>/dev/null || true; sleep 3
+  curl -s 127.0.0.1:$FAKE/_voice > "$D/voice-early.json"; sleep 5
   curl -s 127.0.0.1:$FAKE/_voice > "$D/voice.json"
   kill $T $C $S $F $SFU 2>/dev/null || true
   [ $side = ts ] && lsof -nP -iTCP:$SRV -sTCP:LISTEN -t | xargs kill 2>/dev/null || true
@@ -42,7 +43,7 @@ w = sys.argv[1]
 def side(s):
     v = json.load(open(f"{w}/{s}/voice.json"))
     peaks = [float(m) for m in re.findall(r"heard peak ([0-9.]+)", open(f"{w}/{s}/tone.log").read())]
-    return {"into Discord": {k: v[k] for k in ("dave", "clear", "opusSeconds", "rmsDb", "peak", "hz")}, "silence frames": v["silence"] > 0,
+    return {"into Discord": {k: v[k] for k in ("dave", "clear", "opusSeconds", "rmsDb", "peak", "hz")}, "silence frames": v["silence"], "silence after stop": v["silence"] - json.load(open(f"{w}/{s}/voice-early.json"))["silence"],
             "op 4": [e[2] for e in v["log"] if e[1] == "op 4"], "heard in Gryt": {"seconds with sound": len([p for p in peaks if p > 0.05]), "loudest": max(peaks, default=0)}}
 for s in sys.argv[2].split():
     print(s, json.dumps(side(s)))
