@@ -125,6 +125,35 @@ pub fn upload_failed(failed: usize, of: usize) -> String {
     }
 }
 
+pub const REMOVED_FOR_LATER: &str = "Avatar removed. Your servers catch up next time you connect.";
+pub const REMOVE_TITLE: &str = "Remove avatar?";
+pub const REMOVE: &str = "Remove";
+pub const PLAYING_TEXT: &str = "Two ways to show it: games that report it themselves, and programs you add by hand.";
+/// `bestSize(AVATAR_SHAPE)`, the avatar's tooltip.
+pub const BEST_SIZE: &str = "Best at 256 \u{d7} 256 px or bigger.";
+
+/// The confirm's line: from the server on its own tab, from nowhere in particular on All Servers.
+pub fn remove_description(server: Option<&str>) -> String {
+    format!("Your avatar will be removed{}. This action cannot be undone.", server.map(|s| format!(" from {s}")).unwrap_or_default())
+}
+
+fn servers(n: usize) -> &'static str {
+    if n > 1 { "servers" } else { "server" }
+}
+
+pub fn synced(n: usize) -> String {
+    format!("Profile synced to {n} {}", servers(n))
+}
+
+/// Sync's toast when some servers didn't take the picture, or didn't drop it.
+pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
+    if picture {
+        format!("Synced, but avatar failed on {failed}/{of} {}", servers(of))
+    } else {
+        format!("Synced, but the avatar could not be cleared on {failed}/{of} {}", servers(of))
+    }
+}
+
 pub fn removed_with_failures(failed: usize, of: usize) -> String {
     format!("Avatar removed, but {failed} of your {of} servers still show the old one.")
 }
@@ -200,6 +229,16 @@ mod tests {
         // An emoji is two UTF-16 units, so 10 of them fill the 20.
         let owls = "\u{1f989}".repeat(11);
         assert_eq!(nickname_to_save(&owls, "x").unwrap().chars().count(), 10);
+    }
+
+    #[test]
+    fn sync_and_remove_lines() {
+        assert_eq!(synced(1), "Profile synced to 1 server");
+        assert_eq!(synced(3), "Profile synced to 3 servers");
+        assert_eq!(sync_failed(true, 1, 2), "Synced, but avatar failed on 1/2 servers");
+        assert_eq!(sync_failed(false, 1, 1), "Synced, but the avatar could not be cleared on 1/1 server");
+        assert_eq!(remove_description(Some("Bokhylla")), "Your avatar will be removed from Bokhylla. This action cannot be undone.");
+        assert_eq!(remove_description(None), "Your avatar will be removed. This action cannot be undone.");
     }
 
     #[test]
