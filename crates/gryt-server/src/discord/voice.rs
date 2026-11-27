@@ -22,6 +22,7 @@ const FLOOR_MS: i64 = 400;
 const MAX_QUEUED: usize = 10;
 /// `SpeakingMap.DELAY`: a user's "start" comes again after this long without a packet.
 const SPEAKING_DELAY: Duration = Duration::from_millis(100);
+const MAX_MISSED: u8 = 5;
 const SILENCE: [u8; 3] = [0xF8, 0xFF, 0xFE];
 
 /// `voicePacket`: version, flags (speaking), seq, timestamp, then the Opus packet.
@@ -67,11 +68,12 @@ struct Speaker {
     reframe: Option<Reframer>,
 }
 
-/// `AudioPlayer` with `maxMissedFrames: Infinity`: once the first packet is queued, every 20 ms
-/// sends the next one, or a silence frame when none is waiting, until the bot leaves (GRYT-2428).
+/// `AudioPlayer` with `maxMissedFrames: 6`: from the first queued packet, every 20 ms sends the next
+/// one, or a silence frame when none is waiting; after five in a row it ends with speaking 0 (GRYT-2428).
 struct Outbound {
     queue: VecDeque<Vec<u8>>,
     started: bool,
+    missed: u8,
     level: Option<Leveller>,
     floor: Floor,
 }
@@ -244,7 +246,21 @@ async fn run_connection(state: Arc<State>, id: u64, mut events: tokio::sync::mps
                 let mut current = CURRENT.lock().unwrap();
                 let Some(b) = current.as_mut().filter(|b| b.id == id) else { return };
                 if let (Some(out), Some(voice)) = (b.out.as_mut().filter(|o| o.started), b.voice.as_ref()) {
-                    voice.play(out.queue.pop_front().unwrap_or_else(|| SILENCE.to_vec()));
+                    match out.queue.pop_front() {
+                        Some(p) => {
+                            out.missed = 0;
+                            voice.play(p);
+                        }
+                        None => {
+                            voice.play(SILENCE.to_vec());
+                            out.missed += 1;
+                            if out.missed == MAX_MISSED {
+                                out.started = false;
+                                out.missed = 0;
+                                voice.set_speaking(false);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -289,7 +305,7 @@ fn join(state: &Arc<State>, cfg: &super::db::Bridge, guild: &super::cache::Guild
     if direction != Some("to_gryt")
         && let Some(sfu) = state.sfu.get()
     {
-        b.out = Some(Outbound { queue: VecDeque::new(), started: false, level: Leveller::new(), floor: Floor::default() });
+        b.out = Some(Outbound { queue: VecDeque::new(), started: false, missed: 0, level: Leveller::new(), floor: Floor::default() });
         let s = Arc::downgrade(state);
         sfu.set_virtual_audio_handler(Some(Arc::new(move |l, sp, d| {
             if let Some(s) = s.upgrade() {
