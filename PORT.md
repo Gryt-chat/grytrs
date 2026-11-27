@@ -2104,10 +2104,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       7 tests. `node scripts/gq.mjs identity claim|reset [elsewhere]|words [shown]|off`.
       Checked each dialog, and that a reset on a device without the key
       shows nothing. See `findings/identity-prompts.md`.
-      Blocked in part. The port has no account sign-in, MLS or account key,
-      so moving a guest, stopping a reset and reading the words say they
-      aren't ported. And there's no stored profile for `MainIdentity` to
-      write into.
+      The claim's answers work (`guest_claim.rs`, `guest_claims.rs` in Core):
+      the guest history and the yes/no per scope in local storage as Gryt keys
+      them, the join signing a `gryt:link` proof on a yes, the rejoin, the
+      outcome toast, Ask me later for this launch, the rail's "I've used this
+      server before", and sign-out forgetting the answers. Checked on a
+      Gryt server trusting a test CA: a yes moved the guest, owner included,
+      onto the account; a no kept them apart. 40 seeds' links signed here
+      pass the server's own `verifyIdentityLink` with the TS guest sub.
+      Still open: stopping a reset and reading the words. And there's no
+      stored profile for `MainIdentity` to write into.
 - [x] `handoverRequestDialog`, `signInApproval`, `approveThisDevice` and
       `linkedDeviceToast` as `pairing.rs` in Core and in the desktop crate.
       Core also has the words `linkDevice` and `approveDevice` use:
@@ -3775,7 +3781,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       guest is gone. Only a join within 20 seconds of the click gets the
       toast, since every rejoin reports the stored yes again. Gryt keeps
       that in a module-level map, and here it's a `ClaimWaits` the caller
-      owns. The port has no claim flow yet, so nothing calls it.
+      owns. `guest_claim.rs` calls it on every join.
 - [x] `utils/memberKeyWording.ts`, as `key_wording.rs`: "Same key since
       yesterday", "for 12 days", or the date once it's past a month, and
       the three sentences for a key change. The date is the local one, so

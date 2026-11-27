@@ -19,6 +19,7 @@ pub mod call_timeline;
 pub mod challenge_host;
 pub mod channel_kind;
 pub mod claim_outcome;
+pub mod guest_claims;
 pub mod channel_selection;
 pub mod chat_error;
 pub mod chat_view;
