@@ -118,8 +118,20 @@ pub fn compose(dir: &Path, args: &[&str]) -> Result<(), String> {
     Err(format!("docker compose: {}", compose_reason(&output, &exit_text(status))))
 }
 
+/// composeStream: compose's own output straight to stdout, since a pull takes minutes.
+pub fn compose_stream(dir: &Path, arg: &str) -> Result<(), String> {
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let status = Command::new("docker")
+        .args(compose_args(dir, &[arg]))
+        .stdout(std::io::stdout())
+        .stderr(std::io::stdout())
+        .status()
+        .map_err(|e| format!("docker compose {arg}: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("docker compose {arg}: {}", exit_text(status))) }
+}
+
 /// What Go's *exec.ExitError prints.
-fn exit_text(status: std::process::ExitStatus) -> String {
+pub fn exit_text(status: std::process::ExitStatus) -> String {
     #[cfg(unix)]
     if let Some(sig) = std::os::unix::process::ExitStatusExt::signal(&status) {
         return format!("signal: {sig}");

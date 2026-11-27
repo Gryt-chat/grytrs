@@ -1,11 +1,22 @@
 #!/bin/sh
 # Logs every call. FAKE_DOCKER_FAIL makes calls containing that text fail the way compose
-# does; FAKE_DOCKER_DOWN makes `docker info` fail; FAKE_DOCKER_INSPECT answers inspect.
+# does; FAKE_DOCKER_DOWN makes `docker info` fail. FAKE_DOCKER_ANSWERS is `text=>output`
+# pairs split by `;;`: a call containing text prints output. `after:` pairs apply once an
+# `up` has run, `before:` ones until then.
 echo "$*" >>"$FAKE_DOCKER_LOG"
-case "$*" in
-  info) [ -n "${FAKE_DOCKER_DOWN:-}" ] && exit 1 ;;
-  inspect*) [ -n "${FAKE_DOCKER_INSPECT:-}" ] && printf '%b\n' "$FAKE_DOCKER_INSPECT" && exit 0; exit 1 ;;
-esac
+case "$*" in *" up "*) touch "$FAKE_DOCKER_LOG.up" ;; esac
+[ "$*" = info ] && [ -n "${FAKE_DOCKER_DOWN:-}" ] && exit 1
+if [ -n "${FAKE_DOCKER_ANSWERS:-}" ]; then
+  phase=before; [ -e "$FAKE_DOCKER_LOG.up" ] && phase=after
+  rest=$FAKE_DOCKER_ANSWERS
+  while [ -n "$rest" ]; do
+    pair=${rest%%;;*}; [ "$pair" = "$rest" ] && rest= || rest=${rest#*;;}
+    text=${pair%%=>*}; output=${pair#*=>}
+    case "$text" in before:*|after:*) [ "${text%%:*}" = "$phase" ] || continue; text=${text#*:} ;; esac
+    case "$*" in *"$text"*) printf '%b\n' "$output"; exit 0 ;; esac
+  done
+fi
+case "$*" in inspect*) exit 1 ;; esac
 if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then
   case "$*" in *"$FAKE_DOCKER_FAIL"*)
     echo " Container gryt-x  Creating"
@@ -14,4 +25,5 @@ if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then
     exit 1 ;;
   esac
 fi
+[ "$1" = compose ] && case "$*" in *" pull") echo " server Pulled" ;; esac
 exit 0
