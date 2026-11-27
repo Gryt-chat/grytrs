@@ -53,7 +53,12 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     }
     for link in links {
         match link {
-            DeepLink::Invite { host, code } => c.offer_invite(&host, &code, false, false, false, window, cx),
+            DeepLink::Invite { host, code, welcome } => {
+                if welcome {
+                    crate::local_store::set_item(&gryt_core::cloud::welcome_key(&host), "1".into());
+                }
+                c.offer_invite(&host, &code, false, false, false, window, cx)
+            }
             DeepLink::Owl(worn) => {
                 c.open_user_settings("profile");
                 crate::owl_designer::open_shared("all".into(), &worn);

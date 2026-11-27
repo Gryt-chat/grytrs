@@ -7,7 +7,8 @@ pub const NO_CARD: &str = "That link had no card in it.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLink {
-    Invite { host: String, code: String },
+    /// `welcome=1` from the Cloud console's Open in Gryt: the owner's first open.
+    Invite { host: String, code: String, welcome: bool },
     /// A card style as the card builder writes its query string.
     Card(String),
     /// An owl as a worn code.
@@ -54,7 +55,7 @@ pub fn parse(url: &str) -> Option<DeepLink> {
     if after.starts_with("invite") {
         let host = param(url, "host").unwrap_or_default();
         // No code is still an invite: a server anyone can join is shared by its address alone.
-        return (!host.is_empty()).then(|| DeepLink::Invite { host, code: param(url, "code").unwrap_or_default() });
+        return (!host.is_empty()).then(|| DeepLink::Invite { host, code: param(url, "code").unwrap_or_default(), welcome: param(url, "welcome").as_deref() == Some("1") });
     }
     if after.starts_with("card") || after.starts_with("owl") {
         return look(url);
@@ -76,9 +77,10 @@ mod tests {
     fn invites_need_a_host_and_take_a_code() {
         assert_eq!(
             parse("gryt://invite?host=127.0.0.1:5099&code=abc"),
-            Some(DeepLink::Invite { host: "127.0.0.1:5099".into(), code: "abc".into() })
+            Some(DeepLink::Invite { host: "127.0.0.1:5099".into(), code: "abc".into(), welcome: false })
         );
-        assert_eq!(parse("gryt://invite?host=chat.example.com"), Some(DeepLink::Invite { host: "chat.example.com".into(), code: String::new() }));
+        assert_eq!(parse("gryt://invite?host=chat.example.com"), Some(DeepLink::Invite { host: "chat.example.com".into(), code: String::new(), welcome: false }));
+        assert_eq!(parse("gryt://invite?host=a.gryt.host&welcome=1"), Some(DeepLink::Invite { host: "a.gryt.host".into(), code: String::new(), welcome: true }));
         assert_eq!(parse("gryt://invite?code=abc"), None);
         assert_eq!(parse("https://gryt.chat/invite?host=x"), None);
     }
