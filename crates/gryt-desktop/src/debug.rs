@@ -394,6 +394,8 @@ fn snapshot(st: &Shared) -> Value {
         }),
         "windowWidth": st.window_width(),
         "voiceState": format!("{:?}", st.voice_state),
+        "micDevices": st.mic_devices,
+        "speakerDevices": st.speaker_devices,
         "everConnected": st.voice_life.ever_connected(),
         "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
