@@ -7,6 +7,7 @@ pub mod auth;
 mod auto_roles;
 mod bots;
 pub mod card;
+pub mod cli;
 mod calls;
 mod channels_admin;
 mod chat;
