@@ -515,6 +515,14 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
             toggle_focus(&focus_id);
             cx.notify();
         }))
+        .when(!in_popout(), |d| {
+            let (user, nickname, item, title) = (s.user.clone(), s.nickname.clone(), s.id.clone(), title.clone());
+            d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                crate::user_menu::open_from_tile(this, e.position, &user, &nickname, Some((item.clone(), title.clone())));
+                cx.stop_propagation();
+                cx.notify();
+            }))
+        })
         .children(underlay.map(|id| {
             let id = if second { crate::video_presenter::second_view(id).unwrap_or(id) } else { id };
             crate::video_presenter::video_tile(id, voice_layout::tile_radius(h))
@@ -1546,6 +1554,16 @@ fn tile(
         .children(crate::call_bubbles::stack(view, &m.id, w, false, cx))
         .id(gpui::SharedString::from(format!("tile-{}", m.id)))
         .cursor_grab()
+        .when(!in_popout(), |d| {
+            let (id, name) = (m.id.clone(), m.name.clone());
+            let title = if m.id == view.me { "Your Camera".to_string() } else { format!("{}'s Camera", m.name) };
+            let popout = m.camera.map(|_| (camera_focus_id(&m.id), title));
+            d.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                crate::user_menu::open_from_tile(this, e.position, &id, &name, popout.clone());
+                cx.stop_propagation();
+                cx.notify();
+            }))
+        })
         .when(m.camera.is_some(), |d| {
             let focus = camera_focus_id(&m.id);
             d.on_click(cx.listener(move |_, _, _, cx| {

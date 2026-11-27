@@ -45,6 +45,18 @@ pub const SERVER_ICON: Shape = Shape {
     round: false,
 };
 
+/// `bannerCrop.ts`: the card's banner band at 960 by 492, or a whole-card banner at 960 by 1260.
+pub const BANNER: Shape = Shape {
+    title: "Frame your banner",
+    hint: "Drag the box to move it, pull a corner to resize. The box is exactly what your card shows.",
+    aspect: 960.0 / 492.0,
+    out_w: 960,
+    name: "banner",
+    round: false,
+};
+
+pub const CARD_BANNER: Shape = Shape { hint: "Drag the box to move it, pull a corner to resize. A short card shows the middle of it.", aspect: 960.0 / 1260.0, ..BANNER };
+
 pub const MAX_PICTURE_BYTES: u64 = 25 * 1024 * 1024;
 pub const MAX_PICTURE_PIXELS: u64 = 100_000_000;
 pub const TOO_LARGE: &str = "That picture is too large (max 25 MB).";

@@ -257,7 +257,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             st.row_menu = None;
-            st.user_menu = Some(crate::user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone() });
+            st.user_menu = Some(crate::user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone(), popout: None });
             drop(st);
             cx.stop_propagation();
             cx.notify();
