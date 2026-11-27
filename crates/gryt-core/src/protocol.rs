@@ -46,6 +46,9 @@ pub mod events {
     pub const SERVER_SETTINGS: &str = "server:settings";
     pub const STORAGE_OVERVIEW: &str = "storage:overview";
     pub const STORAGE_PURGE: &str = "storage:purge";
+    pub const STORAGE_FILES: &str = "storage:files";
+    pub const STORAGE_DELETE: &str = "storage:delete";
+    pub const STORAGE_DELETED: &str = "storage:deleted";
     pub const STORAGE_ERROR: &str = "storage:error";
     pub const SERVER_ROLES_LIST: &str = "server:roles:list";
     pub const SERVER_ROLES: &str = "server:roles";

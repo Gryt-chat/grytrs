@@ -152,6 +152,10 @@ pub enum Event {
     StorageOverview(Box<crate::storage::Overview>),
     /// `storage:purge`: a count, or what a delete freed.
     StoragePurged(crate::storage::Purged),
+    /// `storage:files`: one page of the Files view.
+    StorageFiles(Box<crate::storage::FilesPage>),
+    /// `storage:deleted`.
+    StorageDeleted(crate::storage::Deleted),
     /// `storage:error`, in the server's words.
     StorageError(String),
     /// `server:role:updated`: one member's roles after a give or take landed.
@@ -471,6 +475,10 @@ pub enum Command {
     StorageOverview,
     /// `storage:purge` with `storage::purge_payload`.
     StoragePurge(Value),
+    /// `storage:files` with `storage::files_payload`.
+    StorageFiles(Value),
+    /// `storage:delete`, at most `storage::DELETE_CHUNK` ids.
+    StorageDelete(Vec<String>),
     /// `server:settings:update` with only the fields that changed.
     UpdateServerSettings(serde_json::Map<String, Value>),
     ListBans,
@@ -1354,6 +1362,8 @@ impl Session {
             ),
             Command::StorageOverview => self.emit(events::STORAGE_OVERVIEW, json!({})),
             Command::StoragePurge(payload) => self.emit(events::STORAGE_PURGE, payload),
+            Command::StorageFiles(payload) => self.emit(events::STORAGE_FILES, payload),
+            Command::StorageDelete(ids) => self.emit(events::STORAGE_DELETE, json!({ "fileIds": ids })),
             Command::GetServerSettings => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::SERVER_SETTINGS_GET, &[]))),
             Command::UpdateServerSettings(patch) => self.emit(events::SERVER_SETTINGS_UPDATE, Value::Object(patch)),
             Command::ListBans => {
@@ -2007,6 +2017,14 @@ impl Session {
             },
             events::STORAGE_PURGE => match serde_json::from_value(first.clone()) {
                 Ok(p) => vec![Action::Event(Event::StoragePurged(p))],
+                Err(_) => Vec::new(),
+            },
+            events::STORAGE_FILES => match serde_json::from_value(first.clone()) {
+                Ok(p) => vec![Action::Event(Event::StorageFiles(Box::new(p)))],
+                Err(_) => Vec::new(),
+            },
+            events::STORAGE_DELETED => match serde_json::from_value(first.clone()) {
+                Ok(d) => vec![Action::Event(Event::StorageDeleted(d))],
                 Err(_) => Vec::new(),
             },
             events::STORAGE_ERROR => {
