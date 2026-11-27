@@ -66,7 +66,7 @@ pub struct State {
     pub mailer: Option<crate::mail::Mailer>,
     pub triaging: std::sync::atomic::AtomicBool,
     named_proxies: Mutex<Vec<String>>,
-    unknown_recent: Mutex<unknown_apps::Recent>,
+    pub(crate) unknown_recent: Mutex<unknown_apps::Recent>,
 }
 
 const KEPT_FIRST: [&str; 18] = [
@@ -142,7 +142,7 @@ fn normalise_ip(a: &str) -> &str {
 
 /// `clientIp`. Forwarding headers are believed only when REPORTS_TRUST_PROXY says something in
 /// front sets them, and only from a pinned proxy when there is one.
-fn client_ip(st: &State, h: &HeaderMap, peer: &str, announce: bool) -> String {
+pub(crate) fn client_ip(st: &State, h: &HeaderMap, peer: &str, announce: bool) -> String {
     let (trust, pinned) = (st.cfg.trust_proxy, &st.cfg.trusted_proxies);
     if !trust || !(pinned.is_empty() || pinned.iter().any(|p| p == normalise_ip(peer))) {
         return peer.into();
@@ -213,6 +213,14 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         take_unknown_apps(&st, h, body, &peer).await?
     } else if path == "/v1/unknown-apps" && parts.method == Method::GET {
         give_unknown_apps(&st, h)
+    } else if path == "/v1/waitlist" && parts.method == Method::POST {
+        crate::waitlist::join(&st, h, body, &peer).await?
+    } else if path == "/v1/waitlist/leave" && (parts.method == Method::GET || parts.method == Method::POST) {
+        let token = url.query_pairs().find(|(k, _)| k == "t").map(|(_, v)| v.into_owned()).unwrap_or_default();
+        match crate::waitlist::leave(&st, parts.method == Method::POST, &token) {
+            Ok(html) => return Ok(raw_res(200, &[("content-type", "text/html; charset=utf-8".into()), ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'".into()), ("referrer-policy", "no-referrer".into()), ("x-content-type-options", "nosniff".into())], html.into_bytes(), &cors)),
+            Err(e) => Err(e),
+        }
     } else if path.starts_with("/admin") {
         let q: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
         match admin::handle(&st, h, &parts.method, &path, &q, body).await? {
@@ -366,7 +374,7 @@ async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Incoming, peer: &str
         return Ok(Err(e));
     }
     let ip = client_ip(st, h, peer, false);
-    if !st.unknown_recent.lock().unwrap_or_else(|e| e.into_inner()).within_limit(&ip, time::now_ms()) {
+    if !st.unknown_recent.lock().unwrap_or_else(|e| e.into_inner()).within_limit(&ip, time::now_ms(), unknown_apps::PER_HOUR) {
         let mut e = HttpError::new(429, "rate_limited", "Too many");
         e.retry_after = Some(3600);
         return Ok(Err(e));
