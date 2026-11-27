@@ -370,6 +370,10 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         None => members::create_server_config_if_not_exists(db, now)?,
     };
     let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), used_invite, now)?;
+    // `active` was read first, so a reconnect isn't a join.
+    if !active {
+        crate::plugins::emit("member:joined", json!({ "userId": user.server_user_id, "nickname": user.nickname, "inviteCode": used_invite, "at": crate::time::iso_now() }));
+    }
     let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
     let is_owner = owner.as_deref() == Some(gryt_user_id);
     let setup_required = is_owner && !cfg.is_configured;
@@ -577,7 +581,6 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
 }
 
 /// `server:leave`: the row stays, since their messages are attributed to it; the picture goes.
-/// shortcut: no plugin `member:left` until plugins are ported.
 pub fn leave(state: &State, conn: &Conn) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(client) = client.filter(|c| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"))) else {
@@ -598,6 +601,7 @@ pub fn leave(state: &State, conn: &Conn) {
         if let Err(e) = db.execute("UPDATE users SET avatar_file_id = NULL WHERE server_user_id = ?", [&sid]) {
             eprintln!("clearing the avatar on leave failed {e}");
         }
+        crate::plugins::emit("member:left", json!({ "userId": sid, "nickname": client.nickname, "reason": "left", "at": crate::time::iso_now() }));
         if let Err(e) = crate::dm::purge_orphaned(&db) {
             eprintln!("conversation purge failed {e}");
         }

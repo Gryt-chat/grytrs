@@ -566,6 +566,10 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         })());
     }
     if !is_dm && sealed.is_none() {
+        crate::plugins::emit("message:created", json!({
+            "messageId": id, "channelId": conversation_id, "userId": sid, "nickname": user.nickname,
+            "text": record["text"].as_str().unwrap_or(""), "attachmentCount": files.len(), "at": created_at,
+        }));
         crate::discord::outbound::created(state, db, &record, Some(&user.nickname), user.avatar_file_id.as_deref());
     }
     if let Some(c) = &canonical {

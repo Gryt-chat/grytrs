@@ -9,6 +9,14 @@ use std::sync::OnceLock;
 use serde_json::Value;
 
 static ANNOUNCED: OnceLock<Vec<Value>> = OnceLock::new();
+static QUEUE: OnceLock<std::sync::mpsc::Sender<(&'static str, Value)>> = OnceLock::new();
+
+/// `pluginEvents().emit`: queued for the plugin thread, so it never waits and never fails the caller.
+pub(crate) fn emit(event: &'static str, payload: Value) {
+    if let Some(q) = QUEUE.get() {
+        let _ = q.send((event, payload));
+    }
+}
 
 /// `announcedPlugins`: what joining members are told this server runs.
 pub(crate) fn announced() -> Value {
@@ -20,6 +28,31 @@ fn dir() -> Option<PathBuf> {
     let raw = std::env::var("GRYT_PLUGINS_DIR").ok()?;
     let raw = crate::js::trim(&raw);
     (!raw.is_empty()).then(|| std::env::current_dir().unwrap_or_default().join(raw))
+}
+
+/// The bus: subscriptions in the order they were made, across plugins, as `createPluginBus` keeps them.
+fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<(&'static str, Value)>) {
+    let mut bus: Vec<(usize, usize)> = vec![];
+    let mut seen = vec![0; plugins.len()];
+    let mut take_new = |plugins: &[host::Plugin], bus: &mut Vec<(usize, usize)>| {
+        for (i, p) in plugins.iter().enumerate() {
+            bus.extend((seen[i]..p.store.data().subs.len()).map(|n| (i, n)));
+            seen[i] = p.store.data().subs.len();
+        }
+    };
+    take_new(&plugins, &mut bus);
+    for (event, payload) in jobs {
+        for (i, n) in bus.clone() {
+            let p = &mut plugins[i];
+            if p.store.data().subs[n] != host::Sub::Event(event) {
+                continue;
+            }
+            if let Err(e) = p.deliver(&serde_json::json!({ "handler": n, "event": event, "payload": payload })) {
+                eprintln!("plugin {} threw handling {event}: {e}", p.store.data().manifest.id);
+            }
+            take_new(&plugins, &mut bus);
+        }
+    }
 }
 
 /// `initPlugins`. Never fails the server: everything refused is logged with its folder.
@@ -45,7 +78,12 @@ pub(crate) fn start() {
                 Err(e) => eprintln!("plugin {} failed to start and was skipped: {e}", m.id),
             }
         }
+        let (queue, jobs) = std::sync::mpsc::channel();
+        if !started.is_empty() {
+            let _ = QUEUE.set(queue);
+        }
         let _ = tx.send(started.iter().map(|p| p.store.data().manifest.announced()).collect::<Vec<_>>());
+        run(started, jobs);
     });
     let list = match spawned.map_err(|e| e.to_string()).and_then(|_| rx.recv().map_err(|e| e.to_string())) {
         Ok(list) => list,
