@@ -148,11 +148,13 @@ pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, e
 }
 
 /// `evictUser`: inactive, refresh tokens gone, and every socket told and dropped.
-/// shortcut: no plugin `member:left` until plugins are ported.
 pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: &str, action: &str, reason: Option<&str>) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [server_user_id])?;
     db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [server_user_id])?;
     db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [gryt])?;
+    let nickname = crate::db::members::user_by_server_id(db, server_user_id).ok().flatten().map(|u| u.nickname);
+    let left = if action == "ban" { "banned" } else { "kicked" };
+    crate::plugins::emit("member:left", json!({ "userId": server_user_id, "nickname": nickname, "reason": left, "at": crate::time::iso_now() }));
     let fallback = if action == "ban" { "You were banned from this server." } else { "You were kicked from this server." };
     let trimmed = reason.map(crate::js::trim).filter(|r| !r.is_empty());
     let message = trimmed.map_or(fallback.to_string(), |r| format!("{fallback} Reason: {r}"));

@@ -142,6 +142,21 @@ impl Plugin {
         self.finish(r)
     }
 
+    /// One delivery to handler `n`, written into memory the plugin allocates for it.
+    pub fn deliver(&mut self, delivery: &Value) -> Result<(), String> {
+        let bytes = serde_json::to_vec(delivery).map_err(|e| e.to_string())?;
+        let alloc = self.instance.get_typed_func::<u32, u32>(&mut self.store, "gryt_alloc").map_err(|e| text(&e))?;
+        let deliver = self.instance.get_typed_func::<(u32, u32), u64>(&mut self.store, "gryt_deliver").map_err(|e| text(&e))?;
+        self.store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        let len = bytes.len() as u32;
+        let r = alloc.call(&mut self.store, len).and_then(|ptr| {
+            let mem = self.instance.get_memory(&mut self.store, "memory").ok_or_else(|| wasmtime::format_err!("plugin exports no memory"))?;
+            mem.write(&mut self.store, ptr as usize, &bytes)?;
+            deliver.call(&mut self.store, (ptr, len))
+        });
+        self.finish(r)
+    }
+
     /// A packed `ptr << 32 | len` is the plugin's own error; a trap is a panic it reported, or the trap.
     fn finish(&mut self, r: wasmtime::Result<u64>) -> Result<(), String> {
         let panic = self.store.data_mut().panic.take();
@@ -219,6 +234,17 @@ mod tests {
         assert_eq!(plugin(&[], err).unwrap().activate(), Err("nope".into()));
         let panic = requests(&[r#"{"op":"panic","message":"boom at lib.rs:3"}"#]).replace("(i64.const 0)", "unreachable");
         assert_eq!(plugin(&[], &panic).unwrap().activate(), Err("boom at lib.rs:3".into()));
+    }
+
+    #[test]
+    fn a_delivery_is_written_where_the_plugin_asked() {
+        let echo = r#"(module (memory (export "memory") 1)
+            (func (export "gryt_alloc") (param i32) (result i32) (i32.const 1024))
+            (func (export "gryt_deliver") (param i32 i32) (result i64)
+              (i64.or (i64.shl (i64.extend_i32_u (local.get 0)) (i64.const 32)) (i64.extend_i32_u (local.get 1)))))"#;
+        let d = json!({ "handler": 0, "event": "member:left", "payload": { "userId": "u1" } });
+        assert_eq!(plugin(&[], echo).unwrap().deliver(&d), Err(d.to_string()));
+        assert!(plugin(&[], "(module)").unwrap().deliver(&d).unwrap_err().contains("gryt_alloc"));
     }
 
     #[test]
