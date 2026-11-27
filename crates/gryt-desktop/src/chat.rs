@@ -4571,8 +4571,10 @@ pub fn pane(
                         .flex_col()
                         .items_center()
                         .gap_4()
-                        .child(welcome(view))
-                        .children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
+                        .map(|d| match open_dm_title(view).is_none().then(|| crate::cloud_away::welcome(view, cx)).flatten() {
+                            Some(greeting) => d.child(greeting),
+                            None => d.child(welcome(view)).children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
+                        }),
                 )
                 .into_any_element()
         } else {

@@ -232,6 +232,9 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     } else {
         view.server.clone()
     };
+    if let Some(away) = crate::cloud_away::pane(view, &name, cx) {
+        return away;
+    }
     let host = view.host.clone();
     div()
         .flex()

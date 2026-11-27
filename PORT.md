@@ -1713,6 +1713,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       of its channels. The renew amount and the declined day come from Cloud
       usage, which isn't asked for outside settings yet, so those lines take
       their wording without them.
+- [x] `ServerGone`, `ServerAway` and `CloudWelcome` (GRYT-2442, part 10),
+      as `cloud_away.rs`. A server that doesn't answer is asked once for a
+      410 from `/info`, and a `*.gryt.host` one also asks the Cloud console;
+      gone, paused or down then shows in place of "isn't answering". An
+      invite link with `welcome=1` sets the welcome flag, and the owner's
+      next empty channel greets them once. The cheering owl stands still and
+      there's no confetti.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

@@ -157,6 +157,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod cloud_away;
 mod cloud_usage;
 mod discord_bridge;
 mod discord_link;
@@ -867,6 +868,8 @@ pub struct Shared {
     pub plan_mode: Option<String>,
     pub plan_dates: gryt_core::plan_mode::Dates,
     pub plan_why: bool,
+    /// `CloudWelcome`'s Copy invite turned to Copied.
+    pub cloud_welcome_copied: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
