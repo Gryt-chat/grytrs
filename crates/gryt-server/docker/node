@@ -1,0 +1,12 @@
+#!/bin/sh
+# Tools that drive the TS image run `node admin-<command>.js [flags]`; this hands those to gryt-server.
+set -eu
+case "${1:-}" in
+  admin-setOwner.js) cmd=set-owner ;;
+  admin-resetDmKey.js) cmd=reset-dm-key ;;
+  admin-archive.js) cmd=archive ;;
+  admin-setIcon.js) cmd=set-icon ;;
+  *) echo "This image runs gryt-server and has no node: node $*" >&2; exit 127 ;;
+esac
+shift
+exec /usr/local/bin/gryt-server "$cmd" "$@"
