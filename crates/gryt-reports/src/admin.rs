@@ -423,7 +423,11 @@ fn plain_base(path: &str) -> &'static str {
 
 /// `sendHtml`.
 fn page(html: String) -> Out {
-    let csp = "default-src 'none'; style-src 'unsafe-inline'".to_string();
+    page_csp(html, "default-src 'none'; style-src 'unsafe-inline'")
+}
+
+fn page_csp(html: String, csp: &str) -> Out {
+    let csp = csp.to_string();
     Out::Raw(200, vec![("content-type", "text/html; charset=utf-8".into()), ("content-security-policy", csp), ("referrer-policy", "no-referrer".into()), ("x-content-type-options", "nosniff".into())], html.into_bytes())
 }
 
@@ -453,6 +457,17 @@ fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &A
             }
             let up = ((time::now_ms() - st.cfg.started_at) as f64 / 1000.0).round();
             Ok(Out::Json(200, spread(o, &[("service", json::s("gryt-reports")), ("version", json::s(&st.cfg.version)), ("uptimeSec", Value::Num(up))])))
+        }
+        // What this week's digest would say, rendered rather than described.
+        "/admin/digest/mark.png" => Ok(Out::Raw(200, vec![("content-type", "image/png".into()), ("cache-control", "no-store".into())], crate::mail::MARK.to_vec())),
+        "/admin/digest/preview" => {
+            let now = time::now_ms();
+            let week = if q.iter().any(|(k, v)| k == "live" && v == "1") { crate::digest::week_for(&db, now).map_err(internal)? } else { crate::digest::sample_week(now) };
+            let html = crate::digest_mail::render(&week, st.cfg.public_url.as_deref()).html;
+            // `cid:` resolves inside a mail client and nowhere else, so the mark goes in as a data URI.
+            let inline = format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, crate::mail::MARK));
+            let html = html.replacen(&format!("cid:{}", crate::digest_mail::MARK_CID), &inline, 1);
+            Ok(page_csp(html, "default-src 'none'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com"))
         }
         "/admin/api/bans" => {
             let now = time::now_ms();
@@ -517,6 +532,14 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
         }
         let (k, v) = (verb, Value::Bool(true));
         return Ok(Ok(if api { Out::Json(200, obj(&[("id", json::s(id)), (k, v)])) } else { Out::Redirect(303, format!("/admin/reports/{id}"), vec![]) }));
+    }
+
+    // Send this week's digest now, to everybody who would get it on the day.
+    if path == "/admin/api/digest/send" {
+        return Ok(match crate::digest::send_now(st, time::now_ms()).await {
+            Ok((sent, skipped)) => Ok(Out::Json(200, obj(&[("sent", Value::Num(sent as f64)), ("skipped", Value::Num(skipped as f64))]))),
+            Err(_) => Err(HttpError::internal()),
+        });
     }
 
     if let Some((_, id, _)) = route(path, &["/api"], "/reports/", &["task/draft"]) {
