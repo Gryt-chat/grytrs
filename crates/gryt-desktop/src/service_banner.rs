@@ -1,7 +1,7 @@
 //! `ServiceStatusBanner` and `UpdateAnnouncement`. Gryt watches the status
-//! page only for a signed-in account or after a bad launch check, and hears
-//! about updates from electron-updater. The port has neither, so both come
-//! from the debug socket.
+//! page only for a signed-in account or after a bad launch check, which the
+//! port has neither of, so the strip comes from the debug socket. The toast
+//! comes from `updater.rs` on macOS.
 
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -102,6 +102,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.update_toast.as_ref().filter(|s| !s.dismissed)?;
     let (plain, action) = ut::subtitle(shown);
+    let phase = shown.phase;
     let pill = div()
         .px(px(8.0))
         .py(px(3.2))
@@ -158,8 +159,14 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                 .text_color(rgb(t::ACCENT_11))
                 .underline()
                 .child(label)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    this.say_not_ported("The updater");
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_this, _, _, cx| {
+                    #[cfg(target_os = "macos")]
+                    match phase {
+                        Phase::Ready => crate::updater::restart_now(),
+                        _ => crate::updater::download_now(),
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = (phase, _this.say_not_ported("The updater"));
                     cx.notify();
                 }))
         }));
