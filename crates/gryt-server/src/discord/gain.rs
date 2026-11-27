@@ -73,6 +73,27 @@ impl Gate {
     }
 }
 
+/// `gain.ts`' `GRYT_FRAME`: Gryt's engines decode 2.5 ms frames only (GRYT-2427).
+pub(crate) const GRYT_FRAME: usize = 120;
+const GRYT_BITRATE: i32 = 192000;
+
+/// `Reframer`: one Discord speaker's packets in, Gryt's 2.5 ms packets out. `None` for a packet that doesn't decode.
+pub(crate) struct Reframer {
+    decoder: Decoder,
+    encoder: Encoder,
+}
+
+impl Reframer {
+    pub(crate) fn new() -> Option<Self> {
+        Some(Reframer { decoder: Decoder::new(FRAME, 1)?, encoder: Encoder::new(GRYT_FRAME, GRYT_BITRATE, 5, 1)? })
+    }
+
+    pub(crate) fn push(&mut self, packet: &[u8]) -> Option<Vec<Vec<u8>>> {
+        let pcm = self.decoder.decode(Some(packet)).ok()?;
+        pcm.chunks_exact(GRYT_FRAME).map(|f| self.encoder.encode(f).ok()).collect()
+    }
+}
+
 /// `Leveller`: one speaker's packets in, louder 20 ms packets out, nothing during silence.
 pub(crate) struct Leveller {
     decoder: Decoder,
@@ -142,6 +163,25 @@ mod tests {
     }
 
     /// `gain.ts` run over the same frames: the PCM out and which frame numbers the gate let through.
+    #[test]
+    fn reframes_a_20_ms_packet_into_eight_that_play_at_the_level_sent() {
+        let tone: Vec<f32> = (0..960).map(|i| 0.2 * (i as f32 / 8.0).sin()).collect();
+        let rms = |p: &[f32]| (p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32).sqrt();
+        let mut enc = super::Encoder::new(960, 64000, 5, 1).unwrap();
+        let mut reframe = super::Reframer::new().unwrap();
+        let mut dec = super::Decoder::new(120, 1).unwrap();
+        let mut heard = vec![];
+        for _ in 0..10 {
+            let out = reframe.push(&enc.encode(&tone).unwrap()).unwrap();
+            assert_eq!(out.len(), 8);
+            for p in out {
+                heard = dec.decode(Some(&p)).unwrap();
+            }
+        }
+        assert_eq!(heard.len(), 120);
+        assert!((rms(&heard) - rms(&tone)).abs() < 0.02, "rms {}", rms(&heard));
+    }
+
     #[test]
     fn levels_and_gates_as_gain_ts_does() {
         let (mut st, mut gate, mut hash, mut sent) = (super::Level::default(), super::Gate::default(), Sha256::new(), vec![]);
