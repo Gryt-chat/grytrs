@@ -3,8 +3,11 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -70,6 +73,13 @@ pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
 }
 
 /// `reencodeEntry`: what the jail runs. The upload is fd 3, the answer goes to stdout.
+#[cfg(not(unix))]
+pub fn entry(_use_arg: Option<&str>) -> i32 {
+    eprintln!("the image jail needs Unix");
+    1
+}
+
+#[cfg(unix)]
 pub fn entry(use_arg: Option<&str>) -> i32 {
     let run = || -> Result<Vec<u8>, String> {
         let u = use_arg.and_then(Use::parse).ok_or("unknown use")?;
@@ -92,6 +102,13 @@ pub fn entry(use_arg: Option<&str>) -> i32 {
     }
 }
 
+/// No jail, ffmpeg or prlimit on Windows yet (GRYT-2344).
+#[cfg(not(unix))]
+pub fn find_executable(_name: &str) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(unix)]
 pub fn find_executable(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join(name)).find(|p| {
         use std::os::unix::fs::PermissionsExt;
@@ -107,7 +124,13 @@ pub struct RunResult {
     pub too_big: bool,
 }
 
+#[cfg(not(unix))]
+pub fn run(_cmd: &Path, _argv: &[String], _input: &Path, _timeout: Duration, _max_bytes: usize) -> std::io::Result<RunResult> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// `run`: no shell, an empty environment, the input as fd 3, stdout capped, killed on time.
+#[cfg(unix)]
 pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_bytes: usize) -> std::io::Result<RunResult> {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
@@ -177,8 +200,11 @@ pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, production: 
     let dir = TempDir::new("gryt-reencode-").map_err(|e| e.to_string())?;
     let input = dir.0.join("input");
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&input).map_err(|e| e.to_string())?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut f = o.open(&input).map_err(|e| e.to_string())?;
         f.write_all(bytes).map_err(|e| e.to_string())?;
     }
     let argv: Vec<String> = ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--", "reencode", u.name()].iter().map(|s| s.to_string()).collect();
@@ -227,6 +253,7 @@ impl Drop for TempDir {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn run_kills_on_timeout_and_on_too_much_output() {
         let t = Instant::now();

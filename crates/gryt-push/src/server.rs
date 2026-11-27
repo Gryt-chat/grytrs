@@ -123,7 +123,10 @@ pub async fn run(app: Arc<App>) -> std::io::Result<()> {
     let platforms = if platforms.is_empty() { "none".into() } else { platforms };
     let devices = app.store.count().unwrap_or(0);
     crate::log::info(&format!("push {} on {}:{}, platforms: {platforms}, devices: {devices}", cfg.version, cfg.host, cfg.port));
+    #[cfg(unix)]
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    #[cfg(windows)]
+    let mut term = tokio::signal::windows::ctrl_close()?;
     if cfg.metrics_port != 0 {
         let metrics = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.metrics_port)).await?;
         crate::log::info(&format!("metrics on {}:{}", cfg.host, cfg.metrics_port));

@@ -46,7 +46,7 @@ pub(crate) fn index(root: &Path) -> Result<ExportFolder, String> {
             if kind.is_dir() {
                 pending.push(full);
             } else if kind.is_file() {
-                let rel = full.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+                let rel = full.strip_prefix(root).map_err(|e| e.to_string())?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                 folder.files.insert(rel, full.clone());
                 folder.by_name.entry(entry.file_name().to_string_lossy().into_owned()).or_default().push(full);
                 if folder.files.len() > MAX_FILES {
@@ -124,6 +124,8 @@ pub(crate) fn head(path: &Path) -> std::io::Result<Option<Value>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use serde_json::json;
 
     #[test]
@@ -141,9 +143,9 @@ mod tests {
         std::fs::write(dir.join("ch/media/a-1F2E.png"), b"x").unwrap();
         std::fs::write(dir.join("ch/x.json"), "{\n  \"guild\": {\"id\": \"1\"},\n  \"channel\": {\"id\": \"2\"},\n  \"messages\": [\n").unwrap();
         let f = super::index(&dir).unwrap();
-        let found = |dir: &str, r: &str| super::asset(&f, dir, Some(&json!(r))).map(|p| p.strip_prefix(&f.root).unwrap().to_string_lossy().into_owned());
-        assert_eq!(found("ch", "media/a-1F2E.png").as_deref(), Some("ch/media/a-1F2E.png"));
-        assert_eq!(found(".", "C:\\exports\\media\\a-1F2E.png").as_deref(), Some("ch/media/a-1F2E.png"));
+        let found = |dir: &str, r: &str| super::asset(&f, dir, Some(&json!(r))).map(|p| p.strip_prefix(&f.root).unwrap().to_path_buf());
+        assert_eq!(found("ch", "media/a-1F2E.png"), Some(PathBuf::from("ch/media/a-1F2E.png")));
+        assert_eq!(found(".", "C:\\exports\\media\\a-1F2E.png"), Some(PathBuf::from("ch/media/a-1F2E.png")));
         assert_eq!(found("ch", "https://cdn.discordapp.com/a-1F2E.png"), None);
         assert_eq!(super::head(&dir.join("ch/x.json")).unwrap(), Some(json!({ "guild": { "id": "1" }, "channel": { "id": "2" } })));
         std::fs::remove_dir_all(dir).unwrap();

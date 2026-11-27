@@ -52,6 +52,7 @@ fn main() {
         build.include(src.join(dir));
     }
     // Float, generic C and no fused multiply-add, as the WASM build is, so both make the same packets.
-    build.files(files).define("OPUS_BUILD", None).define("VAR_ARRAYS", None).define("HAVE_LRINTF", "1").define("HAVE_LRINT", "1");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    build.files(files).define("OPUS_BUILD", None).define(if msvc { "USE_ALLOCA" } else { "VAR_ARRAYS" }, None).define("HAVE_LRINTF", "1").define("HAVE_LRINT", "1");
     build.flag_if_supported("-ffp-contract=off").warnings(false).compile("opus");
 }
