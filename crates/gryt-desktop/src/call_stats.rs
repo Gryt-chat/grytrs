@@ -56,6 +56,8 @@ pub fn tick(in_call: bool, socket_rtt_ms: Option<i64>, focused: bool) {
                 let sample = Sample {
                     socket_rtt_ms: socket_rtt_ms.map(|v| v as f64),
                     rtt_ms: s.rtt_ms,
+                    // The worst sender's audio waiting to play: jitter buffer plus decoded frames.
+                    jitter_buffer_ms: s.worst_buffered_ms,
                     // GPUI can't tell a hidden window from one behind others, so only focus is real.
                     visible: true,
                     focused,
