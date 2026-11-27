@@ -60,7 +60,10 @@ pub fn local(ms: i64) -> Local {
     // SAFETY: localtime_r writes only to the tm they are given.
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
+        #[cfg(unix)]
         libc::localtime_r(&t, &mut tm);
+        #[cfg(windows)]
+        libc::localtime_s(&mut tm, &t);
         tm
     };
     Local { year: i64::from(tm.tm_year) + 1900, month: tm.tm_mon as usize, day: i64::from(tm.tm_mday), weekday: i64::from(tm.tm_wday), hour: i64::from(tm.tm_hour) }

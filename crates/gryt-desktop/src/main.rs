@@ -12325,7 +12325,7 @@ impl Render for Client {
                 #[cfg(target_os = "macos")]
                 let full = media_player::fullscreen(cx);
                 #[cfg(not(target_os = "macos"))]
-                let full: Option<AnyElement> = None;
+                let full: Option<gpui::AnyElement> = None;
                 full
             })
             .children(pop("identity_prompts_claim", &view, |view| identity_prompts::claim(&view, cx)))
