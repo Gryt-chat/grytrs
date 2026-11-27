@@ -65,7 +65,7 @@ pub struct Udp {
 }
 
 /// Every address, both families where the host has them, as Go's `:port` binds.
-fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
+pub(crate) fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Socket, Type};
     let v6 = Socket::new(Domain::IPV6, Type::DGRAM, None).and_then(|s| {
         s.set_only_v6(false)?;
@@ -87,7 +87,7 @@ fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
 }
 
 /// `net.JoinHostPort`.
-fn join_host_port(host: &str, port: u16) -> String {
+pub(crate) fn join_host_port(host: &str, port: u16) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
