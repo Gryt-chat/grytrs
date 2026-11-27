@@ -55,20 +55,20 @@ and the relayed packets compared.
       after 6, written with `ring` (no certificate crate), whose base64 SHA-256 is the offer's
       `certHash`. One QUIC endpoint on `AUDIO_TRANSPORT_PORT` (4433, 0 turns it off) speaking
       HTTP/3 with WebTransport and datagrams on. As on Go, the transport needs
-      `ICE_ADVERTISE_IP`, and the UDP listener (`AUDIO_UDP_PORT`) only runs beside it.
+      `ICE_ADVERTISE_IP`, and the UDP listener (`AUDIO_UDP_PORT`) only runs beside it. **Done.**
    2. **Sessions and hub.** One-use tickets (32 random bytes, 30 s), issued in `room_joined`;
       `CONNECT /audio?ticket=…` joins the audio hub, the same one UDP sessions join, so a
       browser and a native client hear each other. Datagrams in are forwarded as-is; datagrams
       out carry the 4-byte sender id in front, as on UDP after unsealing. The offer then
-      carries real `urls` (`https://<ip>:<port>/audio`), `certHash` and `ticket`.
+      carries real `urls` (`https://<ip>:<port>/audio`), `certHash` and `ticket`. **Done.**
    3. **`/audio-ws` fallback.** The same packets as binary WebSocket messages on the public
       port, for networks that block UDP: the ticket from the offer, a 20-packet queue that
-      drops when the socket is behind, a 2 s write deadline.
+      drops when the socket is behind, a 2 s write deadline. **Done.**
    4. **Video over WebTransport.** Go already has it: `CONNECT /video?ticket=…` with its own
       tickets joins the video hub, the same one UDP video joins, and carries pieces (version 2)
       and keyframe, resend and layer requests (version 3) unchanged. The offer's `video` gets
       `urls` and `ticket`. This is what the Electron and web client's own video (GRYT-2261)
-      builds on. It has no WebSocket fallback on Go either; that's open in GRYT-2132.
+      builds on. It has no WebSocket fallback on Go either; that's open in GRYT-2132. **Done.**
    5. **Native clients on the same endpoint, later.** The listener picks a handler by the
       connection's ALPN. `h3` is WebTransport. A second ALPN for the Rust client over `quinn`
       can sit beside it on the same port and cert, with the ticket as its first message and

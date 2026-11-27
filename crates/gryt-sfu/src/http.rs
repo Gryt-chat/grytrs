@@ -212,22 +212,23 @@ where
 
 /// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
-    let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
-    let wt = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
+    let on = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
         (0, _) => {
             eprintln!("🎙️ Audio transport off (AUDIO_TRANSPORT_PORT=0)");
-            None
+            false
         }
         (_, true) => {
             eprintln!("🎙️ Audio transport off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
-            None
+            false
         }
-        (port, false) => Some(crate::wt::Wt::new(port, cfg.ice_advertise_ips.clone(), audio.clone())),
+        _ => true,
     };
-    let video = (wt.is_some() && cfg.video_transport).then(|| {
+    let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
+    let video = (on && cfg.video_transport).then(|| {
         eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
         Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
     });
+    let wt = on.then(|| crate::wt::Wt::new(cfg.audio_transport_port, cfg.ice_advertise_ips.clone(), audio.clone(), video.clone()));
     if let Some(w) = &wt {
         tokio::spawn(w.clone().serve());
         eprintln!("🎙️ Audio transport on UDP {} for {:?}", cfg.audio_transport_port, cfg.ice_advertise_ips);

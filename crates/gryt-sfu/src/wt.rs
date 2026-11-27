@@ -119,12 +119,15 @@ pub struct Wt {
     pub certs: Arc<Certs>,
     pub tickets: Tickets,
     audio: Arc<Hub>,
+    /// On with `VIDEO_TRANSPORT`; its tickets are its own, the cert is shared.
+    video: Option<Arc<Hub>>,
+    pub video_tickets: Tickets,
 }
 
 impl Wt {
-    pub fn new(port: u16, hosts: Vec<String>, audio: Arc<Hub>) -> Arc<Wt> {
+    pub fn new(port: u16, hosts: Vec<String>, audio: Arc<Hub>, video: Option<Arc<Hub>>) -> Arc<Wt> {
         let ips: Vec<IpAddr> = hosts.iter().filter_map(|h| h.parse().ok()).collect();
-        Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio })
+        Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default() })
     }
 
     /// `https://<host>:<port>/<path>` for each public address.
@@ -164,6 +167,7 @@ impl Wt {
             let Ok((req, mut stream)) = resolver.resolve_request().await else { return };
             let (hub, tickets) = match req.uri().path() {
                 "/audio" => (&self.audio, &self.tickets),
+                "/video" if self.video.is_some() => (self.video.as_ref().unwrap(), &self.video_tickets),
                 _ => {
                     refuse(&mut stream, StatusCode::NOT_FOUND, "404 page not found\n").await;
                     continue;
