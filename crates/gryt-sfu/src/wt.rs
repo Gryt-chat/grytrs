@@ -43,6 +43,65 @@ impl Tickets {
     }
 }
 
+/// The `ticket` query parameter; tickets are base64url, so nothing in one is escaped.
+pub fn ticket_of(query: Option<&str>) -> &str {
+    query.unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("ticket=")).unwrap_or("")
+}
+
+/// 50 ms of one sender; past it packets drop, since late audio is useless and TCP would queue it.
+const WS_QUEUE: usize = 20;
+/// Sender id, header and the largest Opus packet.
+pub const WS_READ_LIMIT: usize = 4 + 8 + 1275;
+
+struct QueueOut(tokio::sync::mpsc::Sender<tokio_tungstenite::tungstenite::Message>);
+
+impl Out for QueueOut {
+    fn send(&self, b: &[u8]) {
+        let _ = self.0.try_send(tokio_tungstenite::tungstenite::Message::Binary(Bytes::copy_from_slice(b)));
+    }
+}
+
+/// `/audio-ws`: the same packets as binary WebSocket messages, for networks that block UDP.
+pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crate::conn::Stream) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let (mut sink, mut stream) = ws.split();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(WS_QUEUE);
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let s = stop.clone();
+    let m = hub.join(&room_id, &peer_id, Box::new(QueueOut(tx.clone())), Some(Box::new(move || s.notify_one())));
+    let writer_stop = stop.clone();
+    let mut writer = tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            let close = matches!(msg, Message::Close(_));
+            if !matches!(tokio::time::timeout(Duration::from_secs(2), sink.send(msg)).await, Ok(Ok(()))) || close {
+                return writer_stop.notify_one();
+            }
+        }
+    });
+    loop {
+        tokio::select! {
+            _ = stop.notified() => break,
+            msg = stream.next() => match msg {
+                Some(Ok(Message::Binary(b))) => hub.forward(&m, &b, Instant::now()),
+                Some(Ok(_)) => {}
+                Some(Err(e)) => {
+                    eprintln!("[AUDIO] websocket session {peer_id} ended: {e}");
+                    // gorilla's read limit answers 1009 before it drops the connection.
+                    if matches!(e, Error::Capacity(_)) && tx.send(Message::Close(Some(CloseFrame { code: 1009.into(), reason: "".into() }))).await.is_ok() {
+                        let _ = tokio::time::timeout(Duration::from_secs(2), &mut writer).await;
+                    }
+                    break;
+                }
+                None => break,
+            },
+        }
+    }
+    writer.abort();
+    hub.leave(&m);
+}
+
 /// A session's datagrams out; quinn drops the oldest when the send buffer is full.
 struct DatagramOut(Mutex<h3_datagram::datagram_handler::DatagramSender<h3_quinn::datagram::SendDatagramHandler, Bytes>>);
 
@@ -115,8 +174,7 @@ impl Wt {
                 refuse(&mut stream, StatusCode::BAD_REQUEST, "webtransport only\n").await;
                 continue;
             }
-            let token = req.uri().query().unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("ticket=")).unwrap_or("");
-            let Some((peer_id, room_id)) = tickets.redeem(token) else {
+            let Some((peer_id, room_id)) = tickets.redeem(ticket_of(req.uri().query())) else {
                 refuse(&mut stream, StatusCode::UNAUTHORIZED, "no such ticket\n").await;
                 continue;
             };
