@@ -62,9 +62,23 @@ and the `content-length: 0` hyper adds to its own 400 for a request it can't par
    the RSA algorithms only, so a realm signing with ES256 or EdDSA still needs TS), the plain
    HTML pages (**done**, byte for byte, 0 diffs) and the dashboard's static files (**done**, 0
    diffs).
-5. Notifications, triage (Anthropic and Ollama over HTTPS) and Vikunja filing.
-6. TestFlight feedback polling.
-7. The weekly digest and the waitlist. Both send mail through nodemailer, and nothing in the
-   tree speaks SMTP, so this waits on a decision (GRYT-2345).
+5. Notifications (Discord and Gryt webhooks), triage (Anthropic and Ollama over plain HTTPS
+   through gryt_core's client, with the noise auto-ban), task drafting and filing on Vikunja.
+   **Done**, 0 diffs against fakes for each service.
+6. TestFlight feedback polling (an ES256 token on ring). **Done**, 0 diffs against a fake App
+   Store Connect. `REPORTS_ASC_API_URL` is the one setting TS doesn't have: it points a test at
+   the fake, and the TS side is pointed there by a preload.
+7. The weekly digest and the waitlist, with their mail. Mail goes through `lettre` (SMTP, rustls,
+   no native-tls). **Done**, 0 diffs against an SMTP sink, comparing the AUTH login, the
+   envelope and the decoded messages. Not covered: STARTTLS and implicit TLS (the sink offers
+   neither), and addresses lettre refuses (a non-ASCII local part, an empty domain label), which
+   join the waitlist but get no welcome mail where nodemailer would send one.
 
-Until a slice lands, its routes answer 404 in Rust and still need the TS service.
+`scripts/reports-parity/run-services.sh <mode> <reports checkout> <binary> <scratch> <base port>`
+runs slices 5 to 7: modes `notify`, `triage`, `triage-ollama`, `triage-ollama-think`, `task`,
+`task-ollama`, `task-noboard`, `testflight`, `digest` and `waitlist`. Each side gets its own
+`fake-services.mjs` (Discord, Gryt, Anthropic, Ollama, Vikunja, App Store Connect and an SMTP
+sink), and `drive-services.mjs` diffs the requests the fakes saw, the mail, the answers and the
+rows.
+
+The reports MCP server (`mcp/reports-mcp.ts`) stays Node: it only reads the admin API.

@@ -42,7 +42,60 @@ const idOf = (message) => {
 };
 
 const long = (n, c = "x") => c.repeat(n);
+async function wl(method, path, body, headers = {}) {
+  const origin = "origin" in headers ? headers.origin : "https://gryt.example";
+  const h = { "x-forwarded-for": "198.51.100.9", ...headers, ...(origin ? { origin } : {}) };
+  if (!origin) delete h.origin;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: h, body, redirect: "manual" });
+    const keep = ["content-type", "content-length", "content-security-policy", "referrer-policy", "x-content-type-options", "retry-after", "access-control-allow-origin"];
+    return { status: res.status, headers: Object.fromEntries(keep.filter((k) => res.headers.has(k)).map((k) => [k, res.headers.get(k)])), body: await res.text() };
+  } catch (e) { return { reset: true }; }
+}
+const json = { "content-type": "application/json" };
 const modes = {
+  waitlist: async () => {
+    const out = {};
+    const join = (name, body, headers) => wl("POST", "/v1/waitlist", typeof body === "string" ? body : JSON.stringify(body), { ...json, ...headers }).then((r) => { out[name] = r; });
+    await join("noOrigin", { email: "a@b.co" }, { origin: "" });
+    await join("badOrigin", { email: "a@b.co" }, { origin: "https://evil.example" });
+    await join("loopback", { email: "loop@example.test" }, { origin: "http://localhost:3000", "x-forwarded-for": "198.51.100.10" });
+    await join("ok", { email: "  New@Example.TEST ", news: true, plan: "friends" }, { "x-forwarded-for": "198.51.100.11" });
+    await join("again", { email: "new@example.test", news: false, plan: "large" }, { "x-forwarded-for": "198.51.100.11" });
+    await join("planGold", { email: "gold@example.test", plan: "gold", news: "true" }, { "x-forwarded-for": "198.51.100.12" });
+    await join("plain", { email: "plain@example.test" }, { "x-forwarded-for": "198.51.100.12" });
+    const domain = `${"x".repeat(60)}.${"x".repeat(60)}.${"x".repeat(60)}.${"x".repeat(60)}.co`;
+    await join("edge254", { email: `${"a".repeat(254 - 1 - domain.length)}@${domain}` }, { "x-forwarded-for": "198.51.100.13" });
+    await join("long255", { email: `${"a".repeat(255 - 1 - domain.length)}@${domain}` }, { "x-forwarded-for": "198.51.100.13" });
+    for (const [i, e] of ["", "a@b", "a@b.c", "a@@b.co", "a b@c.de", "@b.co", "a@.co", "a@b..co", "a@b.co.", 5, null, { a: 1 }, ["a@b.co"], "\u00e9@\u00e9.co", "Caf\u00c9@Example.TEST", "\u0130@x.co"].entries()) await join(`email${i}`, { email: e }, { "x-forwarded-for": `198.51.101.${i}` });
+    await join("noEmail", { news: true }, { "x-forwarded-for": "198.51.102.1" });
+    await join("array", [], { "x-forwarded-for": "198.51.102.2" });
+    await join("null", "null", { "x-forwarded-for": "198.51.102.3" });
+    await join("badJson", "{nope", { "x-forwarded-for": "198.51.102.4" });
+    await join("big", JSON.stringify({ email: "big@example.test", pad: "x".repeat(3000) }), { "x-forwarded-for": "198.51.100.15" });
+    for (let i = 0; i < 7; i++) await join(`limit${i}`, { email: `limit${i}@example.test` }, { "x-forwarded-for": "198.51.100.99" });
+    await sleep(1000);
+    const mails = (await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json()).mail;
+    const token = /leave\?t=([\w-]+)/.exec(JSON.stringify(mails.find((m) => m.rcpt[0] === "<new@example.test>")?.mime))?.[1] ?? "none";
+    const leave = (name, query, method = "GET", headers = {}) => wl(method, `/v1/waitlist/leave${query}`, undefined, headers).then((r) => { out[name] = r; });
+    await leave("leaveGet", `?t=${token}`);
+    await leave("leaveHead", `?t=${token}`, "HEAD");
+    await leave("leaveNoT", "");
+    await leave("leaveShort", "?t=short");
+    await leave("leaveLong", `?t=${"a".repeat(65)}`);
+    await leave("leaveChars", `?t=${"a".repeat(30)}!`);
+    await leave("leaveTwice", `?t=${token}&t=nope`);
+    await leave("leaveFirstBad", `?t=nope&t=${token}`);
+    await leave("leaveStillThere", `?t=${token}`);
+    const before = new DatabaseSync(`${dataDir}/reports.db`).prepare("SELECT COUNT(*) AS n FROM waitlist").get().n;
+    await leave("leavePost", `?t=${token}`, "POST");
+    const after = new DatabaseSync(`${dataDir}/reports.db`).prepare("SELECT COUNT(*) AS n FROM waitlist").get().n;
+    out.removed = before - after;
+    await leave("leavePostAgain", `?t=${token}`, "POST");
+    await leave("leavePostBad", "?t=short", "POST");
+    await leave("leaveOrigin", `?t=${token}`, "GET", { origin: "https://evil.example" });
+    return out;
+  },
   digest: async () => {
     const out = {};
     const each = async (list) => { for (const r of list) { await post(...r); await sleep(50); } };
@@ -157,19 +210,22 @@ const modes = {
 const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode.startsWith('task') ? 'task' : mode.startsWith('digest') ? 'digest' : mode]();
 await sleep(Number(process.env.SETTLE_MS ?? 1500));
 
-const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\b20(?!25-)\d\d-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
+const mask = (s) => s.replace(/leave\?t=[\w-]{20,64}/g, "leave?t=<token>").replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\b20(?!25-)\d\d-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
 const walk = (v) => typeof v === "string" ? mask(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
 
 const fakeLog = await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json();
 const calls = walk(fakeLog.http).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 const d = new DatabaseSync(`${dataDir}/reports.db`);
 const maskBody = (x) => (typeof x === "object" && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, maskBody(v)])) : typeof x === "string" ? mask(x) : x);
-const out = { statuses: maskBody(statuses), calls, mail: walk(fakeLog.mail), db: {} };
-for (const table of (process.env.TABLES ?? (mode.startsWith("digest") ? "reports,admins,waitlist,digest_runs" : "reports,bans")).split(",")) {
+const out = { statuses: maskBody(statuses), calls, // lettre refuses a non-ASCII local part and an empty domain label, which nodemailer sends: those joins are still compared above, their mail is not.
+  mail: walk(fakeLog.mail.filter((m) => !/[^\x00-\x7f]|\.\./.test(m.rcpt[0]))).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))), db: {} };
+for (const table of (process.env.TABLES ?? (mode === "waitlist" ? "waitlist" : mode.startsWith("digest") ? "reports,admins,waitlist,digest_runs" : "reports,bans")).split(",")) {
   const cols = d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   const rows = d.prepare(`SELECT ${cols.map((c) => `typeof("${c}") AS "t_${c}", "${c}"`).join(", ")} FROM ${table} ORDER BY rowid`).all();
   out.db[table] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["received_at", "notified_at", "triage_at", "created_at", "expires_at"].includes(k) && typeof v === "string" && !(k === "received_at" && v.startsWith("2025-")) ? "<time>" : typeof v === "string" ? mask(v) : v])));
 }
 if (mode.startsWith("triage")) out.db.reports.forEach((r) => { if (/^Unexpected/.test(r.triage_error ?? "")) r.triage_error = "<json error>"; });
+if (mode === "waitlist") out.db.waitlist.sort((a, b) => a.email.localeCompare(b.email));
+if (mode === "waitlist") out.db.waitlist.forEach((r) => { r.token_hash = /^[0-9a-f]{64}$/.test(r.token_hash) ? "<hash>" : r.token_hash; });
 out.db.reports = out.db.reports?.sort((a, b) => String(a.message).localeCompare(String(b.message)));
 console.log(JSON.stringify(out, null, 1));

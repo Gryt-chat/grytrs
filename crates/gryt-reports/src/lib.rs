@@ -21,3 +21,4 @@ pub mod testflight;
 pub mod time;
 pub mod triage;
 pub mod unknown_apps;
+pub mod waitlist;

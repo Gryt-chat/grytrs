@@ -17,7 +17,7 @@ env_for() {
   case $MODE in
     notify) export REPORTS_NOTIFY_ON=receive ;;
     testflight) export REPORTS_NOTIFY_ON=receive REPORTS_ASC_KEY_ID=KEYID REPORTS_ASC_ISSUER_ID=ISSUER REPORTS_ASC_KEY_PATH="$OUT/asc-key.p8" REPORTS_ASC_APP_ID=123456 REPORTS_ASC_API_URL=http://127.0.0.1:$2/asc ASC_REDIRECT=http://127.0.0.1:$2 NODE_OPTIONS="--import $HERE/asc-redirect.mjs" ;;
-    digest*) export GRYT_SMTP_HOST=127.0.0.1 GRYT_SMTP_PORT=$(($2 + 2)) GRYT_SMTP_USER=mailuser GRYT_SMTP_PASS=mailpass GRYT_SMTP_FROM=reports@example.test "GRYT_SMTP_FROM_NAME=Gryt Rep" GRYT_SMTP_REPLY_TO=help@example.test ;;
+    digest*|waitlist) export GRYT_SMTP_HOST=127.0.0.1 GRYT_SMTP_PORT=$(($2 + 2)) GRYT_SMTP_USER=mailuser GRYT_SMTP_PASS=mailpass GRYT_SMTP_FROM=reports@example.test "GRYT_SMTP_FROM_NAME=Gryt Rep" GRYT_SMTP_REPLY_TO=help@example.test ;;
     triage*|task*) export REPORTS_TRIAGE_POLL_MS=1000 REPORTS_NOTIFY_ON=triage ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:$2/anthropic ;;
   esac
   case $MODE in
@@ -26,6 +26,7 @@ env_for() {
   case $MODE in
     triage-ollama*|task-ollama*) export REPORTS_OLLAMA_URL=http://127.0.0.1:$2/ollama ;;
   esac
+  [ "$MODE" = waitlist ] && export REPORTS_CORS_ORIGINS=https://gryt.example REPORTS_DIGEST_ENABLED=false
   [ "$MODE" = task-ollama ] && export REPORTS_TRIAGE_TIMEOUT_MS=5000
   [ "$MODE" = triage-ollama-think ] && export REPORTS_TRIAGE_THINK=true
 }
