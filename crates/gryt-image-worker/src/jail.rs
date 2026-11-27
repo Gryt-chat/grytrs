@@ -205,7 +205,7 @@ impl TempDir {
     pub fn new(prefix: &str) -> std::io::Result<TempDir> {
         for _ in 0..16 {
             let mut name = [0u8; 6];
-            std::fs::File::open("/dev/urandom")?.read_exact(&mut name)?;
+            getrandom::fill(&mut name).map_err(|e| std::io::Error::other(e.to_string()))?;
             let p = std::env::temp_dir().join(format!("{prefix}{}", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
             match std::fs::create_dir(&p) {
                 Ok(()) => return Ok(TempDir(p)),
@@ -234,6 +234,15 @@ mod tests {
         assert!(r.timed_out && t.elapsed() < Duration::from_secs(5));
         let r = run(Path::new("/usr/bin/yes"), &[], Path::new("/dev/null"), Duration::from_secs(10), 1000).unwrap();
         assert!(r.too_big && !r.timed_out);
+    }
+
+    #[test]
+    fn temp_dir_is_fresh_and_removed() {
+        let (a, b) = (TempDir::new("gryt-test-").unwrap(), TempDir::new("gryt-test-").unwrap());
+        assert!(a.0.is_dir() && a.0 != b.0);
+        let p = a.0.clone();
+        drop(a);
+        assert!(!p.exists());
     }
 
     #[test]
