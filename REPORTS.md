@@ -60,7 +60,8 @@ and the `content-length: 0` hyper adds to its own 400 for a request it can't par
    reports MCP reads. **Done**, 0 diffs. The pages, task filing and the digest still answer 404.
 4. Admin sign-in through OIDC (**done**, 0 diffs against a fake realm; the id token check covers
    the RSA algorithms only, so a realm signing with ES256 or EdDSA still needs TS), the plain
-   HTML pages (**done**, byte for byte, 0 diffs), then the dashboard's static files.
+   HTML pages (**done**, byte for byte, 0 diffs) and the dashboard's static files (**done**, 0
+   diffs).
 5. Notifications, triage (Anthropic and Ollama over HTTPS) and Vikunja filing.
 6. TestFlight feedback polling.
 7. The weekly digest and the waitlist. Both send mail through nodemailer, and nothing in the

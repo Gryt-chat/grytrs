@@ -428,6 +428,22 @@ fn page(html: String) -> Out {
 }
 
 fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &Actor) -> Answer {
+    if let Some(dash) = &st.dashboard {
+        if path.starts_with("/admin/assets/") {
+            let Some((headers, body)) = dash.asset(pathname)? else { return Err(err(404, "not_found", "No such asset")) };
+            return Ok(Out::Raw(200, headers, body));
+        }
+        if !path.starts_with("/admin/plain") && !path.starts_with("/admin/api") && (path == "/admin" || path == "/admin/people" || route(path, &[""], "/reports/", &[""]).is_some()) {
+            if let Some((_, id, _)) = route(path, &[""], "/reports/", &[""]) {
+                let db = lock(st);
+                if matches!(db::get_report(&db, id), Ok(Some(_))) {
+                    db::mark_read(&db, id, &time::iso_now()).map_err(internal)?;
+                }
+            }
+            let (headers, body) = dash.shell()?;
+            return Ok(Out::Raw(200, headers, body));
+        }
+    }
     let db = lock(st);
     match path {
         "/admin/api/stats" => {

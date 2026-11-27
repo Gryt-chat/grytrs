@@ -378,6 +378,24 @@ function htmlCases() {
   return c;
 }
 
+// The dashboard's shell and files, when a build is there (run.sh makes one unless NO_UI is set).
+function dashCases() {
+  const get = (path, headers = {}) => adm("GET", path, "", headers);
+  const c = {
+    dashReport: () => get(`/admin/reports/${rid(0)}`), dashReportAgain: () => get(`/admin/api/reports/${rid(0)}`), dashReportMissing: () => get("/admin/reports/rep_missing"), dashReportDotted: () => get("/admin/reports/a.b"), dashReportExtra: () => get("/admin/reports/x/y"),
+    dashCors: () => get("/admin", { origin: "http://localhost:3000" }), dashQuery: () => get("/admin/?x=1"), dashPlainUnder: () => get("/admin/plainx"), dashNoAuth: () => request({ method: "GET", path: "/admin/assets/app-1a2b.js" }),
+    dashPost: () => adm("POST", "/admin/assets/app-1a2b.js"), dashPut: () => adm("PUT", "/admin/assets/app-1a2b.js"),
+  };
+  for (const [name, path] of Object.entries({
+    js: "app-1a2b.js", css: "style.css", svg: "logo.svg", png: "pic.png", jpg: "shot.jpg", webp: "pic.webp", woff2: "f.woff2", woff: "f.woff", json: "data.json", map: "app.js.map", ico: "favicon.ico", unknown: "x.xyz", upper: "UP.JS", noExt: "noext", dotFile: ".hidden",
+    nested: "sub/x.js", nestedIndex: "sub/index.html", percent: "a%20b.js", percentTwice: "a%2520b.js", empty: "empty.js", big: "big.bin", missing: "nope.js", dir: "sub", dirSlash: "sub/", slashes: "/sub//x.js", dots: "sub/./x.js", up: "sub/../app-1a2b.js", upOut: "../index.html", upOutEnc: "%2e%2e/index.html", upDeep: "sub/%2e%2e/%2e%2e/%2e%2e/etc/hosts",
+    backslash: "sub%5Cx.js", nul: "x%00.js", encodedSlash: "sub%2Fx.js", query: "app-1a2b.js?v=1", root: "", rootSlash: "/",
+  })) c[`dash_${name}`] = () => get(`/admin/assets/${path}`);
+  c.dash_index = () => get("/admin/index.html");
+  c.dash_assetsNoSlash = () => get("/admin/assets");
+  return c;
+}
+
 const big = "x".repeat(10);
 const cases = {
   minimal: () => report({ type: "bug", message: "it broke" }),
@@ -493,6 +511,7 @@ const cases = {
   ...unknownCases(),
   ...adminCases(),
   ...htmlCases(),
+  ...dashCases(),
   braceInQuery: () => request({ method: "GET", path: "/healthz?{x}" }),
 };
 
