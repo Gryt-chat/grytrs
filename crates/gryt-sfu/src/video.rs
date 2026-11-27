@@ -1,5 +1,5 @@
 //! `video.go` and the video half of `limits.go`: pieces of encoded frames, and a viewer's control
-//! datagrams for a keyframe, a resend or the temporal layers it takes.
+//! datagrams for a keyframe, a resend, the temporal layers it takes, or what it draws and how it arrives.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,11 +23,12 @@ pub fn valid(b: &[u8]) -> bool {
 }
 
 /// Version 3, type, track, count, the sender's video id u32, eight more bytes, then count pairs of
-/// frame u16 and piece u16 for a resend. Only a layers request reads byte 8: the top layer.
+/// frame u16 and piece u16 for a resend. A layers request reads byte 8, a demand all eight (SFU.md).
 pub const CONTROL_VERSION: u8 = 3;
 const KEYFRAME: u8 = 1;
 const RESEND: u8 = 2;
 const LAYERS: u8 = 3;
+const DEMAND: u8 = 4;
 const MAX_RESEND: usize = 32;
 const LAYERS_ALL: u8 = 0xff;
 const LAYERS_NONE: u8 = 0xfe;
@@ -35,6 +36,8 @@ const LAYERS_NONE: u8 = 0xfe;
 const KEYFRAME_GAP: Duration = Duration::from_millis(300);
 /// Pieces kept per sender for resends, about a second of a busy screen share.
 const KEEP: usize = 4096;
+/// One demand per viewer and track counts in this long; honest viewers send one a second.
+const DEMAND_GAP: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PieceKey {
@@ -54,6 +57,8 @@ pub struct Kept {
     next: usize,
     index: HashMap<PieceKey, usize>,
     asked: HashMap<u8, Instant>,
+    /// Each viewer's latest demand, by viewer id and track, and when it came.
+    demands: HashMap<(u32, u8), ([u8; 8], Instant)>,
 }
 
 impl Kept {
@@ -83,7 +88,7 @@ fn valid_control(b: &[u8]) -> bool {
     }
     let count = b[3] as usize;
     match b[1] {
-        KEYFRAME | LAYERS => count == 0 && b.len() == HEADER,
+        KEYFRAME | LAYERS | DEMAND => count == 0 && b.len() == HEADER,
         RESEND => count > 0 && count <= MAX_RESEND && b.len() == HEADER + 4 * count,
         _ => false,
     }
@@ -110,6 +115,15 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
     }
     let mut st = sender.st.lock().unwrap();
     let kept = st.video.get_or_insert_default();
+    if b[1] == DEMAND {
+        if kept.demands.get(&(m.id, track)).is_some_and(|(_, at)| now.saturating_duration_since(*at) < DEMAND_GAP) {
+            return vec![];
+        }
+        kept.demands.insert((m.id, track), (b[8..16].try_into().unwrap(), now));
+        let out = demand_sum(kept, track);
+        drop(st);
+        return vec![(sender, out)];
+    }
     if b[1] == KEYFRAME {
         if kept.asked.get(&track).is_some_and(|last| now.saturating_duration_since(*last) < KEYFRAME_GAP) {
             return vec![];
@@ -128,6 +142,40 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
         })
         .map(|out| (m.clone(), out))
         .collect()
+}
+
+/// What the sender hears about a track: how many draw it (a demand that isn't all zero), the largest
+/// width, height and fps they draw, and the worst loss and delay.
+fn demand_sum(kept: &Kept, track: u8) -> Arc<[u8]> {
+    let mut out = vec![0, 0, 0, 0, CONTROL_VERSION, DEMAND, track, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for ((_, t), (d, _)) in &kept.demands {
+        if *t != track || d[..6] == [0; 6] {
+            continue;
+        }
+        out[7] = out[7].saturating_add(1);
+        for at in [0, 2, 4] {
+            let v = u16::from_be_bytes([d[at], d[at + 1]]).max(u16::from_be_bytes([out[12 + at], out[13 + at]]));
+            out[12 + at..14 + at].copy_from_slice(&v.to_be_bytes());
+        }
+        out[18] = out[18].max(d[6]);
+        out[19] = out[19].max(d[7]);
+    }
+    out.into()
+}
+
+/// A viewer left the hub: each sender it had a demand with hears the new sum. Hub lock held.
+pub fn viewer_left(room: &HashMap<String, Arc<Member>>, viewer: u32) -> Vec<(Arc<Member>, Arc<[u8]>)> {
+    let mut sends = vec![];
+    for o in room.values() {
+        let mut st = o.st.lock().unwrap();
+        let Some(kept) = st.video.as_mut() else { continue };
+        let tracks: Vec<u8> = kept.demands.keys().filter(|(v, _)| *v == viewer).map(|(_, t)| *t).collect();
+        for t in tracks {
+            kept.demands.remove(&(viewer, t));
+            sends.push((o.clone(), demand_sum(kept, t)));
+        }
+    }
+    sends
 }
 
 /// Whether a viewer takes a piece from sender, by the piece's temporal layer. LAYERS_NONE is above any.
@@ -194,5 +242,36 @@ mod tests {
         hub.forward(&vb, &control(LAYERS, sa.id, LAYERS_ALL, &[]), now);
         hub.forward(&sa, &piece(9, 1, 1), now);
         assert_eq!(b.lock().unwrap().len(), 5);
+    }
+
+    fn demand(sender: u32, w: u16, h: u16, fps: u16, loss: u8, delay: u8) -> Vec<u8> {
+        let mut b = control(DEMAND, sender, 0, &[]);
+        for (at, v) in [(8, w), (10, h), (12, fps)] {
+            b[at..at + 2].copy_from_slice(&v.to_be_bytes());
+        }
+        b[14..16].copy_from_slice(&[loss, delay]);
+        b
+    }
+
+    #[test]
+    fn demands_reach_the_sender_summed() {
+        let hub = Hub::new(VIDEO);
+        let (a, b, c) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let sa = hub.join("r", "a", Box::new(Rec(a.clone())), None);
+        let vb = hub.join("r", "b", Box::new(Rec(b.clone())), None);
+        let vc = hub.join("r", "c", Box::new(Rec(c.clone())), None);
+        let now = Instant::now();
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 10, 3), now);
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 99, 99), now + Duration::from_millis(50));
+        hub.forward(&vc, &demand(sa.id, 640, 1080, 60, 40, 1), now + Duration::from_millis(60));
+        hub.forward(&vc, &demand(sa.id, 0, 0, 0, 200, 200), now + Duration::from_millis(200));
+        let got = a.lock().unwrap().clone();
+        assert_eq!(got.len(), 3, "b's second inside 100 ms doesn't count");
+        assert_eq!(got[0], [0, 0, 0, 0, 3, 4, 1, 1, 0, 0, 0, 0, 5, 0, 2, 208, 0, 30, 10, 3]);
+        assert_eq!(got[1], [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 0, 0, 5, 0, 4, 56, 0, 60, 40, 3]);
+        assert_eq!(got[2][7..], [1, 0, 0, 0, 0, 5, 0, 2, 208, 0, 30, 10, 3], "c stopped drawing");
+        hub.leave(&vb);
+        assert_eq!(a.lock().unwrap()[3][7..], [0; 13], "nobody draws it now");
+        assert!(b.lock().unwrap().is_empty() && c.lock().unwrap().is_empty());
     }
 }
