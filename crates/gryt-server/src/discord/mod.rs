@@ -10,6 +10,9 @@ pub(crate) mod copy;
 pub(crate) mod db;
 // shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
 #[allow(dead_code)]
+pub(crate) mod dave_frame;
+// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
+#[allow(dead_code)]
 pub(crate) mod gain;
 pub(crate) mod gateway;
 pub(crate) mod live;
