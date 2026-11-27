@@ -142,7 +142,6 @@ pub fn key_reset(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> 
 /// `SaveWordsDialog`, 30rem: the ask, then the words.
 pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.save_words.as_ref()?;
-    let close = |c: &mut Client| c.shared.lock().expect("ui state").save_words = None;
     let body = match shown {
         None => div()
             .flex()
@@ -155,10 +154,8 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(button("words-save", ui::Tone::Primary, ui::Size::Medium, ip::WORDS_SAVE, |c| {
-                        c.say_not_ported("Reading your account's 24 words");
-                    }, cx))
-                    .child(button("words-later", ui::Tone::Ghost, ui::Size::Medium, ip::WORDS_LATER, close, cx)),
+                    .child(button("words-save", ui::Tone::Primary, ui::Size::Medium, ip::WORDS_SAVE, crate::account_key::show_words, cx))
+                    .child(button("words-later", ui::Tone::Ghost, ui::Size::Medium, ip::WORDS_LATER, crate::account_key::remind_later, cx)),
             ),
         Some(words) => {
             let copy = words.clone();
@@ -172,7 +169,7 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
                     ui::Tone::Primary,
                     ui::Size::Medium,
                     ip::WORDS_DONE,
-                    close,
+                    crate::account_key::words_saved,
                     cx,
                 )))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ip::WORDS_WHERE))
@@ -184,8 +181,42 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
     Some(backdrop("save-words", p))
 }
 
-/// `RecoveryWordsPanel`, as much as this dialog shows of it. The file and
-/// the scannable code are the settings row's.
+/// Show as code, open in whichever panel is on screen.
+static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const FILE_NAME: &str = "Gryt recovery key.txt";
+
+/// `recoveryKeyFileText`: the words, then how to use them.
+fn file_text(words: &str) -> String {
+    [
+        "Gryt recovery key",
+        "",
+        words.trim(),
+        "",
+        "These 24 words are your encryption key. On a new device, sign in to Gryt and choose",
+        "\"My phone isn't here\" and type them in, or scan the QR code from Your devices on a device that has your key.",
+        "",
+        "Keep this file private. Anyone with these words can read your encrypted messages and act as you.",
+        "",
+    ]
+    .join("\n")
+}
+
+/// Save as file: the save panel, opened in Downloads.
+fn save_file(words: String, cx: &mut Context<Client>) {
+    let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default();
+    let picked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
+    cx.spawn(async move |_, _| {
+        if let Ok(Ok(Some(path))) = picked.await {
+            if let Err(e) = std::fs::write(&path, file_text(&words)) {
+                println!("words    couldn't save {}: {e}", path.display());
+            }
+        }
+    })
+    .detach();
+}
+
+/// `RecoveryWordsPanel`: the 24 words, to copy, save as a file or scan.
 pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_label: &'static str, hide: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     div()
         .flex()
@@ -206,17 +237,37 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                 .line_height(px(t::TEXT_SM * 1.625))
                 .child(words.to_string()),
         )
+        .children(QR.load(std::sync::atomic::Ordering::Relaxed).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .child(crate::linking::qr_code(words))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Scan this from the Gryt app on your new device."))
+        }))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .child(button("words-file", ui::Tone::Neutral, ui::Size::Small, "Save as file", |c| {
-                    c.say_not_ported("Saving the words as a file");
-                }, cx))
-                .child(button("words-qr", ui::Tone::Neutral, ui::Size::Small, "Show as code", |c| {
-                    c.say_not_ported("The words as a code to scan");
-                }, cx))
+                .child({
+                    let words = words.to_string();
+                    ui::button("words-file", ui::Tone::Neutral, ui::Size::Small).child("Save as file").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, _, cx| save_file(words.clone(), cx)),
+                    )
+                })
+                .child(button(
+                    "words-qr",
+                    ui::Tone::Neutral,
+                    ui::Size::Small,
+                    if QR.load(std::sync::atomic::Ordering::Relaxed) { "Hide code" } else { "Show as code" },
+                    |_| {
+                        QR.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                    },
+                    cx,
+                ))
                 .child(
                     ui::button("words-copy", ui::Tone::Neutral, ui::Size::Small)
                         .gap(px(6.0))

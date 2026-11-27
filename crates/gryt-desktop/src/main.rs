@@ -123,6 +123,7 @@ mod updater;
 #[cfg(target_os = "macos")]
 mod updates_page;
 mod account;
+mod account_key;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
 mod face;
@@ -3786,13 +3787,15 @@ impl Client {
                 R::Type(text) => {
                     // Whichever field has the caret, so this drives the
                     // picker's search box while it is open.
-                    let (picking, settings) = {
+                    let (picking, settings, words) = {
                         let st = self.shared.lock().expect("ui state");
-                        (st.picking_for.is_some(), st.user_settings.is_some())
+                        (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
                     };
                     let focused = [self.recovery_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
+                    } else if words {
+                        self.pairing_words.clone()
                     } else if picking {
                         self.emoji_search.clone()
                     } else if settings {

@@ -34,15 +34,20 @@ fn show_words(c: &mut Client) {
     }
 }
 
+/// `restoreIdentityFromWords`' writes. The caller starts the app again, since every key in memory is the old seed's.
+pub fn become_seed(seed: &[u8; gryt_core::seed::SEED_BYTES]) -> Result<(), String> {
+    crate::seed_store::replace(seed)?;
+    crate::account_key::set_words_unsaved(false);
+    // Knowing the words is what lets a device removed from MLS set up again.
+    crate::mls_desktop::clear_removed_everywhere();
+    Ok(())
+}
+
 /// `handleRestoreWords`: the words' seed in place of this one, then a fresh start.
 fn restore(c: &mut Client, cx: &mut Context<Client>) {
     let typed = c.recovery_input.read(cx).text().to_string();
-    match gryt_core::seed::words_to_seed(&typed).and_then(|seed| crate::seed_store::replace(&seed)) {
-        Ok(()) => {
-            // Knowing the words is what lets a device removed from MLS set up again.
-            crate::mls_desktop::clear_removed_everywhere();
-            crate::crash::relaunch()
-        }
+    match gryt_core::seed::words_to_seed(&typed).and_then(|seed| become_seed(&seed)) {
+        Ok(()) => crate::crash::relaunch(),
         Err(e) => complain(c, e),
     }
 }
