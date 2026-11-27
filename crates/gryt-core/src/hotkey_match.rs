@@ -117,6 +117,38 @@ pub fn input_for_code(code: &str) -> Option<Input> {
     }
 }
 
+/// The DOM `code` Chromium gives a macOS virtual key code (`kVK_*`), so a Mac key lands
+/// on the same `Input` its combo was read into. Modifiers on their own aren't keys here.
+pub fn code_for_mac_keycode(kvk: u16) -> Option<&'static str> {
+    const TABLE: [&str; 0x7f] = [
+        "KeyA", "KeyS", "KeyD", "KeyF", "KeyH", "KeyG", "KeyZ", "KeyX", "KeyC", "KeyV", "", "KeyB", "KeyQ", "KeyW", "KeyE", "KeyR",
+        "KeyY", "KeyT", "Digit1", "Digit2", "Digit3", "Digit4", "Digit6", "Digit5", "Equal", "Digit9", "Digit7", "Minus", "Digit8",
+        "Digit0", "BracketRight", "KeyO", "KeyU", "BracketLeft", "KeyI", "KeyP", "Enter", "KeyL", "KeyJ", "Quote", "KeyK",
+        "Semicolon", "Backslash", "Comma", "Slash", "KeyN", "KeyM", "Period", "Tab", "Space", "Backquote", "Backspace", "",
+        "Escape", "", "", "", "", "", "", "", "", "", "", "F17", "NumpadDecimal", "", "NumpadMultiply", "", "NumpadAdd", "",
+        "NumLock", "", "", "", "NumpadDivide", "NumpadEnter", "", "NumpadSubtract", "F18", "F19", "", "Numpad0", "Numpad1",
+        "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "F20", "Numpad8", "Numpad9", "", "", "", "F5", "F6",
+        "F7", "F3", "F8", "F9", "", "F11", "", "F13", "F16", "F14", "", "F10", "", "F12", "", "F15", "Insert", "Home", "PageUp",
+        "Delete", "F4", "End", "F2", "PageDown", "F1", "ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp",
+    ];
+    TABLE.get(kvk as usize).copied().filter(|c| !c.is_empty())
+}
+
+/// A CGEventTap event as a hook's: key down and up (10, 11) by `kCGKeyboardEventKeycode`,
+/// other-mouse down and up (25, 26) by button number, which counts from 0 for the left one.
+pub fn mac_event(kind: u32, keycode: i64, button: i64) -> Option<(Input, bool)> {
+    match kind {
+        10 | 11 => Some((input_for_code(code_for_mac_keycode(u16::try_from(keycode).ok()?)?)?, kind == 10)),
+        25 | 26 => Some((Input::Mouse(u8::try_from(button + 1).ok().filter(|b| (3..=5).contains(b))?), kind == 25)),
+        _ => None,
+    }
+}
+
+/// `CGEventFlags` as the modifiers, Command being Meta as uiohook reads it.
+pub fn mac_mods(flags: u64) -> Mods {
+    Mods { shift: flags & 0x20000 != 0, ctrl: flags & 0x40000 != 0, alt: flags & 0x80000 != 0, meta: flags & 0x100000 != 0 }
+}
+
 /// The modifiers held when a hook's event came.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -213,5 +245,56 @@ mod tests {
         assert_eq!(m.release(key_m), None);
         assert_eq!(m.press(Input::Mouse(5), Mods::default()), Some(2));
         assert_eq!(m.press(Input::Mouse(4), Mods::default()), None);
+    }
+
+    #[test]
+    fn mac_keys_are_the_same_physical_keys() {
+        let mac = |kvk: u16, code: &str| assert_eq!(code_for_mac_keycode(kvk), Some(code), "kVK {kvk:#x}");
+        for (kvk, code) in [
+            (0x00, "KeyA"), (0x0b, "KeyB"), (0x2e, "KeyM"), (0x1d, "Digit0"), (0x12, "Digit1"), (0x24, "Enter"), (0x30, "Tab"),
+            (0x31, "Space"), (0x32, "Backquote"), (0x33, "Backspace"), (0x35, "Escape"), (0x40, "F17"), (0x47, "NumLock"),
+            (0x4c, "NumpadEnter"), (0x4e, "NumpadSubtract"), (0x52, "Numpad0"), (0x59, "Numpad7"), (0x5a, "F20"), (0x5c, "Numpad9"),
+            (0x60, "F5"), (0x67, "F11"), (0x6f, "F12"), (0x72, "Insert"), (0x75, "Delete"), (0x7a, "F1"), (0x7b, "ArrowLeft"),
+            (0x7e, "ArrowUp"),
+        ] {
+            mac(kvk, code);
+        }
+        for kvk in [0x0a, 0x37, 0x38, 0x3a, 0x3b, 0x3f, 0x7f, 0xffff] {
+            assert_eq!(code_for_mac_keycode(kvk), None, "kVK {kvk:#x}");
+        }
+        let named = (0..0x7f).filter_map(code_for_mac_keycode).collect::<Vec<_>>();
+        assert!(named.iter().all(|c| input_for_code(c).is_some()), "every Mac key has a scan code");
+        let mut unique = named.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), named.len(), "no two Mac keys share a code");
+    }
+
+    #[test]
+    fn mac_events_decode_as_uiohook_reports_them() {
+        assert_eq!(mac_event(10, 0x2e, 0), Some((Input::Key { scan: 0x32, extended: false }, true)));
+        assert_eq!(mac_event(11, 0x7b, 0), Some((Input::Key { scan: 0x4b, extended: true }, false)));
+        assert_eq!(mac_event(12, 0x38, 0), None, "a modifier on its own");
+        assert_eq!(mac_event(10, -1, 0), None);
+        assert_eq!(mac_event(25, 0, 2), Some((Input::Mouse(3), true)));
+        assert_eq!(mac_event(26, 0, 4), Some((Input::Mouse(5), false)));
+        assert_eq!(mac_event(25, 0, 0), None, "left");
+        assert_eq!(mac_event(25, 0, 7), None);
+        assert_eq!(mac_mods(0x20000 | 0x100000), Mods { shift: true, meta: true, ..Mods::default() });
+        assert_eq!(mac_mods(0x40000 | 0x80000), Mods { ctrl: true, alt: true, ..Mods::default() });
+    }
+
+    #[test]
+    fn push_to_talk_holds_through_a_mac_tap() {
+        let mut m = Matcher::new(&[String::new(), String::new(), String::new(), "Meta+Backquote".into()]);
+        let mut feed = |kind, kvk, flags| {
+            let (input, down) = mac_event(kind, kvk, 0).unwrap();
+            if down { m.press(input, mac_mods(flags)) } else { m.release(input) }
+        };
+        assert_eq!(feed(10, 0x32, 0), None, "no Command");
+        assert_eq!(feed(10, 0x32, 0x100000), Some(3));
+        assert_eq!(feed(10, 0x32, 0x100000), None, "autorepeat");
+        assert_eq!(feed(11, 0x32, 0), Some(3), "Command let go first");
+        assert_eq!(feed(11, 0x32, 0), None);
     }
 }

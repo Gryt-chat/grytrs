@@ -1,6 +1,6 @@
 //! Hotkeys that work while the port is in the background, as uiohook does for Gryt: a
-//! low-level keyboard and mouse hook on a thread of its own. It only watches, and passes
-//! every event on.
+//! low-level keyboard and mouse hook on Windows, a CGEventTap on macOS, on a thread of
+//! its own. It only watches, and passes every event on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -21,6 +21,12 @@ pub fn running() -> bool {
 /// `registerHotkeys`, by action index.
 pub fn set_bindings(combos: &[String]) {
     *MATCHER.lock().expect("hotkeys") = Some(Matcher::new(combos));
+    // `hotkeys-set`: macOS asks for the permission once a hotkey is set, and the tap starts once it's granted.
+    #[cfg(target_os = "macos")]
+    if !running() && combos.iter().any(|c| !c.is_empty()) {
+        mac::trusted(true);
+        start();
+    }
 }
 
 /// The actions pressed since last asked.
@@ -142,7 +148,63 @@ unsafe extern "system" fn mouse(code: i32, wparam: usize, lparam: isize) -> isiz
     unsafe { win::CallNextHookEx(0, code, wparam, lparam) }
 }
 
-/// Starts the hooks on their own thread, which has to pump messages for them to be called.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    pub type Ref = *const c_void;
+    pub type TapCallback = unsafe extern "C" fn(Ref, u32, Ref, *mut c_void) -> Ref;
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightListenEventAccess() -> bool;
+        fn CGRequestListenEventAccess() -> bool;
+        pub fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, callback: TapCallback, info: *mut c_void) -> Ref;
+        pub fn CGEventTapEnable(tap: Ref, enable: bool);
+        pub fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
+        pub fn CGEventGetFlags(event: Ref) -> u64;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        pub fn CFMachPortCreateRunLoopSource(alloc: Ref, port: Ref, order: isize) -> Ref;
+        pub fn CFRunLoopGetCurrent() -> Ref;
+        pub fn CFRunLoopAddSource(rl: Ref, source: Ref, mode: Ref);
+        pub fn CFRunLoopRun();
+        pub static kCFRunLoopCommonModes: Ref;
+    }
+
+    /// Whether a listen-only tap may watch other apps: Input Monitoring, or Accessibility, which
+    /// covers it. `prompt` asks for Input Monitoring with the system's own dialog (GRYT-1286).
+    pub fn trusted(prompt: bool) -> bool {
+        // SAFETY: permission checks with no arguments.
+        unsafe { CGPreflightListenEventAccess() || AXIsProcessTrusted() || (prompt && CGRequestListenEventAccess()) }
+    }
+}
+
+#[cfg(target_os = "macos")]
+static TAP: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn tapped(_proxy: mac::Ref, kind: u32, event: mac::Ref, _info: *mut std::ffi::c_void) -> mac::Ref {
+    // The system turns a slow or interrupted tap off; uiohook turns it back on.
+    if kind >= 0xffff_fffe {
+        // SAFETY: TAP is the live tap this callback belongs to.
+        unsafe { mac::CGEventTapEnable(TAP.load(Ordering::Relaxed), true) };
+        return event;
+    }
+    // SAFETY: the event is valid for the length of this call, and only read.
+    let (keycode, button, flags) = unsafe {
+        (mac::CGEventGetIntegerValueField(event, 9), mac::CGEventGetIntegerValueField(event, 3), mac::CGEventGetFlags(event))
+    };
+    if let Some((input, down)) = gryt_core::hotkey_match::mac_event(kind, keycode, button) {
+        seen(input, down, gryt_core::hotkey_match::mac_mods(flags));
+    }
+    event
+}
+
+/// Starts the hooks on their own thread/// Starts the hooks on their own thread, which has to pump messages for them to be called.
 /// Waits until they're in or refused, so the window knows whether to bind keys itself.
 pub fn start() {
     #[cfg(windows)]
@@ -166,6 +228,39 @@ pub fn start() {
             let mut msg: Msg = std::mem::zeroed();
             while GetMessageW(&mut msg, 0, 0, 0) > 0 {}
         }
+        });
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+    }
+    // A listen-only session tap: key down and up, other-mouse down and up.
+    #[cfg(target_os = "macos")]
+    {
+        if running() {
+            return;
+        }
+        if !mac::trusted(false) {
+            eprintln!("hotkeys  macOS Input Monitoring not granted, skipping the background hook");
+            return;
+        }
+        let (ready, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use mac::*;
+            // SAFETY: the tap and its source live on this thread's run loop for good.
+            unsafe {
+                let mask = 1 << 10 | 1 << 11 | 1 << 25 | 1 << 26;
+                let tap = CGEventTapCreate(1, 0, 1, mask, tapped, std::ptr::null_mut());
+                if tap.is_null() {
+                    eprintln!("hotkeys  the background hook was refused");
+                    let _ = ready.send(());
+                    return;
+                }
+                TAP.store(tap as *mut _, Ordering::Relaxed);
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0), kCFRunLoopCommonModes);
+                CGEventTapEnable(tap, true);
+                RUNNING.store(true, Ordering::Relaxed);
+                println!("hotkeys  background hook up");
+                let _ = ready.send(());
+                CFRunLoopRun();
+            }
         });
         let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
     }
