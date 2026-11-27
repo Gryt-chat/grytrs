@@ -215,6 +215,7 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
             Ok(admin::Out::Json(status, v)) => Ok((status, v)),
             Ok(admin::Out::Redirect(status, location, cookies)) => return Ok(redirect(status, &location, &cookies, &cors)),
             Ok(admin::Out::Html(status, html, cookies)) => return Ok(html_res(status, html, &cookies, &cors)),
+            Ok(admin::Out::Raw(status, headers, body)) => return Ok(raw_res(status, &headers, body, &cors)),
             Err(e) => Err(e),
         }
     } else {
@@ -224,6 +225,18 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         Ok((status, v)) => json_res(status, &v, &[], &cors),
         Err(e) => error_res(&e, &cors),
     })
+}
+
+fn raw_res(status: u16, headers: &[(&'static str, String)], body: Vec<u8>, cors: &[(&'static str, String)]) -> Res {
+    let len = body.len().to_string();
+    let mut res = Response::new(Full::new(Bytes::from(body)));
+    *res.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    for (k, v) in cors.iter().chain(headers).chain([("content-length", len)].iter()) {
+        if let Ok(v) = HeaderValue::from_bytes(v.as_bytes()) {
+            res.headers_mut().insert(*k, v);
+        }
+    }
+    res
 }
 
 fn html_res(status: u16, html: String, cookies: &[String], cors: &[(&'static str, String)]) -> Res {
