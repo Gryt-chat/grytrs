@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use gryt_core::video_wire::{Codec, Header};
 
 use crate::capture_sources::{Source, list, wait};
+use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
+
 use crate::h264::Encoder;
 
 /// A screen share goes out on track 1; 0 is left for a camera.
@@ -28,6 +30,9 @@ static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 static AUDIO_OUT: AtomicU64 = AtomicU64::new(0);
 static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
+/// Per track, the worst loss and delay the SFU's demand sums carried since the encoder last looked.
+static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
+static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -94,6 +99,9 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                 Ok(e) => e,
                 Err(e) => return eprintln!("video    share: {e}"),
             };
+            let mut rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
+            let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
+            let mut read = epoch;
             loop {
                 if stop_rx.try_recv().is_ok() {
                     return;
@@ -104,6 +112,16 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 };
                 let began = Instant::now();
+                if began.duration_since(read) >= STATS_EVERY {
+                    let loss = VIEWER_LOSS[track as usize].swap(0, Ordering::Relaxed) as f64 / 255.0;
+                    let delay = VIEWER_DELAY[track as usize].swap(0, Ordering::Relaxed) as f64 * 4.0;
+                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, loss, delay) / 1000.0) as u32;
+                    if want != set_kbps && encoder.set_kbps(want).is_ok() {
+                        set_kbps = want;
+                        *TARGET_KBPS.lock().unwrap() = want;
+                    }
+                    read = began;
+                }
                 let key = take_keyframe(track);
                 // SAFETY: a CVImageBuffer from ScreenCaptureKit is a CVPixelBuffer.
                 let picture = unsafe { &*objc2_core_foundation::CFRetained::as_ptr(&image).as_ptr().cast::<objc2_core_video::CVPixelBuffer>() };
@@ -126,6 +144,7 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                             timestamp: stamp,
                         };
                         BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                        sent += e.data.len() as u64;
                         SENT.fetch_add(1, Ordering::Relaxed);
                         crate::video_receive::send(head, e.data);
                     }
@@ -257,6 +276,14 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
     };
     AUDIO_OUT.fetch_add(1, Ordering::Relaxed);
     crate::video_receive::send(head, opus.to_vec());
+}
+
+/// The SFU's sum of what the viewers of `track` draw and how it reaches them; the encoder reads it.
+pub fn demanded(track: u8, demand: &gryt_core::video_wire::Demand) {
+    if let (Some(loss), Some(delay)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize)) {
+        loss.fetch_max(demand.loss, Ordering::Relaxed);
+        delay.fetch_max(demand.delay, Ordering::Relaxed);
+    }
 }
 
 /// A viewer asked the SFU for a keyframe of the window on `track`.

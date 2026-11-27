@@ -396,6 +396,18 @@ impl Encoder {
         }
         got.take().unwrap_or_else(|| Err("the encoder gave nothing back".into()))
     }
+
+    /// A new average bitrate, from the next frame on.
+    pub fn set_kbps(&mut self, kbps: u32) -> Result<()> {
+        let v = (kbps as i32).saturating_mul(1000);
+        // SAFETY: the session is this encoder's; the number lives until the call returns.
+        unsafe {
+            let n = CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
+            let done = VTSessionSetProperty(self.session, kVTCompressionPropertyKey_AverageBitRate, n);
+            CFRelease(n);
+            check("bitrate", done)
+        }
+    }
 }
 
 impl Drop for Encoder {

@@ -1,11 +1,13 @@
 //! Puts a sender's pieces back into frames for the decoder. A frame goes out the moment its last
 //! piece lands, in order. A hole asks the SFU for the piece again, and a frame that stays broken asks
-//! the sender for a keyframe, dropping everything until it arrives.
+//! the sender for a keyframe, dropping everything until it arrives. Once a second each stream sends a
+//! demand saying how it's arriving, for the sender's bitrate.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::video_wire::{self, Header, LAYERS_ALL, after};
+use crate::video_rate::Tally;
+use crate::video_wire::{self, Demand, Header, LAYERS_ALL, after};
 
 /// How long a frame may sit with a hole before the missing pieces are asked for, and how often after.
 pub const RESEND_AFTER: Duration = Duration::from_millis(15);
@@ -56,15 +58,16 @@ impl Partial {
 struct Stream {
     last: Option<u16>,
     broken: bool,
-    /// Every layer is coming, so a skipped frame number is a loss. A capped viewer can't tell.
-    strict: bool,
+    /// The top layer asked for. Under all of them a skipped frame number may be on purpose, not a loss.
+    top: u8,
     pending: Vec<Partial>,
     keyframe_asked: Option<Instant>,
+    tally: Tally,
 }
 
 impl Default for Stream {
     fn default() -> Self {
-        Stream { last: None, broken: true, strict: true, pending: Vec::new(), keyframe_asked: None }
+        Stream { last: None, broken: true, top: LAYERS_ALL, pending: Vec::new(), keyframe_asked: None, tally: Tally::default() }
     }
 }
 
@@ -76,7 +79,7 @@ pub struct Assembler {
 impl Assembler {
     /// What we asked the SFU for, so a frame the SFU skips on purpose isn't taken for a lost one.
     pub fn set_layers(&mut self, sender: u32, track: u8, top: u8) {
-        self.streams.entry((sender, track)).or_default().strict = top == LAYERS_ALL;
+        self.streams.entry((sender, track)).or_default().top = top;
     }
 
     pub fn forget(&mut self, sender: u32) {
@@ -87,14 +90,15 @@ impl Assembler {
     pub fn push(&mut self, sender: u32, piece: &[u8], now: Instant) -> Vec<Frame> {
         let Some(h) = Header::parse(piece) else { return Vec::new() };
         let s = self.streams.entry((sender, h.track)).or_default();
+        s.tally.received();
         if let Some(last) = s.last.filter(|last| !after(h.frame, *last)) {
             if last.wrapping_sub(h.frame) < RESTART_GAP {
                 return Vec::new();
             }
             // Far behind what was delivered: the sender started its count over, so this is a new stream.
-            *s = Stream { strict: s.strict, ..Stream::default() };
+            *s = Stream { top: s.top, ..Stream::default() };
         }
-        if s.strict && !s.broken {
+        if s.top == LAYERS_ALL && !s.broken {
             if let Some(last) = s.last.or(s.pending.last().map(|p| p.frame)) {
                 let mut f = last.wrapping_add(1);
                 while after(h.frame, f) && s.pending.len() < MAX_PENDING {
@@ -148,12 +152,17 @@ impl Assembler {
                     p.asked = Some(now);
                 }
             }
+            s.tally.resent(ask.len());
             for chunk in ask.chunks(video_wire::MAX_RESEND) {
                 out.push(video_wire::resend_request(sender, track, chunk));
             }
             if s.broken && s.keyframe_asked.is_none_or(|a| now.duration_since(a) >= KEYFRAME_EVERY) {
                 out.push(video_wire::keyframe_request(sender, track));
                 s.keyframe_asked = Some(now);
+            }
+            if let Some((loss, delay)) = s.tally.tick(now) {
+                let all = Demand { width: 0xffff, height: 0xffff, fps: 0xffff, loss, delay };
+                out.push(video_wire::demand_request(sender, track, &all));
             }
         }
         out
@@ -188,6 +197,7 @@ fn drain(sender: u32, track: u8, s: &mut Stream) -> Vec<Frame> {
         let p = s.pending.remove(0);
         let h = p.head.unwrap();
         s.last = Some(p.frame);
+        s.tally.arrived(h.timestamp, p.touched);
         out.push(Frame {
             sender,
             track,
@@ -225,6 +235,18 @@ mod tests {
 
     fn keyframes(requests: &[Vec<u8>]) -> usize {
         requests.iter().filter(|r| r[1] == video_wire::CONTROL_KEYFRAME).count()
+    }
+
+    #[test]
+    fn a_stream_sends_its_demand_once_a_second() {
+        let mut a = Assembler::default();
+        let now = Instant::now();
+        assert_eq!(feed(&mut a, &frame(0, true, 10), now), vec![0]);
+        feed(&mut a, &frame(2, false, 10), now);
+        assert_eq!(resends(&a.poll(now + RESEND_AFTER)), vec![(1, 0)]);
+        let due = a.poll(now + crate::video_rate::TICK + RESEND_AFTER);
+        let d = due.iter().find(|r| r[1] == video_wire::CONTROL_DEMAND).expect("a demand");
+        assert_eq!(d[..15], [3, 4, 1, 0, 0, 0, 0, 9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 128], "one asked again for two that came");
     }
 
     #[test]

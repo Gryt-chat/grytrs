@@ -18,6 +18,8 @@ pub enum Incoming {
     Piece { sender: u32, bytes: Vec<u8> },
     /// A viewer wants a keyframe of this track of ours.
     KeyframeAsked { track: u8 },
+    /// What our viewers draw of this track and how it reaches them, summed by the SFU.
+    Demanded { track: u8, watchers: u8, demand: video_wire::Demand },
 }
 
 /// The SFU learns our address only from a sealed packet, so a viewer on a new network must send one.
@@ -106,6 +108,9 @@ fn sort(clear: Vec<u8>, secret: Vec<u8>) -> Option<Incoming> {
     forwarded.extend_from_slice(&secret);
     if let Some(track) = video_wire::asked_for_keyframe(&forwarded) {
         return Some(Incoming::KeyframeAsked { track });
+    }
+    if let Some((track, watchers, demand)) = video_wire::demanded(&forwarded) {
+        return Some(Incoming::Demanded { track, watchers, demand });
     }
     let sender = u32::from_be_bytes(forwarded[..SENDER_BYTES].try_into().ok()?);
     let bytes = forwarded.split_off(SENDER_BYTES);
