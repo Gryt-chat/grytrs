@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub struct Check {
+    pub name: &'static str,
     pub ok: bool,
     pub detail: String,
     pub fix: String,
 }
 
-fn check(_name: &'static str, ok: bool, detail: impl Into<String>, fix: impl Into<String>) -> Check {
-    Check { ok, detail: detail.into(), fix: fix.into() }
+pub fn check(name: &'static str, ok: bool, detail: impl Into<String>, fix: impl Into<String>) -> Check {
+    Check { name, ok, detail: detail.into(), fix: fix.into() }
 }
 
 /// doctor.Exec: success or not, with nothing attached to this terminal.

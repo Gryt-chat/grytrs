@@ -15,6 +15,9 @@ serde_json = "1"
 base64 = "0.22"
 getrandom = "0.3"
 dirs = "6"
+# HTTP for the health checks, the release checks and the management API, over gryt-core's client.
+gryt-core = { path = "../gryt-core" }
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "time"] }
 
 # getifaddrs for --lan. Already in Cargo.lock.
 [target.'cfg(unix)'.dependencies]
