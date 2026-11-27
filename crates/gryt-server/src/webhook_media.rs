@@ -146,10 +146,14 @@ fn store_avatar(state: &State, db: &Connection, webhook: &str, bytes: &[u8], for
     if let Some(id) = known(db, webhook, &key).map_err(|e| e.to_string())? {
         return Ok(id);
     }
-    if !crate::upload_post::worker_clears() {
-        return Err("This server can't check pictures yet.".into());
-    }
     let name = format!("webhook.{format}");
+    if !crate::upload_post::worker_clears() {
+        let (bx, by) = (crate::picture::AVATAR_BOX, format!("webhook:{webhook}"));
+        let cut = crate::picture::cut_avatar(bytes, &format!("image/{format}"), bx, "avatars", ICON_MAX as i64)?;
+        let id = crate::picture::save_avatar(state, db, cut, bx, "avatars", Some(&name), &by, "Webhook avatar", bytes)?;
+        remember(db, webhook, &key, &id).map_err(|e| e.to_string())?;
+        return Ok(id);
+    }
     let id = crate::upload_media::quarantine(state, db, crate::upload_media::Purpose::Avatar, bytes, &format!("image/{format}"), Some(&name), &format!("webhook:{webhook}")).map_err(|e| e.to_string())?;
     remember(db, webhook, &key, &id).map_err(|e| e.to_string())?;
     Ok(id)
