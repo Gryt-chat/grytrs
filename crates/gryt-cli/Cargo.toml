@@ -24,7 +24,7 @@ sha2 = "0.10"
 # Cell widths for the manager's columns, as lipgloss measures them.
 unicode-width = "0.2"
 # The manager's raw mode, keys and alternate screen. Approved as a new dependency on 2026-11-27.
-crossterm = { version = "0.29", default-features = false, features = ["events"] }
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 
 # getifaddrs for --lan. Already in Cargo.lock.
 [target.'cfg(unix)'.dependencies]

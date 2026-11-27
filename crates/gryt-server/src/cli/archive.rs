@@ -152,7 +152,7 @@ mod tests {
     fn resolve_works_on_the_text() {
         let cwd = std::env::current_dir().unwrap();
         assert_eq!(resolve(Path::new("a/./b/../c/")), cwd.join("a/c"));
-        assert_eq!(resolve(Path::new("/x/../y")), PathBuf::from("/y"));
+        assert_eq!(resolve(Path::new("/x/../y")), cwd.ancestors().last().unwrap().join("y"));
     }
 
     #[test]
