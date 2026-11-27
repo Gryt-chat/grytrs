@@ -15,14 +15,16 @@ pub enum Link {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ring {
     None,
+    Starting,
     Connecting,
     Reconnecting,
 }
 
-/// `ringStateOf`, less `starting` and `settling`: the port has no embedded
-/// server, and its status is set the moment a server is added.
-pub fn ring(link: Link) -> Ring {
+/// `ringStateOf`, less `settling`: Gryt sets a status in the same effect that adds the
+/// socket, and so does the port, so there is never a frame without one.
+pub fn ring(link: Link, starting: bool) -> Ring {
     match link {
+        _ if starting => Ring::Starting,
         Link::Connecting => Ring::Connecting,
         Link::Reconnecting => Ring::Reconnecting,
         Link::Up | Link::Down => Ring::None,
@@ -99,8 +101,10 @@ mod tests {
 
     #[test]
     fn only_working_states_ring() {
-        assert_eq!(ring(Link::Up), Ring::None);
-        assert_eq!(ring(Link::Down), Ring::None);
-        assert_eq!(ring(Link::Reconnecting), Ring::Reconnecting);
+        assert_eq!(ring(Link::Up, false), Ring::None);
+        assert_eq!(ring(Link::Down, false), Ring::None);
+        assert_eq!(ring(Link::Reconnecting, false), Ring::Reconnecting);
+        assert_eq!(ring(Link::Down, true), Ring::Starting);
+        assert_eq!(ring(Link::Reconnecting, true), Ring::Starting);
     }
 }

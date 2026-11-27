@@ -11318,6 +11318,7 @@ pub struct RailItem {
     pub failed: bool,
     pub awaiting: bool,
     pub link: gryt_core::server_ring::Link,
+    pub starting: bool,
 }
 
 /// `src/components/sidebar.tsx`: a column, `gap-4 items-center
@@ -11345,6 +11346,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     use gryt_core::server_ring as sr;
     let colour = match ring {
         sr::Ring::None => return None,
+        sr::Ring::Starting => t::ACCENT_9,
         sr::Ring::Connecting => t::NEUTRAL_10,
         sr::Ring::Reconnecting => t::WARNING_9,
     };
@@ -11428,7 +11430,7 @@ fn server_rail(
                             // rounded square rather than a circle.
                             // `iconOpacity`, and grey for gone, reconnecting or waiting.
                             let reconnecting = item.link == gryt_core::server_ring::Link::Reconnecting;
-                            let opacity = if selected {
+                            let opacity = if selected || item.starting {
                                 1.0
                             } else if item.failed {
                                 0.45
@@ -11439,7 +11441,7 @@ fn server_rail(
                             } else {
                                 0.5
                             };
-                            let grey = item.failed || reconnecting || item.awaiting;
+                            let grey = !item.starting && (item.failed || reconnecting || item.awaiting);
                             div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
@@ -11463,7 +11465,7 @@ fn server_rail(
                                                 .grayscale(grey),
                                         ),
                                 )
-                                .children(server_ring(gryt_core::server_ring::ring(item.link)))
+                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
                                 // Bottom-right, as in the TSX: the mic pill has
                                 // the top corner while a call is up.
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
@@ -11719,7 +11721,7 @@ impl Client {
     /// a spinner, a deadline being waited out.
     fn animating(&self) -> bool {
         let ringing = self.servers.iter().any(|s| {
-            gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link) != gryt_core::server_ring::Ring::None
+            gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link, embedded_server::starting_at(&s.host)) != gryt_core::server_ring::Ring::None
         });
         let mut st = self.shared.lock().expect("ui state");
         let now = now_ms();
@@ -11845,6 +11847,7 @@ impl Render for Client {
                     failed: st.link == gryt_core::server_ring::Link::Down,
                     awaiting: st.awaiting_approval,
                     link: st.link,
+                    starting: embedded_server::starting_at(&s.host),
                 }
             })
             .collect();
