@@ -2568,11 +2568,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "dirs",
+ "flate2",
  "getrandom 0.3.4",
  "gryt-core",
  "libc",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
 ]
 
