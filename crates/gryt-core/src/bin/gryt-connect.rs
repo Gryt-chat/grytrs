@@ -143,7 +143,8 @@ async fn main() {
     }
     println!("connect  {}\n", gryt_core::socketio::url(&args.host, args.secure));
 
-    let mut session = Session::new(identity, &args.nickname, &args.host);
+    // Pinned for this run only, so a join can be bound to the key the server proves.
+    let mut session = Session::new(identity, &args.nickname, &args.host).with_pins(Default::default());
     if let Some(code) = &args.invite {
         session = session.with_invite(code);
     }

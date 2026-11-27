@@ -23,7 +23,10 @@ fn scratch() -> std::path::PathBuf {
 async fn serve(env: &[(&str, &str)], data: Option<&std::path::Path>) -> (Ws, String, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
-    let cfg = gryt_server::Config::from_map(&env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+    let mut map: std::collections::HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    // A join loads the server key, which would otherwise land in ./data.
+    map.entry("DATA_DIR".into()).or_insert_with(|| scratch().to_string_lossy().into());
+    let cfg = gryt_server::Config::from_map(&map);
     let db = data.map(|d| gryt_server::db::open(d).unwrap());
     tokio::spawn(gryt_server::serve(listener, cfg, db));
     let url = format!("ws://{addr}/socket.io/?EIO=4&transport=websocket");
@@ -298,4 +301,72 @@ async fn a_send_reaches_readers_once_and_a_resend_only_echoes() {
     ws.send(Message::text(format!("42{}", json!(["chat:send", poll])))).await.unwrap();
     let refusal: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
     assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("poll_options"), &json!({ "nonce": "n2" })));
+}
+
+/// What the session wrote to the socket.
+fn frames(out: &[gryt_core::session::Action]) -> Vec<String> {
+    out.iter().filter_map(|a| match a { gryt_core::session::Action::Send(f) => Some(f.clone()), _ => None }).collect()
+}
+
+/// A real client session dialling `t_addr`, whose identity proof is answered by `prover`.
+/// Returns the session and T's challenge frame, ready to be answered.
+async fn session_proved_by(prover: &mut Ws, t: &mut Ws, t_addr: &str) -> (gryt_core::session::Session, String) {
+    let pins = std::sync::Arc::new(std::sync::Mutex::new(gryt_core::server_pins::Pins::default()));
+    let mut s = gryt_core::session::Session::new(gryt_core::identity::Identity::generate(), "Kari", t_addr).with_pins(pins);
+    s.start();
+    let identify = frames(&s.on_frame(r#"40{"sid":"a"}"#)).remove(0);
+    prover.send(Message::text(identify)).await.unwrap();
+    let join = frames(&s.on_frame(&next(prover).await)).remove(0);
+    t.send(Message::text(join)).await.unwrap();
+    (s, next(t).await)
+}
+
+#[tokio::test]
+async fn a_join_relayed_from_another_server_is_refused() {
+    let (dir_t, dir_m) = (scratch(), scratch());
+    let (mut t, t_addr, t_url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("DATA_DIR", dir_t.to_str().unwrap())], Some(&dir_t)).await;
+    let (mut m, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("DATA_DIR", dir_m.to_str().unwrap())], Some(&dir_m)).await;
+
+    // M proved itself to the client, then handed it T's challenge: the client won't sign.
+    let (mut s, challenge) = session_proved_by(&mut m, &mut t, &t_addr).await;
+    assert!(challenge.contains(r#""serverKey":"#), "{challenge}");
+    let out = s.on_frame(&challenge);
+    assert!(frames(&out).is_empty(), "{out:?}");
+
+    // With the key stripped, the client signs M's key and T refuses it.
+    let mut t2 = open(&t_url).await;
+    let (mut s, challenge) = session_proved_by(&mut m, &mut t2, &t_addr).await;
+    let stripped = strip_server_key(&challenge);
+    t2.send(Message::text(frames(&s.on_frame(&stripped)).remove(0))).await.unwrap();
+    let (e, data) = until(&mut t2, "server:error").await.pop().unwrap();
+    assert_eq!((e.as_str(), &data["reason"]), ("server:error", &json!("server_key_mismatch")));
+
+    // Proved by T itself, the same client gets in.
+    let mut t3 = open(&t_url).await;
+    let mut prover = open(&t_url).await;
+    let (mut s, challenge) = session_proved_by(&mut prover, &mut t3, &t_addr).await;
+    t3.send(Message::text(frames(&s.on_frame(&challenge)).remove(0))).await.unwrap();
+    let (e, data) = emit_reply(&mut t3).await;
+    assert_eq!(e, "server:joined", "{data}");
+}
+
+fn strip_server_key(frame: &str) -> String {
+    let mut v: Value = serde_json::from_str(frame.strip_prefix("42").unwrap()).unwrap();
+    v[1].as_object_mut().unwrap().remove("serverKey");
+    format!("42{v}")
+}
+
+async fn emit_reply(ws: &mut Ws) -> (String, Value) {
+    let v: Value = serde_json::from_str(next(ws).await.strip_prefix("42").unwrap()).unwrap();
+    (v[0].as_str().unwrap().to_string(), v[1].clone())
+}
+
+#[tokio::test]
+async fn a_legacy_assertion_joins_until_the_key_is_required() {
+    for (required, expected) in [("false", "server:joined"), ("true", "server:error")] {
+        let dir = scratch();
+        let (mut ws, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("DATA_DIR", dir.to_str().unwrap()), ("GRYT_REQUIRE_SERVER_KEY", required)], Some(&dir)).await;
+        let (e, data) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+        assert_eq!(e, expected, "{data}");
+    }
 }
