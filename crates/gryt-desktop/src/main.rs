@@ -132,6 +132,7 @@ mod camera;
 mod bots;
 mod bug_report;
 mod chat;
+mod chat_motion;
 mod composer;
 mod icons;
 mod invites;
