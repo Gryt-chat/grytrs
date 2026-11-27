@@ -55,7 +55,10 @@ pub(crate) fn text(status: StatusCode, content_type: &'static str, body: String)
 
 /// `time.Now().Format(time.RFC3339)`. shortcut: in UTC, where Go writes the machine's zone.
 fn rfc3339_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    rfc3339(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64))
+}
+
+pub(crate) fn rfc3339(secs: i64) -> String {
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -182,15 +185,31 @@ where
 
 /// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
-    let udp = match (cfg.audio_udp_port, cfg.ice_advertise_ips.is_empty()) {
-        (0, _) => None,
-        (_, true) => {
-            eprintln!("🎙️ Native audio off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
+    let wt = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
+        (0, _) => {
+            eprintln!("🎙️ Audio transport off (AUDIO_TRANSPORT_PORT=0)");
             None
         }
-        (port, false) => match crate::udp::Udp::listen(port, cfg.ice_advertise_ips.clone()) {
+        (_, true) => {
+            eprintln!("🎙️ Audio transport off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
+            None
+        }
+        (port, false) => Some(crate::wt::Wt::new(port, cfg.ice_advertise_ips.clone())),
+    };
+    let video = (wt.is_some() && cfg.video_transport).then(|| {
+        eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
+        Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
+    });
+    if let Some(w) = &wt {
+        tokio::spawn(w.clone().serve());
+        eprintln!("🎙️ Audio transport on UDP {} for {:?}", cfg.audio_transport_port, cfg.ice_advertise_ips);
+    }
+    let udp = match cfg.audio_udp_port {
+        0 => None,
+        _ if wt.is_none() => None,
+        port => match crate::udp::Udp::listen(port, cfg.ice_advertise_ips.clone()) {
             Ok(u) => {
-                eprintln!("🎙️ Native audio on UDP {port} for {:?}", cfg.ice_advertise_ips);
+                eprintln!("🎙️ Native audio on UDP {port}");
                 Some(u)
             }
             Err(e) => {
@@ -200,13 +219,11 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         },
     };
     let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
-    let video = (udp.is_some() && cfg.video_transport).then(|| {
-        eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
-        Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
-    });
-    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp });
+    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp, wt });
     if let Some(u) = &sfu.udp {
         tokio::spawn(u.clone().serve());
+    }
+    if sfu.wt.is_some() {
         let hubs = [Some((sfu.audio.clone(), "audio_senders")), sfu.video.clone().map(|v| (v, "video_senders"))];
         for (hub, event) in hubs.into_iter().flatten() {
             let (w, h) = (Arc::downgrade(&sfu), Arc::downgrade(&hub));
