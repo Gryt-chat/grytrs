@@ -183,7 +183,7 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
         joined.insert("max_ingest_kbps".into(), sfu.cfg.max_ingest_kbps.into());
     }
     if let Some(wt) = &sfu.wt {
-        let mut offer = json!({ "urls": wt.urls("audio"), "certHash": wt.certs.current().map(|c| c.1).unwrap_or_default(), "ticket": "" });
+        let mut offer = json!({ "urls": wt.urls("audio"), "certHash": wt.certs.current().map(|c| c.1).unwrap_or_default(), "ticket": wt.tickets.issue(&c.id, &room_id) });
         if let Some(udp) = &sfu.udp {
             offer["udp"] = udp.offer(&sfu.audio, &c.id, &room_id);
         }
