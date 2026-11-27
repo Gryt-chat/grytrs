@@ -25,6 +25,8 @@ pub struct Channel {
     pub automated: bool,
     pub default_notification: Option<&'static str>,
     pub forum_tags: Vec<Value>,
+    pub poster: Option<Value>,
+    pub color: Option<String>,
     pub permission_scope_id: Option<String>,
     pub follows_folder: bool,
 }
@@ -99,6 +101,8 @@ fn row_to_channel(r: &Row) -> rusqlite::Result<Channel> {
         automated: flag(r, "automated")?,
         default_notification: notification,
         forum_tags: forum_tags(r.get::<_, Option<String>>("forum_tags")?.as_deref()),
+        poster: crate::card::stored_poster(r.get::<_, Option<String>>("poster")?.as_deref()),
+        color: crate::card::hex(r.get::<_, Option<String>>("color")?.map(Value::from).as_ref()),
         permission_scope_id: r.get("permission_scope_id")?,
         follows_folder: flag(r, "follows_folder")?,
     })
@@ -303,6 +307,12 @@ pub fn upsert_channel(db: &Connection, c: &ChannelWrite, now: &str) -> rusqlite:
         rusqlite::params![id, name, if c.voice { "voice" } else { "text" }, position, description, b(c.push_to_talk), b(c.disable_rnnoise), max_bitrate, b(c.esports_mode), b(c.text_in_voice), layout, b(automated), tags, notification, now],
     )
     .map(drop)
+}
+
+/// `setChannelLook`: false when there's no such channel.
+pub fn set_look(db: &Connection, channel_id: &str, poster: Option<&Value>, color: Option<&str>, now: &str) -> rusqlite::Result<bool> {
+    db.execute("UPDATE channels SET poster = ?, color = ?, updated_at = ? WHERE channel_id = ?", rusqlite::params![poster.map(Value::to_string), color, now, channel_id])
+        .map(|n| n > 0)
 }
 
 /// `deleteServerChannel`: its messages, threads, read markers and webhooks go with it.

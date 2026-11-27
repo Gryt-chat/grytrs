@@ -122,7 +122,7 @@ fn admin_rule(event: &str) -> Option<&'static Rule> {
         "server:invites:create" | "server:invites:revoke" | "server:joinRequests:list" | "server:joinRequests:decide" => &INVITE,
         "server:settings:update" | "server:roles:set" | "server:roles:add" | "server:roles:remove" | "server:roles:definitions:save"
         | "server:roles:definitions:delete" | "server:roles:defaults:set" | "server:bots:decide" | "server:bots:register" | "server:bots:update"
-        | "server:bots:revoke" | "server:bots:policy:set" | "server:channels:upsert" | "server:channels:delete" | "server:channels:reorder"
+        | "server:bots:revoke" | "server:bots:policy:set" | "server:channels:upsert" | "server:channels:look" | "server:channels:delete" | "server:channels:reorder"
         | "server:channels:scope:set" | "server:channels:scope:follow" | "server:folders:scope:set" | "server:permissions:template:save"
         | "server:permissions:template:delete" | "server:sidebar:item:upsert" | "server:sidebar:item:delete" | "server:sidebar:reorder" => &SETTINGS,
         _ => return None,

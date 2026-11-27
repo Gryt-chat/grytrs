@@ -214,6 +214,26 @@ pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:channels:upsert", "channels_update_failed", "Failed to update channel.");
 }
 
+/// Its own event, so a rename from a client that doesn't know posters can't clear one.
+pub(crate) fn look(state: &State, conn: &Conn, p: &Value) {
+    let Some(channel_id) = p.get("channelId").and_then(Value::as_str) else { return fail(conn, "invalid_payload", "channelId required.") };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<bool>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
+        let channel_id = crate::js::trim(channel_id);
+        let poster = p.get("poster").and_then(crate::card::poster);
+        let color = crate::card::hex(p.get("color"));
+        if !channels::set_look(&db, channel_id, poster.as_ref(), color.as_deref(), &crate::time::iso_now())? {
+            fail(conn, "channel_not_found", "That channel doesn't exist.");
+            return Ok(None);
+        }
+        audit(&db, Some(&auth.server_user_id), "channel_look", Some(channel_id), None);
+        Ok(Some(false))
+    })();
+    finish(state, conn, done, "server:channels:look", "channels_update_failed", "Failed to update channel.");
+}
+
 pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     let Some(channel_id) = p.get("channelId").and_then(Value::as_str).map(|c| crate::js::trim(c).to_string()) else {
         return fail(conn, "invalid_payload", "channelId required.");
