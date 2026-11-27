@@ -58,7 +58,7 @@ macro_rules! one {
 
 /// Every tab the modal knows, in the order the rail draws them.
 pub const ALL: &[Tab] = &[
-    one!("overview", "Overview", &[], "overview"),
+    one!("overview", "Overview", &[], "home"),
     Tab {
         value: "settings",
         label: "Settings",

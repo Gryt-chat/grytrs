@@ -148,6 +148,8 @@ pub enum Event {
     MemberRoles(Vec<crate::protocol::MemberRoles>),
     /// `server:settings`, the answer to asking and to every save.
     ServerSettings(Box<crate::server_overview::Settings>),
+    /// `storage:overview`.
+    StorageOverview(Box<crate::storage::Overview>),
     /// `server:role:updated`: one member's roles after a give or take landed.
     MemberRoleUpdated(crate::protocol::MemberRoles),
     /// `server:bans`: every ban on this server.
@@ -461,6 +463,8 @@ pub enum Command {
     ListMemberRoles,
     /// `server:settings:get`, asked when the Overview tab opens.
     GetServerSettings,
+    /// `storage:overview`, for `manage_server`.
+    StorageOverview,
     /// `server:settings:update` with only the fields that changed.
     UpdateServerSettings(serde_json::Map<String, Value>),
     ListBans,
@@ -1342,6 +1346,7 @@ impl Session {
                     "registrationId": registration_id,
                 }),
             ),
+            Command::StorageOverview => self.emit(events::STORAGE_OVERVIEW, json!({})),
             Command::GetServerSettings => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::SERVER_SETTINGS_GET, &[]))),
             Command::UpdateServerSettings(patch) => self.emit(events::SERVER_SETTINGS_UPDATE, Value::Object(patch)),
             Command::ListBans => {
@@ -1988,6 +1993,10 @@ impl Session {
             events::SERVER_SETTINGS => match crate::server_overview::Settings::from_value(&first) {
                 Some(settings) => vec![Action::Event(Event::ServerSettings(Box::new(settings)))],
                 None => Vec::new(),
+            },
+            events::STORAGE_OVERVIEW => match serde_json::from_value(first.clone()) {
+                Ok(o) => vec![Action::Event(Event::StorageOverview(Box::new(o)))],
+                Err(_) => Vec::new(),
             },
             events::SERVER_ROLES => {
                 let list = first

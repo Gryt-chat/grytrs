@@ -1,0 +1,193 @@
+//! `ServerHomeTab.tsx`: the first page of server settings. The server's
+//! picture, name and address, three counts, how full it is, and what needs
+//! the owner. A column at `gap-5`; each card is a surface with an 11px
+//! uppercase label.
+
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+
+use gryt_core::server_home as sh;
+use gryt_core::storage as sg;
+use gryt_core::session::Command;
+
+use crate::theme::rgb;
+use crate::{theme as t, ui, Client, Shared};
+
+fn label(text: &str) -> gpui::Div {
+    div()
+        .text_size(px(11.0))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(t::MUTED))
+        .child(text.to_uppercase())
+}
+
+fn card() -> gpui::Div {
+    div().flex().flex_col().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE))
+}
+
+fn stat(name: &str, value: String) -> AnyElement {
+    card()
+        .flex_1()
+        .min_w(px(144.0))
+        .gap_1()
+        .px_4()
+        .py_3()
+        .child(label(name))
+        .child(div().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(value))
+        .into_any_element()
+}
+
+/// `Meter`: a 6px track on `surface-raised` and a fill in the tone.
+pub fn meter(pct: f32) -> gpui::Div {
+    let fill = match sg::tone(pct) {
+        sg::Tone::Primary => t::ACCENT,
+        sg::Tone::Warning => t::WARNING,
+        sg::Tone::Danger => t::DANGER,
+    };
+    div()
+        .w_full()
+        .h(px(6.0))
+        .rounded(px(t::radius_full()))
+        .bg(rgb(t::SURFACE_RAISED))
+        .child(div().h_full().w(gpui::relative(pct / 100.0)).rounded(px(t::radius_full())).bg(rgb(fill)))
+}
+
+fn usage(name: &str, used: Option<u64>, limit: Option<u64>) -> AnyElement {
+    let size = gryt_core::discord_import::format_file_size;
+    card()
+        .flex_1()
+        .min_w(px(224.0))
+        .gap_2()
+        .p_4()
+        .child(label(name))
+        .children(limit.map(|_| meter(sg::percent(used, limit))))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .text_size(px(t::TEXT_SM))
+                .child(
+                    div()
+                        .font_family(t::font_body_bold())
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(used.map(size).unwrap_or_else(|| sh::NOT_COUNTED.into())),
+                )
+                .children(limit.map(|l| div().text_color(rgb(t::MUTED)).child(format!("of {}", size(l))))),
+        )
+        .into_any_element()
+}
+
+pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+    let picture = crate::images::cache()
+        .get(&format!("{}/icon", view.http_base()))
+        .unwrap_or_else(|| crate::owls::for_server(&name));
+    let open_link = view.overview.join == gryt_core::server_overview::JoinPolicy::Open;
+    let online = view.members.iter().filter(|m| m.presence != "offline").count();
+
+    let header = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_4()
+        .child(gpui::img(picture).size(px(64.0)).flex_none().rounded_full())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(div().truncate().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
+                .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
+        )
+        .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                if open_link {
+                    this.copy_open_link(cx);
+                } else {
+                    this.set_server_settings_tab("invites", "", cx);
+                }
+                cx.notify();
+            }),
+        ));
+
+    let stats = div()
+        .flex()
+        .flex_wrap()
+        .gap_3()
+        .child(stat(sh::MEMBERS, view.members.len().to_string()))
+        .children(view.overview.message_count.map(|n| stat(sh::MESSAGES, sh::count(n))))
+        .child(stat(sh::ONLINE, online.to_string()));
+
+    let needs = sh::needs(view.join_requests.len(), view.reports.len() + view.user_reports.len());
+    let list: AnyElement = if needs.is_empty() {
+        div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(sh::NOTHING).into_any_element()
+    } else {
+        card()
+            .overflow_hidden()
+            .children(needs.into_iter().enumerate().map(|(i, n)| {
+                let tab = n.tab;
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_4()
+                    .py_3()
+                    .when(i > 0, |d| d.border_t_1().border_color(rgb(t::BORDER)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(n.title))
+                            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n.line)),
+                    )
+                    .child(ui::button(gpui::SharedString::from(format!("home-need-{tab}")), ui::Tone::Neutral, ui::Size::Small).child(n.action).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_server_settings_tab(tab, "", cx);
+                            cx.notify();
+                        }),
+                    ))
+            }))
+            .into_any_element()
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_5()
+        .py_2()
+        .child(header)
+        .child(stats)
+        .children(view.storage.as_ref().map(|s| div().flex().flex_wrap().gap_3().child(usage(sh::STORAGE, Some(s.used), s.limit))))
+        .child(div().flex().flex_col().gap_2().child(label(sh::NEEDS_YOU)).child(list))
+        .into_any_element()
+}
+
+impl Client {
+    /// What the home page asks for on mount, each only where the role may.
+    pub fn ask_home(&self) {
+        let (requests, reports, storage) = {
+            let st = self.shared.lock().expect("ui state");
+            if st.failed || st.token.is_empty() {
+                return;
+            }
+            let has = |p: &str| st.permissions.iter().any(|h| h == p);
+            (has("manage_join_requests"), has("view_reports"), has("manage_server"))
+        };
+        let _ = self.commands.send(Command::GetServerSettings);
+        if requests {
+            let _ = self.commands.send(Command::ListJoinRequests);
+        }
+        if reports {
+            self.fetch_reports();
+        }
+        if storage {
+            let _ = self.commands.send(Command::StorageOverview);
+        }
+    }
+}

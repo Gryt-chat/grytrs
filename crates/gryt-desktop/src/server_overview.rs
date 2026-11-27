@@ -245,9 +245,9 @@ impl Client {
     }
 }
 
-/// `only` is one Settings page; None draws them all.
-pub fn tab(view: &Shared, fields: &Fields, only: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
-    let shows = |part: &str| only.is_none_or(|s| s == part);
+/// `only` is one Settings page.
+pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>) -> AnyElement {
+    let shows = |part: &str| only == part;
     let s = &view.overview;
     let can_edit = view.permissions.iter().any(|p| p == so::NEEDS);
     fields.refill(s, cx);

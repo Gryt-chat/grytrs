@@ -1659,10 +1659,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       was redrawn. Settings is `ServerOverviewTab` a part at a time: Profile,
       Uploads, Chat, Joining. `MOVED_TABS` is `moved`, so `bans` or
       `role-editor` from older callers still land.
-      Overview still draws the whole settings page until `ServerHomeTab` is
-      ported. Members keeps a "Replace user" page, because Gryt moved that
+      Members keeps a "Replace user" page, because Gryt moved that
       into each member's menu and that menu isn't ported. Discord, Storage
       and Cloud are their own rows.
+- [x] `ServerHomeTab` (GRYT-2442, part 2), as `server_home.rs` in Core
+      and in the client: the server's picture, name and address, Invite a
+      friend, the member, message and online counts, the storage meter for
+      `manage_server`, and Needs you for people waiting and open reports.
+      `storage.rs` in Core reads `storage:overview`. The Cloud plan chip and
+      transfer meter wait for the Cloud screens.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.
