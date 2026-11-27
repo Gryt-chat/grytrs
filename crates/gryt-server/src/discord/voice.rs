@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::gain::Leveller;
+use super::gain::{GRYT_FRAME, Leveller, Reframer};
 use super::voice_gateway::{self, Event, Join, Voice};
 use super::voice_participants::{self, Participant};
 use crate::discord_import::imported_id;
@@ -64,6 +64,7 @@ struct Speaker {
     seq: u16,
     timestamp: u32,
     last_at: i64,
+    reframe: Option<Reframer>,
 }
 
 /// `AudioPlayer` with `maxMissedFrames: Infinity`: once the first packet is queued, every 20 ms
@@ -148,7 +149,7 @@ fn add_person(state: &State, b: &mut Bridged, guild: &super::cache::Guild, disco
     let server_user_id = format!("discord:{discord_user_id}");
     sfu.virtual_voice_join(&crate::voice::sfu_room_id(state, &b.gryt_channel_id), &server_user_id, false);
     voice_participants::set(Participant { server_user_id: server_user_id.clone(), name: super::presence::display_name(member), avatar: super::presence::avatar_url(guild.id(), member, 128), channel_id: b.gryt_channel_id.clone() });
-    b.people.insert(discord_user_id.to_string(), Speaker { server_user_id, stream: false, seq: 0, timestamp: 0, last_at: 0 });
+    b.people.insert(discord_user_id.to_string(), Speaker { server_user_id, stream: false, seq: 0, timestamp: 0, last_at: 0, reframe: None });
     crate::members::sync_all_clients(state);
 }
 
@@ -203,7 +204,7 @@ pub(crate) fn hear_gryt(state: &State, listener: &str, speaker: &str, datagram: 
 }
 
 /// Discord into the room: the first packet after a pause is `speaking`'s "start", which adds the
-/// person and listens to them. Their 20 ms packets go on as they are, which Gryt's engine can't play (GRYT-2427).
+/// person and listens to them. Their 20 ms packets go on as 2.5 ms ones, which Gryt's engines play (GRYT-2427).
 fn heard(state: &State, id: u64, user: &str, opus: &[u8]) {
     let mut current = CURRENT.lock().unwrap();
     let Some(b) = current.as_mut().filter(|b| b.id == id) else { return };
@@ -213,16 +214,20 @@ fn heard(state: &State, id: u64, user: &str, opus: &[u8]) {
         if let Some((_, g)) = guild_of(state) {
             add_person(state, b, &g, user);
         }
-        if let Some(p) = b.people.get_mut(user) {
+        if let Some(p) = b.people.get_mut(user).filter(|p| !p.stream) {
             p.stream = true;
+            p.reframe = Reframer::new();
         }
     }
     let (Some(p), Some(sfu)) = (b.people.get_mut(user).filter(|p| p.stream), state.sfu.get()) else { return };
+    let Some(frames) = p.reframe.as_mut().and_then(|r| r.push(opus)) else { return };
     let now = crate::time::now_ms();
-    p.seq = p.seq.wrapping_add(1);
     p.timestamp = if p.last_at != 0 { next_timestamp(p.timestamp, p.last_at, now) } else { 0 };
     p.last_at = now;
-    sfu.send_virtual_audio(&p.server_user_id, &voice_packet(p.seq, p.timestamp, opus));
+    for (k, frame) in frames.iter().enumerate() {
+        p.seq = p.seq.wrapping_add(1);
+        sfu.send_virtual_audio(&p.server_user_id, &voice_packet(p.seq, p.timestamp.wrapping_add((k * GRYT_FRAME) as u32), frame));
+    }
 }
 
 async fn run_connection(state: Arc<State>, id: u64, mut events: tokio::sync::mpsc::UnboundedReceiver<Event>) {
