@@ -9,6 +9,30 @@ use crate::{theme as t, ui};
 
 pub type Handler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 
+thread_local!(static CANCEL: std::cell::RefCell<Option<std::rc::Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>>> = Default::default());
+
+/// Called at the top of each render, so Escape only reaches a dialog drawn this frame.
+pub fn begin_frame() {
+    CANCEL.with(|c| *c.borrow_mut() = None);
+}
+
+/// For a dialog that isn't built by `confirm`: what Escape does while it is drawn.
+pub fn on_escape(f: impl Fn(&mut Window, &mut App) + 'static) {
+    CANCEL.with(|c| *c.borrow_mut() = Some(std::rc::Rc::new(move |_: &MouseDownEvent, w: &mut Window, cx: &mut App| f(w, cx))));
+}
+
+/// Escape on the topmost dialog drawn: the notice, else the last confirm, which is its Cancel.
+/// Whether one took the key.
+pub fn escape(window: &mut Window, cx: &mut App) -> bool {
+    if NOTICE.lock().expect("notice").take().is_some() {
+        crate::wake();
+        return true;
+    }
+    let Some(cancel) = CANCEL.with(|c| c.borrow().clone()) else { return false };
+    cancel(&MouseDownEvent::default(), window, cx);
+    true
+}
+
 pub struct Confirm {
     pub id: &'static str,
     pub title: SharedString,
@@ -91,6 +115,8 @@ fn description(body: AnyElement) -> gpui::Div {
 
 pub fn confirm(c: Confirm) -> AnyElement {
     let Confirm { id, title, description: desc, children, phrase, confirm_label, tone, disabled, cancel_label, secondary, width, on_confirm, on_cancel } = c;
+    let on_cancel: std::rc::Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)> = on_cancel.into();
+    CANCEL.with(|c| *c.borrow_mut() = Some(on_cancel.clone()));
     let matches = phrase.as_ref().map_or(true, |(_, m)| *m);
     let off = disabled || !matches;
     let mut buttons = div()
@@ -99,7 +125,7 @@ pub fn confirm(c: Confirm) -> AnyElement {
         .flex_wrap()
         .justify_end()
         .gap_3()
-        .child(ui::button((id, 0usize), ui::Tone::Neutral, ui::Size::Small).child(cancel_label).on_mouse_down(MouseButton::Left, on_cancel));
+        .child(ui::button((id, 0usize), ui::Tone::Neutral, ui::Size::Small).child(cancel_label).on_mouse_down(MouseButton::Left, move |e, w, cx| on_cancel(e, w, cx)));
     if let Some((label, on_secondary)) = secondary {
         buttons = buttons.child(ui::button((id, 1usize), ui::Tone::Secondary, ui::Size::Small).child(label).on_mouse_down(MouseButton::Left, on_secondary));
     }

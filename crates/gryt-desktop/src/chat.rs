@@ -1920,11 +1920,9 @@ fn card_time(iso: &str) -> Option<String> {
 /// a thumbnail is 80px square with `10px 14px 10px 0` of margin; a large
 /// image goes under both, 200px tall at most on `--gryt-neutral-3`.
 ///
-/// Two things are not here. The site's logo is SVG path data in
-/// `@gryt/core`'s `logos.ts`, which this port has not vendored, so the line
-/// above the title is the brand colour and the name rather than the mark. And
-/// nothing dismisses a card: `DismissButton` hangs off a hover state that
-/// would have to be per-URL rather than per-row.
+/// The site's logo is SVG path data in `@gryt/core`'s `logos.ts`, which this
+/// port has not vendored, so the line above the title is the brand colour and
+/// the name rather than the mark.
 /// `renderEmbed` with `AskFirst` around it: what one URL under a message
 /// draws, and whether the reader is asked first.
 ///
@@ -2095,8 +2093,7 @@ fn link_card(
     }
 
     let open = url.to_string();
-    Some(
-        div()
+    let card = div()
             .id(("link-card", (ix * 8 + n) as u64))
             .max_w(px(420.0))
             .overflow_hidden()
@@ -2112,9 +2109,8 @@ fn link_card(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| cx.open_url(&open)),
-            )
-            .into_any_element(),
-    )
+            );
+    Some(div().relative().max_w(px(420.0)).child(card).child(crate::embeds::dismiss(n, url, cx)).into_any_element())
 }
 
 /// `.link-embed-card-detail`: 12.5px `--gryt-neutral-11` on one line.
@@ -2204,10 +2200,8 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
 /// 2px off the pointer rather than Menu's 8, because it anchors to the
 /// cursor.
 ///
-/// Two things it cannot do here. "Copy Image" wants image bytes on the
-/// clipboard and GPUI writes text only, so that row is left out rather than
-/// drawn dead. And the emoji submenu is a whole picker nested in the menu;
-/// the smiley opens this client's own picker instead.
+/// The emoji submenu is a whole picker nested in the menu, so the smiley opens
+/// this client's own picker instead.
 const MENU_ITEM_ICON: f32 = 14.0;
 
 fn menu_item(
@@ -2244,6 +2238,18 @@ fn menu_item(
             }),
         )
         .into_any_element()
+}
+
+/// The picture as a PNG on the clipboard, first frame only, whatever format it arrived in.
+fn png_clipboard(image: &gpui::Image, cx: &mut gpui::App) -> Option<gpui::ClipboardItem> {
+    let frame = image.to_image_data(cx.svg_renderer()).ok()?;
+    let size = frame.size(0);
+    let mut rgba = frame.as_bytes(0)?.to_vec();
+    rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
+    let mut png = Vec::new();
+    buffer.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    Some(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)))
 }
 
 fn menu_rule() -> AnyElement {
@@ -2295,6 +2301,22 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                 t::TEXT,
                 move |_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+                },
+                cx,
+            ));
+        }
+        // Only once the picture's bytes are here, so the row is never a dead one.
+        let picture = menu.file.as_deref().and_then(|f| m.files().iter().find(|a| a.file_id == f)).is_some_and(|a| a.is_image());
+        if let Some(image) = picture.then(|| images::cache().get(&url)).flatten() {
+            items.push(menu_item(
+                "menu-copy-image",
+                icons::COPY_FILL,
+                "Copy Image".into(),
+                t::TEXT,
+                move |_, _, cx| {
+                    if let Some(item) = png_clipboard(&image, cx) {
+                        cx.write_to_clipboard(item);
+                    }
                 },
                 cx,
             ));

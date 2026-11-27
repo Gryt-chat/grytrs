@@ -473,12 +473,7 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
-                                    // `setPendingJump`, which the DM
-                                    // conversation body reads. That body is
-                                    // its own row, so there is nothing to
-                                    // jump in yet.
-                                    let _ = &id;
-                                    this.say_not_ported("Jump to a pinned message");
+                                    this.jump_to_message(&id);
                                     cx.notify();
                                 }),
                             )
