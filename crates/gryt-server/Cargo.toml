@@ -58,5 +58,10 @@ gryt-core = { path = "../gryt-core" }
 # Cutting pictures with no image worker: the worker's own resize and AVIF/WebP encoders (GRYT-2367).
 gryt-image-worker = { path = "../gryt-image-worker" }
 
+[build-dependencies]
+# libopus for the bridge's voice, from source. Both already in the tree.
+cc = "1"
+sha2 = "0.10"
+
 [dev-dependencies]
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
