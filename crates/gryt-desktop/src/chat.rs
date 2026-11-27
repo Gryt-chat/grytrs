@@ -210,6 +210,9 @@ struct Pills {
     child: AnyElement,
     layout: gpui::TextLayout,
     pills: Vec<(std::ops::Range<usize>, gpui::Hsla)>,
+    emoji: Vec<(std::ops::Range<usize>, String)>,
+    /// A custom emoji's height in ems: 1.4 in a line, 1.0 on its own.
+    emoji_em: f32,
     /// How far past each side the tint reaches, and its corners.
     pad: f32,
     radius: f32,
@@ -220,7 +223,7 @@ struct Pills {
 pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
     let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
     let layout = styled.layout().clone();
-    Pills { child: styled.into_any_element(), layout, pills: marks, pad, radius }.into_any_element()
+    Pills { child: styled.into_any_element(), layout, pills: marks, emoji: Vec::new(), emoji_em: 1.4, pad, radius }.into_any_element()
 }
 
 impl IntoElement for Pills {
@@ -268,7 +271,31 @@ impl gpui::Element for Pills {
             }
         }
         self.child.paint(window, cx);
+        for (range, url) in &self.emoji {
+            let Some(font) = layout.line_layout_for_index(range.start).map(|l| f32::from(l.font_size())) else { continue };
+            let (Some(a), Some(b)) = (layout.position_for_index(range.start), layout.position_for_index(range.end)) else { continue };
+            let Some(picture) = emoji_picture(url, cx) else { continue };
+            // A run that wrapped across two rows has no one place to draw.
+            if a.y != b.y {
+                continue;
+            }
+            let side = font * self.emoji_em;
+            let (x0, x1) = (f32::from(a.x), f32::from(b.x));
+            let top = f32::from(a.y) + (f32::from(layout.line_height()) - side) / 2.0 + font * t::TEXT_LIFT_EM;
+            let size = picture.size(0);
+            let wide = side * size.width.0 as f32 / (size.height.0 as f32).max(1.0);
+            let bounds = gpui::Bounds::new(gpui::point(px((x0 + x1 - wide) / 2.0), px(top)), gpui::size(px(wide), px(side)));
+            let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture, 0, false);
+        }
     }
+}
+
+/// A custom emoji's first frame, decoded once per address.
+fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    static HELD: std::sync::Mutex<Option<std::collections::HashMap<String, Option<std::sync::Arc<gpui::RenderImage>>>>> = std::sync::Mutex::new(None);
+    let image = images::cache().get(url)?;
+    let mut held = HELD.lock().expect("emoji frames");
+    held.get_or_insert_with(Default::default).entry(url.to_string()).or_insert_with(|| image.to_image_data(cx.svg_renderer()).ok()).clone()
 }
 
 /// Where a pill sits on each row it covers, from its stops' positions in order. A row
@@ -320,6 +347,17 @@ fn line_element(
     message: &str,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
 ) -> AnyElement {
+    line_element_at(id, line, heavy, message, actions, 1.4)
+}
+
+fn line_element_at(
+    id: u64,
+    line: &markdown::Line,
+    heavy: Option<&'static str>,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    emoji_em: f32,
+) -> AnyElement {
     let face = |f: &'static str| match heavy {
         Some(h) if f == t::font_body() => h,
         Some(_) if f == t::font_body_italic() => t::font_body_bold_italic(),
@@ -334,10 +372,10 @@ fn line_element(
         );
     let layout = text.layout().clone();
     let element = line_text(id, line, text, message, actions);
-    if line.pills.is_empty() {
+    if line.pills.is_empty() && line.emoji.is_empty() {
         element
     } else {
-        Pills { child: element, layout, pills: line.pills.clone(), pad: 2.0, radius: t::radius_sm() }.into_any_element()
+        Pills { child: element, layout, pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm() }.into_any_element()
     }
 }
 
@@ -1643,12 +1681,9 @@ fn poll_card(
 /// `--gryt-surface-raised` at `px-2 py-1 text-xs`, a non-inline one taking a
 /// row of its own. The big picture is 1.91:1 and 288px tall at most.
 ///
-/// Two gaps. `url` makes the whole card a link there; here the title is the
+/// One gap. `url` makes the whole card a link there; here the title is the
 /// click target, because a card-wide handler would eat the clicks on the
-/// author link and the picture. And the description is drawn through the same
-/// Markdown parser as a message, which is right, but a picture inside it
-/// cannot be inline in a GPUI text run, so a Markdown image in a card's
-/// description draws as its alt text.
+/// author link and the picture.
 fn webhook_cards(
     ix: usize,
     m: &Message,
@@ -1819,7 +1854,7 @@ fn webhook_card(
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(24.0))
                 .children(
-                    markdown::parse(&description)
+                    markdown::parse_with(&description, &markdown::Ctx { server_base: &view.http_base(), ..Default::default() })
                         .iter()
                         .enumerate()
                         .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, t::NEUTRAL_12, actions, cx))
@@ -2798,11 +2833,14 @@ fn row_inner(
     } else if crate::emoji::is_emoji_only(m.body()) {
         // `.emoji-only`: the whole message at the standalone emoji size.
         let size = crate::display::emoji_size();
-        vec![div()
-            .text_size(px(size))
-            .line_height(px(size * 1.25))
-            .child(crate::emoji::shortcodes(m.body().trim()).into_owned())
-            .into_any_element()]
+        // A custom emoji can't be a glyph, so it goes through the line painter at the full size.
+        let jumbo = markdown::parse_with(&marked, &ctx).into_iter().next().filter(|b| !b.line.emoji.is_empty());
+        let row = div().text_size(px(size)).line_height(px(size * 1.25));
+        vec![match jumbo {
+            Some(b) => row.child(line_element_at(ix as u64, &b.line, None, &m.message_id, actions, 1.0)),
+            None => row.child(crate::emoji::shortcodes(m.body().trim()).into_owned()),
+        }
+        .into_any_element()]
     } else if markdown::is_plain(&marked) {
         marked
             .lines()

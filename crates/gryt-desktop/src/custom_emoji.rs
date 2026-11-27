@@ -5,13 +5,8 @@
 //! web client's `fetchCustomEmojis` sends none — and
 //! `/api/emojis/img/:name` is the picture.
 //!
-//! What is not here: a custom emoji **inside a message**. `MarkdownRenderer`
-//! swaps `:name:` for an `<img>` in the middle of a line, and a GPUI text run
-//! takes no inline picture. A row of elements per line would do it and would
-//! break wrapping at every element boundary, which `GPUI.md` records as the
-//! reason the Markdown renderer is one text element per line in the first
-//! place. So a custom shortcode stays as `:name:` in a message, and the
-//! picker and the shortcode list are where they show.
+//! Inside a message the shortcode is a blank run with the picture painted over it
+//! (`chat::Pills`), since a GPUI text run takes no inline picture.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
