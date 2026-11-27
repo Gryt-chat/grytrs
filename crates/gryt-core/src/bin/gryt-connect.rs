@@ -344,6 +344,14 @@ async fn main() {
             println!("storage  purge {p:?}");
             true
         }
+        Event::StorageFiles(p) => {
+            println!("storage  {} of {} files", p.items.len(), p.total);
+            true
+        }
+        Event::StorageDeleted(d) => {
+            println!("storage  deleted {d:?}");
+            true
+        }
         Event::StorageError(why) => {
             println!("storage  {why}");
             true

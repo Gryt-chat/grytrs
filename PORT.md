@@ -1672,8 +1672,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `storage.rs` in Core and `storage_tab.rs` here. Hosting now shows for
       `manage_server`, as in Gryt, and holds it: space used by kind, the
       biggest channels and files, and Free up space, which asks the server to
-      count before it deletes. Not yet: the Files view behind Review and See
-      all files, and `StorageFull` above the composer.
+      count before it deletes.
+- [x] `StorageTab`'s `FilesView` and `StorageFull` (GRYT-2442, part 4), as
+      `storage_files.rs` and `storage_full.rs`. The table sorts by its
+      headers, searches 250ms after the last key, filters by type, pages by
+      50, and each row has Preview, Go to message and Delete. Ticks stay per
+      server until a restart, as `storageSelection.ts` keeps them until a
+      reload, and deletes go 500 ids at a time. `StorageFull` sits above the
+      composer once an upload comes back `storage_full`.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.
