@@ -12,6 +12,7 @@ pub const CONTROL_VERSION: u8 = 3;
 pub const CONTROL_KEYFRAME: u8 = 1;
 pub const CONTROL_RESEND: u8 = 2;
 pub const CONTROL_LAYERS: u8 = 3;
+pub const CONTROL_DEMAND: u8 = 4;
 pub const MAX_RESEND: usize = 32;
 pub const LAYERS_ALL: u8 = 0xff;
 pub const LAYERS_NONE: u8 = 0xfe;
@@ -156,6 +157,39 @@ pub fn layers_request(sender: u32, track: u8, top: u8) -> Vec<u8> {
     b
 }
 
+/// What a viewer draws and how the stream reaches it (SFU.md, "Video control datagrams"). From the SFU,
+/// the largest over the viewers that draw it, with the worst loss and delay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Demand {
+    /// All three 0: not drawn. `0xffff`: no limit.
+    pub width: u16,
+    pub height: u16,
+    pub fps: u16,
+    /// Share of pieces asked for again, out of 255.
+    pub loss: u8,
+    /// Queueing delay in 4 ms steps.
+    pub delay: u8,
+}
+
+pub fn demand_request(sender: u32, track: u8, d: &Demand) -> Vec<u8> {
+    let mut b = control(CONTROL_DEMAND, sender, track, 0);
+    b[8..10].copy_from_slice(&d.width.to_be_bytes());
+    b[10..12].copy_from_slice(&d.height.to_be_bytes());
+    b[12..14].copy_from_slice(&d.fps.to_be_bytes());
+    b[14..16].copy_from_slice(&[d.loss, d.delay]);
+    b
+}
+
+/// The SFU's sum of our viewers' demands: (track, how many draw it, the sum) when it is one.
+pub fn demanded(forwarded: &[u8]) -> Option<(u8, u8, Demand)> {
+    let b = forwarded.get(SENDER_BYTES..)?;
+    if forwarded[..SENDER_BYTES] != [0; 4] || b.len() != HEADER || b[0] != CONTROL_VERSION || b[1] != CONTROL_DEMAND {
+        return None;
+    }
+    let u = |at: usize| u16::from_be_bytes([b[at], b[at + 1]]);
+    Some((b[2], b[3], Demand { width: u(8), height: u(10), fps: u(12), loss: b[14], delay: b[15] }))
+}
+
 /// A keyframe request the SFU passed on to us as a sender: (track) when it is one.
 pub fn asked_for_keyframe(forwarded: &[u8]) -> Option<u8> {
     let b = forwarded.get(SENDER_BYTES..)?;
@@ -235,6 +269,19 @@ mod tests {
         assert_eq!(&r[HEADER..], &[0, 7, 0, 1, 0, 8, 0, 0]);
         assert_eq!(resend_request(5, 1, &[(0, 0); 40]).len(), HEADER + 4 * MAX_RESEND);
         assert_eq!(layers_request(5, 1, LAYERS_NONE)[..9], [3, 3, 1, 0, 0, 0, 0, 5, 0xfe]);
+    }
+
+    /// The bytes gryt-sfu's video tests send and get back, and demandRequest in @gryt/voice makes.
+    #[test]
+    fn demands_match_the_sfu() {
+        let d = Demand { width: 1280, height: 720, fps: 30, loss: 10, delay: 3 };
+        assert_eq!(demand_request(5, 1, &d), vec![3, 4, 1, 0, 0, 0, 0, 5, 5, 0, 2, 208, 0, 30, 10, 3]);
+        let sum = [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 0, 0, 5, 0, 4, 56, 0, 60, 40, 3];
+        assert_eq!(demanded(&sum), Some((1, 2, Demand { width: 1280, height: 1080, fps: 60, loss: 40, delay: 3 })));
+        assert_eq!(demanded(&sum[..19]), None);
+        let mut keyframe = vec![0; SENDER_BYTES];
+        keyframe.extend(keyframe_request(5, 1));
+        assert_eq!(demanded(&keyframe), None);
     }
 
     #[test]
