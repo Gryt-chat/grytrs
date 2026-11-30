@@ -78,7 +78,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; drawn smaller round its middle, a leaving one shrinks to 0 so the rest close up |
 | Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
 | Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | part: opacity and y on `BOUNCY`, no scale |
-| Failed message dims | `MessageRow` | opacity 0.5, 0.2s | no: the port has no failed send state to dim |
+| Failed message dims | `MessageRow` | opacity 0.5, 0.2s | yes, `QUICK` (`chat.rs`) |
 | Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity and y on `SNAPPY`, no scale; no link row to animate |
 | Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | colour 0.15s | no |
 | Poll result bars | `.poll-bar` | width 300ms ease | no |

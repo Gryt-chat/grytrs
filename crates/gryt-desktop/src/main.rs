@@ -2715,6 +2715,15 @@ impl Client {
                 R::FakeDms(rest) => self.set_fake_dms(rest.trim() != "off"),
                 R::Dm(rest) => match rest.split_once(' ') {
                     Some(("select", id)) => self.open_dm(id.trim()),
+                    Some(("failed", text)) => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        let (me, open) = (st.me.clone(), st.open.clone().unwrap_or_default());
+                        let id = format!("failed-{}", st.messages.len());
+                        let row = serde_json::json!({ "conversationId": open, "messageId": id, "senderServerUserId": me, "senderNickname": "me", "text": text.trim(), "createdAt": now_ms(), "failed": true });
+                        if let Ok(m) = serde_json::from_value(row) {
+                            st.messages.push(m);
+                        }
+                    }
                     Some(("find", q)) => self.set_dm_query(q.trim()),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
@@ -8569,7 +8578,18 @@ impl Client {
         st.picking_for = None;
     }
 
+    fn failed_send(&self, message_id: &str, again: bool) {
+        if let Some((conversation_id, mls)) = self.dm_shown() {
+            let id = message_id.to_string();
+            let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
+        }
+    }
+
     fn delete(&self, message_id: &str) {
+        let failed = shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
+        if failed {
+            return self.failed_send(message_id, false);
+        }
         if let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Delete { id: message_id.into() };
             let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
