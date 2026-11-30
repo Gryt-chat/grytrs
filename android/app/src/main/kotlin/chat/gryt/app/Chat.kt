@@ -1,0 +1,236 @@
+package chat.gryt.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private const val NAME_LIMIT = 28
+
+fun shortChannelName(name: String): String =
+    if (name.length <= NAME_LIMIT) name else name.take(NAME_LIMIT).trimEnd { it.isWhitespace() || it in "-–—_." } + "…"
+
+@Composable
+fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) {
+    val c = colors
+    val beside = twoPane(shell)
+    LaunchedEffect(connection, channel.id) { connection.open(channel.id) }
+    BackHandler(!beside) { shell.channelId = null }
+    val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
+    Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
+        ChannelHeader(shell, channel, beside)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val messages = connection.messages[channel.id]
+            when {
+                messages == null -> {}
+                messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
+                else -> MessageList(messages)
+            }
+        }
+        Composer(shell, connection, channel, beside)
+    }
+}
+
+@Composable
+private fun ChannelHeader(shell: Shell, channel: Channel, beside: Boolean) {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = space(4)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space(2)),
+    ) {
+        if (!beside) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
+                    .semantics { contentDescription = "Back" }.clickable(role = Role.Button) { shell.channelId = null },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
+        }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
+                IconView(Icon.HashBold, 16.dp, c.muted)
+            }
+            Column(Modifier.weight(1f)) {
+                Txt(channel.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
+                shell.server?.let { Txt(it.name.ifEmpty { it.host }, c.muted, 12.sp, oneLine = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageList(messages: List<ChatMessage>) {
+    val newestFirst = messages.asReversed()
+    val list = rememberLazyListState()
+    LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
+    LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
+        itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
+            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" })
+        }
+    }
+}
+
+private val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
+
+@Composable
+fun MessageRow(message: ChatMessage, showHeader: Boolean) {
+    val c = colors
+    if (message.sender == "system") {
+        return Row(
+            Modifier.fillMaxWidth().padding(start = space(4) + 40.dp + space(3), end = space(4), top = space(1.5f), bottom = space(1.5f)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(space(2)),
+        ) {
+            IconView(Icon.SignInBold, 14.dp, c.muted)
+            Txt(message.text.replace(MENTION, "$1"), c.muted, 14.sp)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+            .padding(start = space(4), end = space(4), top = if (showHeader) space(2) else 0.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        if (showHeader) Avatar(40.dp) else Spacer(Modifier.size(40.dp, 0.dp))
+        Column(Modifier.weight(1f)) {
+            if (showHeader) Txt(message.name, c.text, 16.sp, weight = FontWeight.W700, lineHeight = 21.sp, oneLine = true)
+            Txt(message.text, c.text, 16.sp, lineHeight = 22.sp)
+        }
+    }
+}
+
+@Composable
+private fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
+    val c = colors
+    var text by remember(channel.id) { mutableStateOf("") }
+    val label = "Message #${shortChannelName(channel.name)}"
+    val send = {
+        val body = text.trim()
+        shell.whenTermsAgreed {
+            connection.send(channel.id, body)
+            text = ""
+        }
+    }
+    val bottom = if (beside) Bar.space() else 0.dp
+    Column(
+        Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues())
+            .padding(start = space(3), end = space(3), bottom = space(2) + bottom),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.xl)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.xl))
+                .padding(space(1.5f)),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(space(1)),
+        ) {
+            BasicTextField(
+                text,
+                { text = it },
+                Modifier.weight(1f).heightIn(max = 140.dp).semantics { contentDescription = label },
+                textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
+                cursorBrush = SolidColor(c.accent),
+                decorationBox = { inner ->
+                    Box(Modifier.padding(horizontal = space(3), vertical = space(2))) {
+                        if (text.isEmpty()) Txt(label, c.muted, 16.sp, oneLine = true)
+                        inner()
+                    }
+                },
+            )
+            if (text.isNotBlank()) {
+                Box(
+                    Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
+                        .semantics { contentDescription = "Send" }.clickable(role = Role.Button, onClick = send),
+                    contentAlignment = Alignment.Center,
+                ) { IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+            }
+        }
+    }
+}
+
+@Composable
+fun TermsPrompt(shell: Shell) {
+    if (shell.termsWaiting == null) return
+    val c = colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { keyboard?.hide() }
+    BackHandler { shell.declineTerms() }
+    val link = TextLinkStyles(SpanStyle(color = c.accent, textDecoration = TextDecoration.Underline))
+    val agree = buildAnnotatedString {
+        append("Please agree to the ")
+        withLink(LinkAnnotation.Url(TERMS_URL, link)) { append("Terms of Use") }
+        append(" and the ")
+        withLink(LinkAnnotation.Url(GUIDELINES_URL, link)) { append("Community Guidelines") }
+        append(".")
+    }
+    val body = TextStyle(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED)
+    Box(
+        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.declineTerms() }.padding(space(5)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.lg))
+                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
+            verticalArrangement = Arrangement.spacedBy(space(3)),
+        ) {
+            Txt("Before you post", c.text, 18.sp, weight = FontWeight.W600)
+            BasicText(agree, style = body)
+            Txt("Abusive content and abusive people aren’t tolerated. You can report both, and block anyone who bothers you.", c.muted, 15.sp, lineHeight = 21.sp)
+            Row(Modifier.fillMaxWidth().padding(top = space(1)), horizontalArrangement = Arrangement.spacedBy(space(2), Alignment.End)) {
+                GrytButton("Not now", Tone.Ghost, size = ButtonSize.Medium) { shell.declineTerms() }
+                GrytButton("Agree", size = ButtonSize.Medium) { shell.agreeToTerms() }
+            }
+        }
+    }
+}

@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -176,7 +177,12 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
             Modifier.alpha(if (offline) 0.45f else 1f).padding(start = space(4), end = space(4), top = space(2)).fillMaxWidth()
                 .clip(card).background(c.surface).border(1.dp, c.border, card),
         ) {
-            channels.forEachIndexed { i, channel -> ChannelRow(channel, last = i == channels.lastIndex) { shell.show(LATER) } }
+            val shown = if (twoPane(shell)) openChannel(shell, connection)?.id else null
+            channels.forEachIndexed { i, channel ->
+                ChannelRow(channel, last = i == channels.lastIndex, open = channel.id == shown) {
+                    if (channel.kind == "voice") shell.show(LATER) else shell.channelId = channel.id
+                }
+            }
         }
         if (offline) {
             Txt(
@@ -188,11 +194,11 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, last: Boolean, onClick: () -> Unit) {
+private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, onClick: () -> Unit) {
     val c = colors
     val voice = channel.kind == "voice"
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = space(3.5f)),
+        Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent).clickable(onClick = onClick).padding(start = space(3.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {

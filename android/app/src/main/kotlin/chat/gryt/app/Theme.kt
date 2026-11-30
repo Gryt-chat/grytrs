@@ -11,6 +11,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -54,6 +55,7 @@ val LightColors = GrytColors(
 object Radius {
     val md = 12.dp
     val lg = 20.dp
+    val xl = 28.dp
     val full = 999.dp
 }
 
@@ -67,6 +69,8 @@ val Atkinson = FontFamily(
     Font(R.font.atkinson_bold, FontWeight.W700),
     Font(R.font.atkinson_extrabold, FontWeight.W800),
 )
+
+val UNTRIMMED = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
 val LocalColors = staticCompositionLocalOf { DarkColors }
 
@@ -93,7 +97,7 @@ fun Txt(
     BasicText(
         text,
         modifier,
-        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = Atkinson, lineHeight = lineHeight, textAlign = align, letterSpacing = letterSpacing),
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = Atkinson, lineHeight = lineHeight, textAlign = align, letterSpacing = letterSpacing, lineHeightStyle = UNTRIMMED),
         maxLines = if (oneLine) 1 else Int.MAX_VALUE,
         overflow = if (oneLine) TextOverflow.Ellipsis else TextOverflow.Clip,
     )

@@ -119,12 +119,16 @@ fun ShellView(shell: Shell) {
                 Tab.You -> YouScreen(shell)
             }
         }
-        TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
+        val connection = shell.connection
+        val channel = connection?.channels?.firstOrNull { it.id == shell.channelId }
+        if (connection != null && channel != null && !twoPane(shell)) ChannelScreen(shell, connection, channel)
+        else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
         MembersDrawer(shell)
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
+        TermsPrompt(shell)
         ToastView(shell)
     }
 }
