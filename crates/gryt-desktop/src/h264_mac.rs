@@ -324,6 +324,7 @@ pub struct Encoder {
     session: CFRef,
     frame: i64,
     fps: i32,
+    kbps: u32,
     slot: Box<Slot>,
 }
 
@@ -341,7 +342,7 @@ impl Encoder {
             let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, ptr::null_mut(), &mut session);
             CFRelease(spec);
             check("encoder", made)?;
-            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, slot: Box::new((Mutex::new(None), Condvar::new())) };
+            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, kbps, slot: Box::new((Mutex::new(None), Condvar::new())) };
             let number = |v: i32| CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
             let set = |key: CFRef, value: CFRef| check("encoder property", VTSessionSetProperty(session, key, value));
             set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)?;
@@ -366,6 +367,18 @@ impl Encoder {
     /// One frame in, its Annex B out, or None if the rate control dropped it to stay in budget.
     /// Waits on the output callback, which comes about 0.3 ms before CompleteFrames would return.
     pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
+        let small = keyframe && self.frame > 0;
+        if small {
+            self.set_rate((gryt_core::video_rate::keyframe_bitrate(self.kbps as f64 * 1000.0) / 1000.0) as u32)?;
+        }
+        let out = self.encode_frame(image, keyframe);
+        if small {
+            self.set_rate(self.kbps)?;
+        }
+        out
+    }
+
+    fn encode_frame(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
         *self.slot.0.lock().unwrap() = None;
         // SAFETY: the frame options live until EncodeFrame returns; the slot lives as long as the session.
         unsafe {
@@ -399,6 +412,12 @@ impl Encoder {
 
     /// A new average bitrate, from the next frame on.
     pub fn set_kbps(&mut self, kbps: u32) -> Result<()> {
+        self.set_rate(kbps)?;
+        self.kbps = kbps;
+        Ok(())
+    }
+
+    fn set_rate(&self, kbps: u32) -> Result<()> {
         let v = (kbps as i32).saturating_mul(1000);
         // SAFETY: the session is this encoder's; the number lives until the call returns.
         unsafe {
