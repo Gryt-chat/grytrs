@@ -111,7 +111,7 @@ async fn run(state: &State, id: &str) -> Result<(), String> {
         return supersede(state, id, &job.raw_key);
     }
     let raw = std::fs::read(crate::storage::path(&state.cfg.data_dir, &job.raw_key)).map_err(|e| format!("Object not found: {} ({e})", job.raw_key))?;
-    let (body, mime, ext) = if crate::upload_post::worker_clears() { crate::upload_post::reencode(state, &raw, &job.raw_type.to_lowercase(), "emojis").await? } else { return Err("This server can't process emoji yet.".into()) };
+    let (body, mime, ext) = crate::emojis::process(state, &raw, &job.raw_type.to_lowercase()).await?;
     if superseded(&db_of())? {
         return supersede(state, id, &job.raw_key);
     }
