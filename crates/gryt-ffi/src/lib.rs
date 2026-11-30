@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
+mod dm;
+
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
 
 struct Listener {
@@ -120,6 +122,7 @@ struct Link {
     closing: Arc<AtomicBool>,
     nudge: Arc<Notify>,
     state: Arc<Mutex<ServerState>>,
+    mls: Option<UnboundedSender<gryt_session::mls_dm::Input>>,
 }
 
 impl Drop for Link {
@@ -179,7 +182,7 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
-            (Some("join" | "send" | "dms"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "contact_prefs"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     l.state.lock().expect("state").open = Some(id.clone());
@@ -192,6 +195,16 @@ impl GrytSession {
                 let _ = l.commands.send(Command::ListDirectMessages);
                 None
             }
+            (Some("dm_open"), Some(l)) => match text("server_user_id") {
+                Some(target_server_user_id) => {
+                    let _ = l.commands.send(Command::OpenDirectMessage { target_server_user_id });
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": "dm_open needs a server_user_id" })),
+            },
+            (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
+            (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
+            (Some("dm_send"), Some(_)) => Some(json!({ "type": "error", "message": "dm_send needs a session with storage" })),
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(text)) => {
                     let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
@@ -244,12 +257,22 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     let nudge = Arc::new(Notify::new());
     let state = Arc::new(Mutex::new(ServerState::default()));
     let (n, st, events, host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone());
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    let mut mls = phone.seed.map(|seed| dm::spawn(&rt, seed, phone.nickname.clone(), commands.clone(), events.clone()));
+    let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
+    let inputs = mls_inputs.clone();
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
-        let (_mls_tx, mut mls) = unbounded_channel();
-        rt.block_on(connection::run(&host, secure, &mut rx, &mut mls, None, &n, &mut phone, |s, event, at| {
+        let (_idle_tx, mut idle) = unbounded_channel();
+        let (requests, pushes) = match mls.as_mut() {
+            Some(m) => (&mut m.requests, Some(m.pushes.clone())),
+            None => (&mut idle, None),
+        };
+        rt.block_on(connection::run(&host, secure, &mut rx, requests, pushes, &n, &mut phone, |s, event, at| {
             if let (Event::PinsChanged(pins), Some(storage)) = (&event, storage.as_deref()) {
                 save_pins(storage, pins);
+            }
+            if let Some(inputs) = &inputs {
+                dm::forward(inputs, s, &event);
             }
             let out = apply(&mut st.lock().expect("state"), &host, s, event, at);
             if let Some(out) = out {
@@ -258,7 +281,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
             true
         }));
     });
-    Link { commands, closing, nudge, state }
+    Link { commands, closing, nudge, state, mls: mls_inputs }
 }
 
 fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut Attempt) -> Option<Value> {
@@ -425,6 +448,8 @@ mod tests {
         assert_eq!(poll(s).unwrap()["message"], "not connected");
         assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"h\",\"secret\":\"!\"}".as_ptr()), 0);
         assert_eq!(poll(s).unwrap()["message"], "secret isn't base64url");
+        assert_eq!(gryt_session_send_json(s, c"{\"type\":\"dm_send\",\"conversation_id\":\"c\",\"text\":\"hi\"}".as_ptr()), 0);
+        assert_eq!(poll(s).unwrap()["message"], "not connected");
         gryt_session_free(s);
     }
 
