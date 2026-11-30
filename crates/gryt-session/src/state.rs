@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gryt_core::held_presence::{HeldPresence, Roster};
-use gryt_core::protocol::{MemberRoles, PublicClient, Role, ServerInfo};
+use gryt_core::protocol::{Channel, MemberRoles, PublicClient, Role, ServerInfo};
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -18,6 +18,27 @@ pub struct ServerState {
     pub held_voice: HeldPresence,
     pub framing: HashMap<String, (f64, f64)>,
     pub member_roles: HashMap<String, Vec<String>>,
+    pub channels: Vec<ChannelRow>,
+    pub sidebar: Vec<gryt_core::sidebar::Item>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChannelRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub description: String,
+    // None from an older server, which means off rather than unknown.
+    pub layout: Option<String>,
+    pub automated: bool,
+    pub level: Option<String>,
+    pub require_ptt: bool,
+    pub disable_rnnoise: bool,
+    pub esports: bool,
+    pub text_in_voice: bool,
+    pub max_bitrate: Option<i64>,
+    pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
+    pub answers: gryt_core::permissions::ChannelAnswers,
 }
 
 impl ServerState {
@@ -51,6 +72,28 @@ impl ServerState {
         if let Some(user) = user {
             self.framing.insert(user, (x, y));
         }
+    }
+
+    pub fn apply_channels(&mut self, cs: Vec<Channel>) {
+        self.channels = cs
+            .into_iter()
+            .map(|c| ChannelRow {
+                id: c.id,
+                name: c.name,
+                kind: c.kind,
+                description: c.description.unwrap_or_default(),
+                layout: c.layout,
+                automated: c.automated,
+                level: c.default_level,
+                require_ptt: c.require_ptt,
+                disable_rnnoise: c.disable_rnnoise,
+                esports: c.esports,
+                text_in_voice: c.text_in_voice,
+                max_bitrate: c.max_bitrate,
+                forum_tags: c.forum_tags,
+                answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join },
+            })
+            .collect();
     }
 
     pub fn can(&self, permission: &str) -> bool {
@@ -87,6 +130,18 @@ mod tests {
         assert_eq!(st.member_roles["b"], vec!["y".to_string()]);
         st.apply_member_roles(&[roles("c", &[]), roles("d", &[])]);
         assert!(!st.member_roles.contains_key("a"));
+    }
+
+    #[test]
+    fn a_channel_list_replaces_the_last_and_keeps_its_answers() {
+        let ch = |id: &str| -> Channel { serde_json::from_value(serde_json::json!({ "id": id, "name": id, "type": "text", "canSend": false })).unwrap() };
+        let mut st = ServerState::default();
+        st.apply_channels(vec![ch("a"), ch("b")]);
+        st.apply_channels(vec![ch("c")]);
+        assert_eq!(st.channels.len(), 1);
+        assert_eq!(st.channels[0].id, "c");
+        assert_eq!(st.channels[0].description, "");
+        assert_eq!(st.channels[0].answers.can_send, Some(false));
     }
 
     #[test]
