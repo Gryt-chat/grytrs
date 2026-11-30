@@ -357,6 +357,12 @@ emulator when it's given one of each.
   desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
   the phone's nickname, picked from core's name list the first time and kept under `profile` in `Storage`;
   `set_nickname` changes it, and `connect` uses it when it isn't given one.
+- `lookup` takes what was typed or pasted (an address or an invite link, read by core's `parse_server_input`) and
+  answers with a `lookup` event: the `host`, the invite `code`, whether it's `https` (`secure`), and the server's `/info`
+  (`status` `info`, `private` or `error`), fetched by the same `fetch_info` the desktop's dialog uses. `connect` without
+  `secure` picks it the way the desktop does (remembered per host under `serverSchemeOverrides`, else probed), and
+  `ready` says which. `connect` also takes the `invite` code and a `note` for servers that ask. `reconnect` tries
+  again now instead of waiting out the backoff.
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`

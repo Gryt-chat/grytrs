@@ -11271,14 +11271,7 @@ fn spawn_session(
             .expect("runtime");
         let secure = secure || {
             use gryt_core::server_scheme as ss;
-            let stored = local_store::get_item(ss::KEY);
-            ss::remembered(stored.as_deref(), &host).unwrap_or_else(|| match rt.block_on(ss::probe(&host)) {
-                Some(found) => {
-                    local_store::set_item(ss::KEY, ss::remember(local_store::get_item(ss::KEY).as_deref(), &host, found));
-                    found
-                }
-                None => false,
-            })
+            rt.block_on(ss::pick(&host, || local_store::get_item(ss::KEY), |v| local_store::set_item(ss::KEY, v)))
         };
         shared.lock().expect("ui state").secure = secure;
         rt.block_on(async move {

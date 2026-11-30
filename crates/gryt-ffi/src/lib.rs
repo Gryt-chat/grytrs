@@ -18,6 +18,7 @@ use tokio::sync::Notify;
 
 mod art;
 mod dm;
+mod lookup;
 
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
 
@@ -174,9 +175,10 @@ impl GrytSession {
                     let pins = self.storage.as_deref().map(|s| Arc::new(Mutex::new(load_pins(s))));
                     match self.identity(&host, secret.flatten(), pins.as_ref()) {
                         Ok((secret, seed)) => {
-                            let secure = command.get("secure").and_then(Value::as_bool).unwrap_or(false);
+                            let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
-                            let phone = Phone { host, nickname, secret, seed, pins, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
+                            let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
+                            let phone = Phone { host, nickname, secret, seed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -193,11 +195,16 @@ impl GrytSession {
                 (Some(store), Some(name)) => set_nickname(store, &name).map_or_else(|message| json!({ "type": "error", "message": message }), |()| profile(store)),
                 (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
             }),
+            (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
+            (Some("reconnect"), Some(l)) => {
+                l.nudge.notify_one();
+                None
+            }
             (Some("push_open"), _) => Some(match self.storage.as_deref() {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     l.state.lock().expect("state").open = Some(id.clone());
@@ -264,6 +271,8 @@ struct Phone {
     secret: Vec<u8>,
     seed: Option<[u8; SEED_BYTES]>,
     pins: Option<Arc<Mutex<Pins>>>,
+    invite: Option<String>,
+    note: Option<String>,
     closing: Arc<AtomicBool>,
     events: Events,
 }
@@ -274,7 +283,13 @@ impl connection::Host for Phone {
     }
     fn session(&mut self) -> Session {
         let identity = Identity::from_secret(&self.secret, SELF_ISSUER).expect("checked at connect");
-        let session = Session::new(identity, &self.nickname, &self.host).with_pins(self.pins.clone().unwrap_or_default());
+        let mut session = Session::new(identity, &self.nickname, &self.host).with_pins(self.pins.clone().unwrap_or_default());
+        if let Some(code) = &self.invite {
+            session = session.with_invite(gryt_core::invites::normalize_code(code));
+        }
+        if let Some(note) = &self.note {
+            session = session.with_note(note);
+        }
         match self.seed {
             Some(seed) => session.with_seed(seed),
             None => session,
@@ -288,7 +303,7 @@ impl connection::Host for Phone {
     }
 }
 
-fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> Link {
+fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage>>) -> Link {
     let (commands, mut rx) = unbounded_channel();
     let closing = phone.closing.clone();
     let nudge = Arc::new(Notify::new());
@@ -300,6 +315,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     let inputs = mls_inputs.clone();
     std::thread::spawn(move || {
         let (_idle_tx, mut idle) = unbounded_channel();
+        let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
         let (requests, pushes) = match mls.as_mut() {
             Some(m) => (&mut m.requests, Some(m.pushes.clone())),
             None => (&mut idle, None),
@@ -314,7 +330,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
             }
-            let out = apply(&mut st.lock().expect("state"), &host, s, event, at, &tx);
+            let out = apply(&mut st.lock().expect("state"), &host, secure, s, event, at, &tx);
             if let Some(out) = out {
                 push(&events, out);
             }
@@ -324,7 +340,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host }
 }
 
-fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
+fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
     let send = |c: Option<Command>| {
         if let Some(c) = c {
             let _ = tx.send(c);
@@ -335,7 +351,7 @@ fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut A
             at.came_up = true;
             let info = s.info()?;
             st.apply_info(info);
-            Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id() }))
+            Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id(), "secure": secure }))
         }
         Event::Channels(cs) => {
             st.apply_channels(cs);
@@ -735,7 +751,7 @@ mod tests {
     #[test]
     fn freeing_a_connected_session_closes_its_socket_and_stays_closed() {
         let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let connect = CString::new(json!({ "type": "connect", "host": tcp.local_addr().unwrap().to_string() }).to_string()).unwrap();
+        let connect = CString::new(json!({ "type": "connect", "host": tcp.local_addr().unwrap().to_string(), "secure": false }).to_string()).unwrap();
         let s = gryt_session_new(c"{}".as_ptr(), std::ptr::null());
         gryt_session_send_json(s, connect.as_ptr());
         let stream = tcp.accept().unwrap().0;

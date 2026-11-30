@@ -29,31 +29,8 @@ pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
 }
 
 pub fn fetch_info(host: &str) -> Lookup {
-    {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let get = |scheme: &str| {
-            let url = format!("{scheme}://{host}/info");
-            rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(8), gryt_core::http::get(&url, 64 * 1024)).await })
-        };
-        let lookup = match get("http") {
-            Ok(Ok(r)) if !(300..400).contains(&r.status) => Ok(r),
-            Ok(_) => match get("https") {
-                Ok(r) => r.map_err(|_| id::NOTHING_ANSWERED.to_string()),
-                Err(_) => Err("No response from this server. It may be advertising an address it is not reachable on.".to_string()),
-            },
-            Err(_) => Err("No response from this server. It may be advertising an address it is not reachable on.".to_string()),
-        };
-        let lookup = match lookup {
-            Ok(r) if r.status == 404 => Lookup::Private,
-            Ok(r) if r.status >= 400 => Lookup::Error(id::responded_with(r.status)),
-            Ok(r) => match serde_json::from_slice::<serde_json::Value>(&r.body) {
-                Ok(v) => Lookup::Info(id::Info::from_json(&v)),
-                Err(_) => Lookup::Error("Server is not responding".into()),
-            },
-            Err(message) => Lookup::Error(message),
-        };
-        lookup
-    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    rt.block_on(id::fetch_info(host))
 }
 
 fn close(c: &Client) {

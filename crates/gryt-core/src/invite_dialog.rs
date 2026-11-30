@@ -30,6 +30,32 @@ pub enum Lookup {
     Error(String),
 }
 
+const NO_RESPONSE: &str = "No response from this server. It may be advertising an address it is not reachable on.";
+
+pub async fn fetch_info(host: &str) -> Lookup {
+    let get = |scheme: &str| {
+        let url = format!("{scheme}://{host}/info");
+        async move { tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 64 * 1024)).await }
+    };
+    let lookup = match get("http").await {
+        Ok(Ok(r)) if !(300..400).contains(&r.status) => Ok(r),
+        Ok(_) => match get("https").await {
+            Ok(r) => r.map_err(|_| NOTHING_ANSWERED.to_string()),
+            Err(_) => Err(NO_RESPONSE.to_string()),
+        },
+        Err(_) => Err(NO_RESPONSE.to_string()),
+    };
+    match lookup {
+        Ok(r) if r.status == 404 => Lookup::Private,
+        Ok(r) if r.status >= 400 => Lookup::Error(responded_with(r.status)),
+        Ok(r) => match serde_json::from_slice::<serde_json::Value>(&r.body) {
+            Ok(v) => Lookup::Info(Info::from_json(&v)),
+            Err(_) => Lookup::Error("Server is not responding".into()),
+        },
+        Err(message) => Lookup::Error(message),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     Member,
