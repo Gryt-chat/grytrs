@@ -111,6 +111,7 @@ pub struct ServerState {
     pub failure_message: Option<String>,
     pub scope: ScopePicker,
     pub call_bubbles: gryt_core::call_bubbles::State,
+    pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -1153,6 +1154,14 @@ impl ServerState {
         self.apply_thread_reply(m).is_some_and(|m| self.apply_message(m))
     }
 
+    pub fn apply_emoji_queue(&mut self, q: gryt_core::protocol::EmojiQueue) {
+        self.emoji_jobs = q
+            .jobs
+            .into_iter()
+            .filter(|j| j.status == "queued" || j.status == "processing")
+            .collect();
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1441,6 +1450,15 @@ mod tests {
         assert!(st.apply_message_arrival(m, 1));
         assert_eq!(st.messages.len(), 1);
         assert_eq!(st.call_bubbles.total, 1);
+    }
+
+    #[test]
+    fn the_emoji_queue_keeps_only_jobs_still_running() {
+        use gryt_core::protocol::{EmojiJob, EmojiQueue};
+        let job = |status: &str| EmojiJob { job_id: status.into(), name: "owl".into(), status: status.into(), error_message: None };
+        let mut st = ServerState::default();
+        st.apply_emoji_queue(EmojiQueue { pending_count: 2, jobs: vec![job("queued"), job("done"), job("processing"), job("failed")] });
+        assert_eq!(st.emoji_jobs.iter().map(|j| j.status.as_str()).collect::<Vec<_>>(), ["queued", "processing"]);
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
