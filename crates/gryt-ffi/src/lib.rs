@@ -161,7 +161,7 @@ fn message_json(m: &Message) -> Value {
 }
 
 impl GrytSession {
-    fn identity(&self, host: &str, secret: Option<Vec<u8>>, pins: Option<&Arc<Mutex<Pins>>>) -> Result<(Vec<u8>, Option<[u8; SEED_BYTES]>), String> {
+    fn identity(&self, host: &str, secret: Option<Vec<u8>>, pins: Option<&Arc<Mutex<Pins>>>, scope: Option<String>) -> Result<(Vec<u8>, Option<[u8; SEED_BYTES]>), String> {
         if let Some(secret) = secret {
             return match Identity::from_secret(&secret, SELF_ISSUER) {
                 Ok(_) => Ok((secret, None)),
@@ -171,7 +171,8 @@ impl GrytSession {
         let Some(storage) = self.storage.as_deref() else { return Ok((Identity::generate().secret_bytes().to_vec(), None)) };
         let seed = seed_or_create(storage)?.bytes;
         let origin = pins.and_then(|p| p.lock().expect("pins").origin_key_id(host));
-        let identity = local_identity(&seed, &identity_scope_for(host, origin.as_deref()))?;
+        let scope = scope.unwrap_or_else(|| identity_scope_for(host, origin.as_deref()));
+        let identity = local_identity(&seed, &scope)?;
         Ok((identity.secret_bytes().to_vec(), Some(seed)))
     }
 
@@ -185,12 +186,14 @@ impl GrytSession {
                 (_, Some(None)) => Some(json!({ "type": "error", "message": "secret isn't base64url" })),
                 (Some(host), secret) => {
                     let pins = self.storage.as_deref().map(|s| Arc::new(Mutex::new(load_pins(s))));
-                    match self.identity(&host, secret.flatten(), pins.as_ref()) {
+                    let scope = text("scope").filter(|s| !s.is_empty());
+                    let scope_fixed = scope.is_some();
+                    match self.identity(&host, secret.flatten(), pins.as_ref(), scope) {
                         Ok((secret, seed)) => {
                             let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
-                            let phone = Phone { host, nickname, secret, seed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
+                            let phone = Phone { host, nickname, secret, seed, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -216,7 +219,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -242,9 +245,10 @@ impl GrytSession {
             },
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
+            (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
             (Some("push_register"), Some(Link { mls: Some(mls), host, .. })) => dm::push_register(mls, host, &command),
-            (Some("dm_send" | "dm_history" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("dm_send" | "dm_mode" | "dm_history" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);
@@ -304,6 +308,7 @@ struct Phone {
     nickname: String,
     secret: Vec<u8>,
     seed: Option<[u8; SEED_BYTES]>,
+    scope_fixed: bool,
     pins: Option<Arc<Mutex<Pins>>>,
     invite: Option<String>,
     note: Option<String>,
@@ -325,8 +330,8 @@ impl connection::Host for Phone {
             session = session.with_note(note);
         }
         match self.seed {
-            Some(seed) => session.with_seed(seed),
-            None => session,
+            Some(seed) if !self.scope_fixed => session.with_seed(seed),
+            _ => session,
         }
     }
     fn dropped(&mut self, d: Dropped<'_>) {
@@ -851,9 +856,14 @@ mod tests {
         let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) };
         let s = gryt_session_new(c"{}".as_ptr(), &storage);
         let session = unsafe { &*s };
-        let (one, seed) = session.identity("one.example", None, None).unwrap();
-        assert_eq!(session.identity("one.example", None, None).unwrap().0, one);
-        assert_ne!(session.identity("two.example", None, None).unwrap().0, one);
+        let (one, seed) = session.identity("one.example", None, None, None).unwrap();
+        assert_eq!(session.identity("one.example", None, None, None).unwrap().0, one);
+        assert_ne!(session.identity("two.example", None, None, None).unwrap().0, one);
+        let pinned = Arc::new(Mutex::new(Pins::default()));
+        pinned.lock().unwrap().save_pin("key-2", json!({}), "one.example", Some("lineage".into()), 0);
+        let derived = |scope: &str| local_identity(&seed.unwrap(), scope).unwrap().secret_bytes().to_vec();
+        assert_eq!(session.identity("one.example", None, Some(&pinned), None).unwrap().0, derived("srv:lineage"));
+        assert_eq!(session.identity("one.example", None, Some(&pinned), Some("one.example".into())).unwrap().0, one);
         assert_eq!(SEED_PUTS.load(Ordering::SeqCst), 1);
         assert_eq!(SEED.lock().unwrap().as_deref(), seed.as_ref().map(|s| &s[..]));
         let mut missing = storage;
