@@ -1,0 +1,148 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use gryt_core::friend_list::{self as fl, Book, List};
+
+pub struct Books {
+    books: Mutex<HashMap<String, Book>>,
+    lists: Mutex<HashMap<String, List>>,
+    notified: Mutex<std::collections::HashSet<(String, String)>>,
+}
+
+pub fn store() -> &'static Books {
+    static BOOKS: OnceLock<Books> = OnceLock::new();
+    BOOKS.get_or_init(|| Books {
+        books: Mutex::new(HashMap::new()),
+        lists: Mutex::new(HashMap::new()),
+        notified: Mutex::new(std::collections::HashSet::new()),
+    })
+}
+
+impl Books {
+    pub fn first_notice(&self, host: &str, server_user_id: &str) -> bool {
+        self.notified.lock().expect("friend notices").insert((host.to_string(), server_user_id.to_string()))
+    }
+
+    pub fn reconcile(&self, host: &str, list: List, now: i64) {
+        let mut books = self.books.lock().expect("friend books");
+        let book = books.entry(host.to_string()).or_default();
+        fl::reconcile(book, &list, now);
+        self.lists
+            .lock()
+            .expect("friend lists")
+            .insert(host.to_string(), list);
+    }
+
+    pub fn note_outbound(&self, host: &str, event: &str, server_user_id: &str, now: i64) {
+        let mut books = self.books.lock().expect("friend books");
+        let book = books.entry(host.to_string()).or_default();
+        fl::note_outbound(book, event, server_user_id, now);
+    }
+
+    pub fn confirm(&self, host: &str, person: &fl::Person, now: i64) {
+        let mut books = self.books.lock().expect("friend books");
+        fl::confirm(books.entry(host.to_string()).or_default(), person, now);
+    }
+
+    pub fn forget_host(&self, host: &str) {
+        self.lists.lock().expect("friend lists").remove(host);
+    }
+
+    pub fn ids_on(&self, host: &str) -> Vec<String> {
+        self.books
+            .lock()
+            .expect("friend books")
+            .get(host)
+            .map(|b| b.friends.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn groups(&self) -> (Vec<Entry>, Vec<Entry>, Vec<Entry>) {
+        let books = self.books.lock().expect("friend books");
+        let lists = self.lists.lock().expect("friend lists");
+        let (mut incoming, mut unconfirmed, mut friends) =
+            (Vec::new(), Vec::new(), Vec::new());
+        for (host, list) in lists.iter() {
+            let book = books.get(host).cloned().unwrap_or_default();
+            for p in &list.incoming {
+                incoming.push(Entry { host: host.clone(), person: p.clone() });
+            }
+            for p in &list.friends {
+                let entry = Entry { host: host.clone(), person: p.clone() };
+                if book.friends.contains_key(&p.server_user_id) {
+                    friends.push(entry);
+                } else {
+                    unconfirmed.push(entry);
+                }
+            }
+        }
+        (incoming, unconfirmed, friends)
+    }
+
+    pub fn person(&self, host: &str, server_user_id: &str) -> Option<fl::Person> {
+        self.lists
+            .lock()
+            .expect("friend lists")
+            .get(host)?
+            .friends
+            .iter()
+            .find(|p| p.server_user_id == server_user_id)
+            .cloned()
+    }
+
+    #[allow(dead_code)]
+    pub fn state_of(&self, host: &str, server_user_id: &str) -> fl::State {
+        let books = self.books.lock().expect("friend books");
+        let lists = self.lists.lock().expect("friend lists");
+        let empty = Book::default();
+        fl::state(
+            books.get(host).unwrap_or(&empty),
+            lists.get(host),
+            server_user_id,
+        )
+    }
+
+    pub fn nickname(&self, host: &str, server_user_id: &str) -> Option<String> {
+        let lists = self.lists.lock().expect("friend lists");
+        let list = lists.get(host)?;
+        list.friends
+            .iter()
+            .chain(list.incoming.iter())
+            .chain(list.outgoing.iter())
+            .find(|p| p.server_user_id == server_user_id)
+            .and_then(|p| p.nickname.clone())
+            .filter(|n| !n.is_empty())
+    }
+
+    #[allow(dead_code)]
+    pub fn count(&self) -> usize {
+        self.lists
+            .lock()
+            .expect("friend lists")
+            .values()
+            .map(|l| l.friends.len() + l.incoming.len())
+            .sum()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub host: String,
+    pub person: fl::Person,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_friend_list_fills_the_book_and_a_request_is_noticed_once() {
+        let books = store();
+        let person = |id: &str| fl::Person { server_user_id: id.into(), nickname: Some("Kari".into()), ..Default::default() };
+        books.reconcile("h", List { friends: vec![person("a")], incoming: vec![person("b")], ..Default::default() }, 1);
+        assert_eq!(books.nickname("h", "b").as_deref(), Some("Kari"));
+        assert!(books.person("h", "a").is_some());
+        assert!(books.first_notice("h", "b"));
+        assert!(!books.first_notice("h", "b"));
+    }
+}
