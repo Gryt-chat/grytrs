@@ -1,7 +1,10 @@
+use gryt_core::push_rules::PushState;
 use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
 use gryt_core::server_pins::Pins;
 
 pub const PINS_KEY: &str = "server-pins";
+pub const PUSH_KEY: &str = "push";
+pub const INSTALL_ID_KEY: &str = "push-install-id";
 
 pub trait Storage: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
@@ -43,6 +46,24 @@ pub fn save_pins(store: &dyn Storage, pins: &Pins) {
     if let Ok(bytes) = serde_json::to_vec(pins) {
         let _ = store.put(PINS_KEY, &bytes);
     }
+}
+
+pub fn load_push(store: &dyn Storage) -> PushState {
+    let raw = store.get(PUSH_KEY).ok().flatten().and_then(|b| String::from_utf8(b).ok());
+    PushState::parse(raw.as_deref())
+}
+
+pub fn save_push(store: &dyn Storage, state: &PushState) -> Result<(), String> {
+    store.put(PUSH_KEY, state.to_json().to_string().as_bytes())
+}
+
+pub fn install_id(store: &dyn Storage) -> Result<String, String> {
+    if let Some(id) = store.get(INSTALL_ID_KEY)?.and_then(|b| String::from_utf8(b).ok()) {
+        return Ok(id);
+    }
+    let id = gryt_core::push_client::new_install_id(&mut rand_core::OsRng);
+    store.put(INSTALL_ID_KEY, id.as_bytes())?;
+    Ok(id)
 }
 
 #[cfg(test)]
@@ -115,6 +136,18 @@ mod tests {
         *store.seed.lock().unwrap() = Some([7; SEED_BYTES]);
         assert!(seed_or_create(&store).is_err());
         assert_eq!(*store.seed.lock().unwrap(), Some([7; SEED_BYTES]));
+    }
+
+    #[test]
+    fn push_state_and_install_id_are_kept() {
+        let store = Memory::default();
+        let id = install_id(&store).unwrap();
+        assert_eq!(install_id(&store).unwrap(), id);
+        assert!(install_id(&Locked).is_err());
+        let mut state = load_push(&store);
+        state.caps.insert("chat.example.com".into(), "p_cap".into());
+        save_push(&store, &state).unwrap();
+        assert_eq!(load_push(&store), state);
     }
 
     #[test]

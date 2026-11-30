@@ -56,6 +56,10 @@ impl MlsDevice {
         self.key.to_bytes()
     }
 
+    pub fn sign_key(&self) -> [u8; 32] {
+        self.key.to_bytes()
+    }
+
     pub fn leaf_key(&self) -> [u8; 32] {
         self.key.verifying_key().to_bytes()
     }

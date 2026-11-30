@@ -2,8 +2,9 @@ use gryt_core::contact_prefs::{Prefs, Rule};
 use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
-use gryt_session::mls_dm::{self, DmEvent, Input};
-use gryt_session::storage::Storage;
+use gryt_core::push_client::PUSH_RELAY;
+use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
+use gryt_session::storage::{load_push, Storage};
 use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -52,6 +53,33 @@ pub fn history(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value
     None
 }
 
+pub fn push_register(inputs: &UnboundedSender<Input>, host: &str, command: &Value) -> Option<Value> {
+    let Some(token) = command.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()) else {
+        return Some(json!({ "type": "error", "message": "push_register needs the device's push token" }));
+    };
+    let flag = |key: &str, default: bool| command.get(key).and_then(Value::as_bool).unwrap_or(default);
+    let list = |key: &str| command.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+    let _ = inputs.send(Input::PushRegister(PushRequest {
+        host: host.into(),
+        relay_url: command.get("relay").and_then(Value::as_str).unwrap_or(PUSH_RELAY).into(),
+        token: token.into(),
+        android: flag("android", cfg!(target_os = "android")),
+        sandbox: flag("sandbox", false),
+        muted: list("muted"),
+        loud: list("all"),
+        everyone: flag("everyone", true),
+        dm_text: flag("dm_text", true),
+    }));
+    None
+}
+
+pub fn push_open(store: &dyn Storage, command: &Value) -> Value {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).unwrap_or_default();
+    let preview = load_push(store).open_push_preview(text("tag"), text("blob"));
+    let preview = preview.map(|p| json!({ "t": p.t, "s": p.s, "b": p.b, "o": p.o, "m": p.m, "dm": p.dm }));
+    json!({ "type": "push_preview", "tag": text("tag"), "preview": preview })
+}
+
 pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
     let rule = |key: &str| command.get(key).and_then(Value::as_str).and_then(Rule::parse);
     let (Some(messages), Some(calls)) = (rule("messages"), rule("calls")) else {
@@ -65,6 +93,7 @@ fn event_json(e: DmEvent) -> Value {
     match e {
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
         DmEvent::Removed => json!({ "type": "mls_removed" }),
+        DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages } => {
             let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages })

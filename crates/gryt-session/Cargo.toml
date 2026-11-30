@@ -12,6 +12,7 @@ linked-voice = ["dep:gryt-voice-engine"]
 [dependencies]
 gryt-core = { path = "../gryt-core" }
 gryt-voice-engine = { path = "../gryt-voice-engine", optional = true }
+rand_core = { version = "0.6", features = ["getrandom"] }
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
 

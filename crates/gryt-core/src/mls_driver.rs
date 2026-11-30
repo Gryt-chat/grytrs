@@ -292,6 +292,10 @@ impl Driver {
         &self.mls.device.device_id
     }
 
+    pub fn sign_key(&self) -> [u8; 32] {
+        self.mls.device.sign_key()
+    }
+
     fn persist(&mut self) {
         let app = serde_json::to_vec(&self.records).expect("records serialise");
         let sealed = mls_store::seal(&self.seed, &self.scope, &self.mls.snapshot(&app));
