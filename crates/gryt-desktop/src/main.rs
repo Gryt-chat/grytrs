@@ -63,6 +63,7 @@ mod eyedropper;
 mod tray;
 mod global_hotkeys;
 mod global_store;
+mod game_detect;
 mod rich_presence;
 mod watched_programs;
 mod ptt_modal;
@@ -5849,7 +5850,8 @@ impl Client {
         discord_job::pause(&self.shared);
     }
 
-    pub fn answer_game(&self, app_id: &str) {
+    pub fn answer_game(&self, app_id: &str, answer: &str) {
+        game_detect::answer(app_id, Some(answer));
         self.shared.lock().expect("ui state").game_prompts.retain(|(id, _)| id != app_id);
     }
 

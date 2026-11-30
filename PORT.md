@@ -483,10 +483,24 @@ here, ahead of everything else, against the TSX.
       opens the feedback form with "Gryt thought I was playing Factorio
       (427520), but it's actually: " in it. 1 test.
       `node scripts/gq.mjs game <app id> [name]` stands in for the scan.
-      Blocked in part. The port has no process scan, and an answer isn't
-      stored or shown on the card yet. Game icons are AVIF from the
-      rich-presence mirror, so they don't draw. That's the same AVIF gap
-      `MessageAttachment` has.
+      The scan is in now (GRYT-2446), as `game_programs.rs` in Core and
+      `game_detect.rs` here: every ten seconds, while Rich Presence is on
+      and `gameDetection` is set, the running programs are matched against
+      the curated list (`curated_games.json`, 105 games and apps), and a
+      known one with no answer gets this card. Not this one and Wrong game?
+      store `hide`, Show it stores `show` in `gameDetectAnswers`, and a shown
+      game goes on the card with the time it was first seen. A game that
+      reports over the socket itself is neither asked about nor shown by
+      its program. `presence detect on|off` and `presence answer <id>
+      show|hide|forget` drive it on the debug socket. Checked against
+      `gameList.ts` and `gameDetector.ts` on 120 random program lists and
+      answer sets, 0 diffs, and with a program named like Factorio's app
+      bundle on this Mac: it asked, Show it put Factorio on the member.
+      Still missing: the bigger list from the rich-presence repo (names and
+      program names for games the curated list lacks), so only the 105 are
+      spotted; a switch for `gameDetection` in settings. Game icons are AVIF
+      from the rich-presence mirror, so they don't draw. That's the same
+      AVIF gap `MessageAttachment` has.
 - [x] `ChatEditorBar` — the reply and editing banners over the composer.
       This port had invented them: the real ones are `6px 12px` on
       `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and
@@ -3157,6 +3171,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Still open: Windows (the pipe, and finding who holds it), the switch and
       "What Gryt receives" in settings, hiding apps from the UI, a name for a
       game no list knows, `unknownApps`, and the game list for names and icons.
+      Game detection is under `gameDetectPrompt`.
 - [ ] `presenceHelper`. Not ported. It registers `gryt-helper` as a login item
       so a game started before Gryt still finds the socket, which needs the
       helper binary and a startup entry written for real.
