@@ -3978,7 +3978,7 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 - [x] `packages/server`: ported, 0 diffs in `scripts/server-parity` (`SERVER.md`).
 - [x] `packages/sfu`: ported, 0 diffs against the Go SFU (`SFU.md`). WebRTC is not ported, since the own transports replace it.
 - [x] `packages/auth`: Keycloak and its realm. Not code to port.
-- [ ] `packages/crypto`: MLS is in Core (`mls.rs`, `mls_driver.rs`); the whole package is not done.
+- [x] `packages/crypto`: every export has its `gryt-core` side (map in `CORE.md`), 0 diffs in `scripts/crypto-parity` apart from two Ed25519 edge cases (GRYT-2534).
 - [x] `packages/image-worker`: ported, 0 diffs in `scripts/image-parity` and `scripts/video-parity` (`IMAGE_WORKER.md`).
 - [x] `packages/reports`: ported, 0 diffs in `scripts/reports-parity` (`REPORTS.md`).
 - [x] `packages/push`: ported, 0 diffs in `scripts/push-parity.mjs` (`PUSH.md`).
