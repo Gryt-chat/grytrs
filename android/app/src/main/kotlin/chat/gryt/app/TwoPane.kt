@@ -70,10 +70,15 @@ fun ServerTab(shell: Shell) {
     }
 }
 
+fun openChannel(shell: Shell, connection: ServerConnection): Channel? =
+    connection.channels.firstOrNull { it.id == shell.channelId } ?: connection.channels.firstOrNull { it.kind != "voice" }
+
 @Composable
 private fun ChannelPane(shell: Shell) {
     val connection = shell.connection ?: return
-    if (connection.status == ConnectionStatus.Ready && connection.channels.none { it.kind != "voice" }) {
+    val channel = openChannel(shell, connection)
+    if (channel != null) return ChannelScreen(shell, connection, channel)
+    if (connection.status == ConnectionStatus.Ready) {
         Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) {
             Txt("No channels to read here yet.", colors.muted, 15.sp, align = TextAlign.Center)
         }

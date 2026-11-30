@@ -378,6 +378,8 @@ emulator when it's given one of each.
   `.native` suffix so it can't replace the React Native app on a phone. From 640dp wide the Server tab is the server rail,
   the channel column and the channel, with the members as a column from 1100dp; narrower, they're a drawer. The rail is a
   column held either way, since Android's status bar takes touches in the band the RN app puts it in upright.
+  A text channel (step 13) opens over the tabs, or beside the list when wide. It shows the history page `join` fetches
+  and live messages, and sends once the terms prompt has been agreed to.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
