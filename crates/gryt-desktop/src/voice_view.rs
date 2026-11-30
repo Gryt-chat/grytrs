@@ -1,7 +1,8 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::theme::{rgb, rgba};
 
-use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
+use crate::{icons, images, theme as t, ui, Client, Shared};
+use gryt_core::voice_layout;
 
 pub fn in_channel(roster: &gryt_core::held_presence::Roster, channel: &str, joining: Option<&str>, me: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
