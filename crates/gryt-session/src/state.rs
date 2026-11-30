@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -36,6 +36,30 @@ pub struct ServerState {
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
     pub dm_device_removed: bool,
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
+    pub members: Vec<MemberRow>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MemberRow {
+    pub id: String,
+    pub name: String,
+    pub tag: Option<String>,
+    pub role: String,
+    pub roles: Vec<String>,
+    pub presence: String,
+    pub level: f32,
+    pub target: f32,
+    pub avatar: Option<String>,
+    pub worn: Option<String>,
+    pub banner: Option<(String, bool)>,
+    pub avatar_video: bool,
+    pub activity: Option<String>,
+    pub game: Option<gryt_core::activity::RichActivity>,
+    pub tier: String,
+    pub joined_ms: Option<i64>,
+    pub renames: (Option<i64>, Option<String>),
+    pub fingerprint: Option<String>,
+    pub profile: gryt_core::card_style::CardProfile,
 }
 
 #[derive(Debug, Clone)]
@@ -182,6 +206,45 @@ impl ServerState {
         }
     }
 
+    pub fn apply_members(&mut self, ms: Vec<Member>) {
+        let taggable: Vec<gryt_core::name_tags::Taggable> = ms
+            .iter()
+            .map(|m| gryt_core::name_tags::Taggable {
+                server_user_id: m.server_user_id.clone(),
+                nickname: m.nickname.clone(),
+                joined_ms: m.joined_ms(),
+            })
+            .collect();
+        let tags = gryt_core::name_tags::name_tags(&taggable);
+        self.members = ms
+            .into_iter()
+            .map(|m| MemberRow {
+                joined_ms: m.joined_ms(),
+                profile: gryt_core::card_generated::card_profile_for(
+                    &serde_json::json!({ "cardStyle": m.card_style, "bio": m.bio, "pronouns": m.pronouns, "statusLine": m.status_line }),
+                    &m.nickname,
+                ),
+                fingerprint: m.identity_fingerprint.clone(),
+                renames: (m.nickname_change_count, m.nickname_changed_at.clone()),
+                tag: tags.get(&m.server_user_id).cloned(),
+                id: m.server_user_id,
+                name: m.nickname,
+                roles: m.roles.unwrap_or_else(|| vec![m.role.clone()]),
+                role: m.role,
+                presence: m.status,
+                level: 0.0,
+                target: 0.0,
+                avatar: m.avatar_file_id,
+                avatar_video: m.avatar_video,
+                worn: m.avatar_worn,
+                banner: m.banner_file_id.map(|id| (id, m.banner_video)),
+                activity: m.activity,
+                game: m.rich_activity,
+                tier: m.identity_tier.unwrap_or_default(),
+            })
+            .collect();
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -255,6 +318,16 @@ mod tests {
         assert!(!st.dm_device_removed);
         st.apply_dm_problem(None, |_| unreachable!());
         assert!(st.dm_device_removed);
+    }
+
+    #[test]
+    fn members_get_a_tag_when_they_share_a_name() {
+        let m = |id: &str| -> Member { serde_json::from_value(serde_json::json!({ "serverUserId": id, "nickname": "Kari", "role": "member", "status": "online" })).unwrap() };
+        let mut st = ServerState::default();
+        st.apply_members(vec![m("a"), m("b")]);
+        assert_eq!(st.members.len(), 2);
+        assert_eq!(st.members[0].roles, vec!["member".to_string()]);
+        assert!(st.members.iter().all(|r| r.tag.is_some()));
     }
 
     #[test]

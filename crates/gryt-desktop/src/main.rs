@@ -835,7 +835,6 @@ pub struct Shared {
     pub file_access: gryt_core::files::Access,
     pub token: String,
     pub revision: u64,
-    pub members: Vec<Row>,
     pub peer_rtt: std::collections::HashMap<String, f32>,
     pub voice_senders: std::collections::HashMap<u64, String>,
     pub mic_devices: Vec<String>,
@@ -1010,28 +1009,7 @@ pub struct Overview {
     pub message_count: Option<u64>,
 }
 
-#[derive(Clone)]
-pub struct Row {
-    pub id: String,
-    pub name: String,
-    pub tag: Option<String>,
-    pub role: String,
-    pub roles: Vec<String>,
-    pub presence: String,
-    pub level: f32,
-    pub target: f32,
-    pub avatar: Option<String>,
-    pub worn: Option<String>,
-    pub banner: Option<(String, bool)>,
-    pub avatar_video: bool,
-    pub activity: Option<String>,
-    pub game: Option<gryt_core::activity::RichActivity>,
-    pub tier: String,
-    pub joined_ms: Option<i64>,
-    pub renames: (Option<i64>, Option<String>),
-    pub fingerprint: Option<String>,
-    pub profile: gryt_core::card_style::CardProfile,
-}
+pub use gryt_session::state::MemberRow as Row;
 
 pub struct Server {
     pub host: String,
@@ -11664,42 +11642,7 @@ fn spawn_session(
                         Event::DiscordPeople => discord_members::load(&st),
                         Event::PluginMessage { plugin_id, topic, data } => addons::deliver(&st.host, plugin_id, topic, data),
                         Event::Members(ms) => {
-                            let taggable: Vec<gryt_core::name_tags::Taggable> = ms
-                                .iter()
-                                .map(|m| gryt_core::name_tags::Taggable {
-                                    server_user_id: m.server_user_id.clone(),
-                                    nickname: m.nickname.clone(),
-                                    joined_ms: m.joined_ms(),
-                                })
-                                .collect();
-                            let tags = gryt_core::name_tags::name_tags(&taggable);
-                            st.members = ms
-                                .into_iter()
-                                .map(|m| Row {
-                                    joined_ms: m.joined_ms(),
-                                    profile: gryt_core::card_generated::card_profile_for(
-                                        &serde_json::json!({ "cardStyle": m.card_style, "bio": m.bio, "pronouns": m.pronouns, "statusLine": m.status_line }),
-                                        &m.nickname,
-                                    ),
-                                    fingerprint: m.identity_fingerprint.clone(),
-                                    renames: (m.nickname_change_count, m.nickname_changed_at.clone()),
-                                    tag: tags.get(&m.server_user_id).cloned(),
-                                    id: m.server_user_id,
-                                    name: m.nickname,
-                                    roles: m.roles.unwrap_or_else(|| vec![m.role.clone()]),
-                                    role: m.role,
-                                    presence: m.status,
-                                    level: 0.0,
-                                    target: 0.0,
-                                    avatar: m.avatar_file_id,
-                                    avatar_video: m.avatar_video,
-                                    worn: m.avatar_worn,
-                                    banner: m.banner_file_id.map(|id| (id, m.banner_video)),
-                                    activity: m.activity,
-                                    game: m.rich_activity,
-                                    tier: m.identity_tier.unwrap_or_default(),
-                                })
-                                .collect();
+                            st.state.apply_members(ms);
                             avatar_change::on_members(&st, &auto_tx);
                         }
                         Event::EmojiQueue(q) => {
