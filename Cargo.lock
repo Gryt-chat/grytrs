@@ -2698,6 +2698,7 @@ dependencies = [
  "base64 0.22.1",
  "gryt-core",
  "gryt-session",
+ "gryt-voice-engine",
  "resvg",
  "serde_json",
  "tokio",

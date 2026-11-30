@@ -20,6 +20,7 @@ mod art;
 mod dm;
 mod lookup;
 mod sidebar;
+mod voice;
 
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
 
@@ -138,11 +139,13 @@ struct Link {
     state: Arc<Mutex<ServerState>>,
     mls: Option<UnboundedSender<gryt_session::mls_dm::Input>>,
     host: String,
+    call: voice::Calls,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
+        voice::stop(&self.call);
         let _ = self.commands.send(Command::Close);
         self.nudge.notify_one();
     }
@@ -219,7 +222,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -232,6 +235,10 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
+            (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
+            (Some("voice_leave"), Some(l)) => voice::leave(&l.call, &l.state, &l.commands),
+            (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
+            (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some("dms"), Some(l)) => {
                 let _ = l.commands.send(Command::ListDirectMessages);
                 None
@@ -353,6 +360,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
     let shared_pins = phone.pins.clone();
+    let call = voice::Calls::default();
+    let in_call = call.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     std::thread::spawn(move || {
         let (_idle_tx, mut idle) = unbounded_channel();
@@ -372,6 +381,11 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
             }
+            match &event {
+                Event::VoiceGranted(g) => voice::granted(&in_call, &events, &tx, g.clone()),
+                Event::VoiceDropped { .. } => voice::stop(&in_call),
+                _ => {}
+            }
             let redraw = sidebar::changes(&event);
             let mut state = st.lock().expect("state");
             let out = apply(&mut state, &host, secure, s, event, at, &tx);
@@ -383,7 +397,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             true
         }));
     });
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call }
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
