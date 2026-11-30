@@ -63,6 +63,7 @@ mod eyedropper;
 mod tray;
 mod global_hotkeys;
 mod global_store;
+mod rich_presence;
 mod watched_programs;
 mod ptt_modal;
 
@@ -10554,6 +10555,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
             let alive = this.update(cx, |client, cx| {
                 pairing_run::join_pending(client);
+                rich_presence::sync(client);
                 client.tick_tray(cx);
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
@@ -12569,6 +12571,7 @@ fn main() {
     tray::start();
     global_hotkeys::start();
     watched_programs::start();
+    rich_presence::start();
     addons::start();
     hotkeys::load();
     if let Some(url) = &args.link {
@@ -12649,6 +12652,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
+        cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         #[cfg(target_os = "macos")]

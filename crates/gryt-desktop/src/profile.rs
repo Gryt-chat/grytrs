@@ -77,14 +77,17 @@ pub fn set_activity(c: &Client, line: String) {
 
 pub fn push_activity(c: &Client) {
     let typed = ACTIVITY.lock().expect("activity").clone();
-    let line = gryt_core::watched_programs::effective_activity(None, &crate::watched_programs::playing(), &typed);
+    let card = crate::rich_presence::card();
+    let line = gryt_core::watched_programs::effective_activity(card.as_ref().map(|c| c.name.as_str()), &crate::watched_programs::playing(), &typed);
+    let rich = card.and_then(|c| serde_json::to_value(c).ok());
     let mut sent = SENT.lock().expect("activity");
-    if *sent == line {
+    let key = rich.as_ref().map_or(line.clone(), |r| format!("{line}\u{0}{r}"));
+    if *sent == key {
         return;
     }
-    *sent = line.clone();
+    *sent = key;
     for s in &c.servers {
-        let _ = s.commands.send(Command::Activity(line.clone()));
+        let _ = s.commands.send(Command::Presence { activity: line.clone(), rich: rich.clone() });
     }
 }
 
