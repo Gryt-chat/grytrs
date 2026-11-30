@@ -581,7 +581,6 @@ pub struct Shared {
     pub filtered_expanded: bool,
     pub pending_filtered: Option<(String, String)>,
     pub new_message_open: bool,
-    pub reachable: Option<std::collections::BTreeSet<String>>,
     pub new_message_mode: gryt_core::new_message::Mode,
     pub new_message_query: String,
     pub new_message_picked: Vec<String>,
@@ -11645,9 +11644,8 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line(&id, gryt_core::plan_mode::refusal_text(mode), toasts::Tone::Plain, now_ms()));
                         }
                         Event::Reachable(ids) => {
-                            if st.new_message_open {
-                                st.reachable = Some(ids.into_iter().collect());
-                            }
+                            let asking = st.new_message_open;
+                            st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
                         Event::UserReportSubmitted(id) => {
