@@ -466,10 +466,7 @@ pub(crate) fn leave_window(st: &mut Shared) {
 }
 
 fn hang_up(st: &mut Shared, reason: &str) {
-    st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
-    let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
-    st.hung_up = Some(had_call);
-    st.status = format!("out of voice: {reason}");
+    st.status = st.state.hang_up(reason);
 }
 
 fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::Value>) {
@@ -563,7 +560,6 @@ pub struct Shared {
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
     pub bubble_hover: Option<String>,
     pub capsule_card: bool,
-    pub device_switch: Option<device_switch::Switch>,
     pub ringing: Option<incoming_call::Ringing>,
     pub call_since: Option<i64>,
     pub tile_layout: voice_view::TileLayout,
@@ -736,10 +732,7 @@ pub struct Shared {
     pub meter_shown: f32,
     pub senders_seen: u64,
     pub to_present: bool,
-    pub latency_ms: Option<i64>,
-    pub server_clock_us: Option<i64>,
     pub rail_servers: Vec<(String, String)>,
-    pub hung_up: Option<bool>,
     pub force_remove: bool,
     pub closing: bool,
     pub muted: bool,
@@ -11790,26 +11783,19 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line("media-refused", &text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::ProfileError(text) => st.card_refusal = Some(text),
-                        Event::DeviceSwitch { message, new_device } => {
-                            st.device_switch = Some(device_switch::Switch {
-                                message,
-                                new_device,
-                            });
-                        }
+                        Event::DeviceSwitch { message, new_device } => st.state.apply_device_switch(message, new_device),
                         Event::VoiceGranted(g) => {
-                            st.voice_state =
-                                gryt_core::voice_lifecycle::Connection::Connecting;
-                            st.status = format!("voice seat in {}", g.room_id);
-                            let _ = auto_tx.send(Command::VoiceJoined(true));
+                            let (status, joined) = st.state.apply_voice_granted(&g);
+                            st.status = status;
+                            let _ = auto_tx.send(joined);
                             if let Some(tx) = voice_grants.as_ref() {
                                 let _ = tx.send(g);
                             }
                         }
                         Event::Typing(who, typing) => st.state.apply_typing(who, typing, now_ms()),
-                        Event::Latency(ms) => st.latency_ms = Some(ms),
+                        Event::Latency(ms) => st.state.apply_latency(ms),
                         Event::ServerClock(us) => {
-                            st.server_clock_us = Some(us);
-                            if st.in_voice.is_some() {
+                            if st.state.apply_server_clock(us) {
                                 video_receive::set_server_clock(us);
                             }
                         }

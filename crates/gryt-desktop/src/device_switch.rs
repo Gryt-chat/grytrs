@@ -3,11 +3,7 @@ use crate::theme::{rgb};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Switch {
-    pub message: String,
-    pub new_device: Option<String>,
-}
+pub use gryt_session::state::DeviceSwitch as Switch;
 
 pub const TITLE: &str = "Device Switch Detected";
 pub const BODY: &str =
