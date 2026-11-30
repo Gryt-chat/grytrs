@@ -318,6 +318,28 @@ Each step is one PR-sized piece.
 20. Cut-over: the native builds go to the same store records as an update. The React Native
     app stops getting features from step 12 on, and is removed after this one.
 
+## Building for phones
+
+Checked on 2026-11-30 for `gryt-core` and `gryt-session`, with `scripts/phone-targets.sh`. It builds both
+crates for the three targets below and runs every test binary on an iOS simulator and an Android
+emulator when it's given one of each.
+
+| Target | Builds | Tests |
+|---|---|---|
+| `aarch64-apple-ios` | yes, nothing to change | needs a device |
+| `aarch64-apple-ios-sim` | yes, nothing to change | all 70 binaries pass |
+| `aarch64-linux-android` | yes, with the NDK's clang | all pass but one |
+
+- Android needs `CC`, `AR` and the linker pointed at the NDK's `aarch64-linux-android26-clang`. ring
+  builds C through `cc`, which looks for an unversioned `aarch64-linux-android-clang` the NDK doesn't
+  ship, so a bare `cargo build` fails in ring's build script. The script sets all three from
+  `ANDROID_NDK_HOME`. API 26 is Android 8.0.
+- On Android, `video_link::tests::the_websocket_is_paced_too` fails every run: the ten pieces of a
+  keyframe reach the receiver within about 3 ms over the `/video-ws` fallback, where the pacer should
+  spread them over 45 ms. It passes on macOS and the simulator. GRYT-2487.
+- `x86_64-linux-android`, for an Intel emulator, isn't tried. The emulator here is arm64.
+- These are libraries only so far. The XCFramework and the `.so` per ABI come with the C ABI.
+
 ## Questions for Sivert
 
 1. **UI toolkit.** (a) SwiftUI and Compose, (b) GPUI, writing the Android backend, (c) keep React
