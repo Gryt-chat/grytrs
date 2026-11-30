@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PageOf, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
 use gryt_core::session::Command;
 use gryt_core::server_plugins::Announced;
 
@@ -482,6 +482,35 @@ impl ServerState {
             .collect();
     }
 
+    pub fn apply_poll_updated(&mut self, u: PollUpdate) -> bool {
+        match self.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
+            Some(m) => {
+                m.poll = Some(u.poll);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn apply_pins(&mut self, ps: Pins) -> Option<Pins> {
+        if self.open.as_deref() == Some(ps.conversation_id.as_str()) {
+            self.pins = ps.items;
+            None
+        } else {
+            Some(ps)
+        }
+    }
+
+    pub fn apply_pinned(&mut self, ps: &Pinned) -> bool {
+        match self.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
+            Some(m) => {
+                m.pinned_at = ps.pinned_at.clone().map(Into::into);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -513,6 +542,21 @@ mod tests {
         st.apply_ready_info(&info, &["sfu.example".into()]);
         assert_eq!((st.server.as_str(), st.upload_max_bytes, st.plan_dates.paused_at), ("Kari's", Some(5.0), Some(7)));
         assert_eq!(st.sfu_hosts, vec!["sfu.example".to_string()]);
+    }
+
+    #[test]
+    fn pins_land_for_the_open_channel_and_pin_and_poll_changes_find_their_message() {
+        let mut st = ServerState { open: Some("c".into()), messages: vec![msg("c", "m")], ..Default::default() };
+        let pins = |id: &str| Pins { conversation_id: id.into(), items: vec![msg("c", "p")] };
+        assert!(st.apply_pins(pins("dm")).is_some_and(|p| p.conversation_id == "dm"));
+        assert!(st.apply_pins(pins("c")).is_none());
+        assert_eq!(st.pins.len(), 1);
+        let pinned = |id: &str| Pinned { message_id: id.into(), pinned_at: Some("2026-11-30T12:00:00Z".into()), ..Default::default() };
+        assert!(!st.apply_pinned(&pinned("gone")));
+        assert!(st.apply_pinned(&pinned("m")));
+        assert!(st.messages[0].pinned_at.is_some());
+        assert!(st.apply_poll_updated(PollUpdate { conversation_id: "c".into(), message_id: "m".into(), poll: Default::default() }));
+        assert!(st.messages[0].poll.is_some());
     }
 
     #[test]

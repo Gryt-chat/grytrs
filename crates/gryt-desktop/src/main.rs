@@ -11539,35 +11539,19 @@ fn spawn_session(
                             custom_emoji::cache().refresh(&st.http_base());
                         }
                         Event::PollUpdated(u) => {
-                            let hit = match st.state.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
-                                Some(m) => {
-                                    m.poll = Some(u.poll);
-                                    true
-                                }
-                                None => false,
-                            };
-                            if hit {
+                            if st.state.apply_poll_updated(u) {
                                 st.revision += 1;
                             }
                         }
                         Event::Pins(ps) => {
-                            if st.open.as_deref() == Some(ps.conversation_id.as_str()) {
-                                st.pins = ps.items;
-                            } else if st.dm_open.as_deref()
-                                == Some(ps.conversation_id.as_str())
-                            {
-                                st.dm_message_pins = ps.items;
+                            if let Some(ps) = st.state.apply_pins(ps) {
+                                if st.dm_open.as_deref() == Some(ps.conversation_id.as_str()) {
+                                    st.dm_message_pins = ps.items;
+                                }
                             }
                         }
                         Event::Pinned(ps) => {
-                            let hit = match st.state.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
-                                Some(m) => {
-                                    m.pinned_at = ps.pinned_at.clone().map(Into::into);
-                                    true
-                                }
-                                None => false,
-                            };
-                            if hit {
+                            if st.state.apply_pinned(&ps) {
                                 st.revision += 1;
                             }
                             if st.panel == Panel::Pins {
