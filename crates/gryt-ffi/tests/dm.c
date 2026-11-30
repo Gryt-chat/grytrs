@@ -1,10 +1,15 @@
 /* Two sessions in one process DM each other over MLS, are freed, come back on the same stores, read the earlier
-   conversation and keep going. Usage: dm <server host:port>. Run by tests/abi.sh. */
+   conversation and keep going. With a relay port, Bo registers push through a fake relay on it (the server's
+   GRYT_PUSH_RELAY_URL) and opens the preview Ada sealed to him. Usage: dm <server host:port> [relay port]. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include "gryt.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "failed: %s\n", #c); return 1; } } while (0)
@@ -157,13 +162,99 @@ static int exchange(GrytSession *a, GrytSession *b, const char *a_id, const char
     return 1;
 }
 
+#define CAPABILITY "p_ccccccccccccccccccccccccccccccccccccccccccc"
+#define CAPABILITY_TAG "fb643c9bd9fe1937"
+
+static pthread_mutex_t relay_lock = PTHREAD_MUTEX_INITIALIZER;
+static char relay_push[4096];
+
+static void *relay(void *arg) {
+    int server = socket(AF_INET, SOCK_STREAM, 0), on = 1;
+    struct sockaddr_in at = { .sin_family = AF_INET, .sin_port = htons((uint16_t)*(int *)arg), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    if (bind(server, (struct sockaddr *)&at, sizeof at) != 0 || listen(server, 8) != 0) { perror("relay"); return NULL; }
+    for (;;) {
+        int c = accept(server, NULL, NULL);
+        if (c < 0) continue;
+        char req[8192];
+        size_t got = 0;
+        char *body = NULL;
+        long want = -1;
+        while (got < sizeof req - 1) {
+            ssize_t n = read(c, req + got, sizeof req - 1 - got);
+            if (n <= 0) break;
+            got += (size_t)n;
+            req[got] = 0;
+            if (body == NULL && (body = strstr(req, "\r\n\r\n")) != NULL) {
+                body += 4;
+                char *len = strcasestr(req, "content-length:");
+                want = len != NULL ? strtol(len + 15, NULL, 10) : 0;
+            }
+            if (body != NULL && (long)(req + got - body) >= want) break;
+        }
+        const char *answer = "{}";
+        if (strncmp(req, "POST /v1/devices", 16) == 0) answer = "{\"capability\":\"" CAPABILITY "\"}";
+        if (strncmp(req, "POST /v1/push", 13) == 0 && body != NULL) {
+            pthread_mutex_lock(&relay_lock);
+            snprintf(relay_push, sizeof relay_push, "%s", body);
+            pthread_mutex_unlock(&relay_lock);
+        }
+        char reply[512];
+        int n = snprintf(reply, sizeof reply, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s", strlen(answer), answer);
+        if (write(c, reply, (size_t)n) < 0) perror("relay write");
+        close(c);
+    }
+}
+
+static int register_push(GrytSession *s, int relay_port) {
+    char command[256];
+    snprintf(command, sizeof command, "{\"type\":\"push_register\",\"token\":\"device-token\",\"relay\":\"http://127.0.0.1:%d\",\"sandbox\":true}", relay_port);
+    if (gryt_session_send_json(s, command) != 0) return 0;
+    char *e = wait_for(s, "\"type\":\"push_registered\"", NULL, 10);
+    int ok = e != NULL && strstr(e, "\"dm_preview\":true") != NULL;
+    gryt_string_free(e);
+    return ok;
+}
+
+static int preview_opens(GrytSession *a, Store *b_store, const char *conversation) {
+    char line[64], blob[2048] = "", command[2400];
+    snprintf(line, sizeof line, "bare for Bo %d", (int)getpid());
+    for (int attempt = 0; attempt < 10 && blob[0] == 0; attempt++) {
+        if (!send_until_sent(a, conversation, line)) return 0;
+        for (int i = 0; i < 40 && blob[0] == 0; i++) {
+            usleep(100000);
+            pthread_mutex_lock(&relay_lock);
+            if (!field(relay_push, "preview", blob, sizeof blob)) blob[0] = 0;
+            pthread_mutex_unlock(&relay_lock);
+        }
+    }
+    if (blob[0] == 0) { fprintf(stderr, "relay saw: %s\n", relay_push); return 0; }
+    GrytStorage storage = { b_store, store_get, store_put, store_delete, seed_get, seed_put };
+    GrytSession *extension = gryt_session_new("{}", &storage);
+    snprintf(command, sizeof command, "{\"type\":\"push_open\",\"tag\":\"%s\",\"blob\":\"%s\"}", CAPABILITY_TAG, blob);
+    if (extension == NULL || gryt_session_send_json(extension, command) != 0) return 0;
+    char *e = gryt_session_poll_event_json(extension);
+    int ok = e != NULL && strstr(e, "\"type\":\"push_preview\"") != NULL && strstr(e, line) != NULL && strstr(e, "\"dm\":true") != NULL && strstr(e, conversation) != NULL;
+    if (!ok) fprintf(stderr, "push: %s\n", e != NULL ? e : "no event");
+    gryt_string_free(e);
+    gryt_session_free(extension);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc > 1);
+    static int relay_port;
+    pthread_t relay_thread;
+    if (argc > 2) {
+        relay_port = atoi(argv[2]);
+        CHECK(pthread_create(&relay_thread, NULL, relay, &relay_port) == 0);
+    }
     char a_id[128], b_id[128], a_device[128], b_device[128], again[128], conversation[128], command[256], hello[64], reply[64], hello2[64], reply2[64];
     static Store a_store = { PTHREAD_MUTEX_INITIALIZER }, b_store = { PTHREAD_MUTEX_INITIALIZER };
     GrytSession *a = connect_with_store(&a_store, argv[1], "Ada", a_id, sizeof a_id, a_device, sizeof a_device);
     GrytSession *b = connect_with_store(&b_store, argv[1], "Bo", b_id, sizeof b_id, b_device, sizeof b_device);
     CHECK(a != NULL && b != NULL);
+    if (argc > 2) CHECK(register_push(b, relay_port));
 
     snprintf(command, sizeof command, "{\"type\":\"dm_open\",\"server_user_id\":\"%s\"}", b_id);
     CHECK(gryt_session_send_json(a, command) == 0);
@@ -172,8 +263,9 @@ int main(int argc, char **argv) {
     gryt_string_free(e);
     CHECK(exchange(a, b, a_id, b_id, conversation, "1", hello, reply, sizeof hello));
 
-    gryt_session_free(a);
     gryt_session_free(b);
+    if (argc > 2) CHECK(preview_opens(a, &b_store, conversation));
+    gryt_session_free(a);
     char a_again[128], b_again[128];
     a = connect_with_store(&a_store, argv[1], "Ada", again, sizeof again, a_again, sizeof a_again);
     CHECK(a != NULL && strcmp(again, a_id) == 0);
