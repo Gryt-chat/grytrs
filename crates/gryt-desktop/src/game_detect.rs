@@ -16,7 +16,7 @@ static STOP: Mutex<Option<std::sync::Arc<AtomicBool>>> = Mutex::new(None);
 static POKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 
-fn curated() -> &'static Vec<gp::CuratedGame> {
+pub fn curated() -> &'static Vec<gp::CuratedGame> {
     static CURATED: OnceLock<Vec<gp::CuratedGame>> = OnceLock::new();
     CURATED.get_or_init(gp::curated)
 }
@@ -25,9 +25,8 @@ pub fn curated_name(app_id: &str) -> Option<String> {
     gp::name_for_app(curated(), app_id)
 }
 
-fn index() -> &'static ProgramIndex {
-    static INDEX: OnceLock<ProgramIndex> = OnceLock::new();
-    INDEX.get_or_init(|| gp::build_program_index(&[], Os::current(), curated()))
+fn index() -> std::sync::Arc<ProgramIndex> {
+    crate::game_list::index(curated())
 }
 
 pub fn enabled() -> bool {
@@ -101,9 +100,10 @@ pub fn start() {
 }
 
 fn poll(detector: &mut Detector) {
+    let index = index();
     let live = crate::rich_presence::live_app_ids();
-    let reporting: HashSet<String> = index().known.iter().filter(|(_, k)| k.rpc_ids.iter().any(|id| live.contains(id))).map(|(key, _)| key.clone()).collect();
-    let out = detector.poll(&crate::watched_programs::list_running(), &index().by_program, Os::current(), &answers(), &reporting, crate::rich_presence::now_ms());
+    let reporting: HashSet<String> = index.known.iter().filter(|(_, k)| k.rpc_ids.iter().any(|id| live.contains(id))).map(|(key, _)| key.clone()).collect();
+    let out = detector.poll(&crate::watched_programs::list_running(), &index.by_program, Os::current(), &answers(), &reporting, crate::rich_presence::now_ms());
     if !out.asks.is_empty() {
         let mut pending = PENDING.lock().expect("detect");
         for id in out.asks {
@@ -120,7 +120,7 @@ fn poll(detector: &mut Detector) {
             .into_iter()
             .map(|s| DetectedApp {
                 name: name_of(&s.app_id),
-                kind: gp::detected_kind(index(), &s.app_id),
+                kind: gp::detected_kind(&index, &s.app_id),
                 app_id: s.app_id,
                 since: s.since,
                 details: None,

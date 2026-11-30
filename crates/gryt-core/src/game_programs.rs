@@ -37,7 +37,7 @@ impl Os {
         }
     }
 
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Self::Windows => "win32",
             Self::Mac => "darwin",
