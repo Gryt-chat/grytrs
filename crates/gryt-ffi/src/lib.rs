@@ -11,11 +11,12 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::dm_feeds;
 use gryt_session::state::ServerState;
-use gryt_session::storage::{load_pins, save_pins, seed_or_create, Storage};
+use gryt_session::storage::{load_pins, nickname, save_pins, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
+mod art;
 mod dm;
 
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
@@ -174,7 +175,7 @@ impl GrytSession {
                     match self.identity(&host, secret.flatten(), pins.as_ref()) {
                         Ok((secret, seed)) => {
                             let secure = command.get("secure").and_then(Value::as_bool).unwrap_or(false);
-                            let nickname = text("nickname").unwrap_or_else(|| "Gryt".into());
+                            let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let phone = Phone { host, nickname, secret, seed, pins, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
@@ -184,6 +185,14 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
+            (Some("owl"), _) => Some(art::owl(&command)),
+            (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
+                (None, _) => json!({ "type": "error", "message": "that needs a session with storage" }),
+                (Some(store), _) if command["type"] == "profile" => profile(store),
+                (Some(store), Some(name)) => set_nickname(store, &name).map_or_else(|message| json!({ "type": "error", "message": message }), |()| profile(store)),
+                (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
+            }),
             (Some("push_open"), _) => Some(match self.storage.as_deref() {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
@@ -500,6 +509,13 @@ fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut A
             Some(json!({ "type": "identity_refused", "reason": reason, "message": message }))
         }
         _ => None,
+    }
+}
+
+fn profile(store: &dyn Storage) -> Value {
+    match nickname(store) {
+        Ok(nickname) => json!({ "type": "profile", "nickname": nickname }),
+        Err(message) => json!({ "type": "error", "message": message }),
     }
 }
 

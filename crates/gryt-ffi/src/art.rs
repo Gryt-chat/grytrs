@@ -1,0 +1,78 @@
+use base64::Engine as _;
+use gryt_core::owl_avatar::{face, Face};
+use gryt_core::{owl, planets};
+use serde_json::{json, Value};
+
+const OWL_SIZE: u32 = 256;
+const MAX_PX: u64 = 1024;
+
+pub fn owl(command: &Value) -> Value {
+    let text = |key: &str| command.get(key).and_then(Value::as_str);
+    let Some(nickname) = text("nickname") else { return json!({ "type": "error", "message": "owl needs a nickname" }) };
+    let drawn = match face(None::<()>, nickname, text("worn")) {
+        Some(Face::Designed { seed, worn }) => owl::decode_worn(Some(&worn)).map(|o| (owl::svg_with(&seed, OWL_SIZE, &o), owl::colour_with(&seed, &o))),
+        Some(Face::Named(seed)) => Some((owl::svg(&seed, OWL_SIZE), owl::colour(&seed))),
+        _ => None,
+    };
+    let (svg, colour) = drawn.unzip();
+    let mut out = json!({ "type": "art", "kind": "owl", "key": nickname, "worn": text("worn"), "svg": svg, "colour": colour });
+    add_png(&mut out, command);
+    out
+}
+
+pub fn planet(command: &Value) -> Value {
+    let Some(name) = command.get("name").and_then(Value::as_str) else { return json!({ "type": "error", "message": "planet needs a name" }) };
+    let mut out = json!({ "type": "art", "kind": "planet", "key": name, "svg": planets::svg(name) });
+    add_png(&mut out, command);
+    out
+}
+
+fn add_png(out: &mut Value, command: &Value) {
+    let (Some(px), Some(svg)) = (command.get("px").and_then(Value::as_u64).filter(|px| (1..=MAX_PX).contains(px)), out["svg"].as_str()) else { return };
+    out["png"] = png(svg, px as u32).into();
+}
+
+fn png(svg: &str, px: u32) -> Option<String> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;
+    let size = tree.size();
+    let scale = resvg::tiny_skia::Transform::from_scale(px as f32 / size.width(), px as f32 / size.height());
+    resvg::render(&tree, scale, &mut pixmap.as_mut());
+    Some(base64::engine::general_purpose::STANDARD.encode(pixmap.encode_png().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoded(v: &Value) -> Vec<u8> {
+        base64::engine::general_purpose::STANDARD.decode(v["png"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn owls_are_the_ones_the_desktop_draws() {
+        let named = owl(&json!({ "nickname": " Kari " }));
+        assert_eq!(named["svg"], owl::svg("kari", OWL_SIZE));
+        assert_eq!(named["colour"], owl::colour("kari"));
+        assert!(named.get("png").is_none());
+        let look = "afby----ciajac--------aa--cj------";
+        let designed = owl(&json!({ "nickname": "Kari", "worn": look }));
+        let o = owl::decode_worn(Some(look)).unwrap();
+        assert_eq!(designed["svg"], owl::svg_with("kari", OWL_SIZE, &o));
+        assert_eq!(owl(&json!({ "nickname": "Kari", "worn": "a" }))["svg"], named["svg"]);
+        assert_eq!(owl(&json!({ "nickname": "  " }))["svg"], Value::Null);
+        assert_eq!(owl(&json!({}))["type"], "error");
+    }
+
+    #[test]
+    fn a_png_comes_back_at_the_size_asked_for() {
+        for art in [owl(&json!({ "nickname": "Kari", "px": 64 })), planet(&json!({ "name": "Lan party", "px": 48 }))] {
+            let png = decoded(&art);
+            assert_eq!(&png[1..4], b"PNG");
+            let px = art["kind"].as_str().map(|k| if k == "owl" { 64 } else { 48 }).unwrap();
+            assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), px);
+        }
+        assert!(planet(&json!({ "name": "x", "px": 5000 })).get("png").is_none());
+        assert_eq!(planet(&json!({ "name": "Lan party" }))["svg"], planets::svg("Lan party"));
+    }
+}
