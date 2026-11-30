@@ -609,7 +609,6 @@ pub struct Shared {
     pub identity_confirm: Option<user_settings::IdentityConfirm>,
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
     pub report_user: Option<gryt_core::report_user::Draft>,
-    pub report_waiting: gryt_core::report_user::Waiting,
     pub bug_report: Option<bug_report::Form>,
     pub server_notices: gryt_core::server_notice::Store,
     pub plugins_open: bool,
@@ -11653,14 +11652,14 @@ fn spawn_session(
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
                         Event::UserReportSubmitted(id) => {
-                            if st.report_waiting.settle(&id) {
-                                let line = toasts::line("report-user", gryt_core::report_user::SENT, toasts::Tone::Good, now_ms());
+                            if let Some(text) = st.state.apply_user_report_answer(&id, false) {
+                                let line = toasts::line("report-user", text, toasts::Tone::Good, now_ms());
                                 toasts::push(&mut st, line);
                             }
                         }
                         Event::UserReportAlready(id) => {
-                            if st.report_waiting.settle(&id) {
-                                let line = toasts::line("report-user", gryt_core::report_user::ALREADY, toasts::Tone::Plain, now_ms());
+                            if let Some(text) = st.state.apply_user_report_answer(&id, true) {
+                                let line = toasts::line("report-user", text, toasts::Tone::Plain, now_ms());
                                 toasts::push(&mut st, line);
                             }
                         }
