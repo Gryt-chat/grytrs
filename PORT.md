@@ -3975,7 +3975,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 The server and the SFU are next after the client (decided 2026-11-18, see
 `PLAN.md`). The rest are listed so the shape of a full Rust Gryt is written down.
 
-- [x] `packages/server`: ported, 0 diffs in `scripts/server-parity` (`SERVER.md`). Left: S3 storage.
+- [x] `packages/server`: ported, 0 diffs in `scripts/server-parity` (`SERVER.md`).
 - [x] `packages/sfu`: ported, 0 diffs against the Go SFU (`SFU.md`). WebRTC is not ported, since the own transports replace it.
 - [x] `packages/auth`: Keycloak and its realm. Not code to port.
 - [ ] `packages/crypto`: MLS is in Core (`mls.rs`, `mls_driver.rs`); the whole package is not done.
