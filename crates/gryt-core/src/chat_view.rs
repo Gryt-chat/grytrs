@@ -136,6 +136,8 @@ pub fn dm_history_line(server_name: &str) -> String {
 
 pub const WAITING_LINE: &str = "Waiting for the server";
 
+pub const FAILED_LINE: &str = "Failed to send";
+
 pub const DISCORD_TAG: &str = "Discord";
 pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
 pub const DISCORD_ENDS: &str = "Discord history ends here";
