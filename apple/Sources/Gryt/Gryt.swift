@@ -115,22 +115,22 @@ public final class GrytSession: @unchecked Sendable {
     private let continuation: AsyncStream<Event>.Continuation
     private let lock = NSLock()
     private var handle: OpaquePointer?
-    private var poller: Task<Void, Never>?
+    private let sink: Unmanaged<EventSink>
 
     public init(config: [String: String] = [:]) throws {
         let json = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
         guard let handle = gryt_session_new(json) else { throw GrytError.badConfig }
         self.handle = handle
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
-        poller = Task.detached { [weak self] in
-            while let self, self.drain() {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
+        sink = Unmanaged.passRetained(EventSink(continuation))
+        gryt_session_set_event_callback(handle, { data, json in
+            Unmanaged<EventSink>.fromOpaque(data!).takeUnretainedValue().yield(String(cString: json!))
+        }, sink.toOpaque())
     }
 
     deinit {
         stop()
+        sink.release()
     }
 
     public func send(_ command: Command) throws {
@@ -146,22 +146,21 @@ public final class GrytSession: @unchecked Sendable {
         let handle = self.handle
         self.handle = nil
         lock.unlock()
-        poller?.cancel()
         if let handle { gryt_session_free(handle) }
         continuation.finish()
     }
+}
 
-    private func drain() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let handle, !Task.isCancelled else { return false }
-        let decoder = JSONDecoder()
+private final class EventSink: @unchecked Sendable {
+    private let continuation: AsyncStream<Event>.Continuation
+    private let decoder = JSONDecoder()
+
+    init(_ continuation: AsyncStream<Event>.Continuation) {
+        self.continuation = continuation
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        while let raw = gryt_session_poll_event_json(handle) {
-            defer { gryt_string_free(raw) }
-            let json = String(cString: raw)
-            continuation.yield((try? decoder.decode(Event.self, from: Data(json.utf8))) ?? .unknown(json))
-        }
-        return true
+    }
+
+    func yield(_ json: String) {
+        continuation.yield((try? decoder.decode(Event.self, from: Data(json.utf8))) ?? .unknown(json))
     }
 }

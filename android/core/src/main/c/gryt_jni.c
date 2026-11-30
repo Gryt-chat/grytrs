@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,63 @@ static char *nul_terminated(JNIEnv *env, jbyteArray bytes) {
     (*env)->GetByteArrayRegion(env, bytes, 0, n, (jbyte *)s);
     s[n] = '\0';
     return s;
+}
+
+static JavaVM *vm;
+static pthread_key_t attached;
+
+static void detach(void *env) {
+    (*vm)->DetachCurrentThread(vm);
+}
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *loaded, void *reserved) {
+    vm = loaded;
+    if (pthread_key_create(&attached, detach) != 0) return JNI_ERR;
+    return JNI_VERSION_1_6;
+}
+
+typedef struct {
+    jobject receiver;
+    jmethodID on_event;
+} Receiver;
+
+static void deliver(void *user_data, const char *event_json) {
+    Receiver *r = user_data;
+    JNIEnv *env;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return;
+        pthread_setspecific(attached, env);
+    }
+    jsize n = (jsize)strlen(event_json);
+    jbyteArray bytes = (*env)->NewByteArray(env, n);
+    if (bytes == NULL) return;
+    (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)event_json);
+    (*env)->CallVoidMethod(env, r->receiver, r->on_event, bytes);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, bytes);
+}
+
+JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionSetEventReceiver(JNIEnv *env, jobject self, jlong session, jobject receiver) {
+    Receiver *r = malloc(sizeof *r);
+    if (r == NULL) return 0;
+    r->receiver = (*env)->NewGlobalRef(env, receiver);
+    jclass cls = (*env)->GetObjectClass(env, receiver);
+    r->on_event = (*env)->GetMethodID(env, cls, "onEvent", "([B)V");
+    (*env)->DeleteLocalRef(env, cls);
+    if (r->on_event == NULL) {
+        (*env)->DeleteGlobalRef(env, r->receiver);
+        free(r);
+        return 0;
+    }
+    gryt_session_set_event_callback((GrytSession *)(intptr_t)session, deliver, r);
+    return (jlong)(intptr_t)r;
+}
+
+JNIEXPORT void JNICALL Java_chat_gryt_core_GrytNative_receiverFree(JNIEnv *env, jobject self, jlong receiver) {
+    Receiver *r = (Receiver *)(intptr_t)receiver;
+    if (r == NULL) return;
+    (*env)->DeleteGlobalRef(env, r->receiver);
+    free(r);
 }
 
 JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, jobject self, jbyteArray config) {
