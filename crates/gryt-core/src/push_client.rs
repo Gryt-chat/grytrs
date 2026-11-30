@@ -125,7 +125,7 @@ impl PushState {
                     let key: [u8; 32] = base64url_decode(k)?.try_into().ok()?;
                     dm_preview::open(&key, &dm.device, blob)
                 })
-                .map(|p| Preview { dm: true, ..p })
+                .map(|p| Preview { dm: true, ..p.into() })
             }
             _ => None,
         }
