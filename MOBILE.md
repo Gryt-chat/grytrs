@@ -1,0 +1,341 @@
+# The phone app in Rust
+
+The phone app is the last part of Gryt that isn't in this repository. PORT.md's Services list says
+the plan splits it: the UI becomes Swift and Kotlin, and the logic joins `gryt-core`. This page
+checks that plan against what the app does today, says what each way of doing it costs, and
+ends with an order of work and the questions that need an answer first.
+
+Read from `origin/main` of `mobile`, `core`, `voice` and this repository on 2026-11-30.
+
+## What's there today
+
+`packages/mobile` is React Native 0.88 on Expo 58, with expo-router. It's bigger than PORT.md's
+"122 files": 536 TypeScript files without tests, about 61,000 lines, plus 20 Swift and Kotlin
+files in nine local Expo modules and three iOS app extensions.
+
+Lines per folder in `src/`, without tests:
+
+| Folder | Lines | Folder | Lines |
+|---|---|---|---|
+| shell | 10,689 | permissions | 2,168 |
+| connection | 7,199 | account | 1,990 |
+| chat | 6,217 | card | 1,844 |
+| voice | 4,674 | threads | 1,640 |
+| servers (with admin) | 4,325 | dev | 1,597 |
+| preferences | 3,715 | identity | 1,463 |
+| pairing | 2,694 | notify | 1,301 |
+| mls | 2,170 | the rest | about 6,900 |
+
+It reads `@gryt/core` 0.35.6, `@gryt/crypto` 0.17.2, `@gryt/voice` 0.12.0 (its native engine), and
+`@gryt/ui-native`, which most screens are built from (143 imports).
+
+### Screen by screen
+
+The app is four tabs over a stack: Server, Messages, Search and You. The root is a stack around the
+tabs so a screen can cover the bar. On a wide screen or an unfolded Duo, each tab shows two panes
+(`twoPane.ts`, `useFold.ts`, the `fold-region` module). The look follows the desktop client, as
+decided on 2026-10-31.
+
+**Server tab**
+- The server screen: the rail of servers, the channel sidebar with folders, unread and mention
+  badges, the server header and its menu. The member list is a drawer, or a column when wide.
+  Opens the channel you were last in.
+- A text channel: messages with markdown, replies, edits, reactions, polls, attachments and
+  sealed attachments, link embeds, webhook cards, typing line, pins, mentions and autocomplete,
+  swipe to reply, jump to unread, and the image lightbox.
+- A thread, and forum channels with tags.
+- Search inside one channel.
+- Voice: the voice sheet and voice view, the call controls and header, camera and screen share,
+  per-person volume, push to talk, audio route picker (speaker, earpiece, Bluetooth), voice
+  quality and stream quality.
+- Server settings: overview, roles and the role editor, folders, folder and channel
+  permissions, permission templates, invites, emojis, storage, and Gryt Cloud usage.
+- Moderation: the ban form, the ban list, reporting a user.
+- Adding a server: the add sheet, invite links (`gryt://invite`), servers on the local network,
+  join policies, and an empty state when you have none.
+
+**Messages tab**
+- Direct messages across every server, and friends. A conversation opens on this tab's own stack.
+- DMs and group chats over MLS, the DM info sheet, comparing codes, key change cards, new
+  message and group dialogs, hidden conversations, message requests through the contact
+  filter, and incoming DM calls as a card in the app.
+
+**Search tab**
+- Search across every server.
+
+**You tab**
+- Your card and editing it (owl, banner, colours, patterns).
+- Preferences: appearance, the theme picker and editor, notifications per server, privacy (who
+  can message and call you), the microphone test, devices, sign-in and identity servers.
+- Account: your Gryt account (Keycloak sign-in through `gryt://auth/callback`), approving new
+  devices, linking a device either way with a QR code and Face ID.
+- Identity and its 24 words.
+- Bug report and feedback, and the `@gryt/ui-native` catalogue for development.
+
+**Outside the tabs**
+- First run, the onboarding tour, terms.
+- Push: through the push relay, with one capability per server. The iOS notification extension
+  opens the server's sealed preview with CryptoKit; Android does it in a background task.
+- Share into Gryt: an iOS share extension and an Android share target.
+- Screen share on iOS through a ReplayKit broadcast extension.
+- Android keeps the microphone alive in the background with a foreground service
+  (`call-service`). iOS uses the `audio` background mode.
+- Discord import, the local message archive in SQLite, and the encrypted MLS state store.
+
+Voice runs on WebRTC (`react-native-webrtc`) in production. TestFlight and Play test builds set
+`EXPO_PUBLIC_GRYT_NATIVE_AUDIO=1` and use the C engine on sealed UDP. `@gryt/voice` has an
+Android module on main now (GRYT-2391). There's no CallKit and no ConnectionService. A DM call
+only rings while the app is open.
+
+## What gryt-core covers
+
+Most of the logic the phone needs is already in Rust, because the desktop port needed it too.
+
+Already in `gryt-core`:
+- Identity, the seed and its 24 words, the server challenge and the join bound to the server's
+  key, server pins.
+- The Socket.IO subset, the Gryt protocol and the join handshake as a state machine
+  (`session.rs`), with the WebSocket under it.
+- MLS DMs over OpenMLS, with the driver and the sealed store, sealed messages and attachments,
+  pairing both ways, history for a new device.
+- The SFU's signalling, sealed audio and video, `video_link.rs` and the reassembly.
+- Unread and mentions, permissions, member groups, role colours, owls, planets, smileys, QR,
+  markdown blocks, link providers, LAN discovery, Discord import, reports, terms, polls, forum
+  tags, notification preferences and much of the copy.
+
+Everything `mobile` imports from `@gryt/core` has a Rust counterpart, except
+`webrtc/senderStreamId`, which goes away with WebRTC.
+
+What it would need:
+
+1. **A client runtime with no UI.** `gryt-core` is mostly pure functions. The part that keeps
+   several servers connected, reconnects, applies socket events to state and runs the SFU task
+   lives in `gryt-desktop`, in `main.rs`'s `Shared` and the tasks around it, mixed with GPUI.
+   126 files in `gryt-desktop` touch `Shared`. The phone needs that loop on its own: commands
+   in, state changes out. Moving it out is the biggest single piece, and the desktop should use
+   the same loop afterwards so the two don't drift.
+2. **The voice engine in the same process.** The desktop spawns `gryt-voice` and talks to it over
+   a pipe. iOS doesn't let an app start another process. So the phone links the C engine in and
+   calls it directly, with the same line protocol or its C API. `cc` is already in `Cargo.lock`.
+   The audio session (route, interruptions, Bluetooth) stays in Swift and Kotlin, as it is in
+   `GrytVoiceModule.swift` and `GrytVoiceModule.kt` now.
+3. **Storage handed in by the host.** The desktop writes JSON files under the app data folder and
+   keeps the seed in the macOS Keychain (`seed_store.rs` is in `gryt-desktop`). The phone passes
+   in its container folder, and the seed goes through a host callback to the Keychain or the
+   Android Keystore.
+4. **Push.** Registering with the relay, the per-server capability, the DM preview keys and the
+   rules in `pushRules.ts` aren't in Rust, because the desktop doesn't push. They go into core.
+   Opening the preview in the iOS extension can stay in Swift (see below).
+5. **The phone's own logic.** The outbox and send queue, the archive in SQLite (`rusqlite` is in
+   the lock, used by the server crates), staging shared files, and mobile-only rules like the
+   tab and fold helpers that aren't UI.
+6. **A build for phones.** The Rust targets for iOS, the iOS simulator and Android, an
+   XCFramework for Xcode, and a `.so` per Android ABI through the NDK (approved for voice
+   already). Nothing in core uses the DOM or AppKit, and its crates (ring, rustls, tokio,
+   OpenMLS) build for both phones, but that hasn't been tried here yet.
+7. **Video decode and encode on the phone.** `h264_mac.rs` is VideoToolbox and most of it carries
+   to iOS. Android needs MediaCodec. TRANSPORT.md has the order: watching first, then camera,
+   then screen share.
+
+## The options
+
+### A. SwiftUI and Compose over gryt-core
+
+Two native UIs, one Rust core under both.
+
+What it gets right:
+- CallKit, PushKit, ConnectionService, the share extension, the broadcast extension and the
+  notification extension are native code already. They stop being bridges.
+- Native text input, keyboard, scrolling, sheets, context menus, haptics, VoiceOver and
+  TalkBack come with the toolkit.
+- About 60 npm packages go, React Native and Expo among them, along with the Hermes and
+  `yarn install` traps we've written memories about.
+
+What it costs:
+- The UI is written twice, once per platform. That's most of the 61,000 lines, and
+  `@gryt/ui-native` with it, since its components have to exist in SwiftUI and in Compose.
+  It's the largest option by far.
+- Kotlin and Compose are new to Gryt. Swift is already there in the extensions and modules.
+- Each feature lands in three UIs (desktop GPUI, SwiftUI, Compose) instead of two today.
+
+Binding the core: UniFFI generates Swift and Kotlin from Rust, but it's a new dependency tree
+(its own crates, templates and a build step). The smaller way is a C ABI written by hand: a
+handful of `extern "C"` functions that take and return JSON (`serde_json` is in core already), and
+one callback for events. Swift calls C directly through a module map. Kotlin needs a small JNI
+shim, written in C or in Rust by hand (the `jni` crate isn't in the lock).
+
+### B. GPUI on the phone
+
+One UI in Rust, shared with the desktop. The desktop port already has the phone layout
+(`MobileServerView`, `narrow_layout.rs`, `mobile_sheet.rs`), because the web client has one.
+
+What's there: the pinned Zed revision ships `gpui_ios`, about 3,700 lines. It wires UIKit, Metal,
+text input, safe area and keyboard insets, and touches. A pan arrives as a scroll event.
+
+What isn't:
+- No Android backend at all. `wgpu` is in the tree and would draw, but the window, input,
+  IME, lifecycle and JNI glue would be ours to write. That's a GPUI platform port, likely
+  needing `ndk` and `android-activity` or our own versions of them.
+- No accessibility in `gpui_ios`. Nothing reaches VoiceOver.
+- Everything a phone user expects from the system: momentum scrolling, text selection handles,
+  autocorrect, dictation, long-press menus, native sheets, share sheet, haptics. GPUI.md
+  already lists traps found on the desktop. On a phone there would be more, and Zed doesn't
+  use iOS for anything, so nobody else is finding them.
+- Extensions (share, broadcast, notification) still have to be Swift and Kotlin.
+
+It's the cheapest if it works, and the riskiest. The Android half is a research project.
+
+### C. Keep React Native, move logic and transport into Rust
+
+The Rust core becomes one Expo module (Swift and Kotlin over the same C ABI as option A), and the
+TypeScript logic moves onto it slice by slice: connections first, then MLS and pairing, then
+voice and video.
+
+What it gets right:
+- Ships at every step. The Maestro phone flows keep checking the app the whole way.
+- Smallest change. The UI and its screens stay as they are.
+- The C ABI and its Swift and Kotlin bindings are the same pieces option A needs, so none of it
+  is wasted if A comes later.
+
+What it costs:
+- React Native and Expo stay, with every dependency they bring.
+- Every event crosses the JS bridge as JSON. Fine for chat; the voice and video paths stay
+  native and never cross it.
+- The phone UI stays TypeScript while the desktop UI is Rust, so a feature is still written
+  twice, as today.
+
+## Phone-specific work
+
+**Background audio.** iOS keeps the app alive while an audio session is active, so a call
+survives being backgrounded under the `audio` mode it has today. Android needs the foreground
+service with the microphone type, which `call-service` already does. Both carry over to any
+option.
+
+**Push.** The relay and its API stay the same (`gryt-push` matches the TS relay). The phone side
+moves into core. The iOS notification extension has a memory limit of about 24 MB and opens
+one sealed preview with CryptoKit in 111 lines. Linking all of core into it would cost far more
+than it saves, so it stays Swift.
+
+**CallKit and ConnectionService.** A DM call that rings when the app is closed needs a VoIP push
+(PushKit) on iOS. Apple requires every VoIP push to report a call to CallKit right away, or iOS
+kills the app and stops delivering them. CallKit can't be used in apps sold in China, so the
+storefront there has to fall back to a normal notification. On Android it's a self-managed
+`ConnectionService` (`MANAGE_OWN_CALLS`) and a high-priority FCM message, and a full-screen
+ring needs `USE_FULL_SCREEN_INTENT`, which Play only allows for calling and alarm apps after a
+declaration. CallKit also fixes the audio session handover with phone calls, which the app
+handles by hand now. Possible in all three options, but option C does it through two more Expo
+modules.
+
+**Battery.** The engine sends 2.5 ms frames, 400 packets a second each way. TRANSPORT.md already
+calls it a battery question. Measure it on a real phone on cellular before the native engine
+becomes the default, and try 10 ms frames as the lever. Independent of the UI choice.
+
+**Store review.**
+- Apple checks that the `audio` background mode is used for audio. A voice app passes.
+- The Play Console asks for a declaration and a video for each foreground service type, and for
+  full-screen intents.
+- `ITSAppUsesNonExemptEncryption` is false today. The crypto doesn't change with the port, so
+  the answer doesn't either.
+- A native app (A or B) replacing the React Native one keeps the same store records
+  (`chat.gryt.app` and `chat.gryt.mobile`), so testers get it as an update. It has to read the
+  old app's data: the seed in the Keychain under expo-secure-store's names, AsyncStorage, and
+  the SQLite archive and MLS store. Without that, everybody restores from their 24 words and
+  each phone joins MLS as a new device.
+
+## New dependencies per option
+
+| | Rust | iOS | Android |
+|---|---|---|---|
+| A, hand-written C ABI | none (`cc` is in the lock) | none: SwiftUI, CallKit, PushKit, AVFoundation, VideoToolbox are the OS | Kotlin, Jetpack Compose and AndroidX (activity, lifecycle, `window` for folds), Firebase Messaging (already there under expo-notifications), a QR reader (ML Kit or ZXing, or our own), Media3 or our own MediaCodec player |
+| A, with UniFFI | `uniffi` and its tree | same | same |
+| B | GPUI's iOS crates (already in the fork), plus `ndk`, `android-activity`, `jni` or our own | none beyond the extensions | the Android glue above, written or taken |
+| C | none | none new | none new; every current npm package stays |
+
+Rust targets for all of them: `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-linux-android`,
+`x86_64-linux-android` for the emulator.
+
+Option A removes about 60 npm packages, among them react-native, expo and 25 `expo-*` packages,
+reanimated, gesture-handler, bottom-sheet, flash-list, live-markdown, react-native-webrtc,
+socket.io-client, the `@noble` and `@scure` packages and dicebear. Core already has owls,
+planets, smileys, QR and markdown, so those don't come back as Swift or Kotlin libraries.
+
+## Recommendation
+
+Option A, reached through C's first steps. The Rust core, the C ABI and the Swift and Kotlin
+bindings come first, and the React Native app uses them while it keeps shipping. Then the native
+UIs are built tab by tab, and the native app replaces the React Native one at parity.
+
+Why not B: no Android backend and no accessibility. It would be a GPUI port before it's a Gryt
+port.
+
+Why not C alone: it keeps the dependency count and the bridge, and a native UI is still needed
+for calls and extensions to feel right.
+
+Bind by hand with JSON messages rather than UniFFI. It's a few functions, it needs nothing new,
+and the desktop can use the same commands and events.
+
+## Order of work
+
+Each step is one PR-sized piece.
+
+**Core for phones**
+1. Build `gryt-core` for the four phone targets and run its tests on the iOS simulator. Fix what
+   doesn't build. No new code if it builds.
+2. Move the connection loop out of `gryt-desktop` into a headless runtime crate, one area at a
+   time: servers and the join, then channels and messages, then members and presence, then
+   DMs. The desktop switches to it as each area moves. Several PRs.
+3. Storage and the seed through host callbacks, with the desktop's files and Keychain as the
+   first host.
+4. The voice engine in the same process: link the C engine through `cc`, drive it with the
+   same commands the helper takes.
+5. Push registration and its rules in core, matched against `pushRules.ts` with fixtures.
+6. The C ABI: start, command (JSON), event callback (JSON), stop. A C test that runs a join
+   against a test server.
+
+**Bindings**
+
+7. The Swift package over the ABI, as an XCFramework, with an XCTest join.
+8. The Kotlin library over the ABI with its JNI shim, with an instrumented join test.
+
+**React Native on Rust (shippable each time)**
+
+9. An Expo module over 7 and 8. The connection provider moves onto it behind a switch, beta
+   first. The Maestro flows run on both settings.
+10. MLS and pairing onto core, then `@gryt/crypto` and `@gryt/core` leave the app.
+11. Voice through core's engine path, on by default in beta (GRYT-2392).
+
+**Native apps (iOS and Android in the same push for each step)**
+
+12. The app shell: tabs, the server rail, sign-in and first run, reading the old app's
+    storage. Internal builds only.
+13. Text channels and threads.
+14. Messages: DMs, groups, friends.
+15. Voice and the call UI, with CallKit and ConnectionService, and VoIP push for DM calls.
+16. You: card, preferences, identity, devices and linking.
+17. Server settings and moderation.
+18. Extensions: share, broadcast and the notification extension move into the native projects.
+19. Video receive, camera, screen share, in TRANSPORT.md's order.
+20. Cut-over: the native builds go to the same store records as an update. The React Native
+    app stops getting features from step 12 on, and is removed after this one.
+
+## Questions for Sivert
+
+1. **UI toolkit.** (a) SwiftUI and Compose, (b) GPUI, writing the Android backend, (c) keep React
+   Native. Recommended: (a).
+2. **Binding.** (a) A C ABI by hand with JSON commands and events, (b) UniFFI, (c) a typed C ABI
+   by hand, one function per call. Recommended: (a).
+3. **Where the runtime lives.** (a) A new headless crate that the desktop and the phones both use,
+   (b) inside `gryt-core`, (c) a separate one for phones. Recommended: (a).
+4. **React Native while the native app is built.** (a) Keeps shipping, moving onto the Rust core
+   (steps 9 to 11), features stop at step 12, (b) frozen now, (c) keeps getting features until
+   the cut-over. Recommended: (a).
+5. **Platform order.** (a) iOS and Android in the same push per step, (b) iOS first all the way,
+   (c) Android first. Recommended: (a).
+6. **Calls when the app is closed.** (a) CallKit, ConnectionService and VoIP push in the native
+   app, (b) in React Native now through two more modules, (c) keep ringing in the app only.
+   Recommended: (a).
+7. **Cut-over.** (a) Same store records, the native app reads the old app's data, (b) same
+   records, everybody restores from their 24 words, (c) new store records. Recommended: (a).
+8. **New Android dependencies.** (a) Compose and AndroidX, with a QR reader and video player
+   written ourselves, (b) Compose and AndroidX plus ML Kit and Media3, (c) Views with no
+   Compose. Recommended: (a).
