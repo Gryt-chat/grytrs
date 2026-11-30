@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use gryt_core::dm_archive::{self, Content};
 use gryt_core::identity::Identity;
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{self, MlsChannels};
 use tokio::sync::mpsc;
@@ -106,12 +106,16 @@ async fn main() {
                     driver.run_due().await;
                 }
                 Some(m) = inbox.recv() => {
-                    let dm_archive::Read::Content(Content::Message { text, .. }) = dm_archive::read(&m.plaintext) else { continue };
+                    let dm_archive::Read::Content(Content::Message { id, text, .. }) = dm_archive::read(&m.plaintext) else { continue };
                     println!("got      {text:?} from {}", m.sender_server_user_id);
-                    let reply = Content::Message { id: format!("echo-{}", m.seq), text: format!("echo: {text}"), reply_to: None, attachments: None };
-                    match driver.send(&m.conversation_id, &m.sender_server_user_id, &dm_archive::encode(&reply), &[]).await {
-                        Ok(seq) => println!("replied  seq {seq}"),
-                        Err(e) => println!("error    reply: {}", e.message),
+                    let liked = Content::Reaction { id: id.clone(), emoji: "👍".into(), add: true };
+                    let reply = Content::Message { id: format!("echo-{}", m.seq), text: format!("echo: {text}"), reply_to: Some(id), attachments: None };
+                    for content in [liked, reply] {
+                        let mut f = Flight::for_content(&m.conversation_id, &m.sender_server_user_id, &content, Some("Echo"), &[]);
+                        match driver.fly(&mut f).await {
+                            Ok(seq) => println!("sent     {} seq {seq}", content.id()),
+                            Err(e) => println!("error    send: {}", e.message),
+                        }
                     }
                 }
             }

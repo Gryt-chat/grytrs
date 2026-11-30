@@ -8,6 +8,7 @@ use crate::server_pins::base64url_decode;
 
 pub const VERSION: u64 = 1;
 const MAX_ID: usize = 64;
+const LINE_MAX: usize = 100;
 const MAX_TEXT: usize = 32_000;
 const MAX_ATTACHMENTS: usize = 10;
 const MAX_LABEL: usize = 255;
@@ -53,6 +54,23 @@ impl Content {
             Content::Message { id, .. } | Content::Edit { id, .. } | Content::Delete { id } | Content::Reaction { id, .. } => id,
             Content::History { id, .. } | Content::Import { id, .. } | Content::ImportBundle { id, .. } => id,
         }
+    }
+}
+
+pub fn notification_line(content: &Content) -> Option<String> {
+    let Content::Message { text, attachments, .. } = content else { return None };
+    if let Some(first) = text.split('\n').map(crate::js::trim).find(|s| !s.is_empty()) {
+        let chars: Vec<char> = first.chars().collect();
+        return Some(if chars.len() > LINE_MAX { chars[..LINE_MAX - 1].iter().collect::<String>() + "…" } else { first.into() });
+    }
+    let files: Vec<&Value> = attachments.iter().flat_map(Map::values).collect();
+    let pictures = files.iter().all(|f| f["mime"].as_str().is_some_and(|m| m.starts_with("image/")));
+    match (files.len(), pictures) {
+        (0, _) => None,
+        (1, true) => Some("Sent a picture".into()),
+        (1, false) => Some("Sent a file".into()),
+        (n, true) => Some(format!("Sent {n} pictures")),
+        (n, false) => Some(format!("Sent {n} files")),
     }
 }
 
@@ -588,6 +606,34 @@ mod history_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notification_line_matches_gryt() {
+        let m = |text: &str, files: &[Option<&str>]| Content::Message {
+            id: "a".into(),
+            text: text.into(),
+            reply_to: None,
+            attachments: (!files.is_empty()).then(|| files.iter().enumerate().map(|(i, mime)| (format!("f{i}"), mime.map_or(json!({}), |m| json!({ "mime": m })))).collect()),
+        };
+        let owl = "🦉".repeat(99) + "…";
+        let cases = [
+            (m("hei", &[]), Some("hei")),
+            (m("\n  \n  first line  \nsecond", &[]), Some("first line")),
+            (m(&"🦉".repeat(120), &[]), Some(owl.as_str())),
+            (m(&"x".repeat(100), &[]), Some(&*"x".repeat(100))),
+            (m(&"x".repeat(101), &[]), Some(&*("x".repeat(99) + "…"))),
+            (m("", &[Some("image/png")]), Some("Sent a picture")),
+            (m("", &[Some("text/plain")]), Some("Sent a file")),
+            (m("  ", &[Some("image/png"), Some("image/jpeg")]), Some("Sent 2 pictures")),
+            (m("", &[Some("image/png"), None]), Some("Sent 2 files")),
+            (m("", &[]), None),
+            (Content::Edit { id: "a".into(), text: "x".into() }, None),
+            (m("\u{a0}nbsp\u{3000}", &[]), Some("nbsp")),
+        ];
+        for (content, want) in cases {
+            assert_eq!(notification_line(&content).as_deref(), want, "{content:?}");
+        }
+    }
 
     #[test]
     fn batches_an_import_as_gryt_does() {

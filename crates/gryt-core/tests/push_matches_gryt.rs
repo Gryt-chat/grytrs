@@ -182,7 +182,7 @@ fn previews_open_as_gryt_opens_them() {
     }
     for r in rows("open2") {
         let got = dm_preview::open(&key32(&r["privateKey"]), r["deviceId"].as_str().unwrap(), r["blob"].as_str().unwrap());
-        assert_eq!(preview_json(got), r["out"], "{r}");
+        assert_eq!(preview_json(got.map(Into::into)), r["out"], "{r}");
     }
     for r in rows("openPush") {
         let got = state_of(&r["state"]).open_push_preview(r["tag"].as_str().unwrap(), r["blob"].as_str().unwrap());

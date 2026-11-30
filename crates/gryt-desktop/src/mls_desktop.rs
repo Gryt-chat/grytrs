@@ -415,7 +415,7 @@ async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_i
     sent
 }
 
-async fn resume(d: &mut Driver, me: &str, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>) -> Vec<(Flight, Content)> {
+async fn resume(d: &mut Driver, me: &str, name: Option<&str>, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>) -> Vec<(Flight, Content)> {
     let due: Vec<(String, Content)> = {
         let mut st = s.lock().expect("archive");
         let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.resume).into_iter().partition(|(c, _, _)| conversations.contains_key(c));
@@ -425,10 +425,14 @@ async fn resume(d: &mut Driver, me: &str, s: &Arc<Mutex<Store>>, shared: &Arc<Mu
     let mut out = Vec::new();
     for (c, content) in due {
         let Some(peer) = conversations[&c].iter().find(|u| *u != me).cloned() else { continue };
-        let f = Flight::new(&c, &peer, &dm_archive::encode(&content), &[]);
+        let f = Flight::for_content(&c, &peer, &content, name, &[]);
         out.extend(deliver(d, me, s, shared, f, content).await);
     }
     out
+}
+
+fn own_name<'a>(members: &'a [Member], me: &str) -> Option<&'a str> {
+    members.iter().find(|m| m.server_user_id == me).map(|m| m.nickname.as_str())
 }
 
 fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
@@ -637,7 +641,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                             }
-                            waiting.extend(resume(d, &p.me, s, &shared, &conversations).await);
+                            waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
                             sync_held(&store, &waiting);
                         }
                     }
@@ -670,7 +674,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         *p.members.lock().expect("members") = conversations.clone();
                     }
                     if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
-                        waiting.extend(resume(d, &p.me, s, &shared, &conversations).await);
+                        waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
                         sync_held(&store, &waiting);
                     }
                     let (ready, waiting): (Vec<_>, Vec<_>) = held.drain(..).partition(|w| w.conversation_id.as_ref().is_some_and(|c| conversations.contains_key(c)));
@@ -829,7 +833,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let _ = done.send(Err("This conversation isn't ready to send to.".into()));
                         continue;
                     };
-                    let mut f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &attachment_ids);
+                    let mut f = Flight::for_content(&conversation_id, &peer, &content, None, &attachment_ids);
                     let sent = match d.fly(&mut f).await {
                         Ok(_) => {
                             let mut s = s.lock().expect("archive");
@@ -993,7 +997,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
-                    let f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &attachment_ids);
+                    let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids);
                     waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                     sync_held(&store, &waiting);
                 }
