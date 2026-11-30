@@ -160,10 +160,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    same refusals, and the 500 with saxes' position where TS's second parse throws
    (GRYT-2364). With no worker the server checks pictures itself (`image_check.rs`)
    and cuts avatars, banners, group, webhook and server icons (`picture.rs`) with the
-   worker's resize and encoders, so the bytes differ from sharp's. A video's size
-   comes from its MP4 or WebM headers (`video_dims.rs`). `scripts/server-parity/run-uploads.sh`
-   holds all of it to the TS server. Rust still refuses SVGs that DOMPurify's HTML
-   parser would repair (GRYT-2535) and YCbCr TIFFs (GRYT-2536).
+   worker's resize and encoders, so the bytes differ from sharp's. YCbCr TIFFs,
+   which the `tiff` crate refuses, are read from their strips in our own code
+   (`gryt-image-worker/src/tiff_ycbcr.rs`), with sharp's misreadings noted in
+   GRYT-2539. A video's size comes from its MP4 or WebM headers (`video_dims.rs`).
+   `scripts/server-parity/run-uploads.sh` holds all of it to the TS server. Rust
+   still refuses SVGs that DOMPurify's HTML parser would repair (GRYT-2535).
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
@@ -231,8 +233,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    history for a device being linked is in (`link_history.rs`), with
    body-parser's raw reader beside the JSON one. Custom emoji can be listed, read,
    renamed and deleted (`emojis.rs`), and uploaded one at a time, in batches or
-   as a zip (`zip.rs`, fflate's reader), processed through the image worker.
-   Without a worker an upload is refused for now (GRYT-2537). Staging is in too, with its
+   as a zip (`zip.rs`, fflate's reader), processed through the image worker, or
+   with no worker checked and cut to 128px high (`picture.rs`), WebP for a GIF,
+   WebP or AVIF claim and AVIF otherwise. Staging is in too, with its
    queue worker, `GET /api/emojis/queue` and `server:emojiQueue:get`
    (`emoji_queue.rs`). BetterTTV and emoji.gg browsing and the BetterTTV import are in
    (`emoji_imports.rs`). The Discord export import is in (`discord_import/`): a
