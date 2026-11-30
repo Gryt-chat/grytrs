@@ -579,6 +579,7 @@ pub struct Shared {
     pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
     pub failed: bool,
+    pub loading_since: i64,
     pub failure: Option<String>,
     pub failure_message: Option<String>,
     pub sfu_hosts: Vec<String>,
@@ -12289,6 +12290,10 @@ fn spawn_session(
                             let host = st.host.clone();
                             st.server_notices.set(&host, &payload);
                         }
+                        Event::PlanModeRefused(mode) => {
+                            let id = format!("plan-mode-{}", st.host);
+                            toasts::push(&mut st, toasts::line(&id, gryt_core::plan_mode::refusal_text(mode), toasts::Tone::Plain, now_ms()));
+                        }
                         Event::Reachable(ids) => {
                             if st.new_message_open {
                                 st.reachable = Some(ids.into_iter().collect());
@@ -12650,7 +12655,12 @@ impl gryt_session::connection::Host for Connection {
             st.failure = None;
             st.failure_message = None;
             st.latency_ms = None;
+            st.loading_since = now_ms();
         }
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(crate::states::LOADING_TIMEOUT_MS as u64));
+            wake();
+        });
         session
     }
 

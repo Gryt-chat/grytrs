@@ -46,6 +46,14 @@ pub fn paused_text(owner: bool, d: &Dates) -> String {
     d.deleted_at.map_or_else(|| "Renew it to open it again.".into(), |at| format!("Deleted on {} unless you renew.", day(at)))
 }
 
+pub fn refusal_text(mode: &str) -> &'static str {
+    if mode == "paused" {
+        "This server is paused, so that didn't go through."
+    } else {
+        "This server is read-only right now, so that didn't go through."
+    }
+}
+
 pub fn paused_title(server: &str) -> String {
     format!("{server} is paused")
 }
