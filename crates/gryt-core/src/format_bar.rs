@@ -53,23 +53,6 @@ impl Format {
             Format::Quote => "Quote",
         }
     }
-
-    pub fn icon(self) -> &'static str {
-        use crate::icons;
-        match self {
-            Format::Bold => icons::TEXT_B_BOLD,
-            Format::Italic => icons::TEXT_ITALIC_BOLD,
-            Format::Strike => icons::TEXT_STRIKETHROUGH_BOLD,
-            Format::Code => icons::CODE_REGULAR,
-            Format::Link => icons::LINK_SIMPLE_BOLD,
-            Format::H1 => icons::TEXT_HONE_BOLD,
-            Format::H2 => icons::TEXT_HTWO_BOLD,
-            Format::H3 => icons::TEXT_HTHREE_BOLD,
-            Format::List => icons::LIST_BULLETS_BOLD,
-            Format::Olist => icons::LIST_NUMBERS_BOLD,
-            Format::Quote => icons::QUOTES_BOLD,
-        }
-    }
 }
 
 pub const GROUPS: [&[Format]; 4] = [
