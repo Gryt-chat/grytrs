@@ -151,7 +151,9 @@ pub(crate) fn qr_code(text: &str) -> AnyElement {
     let image = match held.as_ref() {
         Some((key, image)) if key == text => image.clone(),
         _ => {
-            let svg = gryt_core::qr::encode(text, gryt_core::qr::Ecc::Medium).map(|qr| gryt_core::qr::svg(&qr)).unwrap_or_default();
+            let logo = include_str!("../assets/logo.svg");
+            let logo = logo.split_once('>').and_then(|(_, rest)| rest.rsplit_once("</svg>")).map_or("", |(inner, _)| inner);
+            let svg = gryt_core::qr::encode(text, gryt_core::qr::Ecc::High).map(|qr| gryt_core::qr::svg(&gryt_core::qr::art(&qr, true), logo)).unwrap_or_default();
             let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
             *held = Some((text.to_string(), image.clone()));
             image
