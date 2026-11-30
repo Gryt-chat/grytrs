@@ -1,0 +1,16 @@
+[package]
+name = "gryt-voice-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The C voice engine (Gryt-chat/voice) linked in, speaking the gryt-voice helper's line protocol as calls.
+# Built from the checkout GRYT_VOICE_SRC points at; without it Engine::new returns None.
+[features]
+tone = []
+
+[dependencies]
+base64 = "0.22"
+
+[build-dependencies]
+cc = "1"
