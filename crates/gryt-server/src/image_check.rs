@@ -171,9 +171,11 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
         Ok(f @ (ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Avif | ImageFormat::Tiff)) => f,
         _ => return Err(UNREADABLE),
     };
-    let (w, h) = match fmt {
-        ImageFormat::Avif => avif_extent(b).ok_or(UNREADABLE)?,
-        _ => dimensions(b, fmt).map_err(|_| UNREADABLE)?,
+    let ycbcr = (fmt == ImageFormat::Tiff).then(|| gryt_image_worker::tiff_ycbcr::read(b)).flatten();
+    let (w, h) = match (&ycbcr, fmt) {
+        (Some(read), _) => read.as_ref().map_err(|_| UNREADABLE)?.dimensions(),
+        (None, ImageFormat::Avif) => avif_extent(b).ok_or(UNREADABLE)?,
+        (None, _) => dimensions(b, fmt).map_err(|_| UNREADABLE)?,
     };
     let pages = match fmt {
         ImageFormat::Gif => Some(gif_frames(b)),
@@ -188,7 +190,9 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
     if (fmt == ImageFormat::Jpeg && !jpeg_complete(b)) || (fmt == ImageFormat::WebP && pages.is_some() && !webp_animation_whole(b)) {
         return Err(UNREADABLE);
     }
-    decode_first(b, fmt).map_err(|_| UNREADABLE)?;
+    if ycbcr.is_none() {
+        decode_first(b, fmt).map_err(|_| UNREADABLE)?;
+    }
     Ok(Checked { width: w.into(), height: u64::from(h) * stacked, pages })
 }
 
@@ -215,5 +219,14 @@ mod tests {
             }
         }
         assert!(diffs.is_empty(), "{} diffs:\n{}", diffs.len(), diffs.join("\n"));
+    }
+
+    #[test]
+    fn reads_a_subsampled_ycbcr_tiff() {
+        let d: Value = serde_json::from_str(include_str!("../../gryt-image-worker/src/testdata/ycbcr_corpus.json")).unwrap();
+        for case in d.as_array().unwrap() {
+            let c = validate(&base64::engine::general_purpose::STANDARD.decode(case["input"].as_str().unwrap()).unwrap(), false).unwrap();
+            assert_eq!((json!(c.width), json!(c.height), c.pages), (case["width"].clone(), case["height"].clone(), Some(1)), "{}", case["name"]);
+        }
     }
 }
