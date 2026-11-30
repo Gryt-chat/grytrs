@@ -14,6 +14,7 @@ enum Theme {
     static let onAccent = hex(0x0c0a20)
     static let danger = hex(0xf87171)
     static let warning = hex(0xfbbf24)
+    static let success = hex(0x4ade80)
     static let unread = hex(0xed756e)
     static let onUnread = hex(0x2a0c0a)
     static let glassRing = dynamic(UIColor(white: 1, alpha: 0.9), UIColor(white: 0, alpha: 0.15))

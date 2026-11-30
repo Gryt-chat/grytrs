@@ -17,13 +17,26 @@ struct GrytApp: App {
 
 struct ShellView: View {
     @Environment(Shell.self) private var shell
+    @State private var window = CGSize.zero
 
     var body: some View {
         @Bindable var shell = shell
+        let twoPane = window.width >= TwoPane.minWidth && !shell.servers.isEmpty
+        content(tab: $shell.tab)
+            .environment(\.twoPane, twoPane)
+            .environment(\.membersColumn, twoPane && window.width >= TwoPane.membersMinWidth)
+            .environment(\.sideways, window.width > window.height)
+            .background {
+                GeometryReader { geo in Color.clear.onChange(of: geo.size, initial: true) { window = geo.size } }
+                    .ignoresSafeArea(.keyboard)
+            }
+    }
+
+    private func content(tab: Binding<Tab>) -> some View {
         ZStack(alignment: .bottom) {
             Theme.bg.ignoresSafeArea()
-            TabView(selection: $shell.tab) {
-                ServerScreen().tag(Tab.server)
+            TabView(selection: tab) {
+                ServerTab().tag(Tab.server)
                 MessagesScreen().tag(Tab.messages)
                 SearchScreen().tag(Tab.search)
                 YouScreen().tag(Tab.you)
@@ -31,12 +44,14 @@ struct ShellView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             TabBar().ignoresSafeArea(.all, edges: .bottom)
         }
+        .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
         .overlay { if !shell.welcomeSeen { Welcome() } }
         .overlay(alignment: .top) { ToastView() }
         .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
         .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
+        .modifier(ServerMenu())
     }
 }
 

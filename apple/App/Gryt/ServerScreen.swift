@@ -45,18 +45,20 @@ struct ServerIcon: View {
 
 private struct ServerHeader: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.twoPane) private var twoPane
+    @Environment(\.membersColumn) private var membersColumn
     let server: JoinedServer
     let connection: ServerConnection
 
     var body: some View {
         HStack(spacing: 8) {
-            Button { shell.switcherOpen = true } label: {
+            Button { if twoPane { shell.menuFor = server } else { shell.switcherOpen = true } } label: {
                 HStack(spacing: 8) {
-                    ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1)
+                    if !twoPane { ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1) }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
                             Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(Theme.text).lineLimit(1)
-                            IconView(.caretDownBold, size: 18, color: Theme.muted)
+                            if !twoPane { IconView(.caretDownBold, size: 18, color: Theme.muted) }
                         }
                         if let line {
                             HStack(spacing: 6) {
@@ -74,17 +76,20 @@ private struct ServerHeader: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(server.name). Switch server")
+            .simultaneousGesture(LongPressGesture().onEnded { _ in shell.menuFor = server })
+            .accessibilityLabel("\(server.name). Switch server, or hold for more")
 
-            Button { shell.show("The member list isn’t in this build yet") } label: {
-                IconView(.usersThreeBold, size: 20)
-                    .frame(width: 42, height: 42)
-                    .background(Theme.surface, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.border))
+            if !membersColumn {
+                Button { shell.membersOpen = true } label: {
+                    IconView(.usersThreeBold, size: 20)
+                        .frame(width: 42, height: 42)
+                        .background(Theme.surface, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.border))
+                }
+                .buttonStyle(PressScale())
+                .opacity(connection.status == .ready ? 1 : 0.35)
+                .accessibilityLabel("Who's about")
             }
-            .buttonStyle(PressScale())
-            .opacity(connection.status == .ready ? 1 : 0.35)
-            .accessibilityLabel("Who's about")
         }
         .padding(.top, 6)
         .padding(.bottom, 8)
