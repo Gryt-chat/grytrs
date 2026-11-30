@@ -56,6 +56,10 @@ pub fn controls_shown(state: State, awake: bool, pinned: bool, scrubbing: bool) 
     !matches!(state, State::Idle | State::Error) && (state != State::Playing || awake || pinned || scrubbing)
 }
 
+pub fn cursor_hidden(state: State, shown: bool, hovered: bool) -> bool {
+    hovered && state == State::Playing && !shown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +81,9 @@ mod tests {
         assert!(!controls_shown(State::Playing, false, false, false));
         assert!(controls_shown(State::Paused, false, false, false));
         assert!(!controls_shown(State::Idle, true, true, true));
+        assert!(cursor_hidden(State::Playing, false, true));
+        assert!(!cursor_hidden(State::Playing, true, true));
+        assert!(!cursor_hidden(State::Playing, false, false));
+        assert!(!cursor_hidden(State::Paused, false, true));
     }
 }
