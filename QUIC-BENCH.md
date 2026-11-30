@@ -330,6 +330,13 @@ Options: `transport=udp|quic`, `seal=0|1`, `cc=cubic|newreno|bbr|none`, `dgbuf=<
 `delay=<ms> jitter=<ms>`, `reorder=1`, `cap=<Mbit/s> queue=<ms>`, `rebind=1`, `secs=10`.
 Raw results are in `crates/gryt-quicbench/results/`.
 
+`e2e share=1` (sealed UDP only) scores a screen share's sound instead of the voice. The sender
+helper's `sp` lines go out as Opus pieces on its video session, and the receiver gets them through
+`play`, the way the app does. Build that helper with `engine/share_bench.c` in place of
+`native/tools/share_capture.c`. It hands the chirp over in 10 ms bursts, like Windows process
+loopback. `video=1` sends video beside it, `seq0=<n>` starts the seq near a wrap, and `unwrap=0`
+builds the timestamp from the bare u16 seq, as the app did before.
+
 ## Two machines (2026-11-27)
 
 Run as described above: both peers on a Mac, the relay on a second PC on a 1 Gbps wired LAN. First with the Mac wired, then with the Mac on Wi-Fi. Raw rows are `results/eth*.jsonl` and `results/wifi*.jsonl`. Median audio delay in ms, sealed UDP | QUIC as shipped (Cubic) | QUIC with congestion control off:

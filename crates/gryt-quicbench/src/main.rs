@@ -286,12 +286,19 @@ pub struct Rx {
     audio: Vec<(u32, u64, u64)>,
     video: Vec<(u32, u64, u64)>,
     first_audio: Option<u64>,
+    pub share: Option<std::sync::mpsc::Sender<Vec<u8>>>,
 }
 
 pub fn on_forwarded(rx: &Mutex<Rx>, b: &[u8]) {
     let t = now_ns();
     let Some(p) = b.get(4..) else { return };
     let Some(&v) = p.first() else { return };
+    if v == 2 && p.len() > 16 && p[3] == 5 {
+        if let Some(tx) = &rx.lock().unwrap().share {
+            let _ = tx.send(b.to_vec());
+        }
+        return;
+    }
     let kind = match v {
         1 => AUDIO,
         2 => VIDEO,
