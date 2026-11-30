@@ -354,6 +354,10 @@ emulator when it's given one of each.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
   runs the same join as `abi.c` on the emulator, against a gryt-server started with
   `GRYT_IDENTITY_TIERS=local`.
+- `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
+  switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
+  -destination 'platform=iOS Simulator,id=<udid>' build`. The seed comes from `GRYT_DEV_SEED` for now; without it each
+  launch is a new identity.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
