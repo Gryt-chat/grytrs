@@ -359,6 +359,7 @@ pub enum Command {
     VoiceJoined(bool),
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
+    Presence { activity: String, rich: Option<serde_json::Value> },
     PluginMessage { plugin_id: String, topic: String, data: Value },
     Playing(serde_json::Value),
     Heartbeat,
@@ -415,6 +416,7 @@ pub struct Session {
     contact_prefs: Option<crate::contact_prefs::Prefs>,
     background: Option<bool>,
     activity: Option<String>,
+    rich: Option<Value>,
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
     account: Option<(Identity, String)>,
@@ -434,6 +436,7 @@ impl Session {
             contact_prefs: None,
             background: None,
             activity: None,
+            rich: None,
             pins: None,
             seed: None,
             account: None,
@@ -1304,7 +1307,12 @@ impl Session {
             Command::Search(request) => Some(Action::Send(socketio::encode_event(events::CHAT_SEARCH, &[request.payload()]))),
             Command::Activity(text) => {
                 self.activity = Some(text.clone());
-                self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
+                self.emit(events::PRESENCE_ACTIVITY, self.presence_payload(&text))
+            }
+            Command::Presence { activity, rich } => {
+                self.activity = Some(activity.clone());
+                self.rich = rich;
+                self.emit(events::PRESENCE_ACTIVITY, self.presence_payload(&activity))
             }
             Command::PluginMessage { plugin_id, topic, data } => {
                 self.emit(events::PLUGIN_MESSAGE, json!({ "pluginId": plugin_id, "topic": topic, "data": data }))
@@ -1313,6 +1321,13 @@ impl Session {
                 events::PRESENCE_ACTIVITY,
                 json!({ "rich": card }),
             ),
+        }
+    }
+
+    fn presence_payload(&self, activity: &str) -> Value {
+        match &self.rich {
+            Some(rich) => json!({ "activity": activity, "rich": rich }),
+            None => json!({ "activity": activity }),
         }
     }
 
@@ -1390,7 +1405,7 @@ impl Session {
                         let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
                         out.extend(self.contact_prefs_action());
                         out.extend(self.presence_action());
-                        out.extend(self.activity.clone().filter(|a| !a.is_empty()).and_then(|a| self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": a }))));
+                        out.extend(self.activity.clone().filter(|a| !a.is_empty()).and_then(|a| self.emit(events::PRESENCE_ACTIVITY, self.presence_payload(&a))));
                         out
                     }
                     Err(e) => self.fail(format!("server:joined unreadable: {e}")),
@@ -2832,6 +2847,19 @@ mod tests {
         s.apply(Command::Activity(String::new()));
         let out = s.on_frame(r#"42["server:joined",{"accessToken":"at3"}]"#);
         assert!(!out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("presence:activity"))), "an empty line isn't sent");
+    }
+
+    #[test]
+    fn the_card_goes_with_the_line_on_every_join() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let card = json!({ "type": "playing", "name": "Factorio", "appId": "427520" });
+        assert!(s.apply(Command::Presence { activity: "Factorio".into(), rich: Some(card) }).is_some());
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at2"}]"#);
+        assert!(out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("presence:activity") && f.contains(r#""rich":{"#) && f.contains(r#""appId":"427520""#))));
+        s.apply(Command::Presence { activity: "afk".into(), rich: None });
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at3"}]"#);
+        assert!(out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("afk") && !f.contains("rich"))));
     }
 
     #[test]
