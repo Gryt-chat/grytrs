@@ -6,6 +6,7 @@ pub mod legacy;
 pub mod pixels;
 pub mod reencode;
 pub mod storage;
+pub mod tiff_ycbcr;
 pub mod video;
 pub mod webp_anim;
 pub mod worker;

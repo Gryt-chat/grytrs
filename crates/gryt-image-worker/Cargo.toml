@@ -23,4 +23,11 @@ zune-core = { version = "0.5.3", default-features = false }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
+# YCbCr TIFFs, which image refuses: the tags through tiff, the strips through weezl and flate2. All already in the tree.
+tiff = "0.11"
+weezl = "0.1"
+flate2 = "1"
 getrandom = "0.3"
+
+[dev-dependencies]
+base64 = "0.22"

@@ -260,6 +260,11 @@ fn cmyk_jpeg(b: &[u8], icc: Option<&[u8]>) -> Result<Option<RgbaImage>, String> 
 }
 
 pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> {
+    if fmt == ImageFormat::Tiff
+        && let Some(img) = crate::tiff_ycbcr::read(b)
+    {
+        return Ok(Still { img: img?, orientation: Orientation::NoTransforms, icc: None });
+    }
     if fmt == ImageFormat::Jpeg && !jpeg_complete(b) {
         return Err("premature end of JPEG image".into());
     }
