@@ -10558,6 +10558,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             let alive = this.update(cx, |client, cx| {
                 pairing_run::join_pending(client);
                 rich_presence::sync(client);
+                watched_programs::sync(client);
                 client.tick_tray(cx);
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
@@ -10646,7 +10647,6 @@ impl Render for Client {
         links::drain(self, window, cx);
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
-        watched_programs::sync(self);
         addons::sync(self);
         pairing::start_inline(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
