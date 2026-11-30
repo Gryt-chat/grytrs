@@ -1,7 +1,7 @@
 #!/bin/sh
 # TS and Rust servers with no image worker, each on a fresh DATA_DIR, the same uploads to both, then the diff.
-# Needs TS_SERVER (a server checkout), NODE_MODULES (with jose, socket.io-client, sharp), WORK, RS_BIN, ffmpeg
-# and sqlite3. PORT is the first of two ports (default 6120).
+# Needs TS_SERVER (a server checkout), NODE_MODULES (with jose, socket.io-client, sharp), WORK, RS_BIN, ffmpeg,
+# zip and sqlite3. PORT is the first of two ports (default 6120).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 : "${TS_SERVER:?}" "${NODE_MODULES:?}" "${WORK:?}" "${RS_BIN:?}"
