@@ -11430,63 +11430,23 @@ fn spawn_session(
                         }
                         Event::Message(m) => {
                             st.revision += 1;
-                            let notify = {
-                                let id = m.conversation_id.clone();
-                                let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
-                                let roles: Vec<String> = (!st.role.is_empty()).then(|| st.role.clone()).into_iter().collect();
-                                let mentions_me = gryt_core::mentions::mentions_viewer(
-                                    m.body(),
-                                    m.text_fallback,
-                                    m.sender_id.as_deref(),
-                                    Some(st.me.as_str()),
-                                    Some((crate::notify_prefs::suppress_everyone(&st.host), roles.as_slice())),
-                                );
-                                gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
-                                    sender: m.sender_id.as_deref(),
-                                    me: (!st.me.is_empty()).then_some(st.me.as_str()),
-                                    in_thread: m.thread_id.as_deref().is_some_and(|t| !t.is_empty()),
-                                    viewing_this_server: shown_host() == st.host,
-                                    window_focused: crate::away::focused(),
-                                    mentions_me,
-                                })
-                            };
-                            if notify && m.mls_placeholder.is_none() {
+                            let id = m.conversation_id.clone();
+                            let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
+                            let suppress = crate::notify_prefs::suppress_everyone(&st.host);
+                            let viewing = shown_host() == st.host;
+                            if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()) {
                                 sounds::message_arrived();
-                                let channel = |id: &str, _: Option<&str>| st.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
-                                let plain = gryt_core::mentions::plain_text(m.body(), &channel);
-                                let attachments = m.attachments.as_ref().map_or(0, Vec::len);
-                                let is_channel = st.channels.iter().any(|c| c.id == m.conversation_id);
                                 os_notify::arrived(os_notify::Note {
-                                    title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
-                                    body: gryt_core::notification_prefs::notification_body(&plain, attachments),
-                                    to: is_channel.then(|| (st.host.clone(), m.conversation_id.clone())),
+                                    title: note.title,
+                                    body: note.body,
+                                    to: note.in_channel.then(|| (st.host.clone(), m.conversation_id.clone())),
                                     face: m.sender_id.as_deref().and_then(|id| {
                                         let name = m.sender_nickname.as_deref().unwrap_or_default();
                                         gryt_core::owl_avatar::face(st.avatar_url(id), name, st.worn_of(id))
                                     }),
                                 });
                             }
-                            if let Some(call) = st.in_voice.clone() {
-                                let plain = gryt_core::mentions::plain_text(
-                                    m.body(),
-                                    &|_, _| None,
-                                );
-                                let said = gryt_core::call_bubbles::Said {
-                                    message_id: &m.message_id,
-                                    conversation_id: &m.conversation_id,
-                                    sender_id: m.sender_id.as_deref().unwrap_or(""),
-                                    nickname: m.sender_nickname.as_deref(),
-                                    thread_id: m.thread_id.as_deref(),
-                                    reply_to: m.reply_to.as_deref(),
-                                    text: &plain,
-                                    raw: m.body(),
-                                    text_fallback: false,
-                                };
-                                st.call_bubbles.said(&said, &call, now_ms());
-                            }
-                            if let Some(m) = st.state.apply_thread_reply(m)
-                                && st.state.apply_message(m)
-                            {
+                            if st.state.apply_message_arrival(m, now_ms()) {
                                 st.appended += 1;
                             }
                         }
