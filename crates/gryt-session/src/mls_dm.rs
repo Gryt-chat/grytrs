@@ -10,9 +10,7 @@ use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-use crate::storage::{install_id, load_push, save_push, Storage};
-
-pub const PEER_PINS_KEY: &str = "peer-pins";
+use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
 
 pub enum Input {
     Ready { scope: String, me: String },
@@ -208,7 +206,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
     let people = Arc::new(PinnedPeople {
-        pins: Arc::new(Mutex::new(store.get(PEER_PINS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())),
+        pins: Arc::new(Mutex::new(load_peer_pins(&**store))),
         scope: scope.into(),
         me: me.into(),
         own_person_key: gryt_core::person_key::derive(seed, scope)?.public_key,
@@ -236,9 +234,10 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
     match e {
         Event::Members(list) => {
             let mut pins = p.pins.lock().unwrap();
+            let before = pins.clone();
             member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
-            if let Ok(b) = serde_json::to_vec(&*pins) {
-                let _ = store.put(PEER_PINS_KEY, &b);
+            if *pins != before {
+                *pins = save_peer_pin_changes(store, &before, &pins);
             }
         }
         Event::DirectMessages { conversations, .. } => {
