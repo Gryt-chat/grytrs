@@ -798,7 +798,6 @@ pub struct Shared {
     pub edit_tags: Vec<gryt_core::forum_tags::Tag>,
     pub scope: scope_picker::State,
     pub scope_menu: bool,
-    pub thread: Option<thread_panel::Open>,
     pub create_open: bool,
     pub create_kind: gryt_core::channel_kind::Kind,
     pub create_level: Option<gryt_core::channel_kind::Level>,
@@ -11501,47 +11500,12 @@ fn spawn_session(
                             st.revision += 1;
                         }
                         Event::ThreadChanged(t) => {
-                            if let Some(open) = st.thread.as_mut() {
-                                if open.thread.thread_id.is_empty() {
-                                    open.thread = t.clone();
-                                    let _ = auto_tx.send(Command::FetchThread {
-                                        conversation_id: t.conversation_id,
-                                        thread_id: t.thread_id,
-                                        limit: 50,
-                                        before: None,
-                                    });
-                                } else if open.thread.thread_id == t.thread_id {
-                                    open.thread = t;
-                                }
+                            if let Some(fetch) = st.state.apply_thread_changed(t) {
+                                let _ = auto_tx.send(fetch);
                             }
                         }
-                        Event::ThreadHistory(h) => {
-                            let fresh = st
-                                .thread
-                                .as_ref()
-                                .is_none_or(|o| o.thread.thread_id != h.thread.thread_id);
-                            let open = st.thread.get_or_insert_with(Default::default);
-                            open.thread = h.thread;
-                            open.loading = false;
-                            open.loading_older = false;
-                            open.error = None;
-                            open.has_older = h.has_more;
-                            if h.before.is_some() && !fresh {
-                                let mut older = h.items;
-                                older.extend(open.replies.drain(..));
-                                open.replies = older;
-                            } else {
-                                open.replies = h.items;
-                                open.root = h.root;
-                            }
-                        }
-                        Event::ThreadError(said) => {
-                            if let Some(open) = st.thread.as_mut() {
-                                open.loading = false;
-                                open.loading_older = false;
-                                open.error = Some(said);
-                            }
-                        }
+                        Event::ThreadHistory(h) => st.state.apply_thread_history(h),
+                        Event::ThreadError(said) => st.state.apply_thread_error(said),
                         Event::Scope(state) => {
                             let about = state
                                 .channel_id
@@ -11740,14 +11704,9 @@ fn spawn_session(
                                 };
                                 st.call_bubbles.said(&said, &call, now_ms());
                             }
-                            let in_thread = m.thread_id.clone().filter(|id| !id.is_empty());
-                            if let Some(thread_id) = in_thread {
-                                if let Some(open) = st.thread.as_mut() {
-                                    if open.thread.thread_id == thread_id {
-                                        open.replies.push(m);
-                                    }
-                                }
-                            } else if st.state.apply_message(m) {
+                            if let Some(m) = st.state.apply_thread_reply(m)
+                                && st.state.apply_message(m)
+                            {
                                 st.appended += 1;
                             }
                         }
@@ -11859,15 +11818,7 @@ fn spawn_session(
                         }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
-                            for list in st.state.lists_mut() {
-                                gryt_core::sender_merge::merge_senders(list, &from, &to);
-                            }
-                            if let Some(open) = st.thread.as_mut() {
-                                if let Some(root) = open.root.as_ref().and_then(|r| gryt_core::sender_merge::merge_sender(r, &from, &to)) {
-                                    open.root = Some(root);
-                                }
-                                gryt_core::sender_merge::merge_senders(&mut open.replies, &from, &to);
-                            }
+                            st.state.apply_merge_user(&from, &to);
                         }
                         Event::PurgeUser { gone } => {
                             st.revision += 1;
