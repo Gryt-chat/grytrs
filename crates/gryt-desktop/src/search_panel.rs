@@ -23,22 +23,14 @@ pub struct Chip {
     pub label: String,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Tab {
-    pub items: Vec<SearchHit>,
-    pub total: usize,
-    pub loading: bool,
-    pub error: Option<String>,
-    pub has_more: bool,
-}
+pub use gryt_session::state::SearchTab as Tab;
+use gryt_session::state::search_slot as slot;
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub filters: Vec<Chip>,
     pub tab: SearchKind,
-    pub tabs: [Tab; 2],
-    latest: [Option<String>; 2],
-    asked: [Option<(Instant, bool)>; 2],
+    asked: [Option<Instant>; 2],
     sent: Option<String>,
     pub opened: Option<String>,
     pub option: usize,
@@ -99,16 +91,10 @@ pub fn options(view: &Shared, key: &'static str, partial: &str, today: chrono::N
     }
 }
 
-fn slot(kind: SearchKind) -> usize {
-    match kind {
-        SearchKind::Messages => 0,
-        SearchKind::Files => 1,
-    }
-}
-
 pub fn start(st: &mut Shared) {
     let start_in = st.open.clone().and_then(|id| st.channels.iter().find(|c| c.id == id && c.kind == "text").map(|c| Chip { key: "in", value: c.id.clone(), label: format!("#{}", c.name) }));
     st.search = State { filters: start_in.into_iter().collect(), ..Default::default() };
+    st.search_answers = Default::default();
 }
 
 pub fn toggle_dm(this: &Client) {
@@ -118,6 +104,7 @@ pub fn toggle_dm(this: &Client) {
         let title = st.dm_open.as_ref().and_then(|id| crate::dm_feeds::store().for_host(&st.host).into_iter().find(|c| &c.conversation_id == id).map(|c| gryt_core::dm::conversation_title(&c)));
         let start_in = st.dm_open.clone().map(|id| Chip { key: "in", value: id, label: title.unwrap_or_else(|| "this chat".into()) });
         st.search = State { filters: start_in.into_iter().collect(), ..Default::default() };
+        st.search_answers = Default::default();
     }
 }
 
@@ -130,33 +117,13 @@ fn close(this: &Client) {
     }
 }
 
-pub fn results(st: &mut Shared, r: SearchResults) {
-    let kind = if r.kind.as_deref() == Some("files") { SearchKind::Files } else { SearchKind::Messages };
-    let i = slot(kind);
-    if r.request_id.is_none() || r.request_id != st.search.latest[i] {
-        return;
-    }
-    st.search.latest[i] = None;
-    let append = st.search.asked[i].is_some_and(|(_, a)| a);
-    let tab = &mut st.search.tabs[i];
-    if append {
-        tab.items.extend(r.items);
-    } else {
-        tab.items = r.items;
-    }
-    (tab.total, tab.loading, tab.error, tab.has_more) = (r.total, false, r.error, r.has_more);
-}
-
 const UNANSWERED: Duration = Duration::from_secs(8);
 
 fn send(this: &Client, st: &mut Shared, req: SearchRequest, append: bool) {
     this.search_near_end.set(false);
-    let i = slot(req.kind);
-    let id = format!("{}-{}", req.kind.as_str(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    st.search.latest[i] = Some(id.clone());
-    st.search.asked[i] = Some((Instant::now(), append));
-    st.search.tabs[i].loading = true;
-    let _ = this.commands.send(Command::Search(SearchRequest { request_id: Some(id), ..req }));
+    st.search.asked[slot(req.kind)] = Some(Instant::now());
+    let ask = st.state.ask_search(req, append);
+    let _ = this.commands.send(ask);
     std::thread::spawn(|| {
         std::thread::sleep(UNANSWERED + Duration::from_millis(10));
         crate::wake();
@@ -165,10 +132,8 @@ fn send(this: &Client, st: &mut Shared, req: SearchRequest, append: bool) {
 
 fn expire(st: &mut Shared) {
     for i in 0..2 {
-        if st.search.latest[i].is_some() && st.search.asked[i].is_some_and(|(at, _)| at.elapsed() >= UNANSWERED) {
-            st.search.latest[i] = None;
-            let tab = &mut st.search.tabs[i];
-            (tab.loading, tab.error) = (false, Some("unsupported".into()));
+        if st.search_answers.latest[i].is_some() && st.search.asked[i].is_some_and(|at| at.elapsed() >= UNANSWERED) {
+            st.state.search_unanswered(i);
         }
     }
 }
@@ -179,7 +144,7 @@ fn more_when_near_end(this: &Client, query: &str, filters: &[Chip]) {
     }
     let mut st = this.shared.lock().expect("ui state");
     let kind = st.search.tab;
-    let tab = &st.search.tabs[slot(kind)];
+    let tab = &st.search_answers.tabs[slot(kind)];
     let Some(last) = tab.items.last().map(|h| h.created_at.clone()) else { return };
     if tab.loading || !tab.has_more {
         return;
@@ -188,7 +153,6 @@ fn more_when_near_end(this: &Client, query: &str, filters: &[Chip]) {
 }
 
 static PENDING: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn request(query: &str, filters: &[Chip], kind: SearchKind) -> SearchRequest {
     let mut r = SearchRequest { query: query.to_string(), kind, limit: PAGE, ..Default::default() };
@@ -215,8 +179,8 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
     }
     if nothing {
         st.search.sent = Some(key);
-        st.search.latest = [None, None];
-        st.search.tabs = Default::default();
+        st.search_answers.latest = [None, None];
+        st.search_answers.tabs = Default::default();
         return;
     }
     if st.dm_search && st.panel == Panel::Messages {
@@ -226,7 +190,7 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
         st.search.sent = Some(key);
         st.search.active = 0;
         for (i, items) in [messages, files].into_iter().enumerate() {
-            st.search.tabs[i] = Tab { total: items.len(), items, loading: false, error: None, has_more: false };
+            st.search_answers.tabs[i] = Tab { total: items.len(), items, loading: false, error: None, has_more: false };
         }
         return;
     }
@@ -243,7 +207,7 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
         Some((k, _)) if *k == key => {}
         _ => {
             *pending = Some((key, Instant::now()));
-            for tab in &mut st.search.tabs {
+            for tab in &mut st.search_answers.tabs {
                 tab.loading = true;
             }
             std::thread::spawn(|| {
@@ -298,7 +262,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
     let tabs = searching.then(|| {
         let tab = |kind: SearchKind, label: &str| {
             let on = s.tab == kind;
-            let t = &s.tabs[slot(kind)];
+            let t = &view.search_answers.tabs[slot(kind)];
             let count = if t.loading && t.items.is_empty() { String::new() } else if t.total >= 1000 { " 1000+".into() } else { format!(" {}", t.total) };
             div()
                 .id(gpui::SharedString::from(format!("search-tab-{}", kind.as_str())))
@@ -572,7 +536,7 @@ fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
 }
 
 fn shown(view: &Shared) -> Vec<SearchHit> {
-    view.search.tabs[slot(view.search.tab)].items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id) || (view.dm_search && view.dm_messages.contains_key(&h.conversation_id))).cloned().collect()
+    view.search_answers.tabs[slot(view.search.tab)].items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id) || (view.dm_search && view.dm_messages.contains_key(&h.conversation_id))).cloned().collect()
 }
 
 fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>) -> bool {
@@ -623,7 +587,7 @@ fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>)
 
 fn hits(view: &Shared, scroll: &gpui::ScrollHandle, near_end: &std::rc::Rc<std::cell::Cell<bool>>, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.search;
-    let tab = &s.tabs[slot(s.tab)];
+    let tab = &view.search_answers.tabs[slot(s.tab)];
     let readable = shown(view);
     let mut list = div().id("search-results").flex().flex_col().flex_1().min_h_0().gap(px(6.0)).px(px(10.0)).pb_3().overflow_y_scroll().track_scroll(scroll);
     let mut day: Option<chrono::NaiveDate> = None;
@@ -752,7 +716,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
 
 #[cfg(test)]
 mod tests {
-    use super::{expire, iso, parse_date, results, slot, UNANSWERED};
+    use super::{expire, iso, parse_date, slot, UNANSWERED};
     use gryt_core::protocol::{SearchHit, SearchKind, SearchResults};
     use std::time::Instant;
 
@@ -765,20 +729,20 @@ mod tests {
     fn a_next_page_appends_and_a_silent_server_is_unsupported() {
         let mut st = crate::Shared::default();
         let i = slot(SearchKind::Messages);
-        st.search.latest[i] = Some("a".into());
-        st.search.asked[i] = Some((Instant::now(), false));
-        results(&mut st, reply("a", 25, true));
-        st.search.latest[i] = Some("b".into());
-        st.search.asked[i] = Some((Instant::now(), true));
-        results(&mut st, reply("b", 5, false));
-        assert_eq!((st.search.tabs[i].items.len(), st.search.tabs[i].has_more), (30, false));
+        st.search_answers.latest[i] = Some("a".into());
+        st.search.asked[i] = Some(Instant::now());
+        st.state.apply_search_results(reply("a", 25, true));
+        st.search_answers.latest[i] = Some("b".into());
+        st.search_answers.append[i] = true;
+        st.state.apply_search_results(reply("b", 5, false));
+        assert_eq!((st.search_answers.tabs[i].items.len(), st.search_answers.tabs[i].has_more), (30, false));
 
-        st.search.latest[i] = Some("c".into());
-        st.search.asked[i] = Some((Instant::now() - UNANSWERED, false));
+        st.search_answers.latest[i] = Some("c".into());
+        st.search.asked[i] = Some(Instant::now() - UNANSWERED);
         expire(&mut st);
-        assert_eq!(st.search.tabs[i].error.as_deref(), Some("unsupported"));
-        results(&mut st, reply("c", 1, false));
-        assert_eq!(st.search.tabs[i].items.len(), 30, "a reply after giving up is dropped");
+        assert_eq!(st.search_answers.tabs[i].error.as_deref(), Some("unsupported"));
+        st.state.apply_search_results(reply("c", 1, false));
+        assert_eq!(st.search_answers.tabs[i].items.len(), 30, "a reply after giving up is dropped");
     }
 
     #[test]

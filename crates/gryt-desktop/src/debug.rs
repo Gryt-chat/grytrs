@@ -397,11 +397,11 @@ fn snapshot(st: &Shared) -> Value {
     out["leftOpen"] = json!(st.left_fold.amount(crate::now_ms()).0);
     out["search"] = json!({
         "filters": st.search.filters.iter().map(|f| format!("{}:{}", f.key, f.label)).collect::<Vec<_>>(),
-        "total": st.search.tabs[0].total,
-        "files": st.search.tabs[1].total,
+        "total": st.search_answers.tabs[0].total,
+        "files": st.search_answers.tabs[1].total,
         "active": st.search.active,
         "tab": format!("{:?}", st.search.tab),
-        "hits": st.search.tabs[0].items.iter().map(|h| json!({
+        "hits": st.search_answers.tabs[0].items.iter().map(|h| json!({
             "messageId": h.message_id,
             "conversationId": h.conversation_id,
             "snippet": h.runs().into_iter().map(|(text, _)| text).collect::<String>(),
