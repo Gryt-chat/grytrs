@@ -807,7 +807,6 @@ pub struct Shared {
     pub to_present: bool,
     pub latency_ms: Option<i64>,
     pub server_clock_us: Option<i64>,
-    pub mentions: gryt_core::unread::Counts,
     pub rail_servers: Vec<(String, String)>,
     pub hung_up: Option<bool>,
     pub force_remove: bool,
@@ -10184,17 +10183,6 @@ pub struct RailItem {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn seen_open(st: &mut Shared, tx: &tokio::sync::mpsc::UnboundedSender<Command>) {
-    let Some(open) = st.open.clone() else { return };
-    if st.mentions.contains_key(&open) {
-        gryt_core::unread::clear_mentions(&mut st.mentions, &open, 0);
-        let _ = tx.send(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
-            conversation_id: Some(open),
-            include_threads: false,
-        }));
-    }
-}
-
 fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     use gryt_core::server_ring as sr;
     let colour = match ring {
@@ -11947,21 +11935,17 @@ fn spawn_session(
                         }
                         Event::Blocks(list) => st.blocked = list,
                         Event::VersionStatus(status) => st.version_status = Some(status),
-                        Event::ReadList { counts, marked } => {
-                            gryt_core::unread::set_server_unread(&mut st.unread, &counts, &marked);
-                            if let Some(open) = st.open.clone() {
-                                st.unread.remove(&open);
+                        Event::ReadList { counts, marked } => st.state.apply_read_list(&counts, &marked),
+                        Event::MentionCounts(counts, rows) => {
+                            let suppress = notify_prefs::suppress_everyone(&st.host);
+                            if let Some(seen) = st.state.apply_mention_counts(&counts, &rows, suppress) {
+                                let _ = auto_tx.send(seen);
                             }
                         }
-                        Event::MentionCounts(counts, rows) => {
-                            let counts = gryt_core::unread::mention_counts(&counts, &rows, notify_prefs::suppress_everyone(&st.host));
-                            gryt_core::unread::set_mentions(&mut st.mentions, &counts);
-                            seen_open(&mut st, &auto_tx);
-                        }
                         Event::MentionNew(id, kind) => {
-                            if !gryt_core::unread::suppressed(kind.as_deref(), notify_prefs::suppress_everyone(&st.host)) {
-                                gryt_core::unread::add_mention(&mut st.mentions, &id);
-                                seen_open(&mut st, &auto_tx);
+                            let suppress = notify_prefs::suppress_everyone(&st.host);
+                            if let Some(seen) = st.state.apply_mention_new(&id, kind.as_deref(), suppress) {
+                                let _ = auto_tx.send(seen);
                             }
                         }
                         Event::ServerNotice(payload) => {
