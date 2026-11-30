@@ -357,14 +357,16 @@ emulator when it's given one of each.
   shim in C. Gradle runs `build-native.sh`, which links the shim and `libgryt_ffi.a` into one `libgryt.so` per ABI.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
   runs the same join as `abi.c` on the emulator, against a gryt-server started with
-  `GRYT_IDENTITY_TIERS=local`.
+  `GRYT_IDENTITY_TIERS=local`. `DeviceStorage` keeps the values as files in the app's files folder and the seed in
+  `no_backup`, sealed with an AES-GCM key from the Android Keystore.
 - `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
   -destination 'platform=iOS Simulator,id=<udid>' build`. The first connect makes the seed and keeps it in the Keychain;
   `GRYT_DEV_SEED` overrides it for tests.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
-  chat.gryt.mobile.native/chat.gryt.app.MainActivity --es GRYT_DEV_SEED <base64url>`. The debug build's id has a
+  chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
+  <base64url>` overrides it for that launch. The debug build's id has a
   `.native` suffix so it can't replace the React Native app on a phone.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.

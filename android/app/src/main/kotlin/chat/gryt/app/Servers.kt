@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,7 +31,7 @@ sealed interface ConnectionStatus {
 
 private const val UNREACHABLE = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
 
-class ServerConnection(val server: JoinedServer, private val scope: CoroutineScope, private val dev: DevSettings) {
+class ServerConnection(val server: JoinedServer, private val scope: CoroutineScope, private val dev: DevSettings, private val storage: DeviceStorage) {
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Connecting)
     var online by mutableStateOf(false)
     var channels by mutableStateOf(emptyList<Channel>())
@@ -40,7 +41,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private var listener: Job? = null
 
     fun start() {
-        val session = GrytSession()
+        val session = GrytSession(storage = storage)
         this.session = session
         listener = scope.launch { session.events.collect(::apply) }
         val connect = JSONObject(mapOf("type" to "connect", "host" to server.host, "secure" to server.secure))
@@ -97,8 +98,9 @@ class DevSettings(val seed: String?, val nickname: String?, val open: String?)
 
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
+    private val storage = DeviceStorage(context)
     private val dev = DevSettings(
-        intent.dev("GRYT_DEV_SEED"),
+        intent.getStringExtra("GRYT_DEV_SEED"),
         intent.dev("GRYT_DEV_NICKNAME"),
         intent.getStringExtra("devOpen"),
     )
@@ -179,7 +181,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     private fun connect(server: JoinedServer) {
-        val connection = ServerConnection(server, scope, dev)
+        val connection = ServerConnection(server, scope, dev, storage)
         connection.onName = { name ->
             val i = servers.indexOfFirst { it.host == server.host }
             if (name.isNotEmpty() && i >= 0 && servers[i].name != name) {
