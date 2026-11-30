@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard};
+
+use gryt_core::peer_pins::Pins as PeerPins;
 use gryt_core::push_rules::PushState;
 use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
 use gryt_core::server_pins::Pins;
@@ -6,6 +10,13 @@ pub const PINS_KEY: &str = "server-pins";
 pub const PUSH_KEY: &str = "push";
 pub const INSTALL_ID_KEY: &str = "push-install-id";
 pub const PROFILE_KEY: &str = "profile";
+pub const PEER_PINS_KEY: &str = "peer-pins";
+
+static SHARED_KEYS: Mutex<()> = Mutex::new(());
+
+fn shared_keys() -> MutexGuard<'static, ()> {
+    SHARED_KEYS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub trait Storage: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
@@ -21,6 +32,7 @@ pub struct Seed {
 }
 
 pub fn seed_or_create(store: &dyn Storage) -> Result<Seed, String> {
+    let _held = shared_keys();
     let seed = match store.seed()? {
         Some(bytes) => Seed { bytes, created: false },
         None => {
@@ -33,14 +45,59 @@ pub fn seed_or_create(store: &dyn Storage) -> Result<Seed, String> {
     Ok(seed)
 }
 
+fn read_pins(store: &dyn Storage) -> Pins {
+    store.get(PINS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
 pub fn load_pins(store: &dyn Storage) -> Pins {
-    let mut pins: Pins = store.get(PINS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let _held = shared_keys();
+    let mut pins = read_pins(store);
     let before = pins.clone();
     pins.clear_withdrawn_blocks_once();
     if pins != before {
         save_pins(store, &pins);
     }
     pins
+}
+
+pub fn save_pin_changes(store: &dyn Storage, before: &Pins, after: &Pins) -> Pins {
+    let _held = shared_keys();
+    let mut pins = read_pins(store);
+    merge_changes(&mut pins.pins, &before.pins, &after.pins);
+    merge_changes(&mut pins.host_index, &before.host_index, &after.host_index);
+    merge_changes(&mut pins.lineage_hints, &before.lineage_hints, &after.lineage_hints);
+    pins.blocked.retain(|b| after.blocked.contains(b) || !before.blocked.contains(b));
+    for b in after.blocked.iter().filter(|b| !before.blocked.contains(b)) {
+        if !pins.blocked.contains(b) {
+            pins.blocked.push(b.clone());
+        }
+    }
+    pins.withdrawn_cleared |= after.withdrawn_cleared;
+    save_pins(store, &pins);
+    pins
+}
+
+pub fn load_peer_pins(store: &dyn Storage) -> PeerPins {
+    store.get(PEER_PINS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_peer_pin_changes(store: &dyn Storage, before: &PeerPins, after: &PeerPins) -> PeerPins {
+    let _held = shared_keys();
+    let mut pins = load_peer_pins(store);
+    merge_changes(&mut pins, before, after);
+    if let Ok(b) = serde_json::to_vec(&pins) {
+        let _ = store.put(PEER_PINS_KEY, &b);
+    }
+    pins
+}
+
+fn merge_changes<V: Clone + PartialEq>(into: &mut BTreeMap<String, V>, before: &BTreeMap<String, V>, after: &BTreeMap<String, V>) {
+    for (k, v) in after.iter().filter(|(k, v)| before.get(*k) != Some(*v)) {
+        into.insert(k.clone(), v.clone());
+    }
+    for k in before.keys().filter(|k| !after.contains_key(*k)) {
+        into.remove(k);
+    }
 }
 
 pub fn save_pins(store: &dyn Storage, pins: &Pins) {
@@ -196,5 +253,80 @@ mod tests {
         store.put(PINS_KEY, b"not json").unwrap();
         assert_eq!(load_pins(&store), Pins { withdrawn_cleared: true, ..Default::default() });
         assert_eq!(load_pins(&Locked), Pins { withdrawn_cleared: true, ..Default::default() });
+    }
+
+    #[test]
+    fn two_sessions_on_one_store_keep_each_others_server_pins() {
+        use gryt_core::server_pins::{BlockReason, BlockedServer};
+        let store = Memory::default();
+        let (a, b) = (load_pins(&store), load_pins(&store));
+        let mut a_after = a.clone();
+        a_after.save_pin("ka", serde_json::json!({}), "a.example", None, 1);
+        let a_now = save_pin_changes(&store, &a, &a_after);
+        let mut b_after = b.clone();
+        b_after.save_pin("kb", serde_json::json!({}), "b.example", None, 2);
+        let blocked = BlockedServer { host: "b.example".into(), key_id: Some("kx".into()), expected_key_id: "kb".into(), blocked_at: 3, reason: BlockReason::KeyMismatch };
+        b_after.block(blocked.clone());
+        save_pin_changes(&store, &b, &b_after);
+        let stored = load_pins(&store);
+        assert_eq!(stored.expected_key_id("a.example"), Some("ka"));
+        assert_eq!(stored.expected_key_id("b.example"), Some("kb"));
+        assert_eq!(stored.blocked, vec![blocked.clone()]);
+        let mut a_forgot = a_now.clone();
+        a_forgot.forget_host("a.example");
+        let a_now = save_pin_changes(&store, &a_now, &a_forgot);
+        assert_eq!(a_now, load_pins(&store));
+        assert_eq!(a_now.expected_key_id("a.example"), None);
+        assert_eq!(a_now.expected_key_id("b.example"), Some("kb"));
+        assert_eq!(a_now.blocked, vec![blocked]);
+    }
+
+    #[test]
+    fn two_sessions_on_one_store_keep_each_others_peer_pins() {
+        let store = Memory::default();
+        let pin = |at| gryt_core::peer_pins::PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: None, first_seen_at: at, last_seen_at: at, compared_at: None };
+        let (a, b) = (load_peer_pins(&store), load_peer_pins(&store));
+        let mut a_after = a.clone();
+        a_after.insert("a.example u1".into(), pin(1));
+        save_peer_pin_changes(&store, &a, &a_after);
+        let mut b_after = b.clone();
+        b_after.insert("b.example u2".into(), pin(2));
+        let now = save_peer_pin_changes(&store, &b, &b_after);
+        assert_eq!(now.keys().collect::<Vec<_>>(), ["a.example u1", "b.example u2"]);
+        assert_eq!(load_peer_pins(&store), now);
+    }
+
+    struct SlowOnce(Memory);
+
+    impl Storage for SlowOnce {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            self.0.get(key)
+        }
+        fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            self.0.put(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<(), String> {
+            self.0.delete(key)
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            let seed = self.0.seed();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            seed
+        }
+        fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+            match self.0.seed()? {
+                Some(_) => Err("already saved".into()),
+                None => self.0.put_seed(seed),
+            }
+        }
+    }
+
+    #[test]
+    fn sessions_starting_together_make_one_seed() {
+        let store = std::sync::Arc::new(SlowOnce(Memory::default()));
+        let runs: Vec<_> = (0..4).map(|_| store.clone()).map(|s| std::thread::spawn(move || seed_or_create(&*s))).collect();
+        let seeds: Vec<Seed> = runs.into_iter().map(|t| t.join().unwrap().unwrap()).collect();
+        assert_eq!(seeds.iter().filter(|s| s.created).count(), 1);
+        assert!(seeds.iter().all(|s| s.bytes == seeds[0].bytes));
     }
 }
