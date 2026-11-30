@@ -2708,6 +2708,8 @@ dependencies = [
 name = "gryt-image-worker"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "flate2",
  "getrandom 0.3.4",
  "image",
  "libc",
@@ -2715,6 +2717,8 @@ dependencies = [
  "moxcms",
  "rusqlite",
  "serde_json",
+ "tiff",
+ "weezl",
  "zune-core",
  "zune-jpeg",
 ]
