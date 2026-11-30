@@ -818,7 +818,6 @@ pub struct Shared {
     pub create_after: Option<String>,
     pub create_menu: Option<create_channel::Menu>,
     pub create_tags: Vec<gryt_core::forum_tags::Tag>,
-    pub sidebar: Vec<gryt_core::sidebar::Item>,
     pub collapsed: Vec<String>,
     pub import_emotes: Vec<emote_import::Row>,
     pub import_title: Option<String>,
@@ -861,7 +860,6 @@ pub struct Shared {
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
     pub senders_seen: u64,
-    pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
     pub cache: std::collections::HashMap<String, Vec<Message>>,
@@ -982,23 +980,7 @@ impl Shared {
     }
 }
 
-#[derive(Clone)]
-pub struct ChannelRow {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub description: String,
-    pub layout: Option<String>,
-    pub automated: bool,
-    pub level: Option<String>,
-    pub require_ptt: bool,
-    pub disable_rnnoise: bool,
-    pub esports: bool,
-    pub text_in_voice: bool,
-    pub max_bitrate: Option<i64>,
-    pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
-    pub answers: gryt_core::permissions::ChannelAnswers,
-}
+pub use gryt_session::state::ChannelRow;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -11675,29 +11657,7 @@ fn spawn_session(
                             st.sidebar = items;
                         }
                         Event::Channels(cs) => {
-                            st.channels = cs
-                                .into_iter()
-                                .map(|c| ChannelRow {
-                                    id: c.id,
-                                    name: c.name,
-                                    kind: c.kind,
-                                    description: c.description.unwrap_or_default(),
-                                    layout: c.layout,
-                                    automated: c.automated,
-                                    level: c.default_level,
-                                    require_ptt: c.require_ptt,
-                                    disable_rnnoise: c.disable_rnnoise,
-                                    esports: c.esports,
-                                    text_in_voice: c.text_in_voice,
-                                    max_bitrate: c.max_bitrate,
-                                    forum_tags: c.forum_tags,
-                                    answers: gryt_core::permissions::ChannelAnswers {
-                                        my_permissions: c.my_permissions,
-                                        can_send: c.can_send,
-                                        can_join: c.can_join,
-                                    },
-                                })
-                                .collect();
+                            st.state.apply_channels(cs);
                             let next = {
                                 use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
                                 let current = ChannelSelection { host: Some(st.host.clone()), channel_id: st.open.clone() };
