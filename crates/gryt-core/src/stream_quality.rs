@@ -56,9 +56,9 @@ pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
     (height, kbps)
 }
 
-/// `STANDARD_FPS_OPTIONS` and `EXPERIMENTAL_FPS_OPTIONS`. Past 60 needs native capture, which the desktop has.
-pub const SCREEN_FPS: [u32; 4] = [30, 60, 90, 120];
-pub const EXPERIMENTAL_SCREEN_FPS: [u32; 3] = [144, 165, 240];
+/// `STANDARD_FPS_OPTIONS` and `EXPERIMENTAL_FPS_OPTIONS`, except 240, which held 170 to 231 fps at 1080p here. Past 60 needs native capture, which the desktop has.
+pub const SCREEN_FPS: [u32; 5] = [30, 60, 90, 120, 240];
+pub const EXPERIMENTAL_SCREEN_FPS: [u32; 2] = [144, 165];
 
 /// `BITRATE_OPTIONS`, in Mbps; 0 is Auto.
 pub const SCREEN_BITRATES_MBPS: [u32; 11] = [0, 1, 2, 4, 6, 8, 10, 15, 20, 30, 50];
@@ -259,6 +259,93 @@ pub fn share_kbps_floor(width: u32, height: u32, fps: u32) -> u32 {
     (width as u64 * height as u64 * fps as u64 * 6 / 100 / 1000) as u32
 }
 
+/// What a share is set to: the tallest it goes (0 is the source's own size) and its frame rate.
+/// Presets are shortcuts to a few of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareChoice {
+    pub height: u32,
+    pub fps: u32,
+}
+
+/// The least the picker's resolution slider goes down to.
+pub const SHARE_MIN_HEIGHT: u32 = 144;
+
+fn table_name(height: u32) -> Option<&'static str> {
+    QUALITIES.iter().find(|(_, b, _)| b.is_some_and(|(_, h)| h == height)).map(|(q, _, _)| *q)
+}
+
+/// 30 fps bitrate for any height: the table's own at its sizes, between them log-linear, past 4K by pixel count.
+fn base_bitrate(height: u32) -> f64 {
+    let rows: Vec<(f64, f64)> = QUALITIES.iter().filter_map(|(_, b, base)| Some((f64::from(b.as_ref()?.1), (*base)?))).collect();
+    let h = f64::from(height.max(1));
+    let (top_h, top_b) = rows[0];
+    if h >= top_h {
+        return top_b * (h / top_h).powi(2);
+    }
+    let below = rows.iter().position(|(rh, _)| *rh <= h).unwrap_or(rows.len() - 1);
+    let ((hi_h, hi_b), (lo_h, lo_b)) = (rows[below.max(1) - 1], rows[below.max(1)]);
+    let t = (h / lo_h).ln() / (hi_h / lo_h).ln();
+    (lo_b.ln() + t * (hi_b.ln() - lo_b.ln())).exp()
+}
+
+impl ShareChoice {
+    pub fn of(quality: &str, fps: f64) -> ShareChoice {
+        ShareChoice { height: quality_box(quality).map_or(0, |(_, h)| h), fps: fps.round().max(1.0) as u32 }
+    }
+
+    /// `quality@fps` as presets are stored: the table's name for a table height, `{height}p` between them.
+    pub fn key(&self) -> String {
+        let quality = if self.height == 0 { "native".to_string() } else { table_name(self.height).map_or_else(|| format!("{}p", self.height), str::to_string) };
+        format!("{quality}@{}", self.fps)
+    }
+
+    pub fn parse(key: &str) -> Option<ShareChoice> {
+        let (quality, fps) = key.split_once('@')?;
+        let height = match quality {
+            "native" => 0,
+            q => quality_box(q).map(|(_, h)| h).or_else(|| q.strip_suffix('p')?.parse().ok().filter(|h| *h > 0))?,
+        };
+        Some(ShareChoice { height, fps: fps.parse::<f64>().ok()?.round().max(1.0) as u32 })
+    }
+
+    /// Held to the source's own height and the display's rate. A native choice stays native.
+    pub fn clamped(self, max_height: u32, max_fps: u32) -> ShareChoice {
+        let height = if self.height == 0 { 0 } else { self.height.clamp(SHARE_MIN_HEIGHT.min(max_height), max_height.max(1)) };
+        ShareChoice { height, fps: self.fps.clamp(1, max_fps.max(1)) }
+    }
+
+    /// The name of the preset this is, if it is one.
+    pub fn preset_name(&self) -> Option<&'static str> {
+        SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self).and_then(|p| p.name)
+    }
+
+    pub fn name(&self) -> String {
+        if let Some(p) = SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self) {
+            return screen_preset_name(p.quality, p.fps);
+        }
+        format!("{} \u{b7} {}", if self.height == 0 { "Native".into() } else { format!("{}p", self.height) }, self.fps)
+    }
+
+    /// The height the encoder caps at; the source's own when it's native.
+    pub fn cap(&self) -> u32 {
+        if self.height == 0 { u32::MAX } else { self.height }
+    }
+
+    /// What the native encoder is asked for, in kbps: `share_kbps`, for a height the table may not have.
+    pub fn kbps(&self, gaming_mode: bool, max_bitrate_bps: f64) -> u32 {
+        let fps = f64::from(self.fps);
+        if self.height == 0 {
+            return share_kbps("native", fps, gaming_mode, max_bitrate_bps);
+        }
+        if let Some(q) = table_name(self.height) {
+            return share_kbps(q, fps, gaming_mode, max_bitrate_bps);
+        }
+        let est = crate::js::round(base_bitrate(self.height) * (fps / 30.0).powf(0.7)).min(MAX_BITRATE);
+        let bps = if max_bitrate_bps > 0.0 { max_bitrate_bps } else if gaming_mode { crate::js::round(est * 1.5).min(MAX_BITRATE) } else { est };
+        (bps / 1000.0) as u32
+    }
+}
+
 /// `qualityDetails`' bitrate: kbit/s under a megabit, Mbit/s to one place above.
 pub fn bitrate_label(kbps: f32) -> String {
     if kbps >= 1000.0 { format!("{:.1} Mbit/s", kbps / 1000.0) } else { format!("{} kbit/s", kbps.round() as u32) }
@@ -319,6 +406,38 @@ mod tests {
         assert!(share_kbps_floor(1920, 1080, 60) < 8000);
         assert_eq!(share_kbps_floor(1920, 1080, 120), 14929);
         assert_eq!(share_kbps_floor(1920, 1080, 240), 29859);
+    }
+
+    #[test]
+    fn a_choice_keeps_the_stored_keys_presets_use() {
+        for key in ["native@30", "1080p@60", "720p@30", "4k@120", "1234p@75"] {
+            assert_eq!(ShareChoice::parse(key).unwrap().key(), key);
+        }
+        assert_eq!(ShareChoice::parse("native@29.97"), Some(ShareChoice { height: 0, fps: 30 }));
+        assert_eq!(ShareChoice::parse("wide@30"), None);
+        assert_eq!(ShareChoice::of("1080p", 60.0).name(), "Smooth \u{b7} 60");
+        assert_eq!(ShareChoice { height: 1234, fps: 240 }.name(), "1234p \u{b7} 240");
+    }
+
+    #[test]
+    fn a_choice_is_held_to_the_source_and_the_display() {
+        let c = ShareChoice { height: 4000, fps: 500 }.clamped(1080, 120);
+        assert_eq!(c, ShareChoice { height: 1080, fps: 120 });
+        assert_eq!(ShareChoice { height: 0, fps: 30 }.clamped(1080, 120).cap(), u32::MAX);
+        assert_eq!(ShareChoice { height: 10, fps: 0 }.clamped(1080, 120), ShareChoice { height: 144, fps: 1 });
+    }
+
+    #[test]
+    fn the_bitrate_follows_any_height() {
+        for (q, h) in [("1080p", 1080), ("720p", 720), ("1440p", 1440)] {
+            assert_eq!(ShareChoice { height: h, fps: 60 }.kbps(true, 0.0), share_kbps(q, 60.0, true, 0.0));
+        }
+        let (a, b, c) = (1080, 1260, 1440);
+        let kbps = |h| ShareChoice { height: h, fps: 60 }.kbps(false, 0.0);
+        assert!(kbps(a) < kbps(b) && kbps(b) < kbps(c));
+        assert!(ShareChoice { height: 1260, fps: 240 }.kbps(true, 0.0) > ShareChoice { height: 1260, fps: 60 }.kbps(true, 0.0));
+        assert_eq!(ShareChoice { height: 1260, fps: 60 }.kbps(true, 8_000_000.0), 8000);
+        assert_eq!(ShareChoice { height: 0, fps: 240 }.kbps(true, 0.0), 0);
     }
 
     #[test]

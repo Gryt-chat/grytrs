@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, Context, MouseButton, RenderImage, div, img, prelude::*, px};
 
+use gryt_core::stream_quality::ShareChoice;
+
 use crate::capture_sources::{self, Source};
 use crate::theme::rgb;
 use crate::{Client, icons, theme as t, ui};
@@ -19,7 +21,7 @@ enum Tab {
 #[derive(Clone)]
 struct Pick {
     source: Source,
-    preset: (&'static str, f64),
+    preset: ShareChoice,
     sound: bool,
 }
 
@@ -41,7 +43,7 @@ struct Share {
     track: u8,
     source: Source,
     name: String,
-    preset: (&'static str, f64),
+    preset: ShareChoice,
 }
 
 /// The window whose sound goes out. The voice helper captures one app at a time, so turning one
@@ -56,6 +58,10 @@ static MENU: Mutex<bool> = Mutex::new(false);
 static SHARING: Mutex<Vec<Share>> = Mutex::new(Vec::new());
 /// Each picked card's quality select needs an id of its own.
 const MENU_QUALITY_IDS: [&str; 8] = ["share-row-quality-1", "share-row-quality-2", "share-row-quality-3", "share-row-quality-4", "share-row-quality-5", "share-row-quality-6", "share-row-quality-7", "share-row-quality-8"];
+const HEIGHT_IDS: [&str; 8] = ["share-height-1", "share-height-2", "share-height-3", "share-height-4", "share-height-5", "share-height-6", "share-height-7", "share-height-8"];
+const FPS_IDS: [&str; 8] = ["share-fps-1", "share-fps-2", "share-fps-3", "share-fps-4", "share-fps-5", "share-fps-6", "share-fps-7", "share-fps-8"];
+/// What the two sliders under a picked card add to its height.
+const SLIDERS_H: f32 = 56.0;
 const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
 /// `watchedShares`: remote shares are opt-in, by member and track.
@@ -83,6 +89,13 @@ pub fn set_watched(user: &str, track: u8, on: bool) {
 
 fn shares() -> Vec<Share> {
     SHARING.lock().unwrap().clone()
+}
+
+/// Set by the debug verb `fake`: sources are made up, and a share asks nothing of the capture or the encoder.
+static DRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn dry() -> bool {
+    DRY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Which opening of the picker the source thread belongs to, so a closed one's thread stops.
@@ -164,6 +177,27 @@ pub fn debug(c: &mut Client, line: &str) {
     match words.next() {
         Some("open") => open_picker(false),
         Some("add") => open_picker(true),
+        // fake: a picker with a screen and a window that aren't there, and no capture behind `go`.
+        #[cfg(target_os = "macos")]
+        Some("fake") => {
+            DRY.store(true, std::sync::atomic::Ordering::Relaxed);
+            OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let sources = vec![
+                (Source::Monitor { id: 1, width: 3024, height: 1964 }, None),
+                (Source::Window { id: 2, title: "Fake window".into(), width: 1200, height: 800 }, None),
+            ];
+            *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources, picks: Vec::new(), access: true, adding: false });
+        }
+        // custom <pick n> <height> <fps>: a picked card's two sliders, as far as they go.
+        Some("custom") => {
+            let mut num = || words.next().and_then(|n| n.parse::<u32>().ok());
+            if let (Some(n), Some(height), Some(fps)) = (num(), num(), num())
+                && let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(n.wrapping_sub(1) as usize))
+            {
+                pick.preset = within(&pick.source, ShareChoice { height, fps });
+                println!("share    pick {n}: {} ({})", pick.preset.key(), pick.preset.name());
+            }
+        }
         // sound <row> on|off, quality <row> <quality@fps>: a live menu row's switch and select.
         Some("sound") => {
             let row = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track));
@@ -174,8 +208,7 @@ pub fn debug(c: &mut Client, line: &str) {
         Some("quality") => {
             let row = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track));
             let wanted = words.next().unwrap_or_default();
-            let preset = presets().into_iter().find(|(q, fps)| gryt_core::stream_quality::preset_key(q, *fps) == wanted);
-            if let (Some(track), Some(preset)) = (row, preset) {
+            if let (Some(track), Some(preset)) = (row, ShareChoice::parse(wanted)) {
                 set_quality(track, preset);
             }
         }
@@ -266,7 +299,7 @@ pub fn close_picker() {
 struct Start {
     source: Source,
     name: String,
-    preset: (&'static str, f64),
+    preset: ShareChoice,
     sound: bool,
     fps: u32,
     height: u32,
@@ -275,9 +308,8 @@ struct Start {
 
 impl Start {
     fn of(pick: Pick, name: String) -> Start {
-        let height = gryt_core::stream_quality::screen_share_target(pick.preset.0, pick.preset.1).0;
         let kbps = crate::screen_share_settings::kbps(pick.preset);
-        Start { source: pick.source, name, preset: pick.preset, sound: pick.sound, fps: pick.preset.1 as u32, height, kbps }
+        Start { source: pick.source, name, preset: pick.preset, sound: pick.sound, fps: pick.preset.fps, height: pick.preset.cap(), kbps }
     }
 }
 
@@ -290,7 +322,7 @@ fn go(c: &mut Client, starts: Vec<Start>) {
         remember(&s.source, s.preset);
         let mut out = SHARING.lock().unwrap();
         let track = (1..64).find(|t| !out.iter().any(|x| x.track == *t)).unwrap_or(63);
-        crate::video_send::start_on(track, &s.source, s.fps, s.height, s.kbps, false);
+        start_track(track, &s.source, s.fps, s.height, s.kbps);
         if s.sound && sound.is_none() {
             sound = Some((track, s.source.clone()));
         }
@@ -298,27 +330,38 @@ fn go(c: &mut Client, starts: Vec<Start>) {
     }
     match sound {
         Some((track, source)) => {
-            crate::video_send::sound_to(track, &source);
+            if !dry() {
+                crate::video_send::sound_to(track, &source);
+            }
             *SOUND.lock().unwrap() = Some(track);
         }
-        None if fresh => crate::video_send::sound_off(),
+        None if fresh && !dry() => crate::video_send::sound_off(),
         None => {}
     }
     announce(c);
 }
 
+/// Hands a window to the encoder. The debug verb `fake` turns the capture off and only says what it would have asked for.
+fn start_track(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
+    println!("share    track {track}: {fps} fps, height {}, {kbps} kbps", if height == u32::MAX { "native".into() } else { height.to_string() });
+    if !dry() {
+        crate::video_send::start_on(track, source, fps, height, kbps, false);
+    }
+}
+
 /// A window's quality from the menu: its capture starts again at the preset, keeping its sound.
-fn set_quality(track: u8, preset: (&'static str, f64)) {
+fn set_quality(track: u8, preset: ShareChoice) {
     let Some(share) = SHARING.lock().unwrap().iter_mut().find(|s| s.track == track).map(|s| {
-        s.preset = preset;
+        s.preset = within(&s.source, preset);
         s.clone()
     }) else {
         return;
     };
+    let preset = share.preset;
     remember(&share.source, preset);
     let start = Start::of(Pick { source: share.source.clone(), preset, sound: false }, share.name);
-    crate::video_send::start_on(track, &share.source, start.fps, start.height, start.kbps, false);
-    if *SOUND.lock().unwrap() == Some(track) {
+    start_track(track, &share.source, start.fps, start.height, start.kbps);
+    if *SOUND.lock().unwrap() == Some(track) && !dry() {
         crate::video_send::sound_to(track, &share.source);
     }
 }
@@ -450,15 +493,14 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         let track = share.track;
         let on = sound == Some(track);
         let own = crate::video_send::is_own(&share.source);
-        let qualities = presets()
+        let qualities = presets(share.preset)
             .into_iter()
-            .map(|(q, fps)| {
-                let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set_quality(track, (q, fps)));
-                (gryt_core::stream_quality::screen_preset_name(q, fps), (q, fps) == share.preset, pick)
+            .map(|choice| {
+                let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set_quality(track, choice));
+                (choice.name(), choice == share.preset, pick)
             })
             .collect();
-        let short = gryt_core::stream_quality::screen_preset_name(share.preset.0, share.preset.1);
-        let short = short.split(" \u{b7} ").next().unwrap_or_default().to_string();
+        let short = share.preset.preset_name().map_or_else(|| share.preset.name(), str::to_string);
         div()
             .flex()
             .items_center()
@@ -560,14 +602,21 @@ fn sound_hint(picks_screen: bool) -> String {
     }
 }
 
-/// The screen presets, and the stored default where it isn't one of them.
-fn presets() -> Vec<(&'static str, f64)> {
-    let saved = crate::screen_share_settings::default_preset();
-    let mut all: Vec<(&'static str, f64)> = gryt_core::stream_quality::SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
-    if !all.contains(&saved) {
-        all.push(saved);
+/// The screen presets, and `also` (a card's own choice, the stored default) where it isn't one of them.
+fn presets(also: ShareChoice) -> Vec<ShareChoice> {
+    let mut all: Vec<ShareChoice> = gryt_core::stream_quality::SCREEN_PRESETS.iter().map(|p| ShareChoice::of(p.quality, p.fps)).collect();
+    for extra in [crate::screen_share_settings::default_preset(), also] {
+        if !all.contains(&extra) {
+            all.push(extra);
+        }
     }
     all
+}
+
+/// `choice` held to what `source` is and the display can show.
+fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
+    let (height, fps) = source.limits();
+    choice.clamped(height, fps)
 }
 
 /// `shareQualityByApp` is keyed by the app's icon where the OS gives one. Sources here carry no
@@ -580,18 +629,19 @@ fn app_key(source: &Source) -> String {
     gryt_core::stream_quality::share_app_key("", name)
 }
 
-/// `rememberedPreset`, if it's still one of the presets; the settings' default otherwise.
-fn remembered(source: &Source) -> (&'static str, f64) {
+/// `rememberedPreset`, whatever it was set to; the settings' default otherwise.
+fn remembered(source: &Source) -> ShareChoice {
     use gryt_core::stream_quality as sq;
-    sq::remembered_preset(crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP).as_deref(), &app_key(source))
-        .and_then(|key| presets().into_iter().find(|(q, fps)| sq::preset_key(q, *fps) == key))
-        .unwrap_or_else(crate::screen_share_settings::default_preset)
+    let choice = sq::remembered_preset(crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP).as_deref(), &app_key(source))
+        .and_then(|key| ShareChoice::parse(&key))
+        .unwrap_or_else(crate::screen_share_settings::default_preset);
+    within(source, choice)
 }
 
-fn remember(source: &Source, preset: (&str, f64)) {
+fn remember(source: &Source, preset: ShareChoice) {
     use gryt_core::stream_quality as sq;
     let stored = crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP);
-    crate::local_store::set_item(sq::SHARE_QUALITY_BY_APP, sq::remember_preset(stored.as_deref(), &app_key(source), &sq::preset_key(preset.0, preset.1)));
+    crate::local_store::set_item(sq::SHARE_QUALITY_BY_APP, sq::remember_preset(stored.as_deref(), &app_key(source), &preset.key()));
 }
 
 #[cfg(target_os = "macos")]
@@ -646,26 +696,59 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// Under a picked card: its height and frame rate, each from the least up to the source's own and the display's rate.
+fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
+    let (max_height, max_fps) = source.limits();
+    let height = if current.height == 0 { max_height } else { current.height.min(max_height) };
+    let set = move |change: fn(&mut ShareChoice, u32, u32), v: u32| {
+        if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
+            change(&mut pick.preset, v, max_height);
+        }
+    };
+    let row = |readout: String, slider: AnyElement| {
+        div().flex().items_center().gap_2().child(div().flex_none().w(px(56.0)).child(readout)).child(div().flex_1().min_w(px(0.0)).child(slider))
+    };
+    let (min_height, min_fps) = (gryt_core::stream_quality::SHARE_MIN_HEIGHT.min(max_height), 5.min(max_fps));
+    div()
+        .absolute()
+        .left_3()
+        .right_3()
+        .bottom(px(2.0))
+        .h(px(SLIDERS_H - 6.0))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::MUTED))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(row(
+            if current.height == 0 { "Native".into() } else { format!("{height}p") },
+            crate::display::slider(HEIGHT_IDS[index.min(7)], height, min_height, max_height, 2, move |_: &mut Client, v| set(|c, v, max| c.height = if v >= max { 0 } else { v }, v), cx),
+        ))
+        .child(row(
+            format!("{} fps", current.fps.min(max_fps)),
+            crate::display::slider(FPS_IDS[index.min(7)], current.fps.min(max_fps), min_fps, max_fps, 1, move |_: &mut Client, v| set(|c, v, _| c.fps = v, v), cx),
+        ))
+        .into_any_element()
+}
+
 /// A picked card's bar over its picture: the quality select and the sound switch, or "Would echo" on
 /// one of Gryt's own windows.
-fn quality_bar(index: usize, current: (&'static str, f64), sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
-    use gryt_core::stream_quality::screen_preset_name;
-    let options = presets()
+fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
+    let options = presets(current)
         .into_iter()
-        .map(|(q, fps)| {
+        .map(|choice| {
+            let source = source.clone();
             let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
                 if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
-                    pick.preset = (q, fps);
+                    pick.preset = within(&source, choice);
                 }
             });
-            (screen_preset_name(q, fps), (q, fps) == current, pick)
+            (choice.name(), choice == current, pick)
         })
         .collect();
     div()
         .absolute()
         .left(px(6.0))
         .right(px(6.0))
-        .bottom(px(6.0))
+        .bottom(px(6.0 + 38.0 + SLIDERS_H))
         .flex()
         .items_center()
         .gap_2()
@@ -675,7 +758,7 @@ fn quality_bar(index: usize, current: (&'static str, f64), sound: bool, own: boo
         .text_color(rgb(0xe0e0e6))
         // Its own clicks, so they don't also toggle the card under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], screen_preset_name(current.0, current.1), options, cx)))
+        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], current.name(), options, cx)))
         .child(if own {
             div()
                 .flex()
@@ -784,7 +867,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
             div()
                 .id(("share-card", i))
                 .relative()
-                .h(px(150.0))
+                .h(px(if on { 150.0 + SLIDERS_H } else { 150.0 }))
                 .rounded(px(14.0))
                 .border_2()
                 .border_color(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
@@ -811,7 +894,8 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 )
                 .child(div().h(px(38.0)).px_3().flex().items_center().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).child(div().truncate().child(label)))
                 .children(at.map(|n| div().absolute().left_2().top_2().child(badge(&(n + 1).to_string(), 26.0))))
-                .children(at.map(|n| quality_bar(n, picks[n].preset, picks[n].sound, crate::video_send::is_own(&picks[n].source), cx)))
+                .children(at.map(|n| quality_bar(n, &picks[n].source, picks[n].preset, picks[n].sound, crate::video_send::is_own(&picks[n].source), cx)))
+                .children(at.map(|n| sliders(n, &picks[n].source, picks[n].preset, cx)))
                 .into_any_element()
         })
         .collect();
@@ -936,7 +1020,7 @@ mod tests {
         let mut p = Picker {
             tab: Tab::Windows,
             sources: vec![(window(1, "Old title"), Some(picture.clone())), (window(2, "Gone"), None)],
-            picks: vec![Pick { source: window(1, "Old title"), preset: ("1080p", 30.0), sound: true }, Pick { source: window(2, "Gone"), preset: ("1080p", 30.0), sound: false }],
+            picks: vec![Pick { source: window(1, "Old title"), preset: ShareChoice { height: 1080, fps: 30 }, sound: true }, Pick { source: window(2, "Gone"), preset: ShareChoice { height: 1080, fps: 30 }, sound: false }],
             access: true,
             adding: false,
         };

@@ -21,13 +21,13 @@ fn flag(key: &str, fallback: bool) -> bool {
 }
 
 /// `screenShareQuality` and `screenShareFps`: where a newly picked window starts.
-pub fn default_preset() -> (&'static str, f64) {
-    (sq::known_quality(&text("screenShareQuality", "native")).unwrap_or("native"), number("screenShareFps", 30.0))
+pub fn default_preset() -> sq::ShareChoice {
+    sq::ShareChoice::of(sq::known_quality(&text("screenShareQuality", "native")).unwrap_or("native"), number("screenShareFps", 30.0))
 }
 
-/// The bitrate a share of `preset` asks for, with gaming mode and Bitrate as stored.
-pub fn kbps(preset: (&str, f64)) -> u32 {
-    sq::share_kbps(preset.0, preset.1, flag("screenShareGamingMode", true), number("screenShareMaxBitrate", 0.0))
+/// The bitrate a share of `choice` asks for, with gaming mode and Bitrate as stored.
+pub fn kbps(choice: sq::ShareChoice) -> u32 {
+    choice.kbps(flag("screenShareGamingMode", true), number("screenShareMaxBitrate", 0.0))
 }
 
 /// `Field`: the title, the line under it, then the control.
@@ -66,7 +66,8 @@ fn store(key: &'static str, value: serde_json::Value) -> Pick {
 }
 
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
-    let (quality, fps) = default_preset();
+    let quality = sq::known_quality(&text("screenShareQuality", "native")).unwrap_or("native");
+    let fps = number("screenShareFps", 30.0);
     let experimental = flag("experimentalScreenShare", false);
     let gaming = flag("screenShareGamingMode", true);
     // Only H.264 is encoded here, so the list is what a machine with nothing newer would show.
@@ -75,7 +76,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let svc = text("screenShareScalabilityMode", "L1T3");
 
     let qualities = sq::QUALITIES.iter().map(|(q, _, _)| (sq::quality_label(q), *q == quality, store("screenShareQuality", json!(q)))).collect();
-    let rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
+    let mut rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
+    rates.sort_unstable();
     // Past 60 is native capture, which this app has on every platform it shares from.
     let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
@@ -115,9 +117,9 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
             "Experimental screen share",
-            "Unlock high frame rate options (144, 165, 240 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware.",
+            "Unlock high frame rate options (144 and 165 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware.",
             experimental,
-            experimental.then_some("High FPS options (144, 165, 240) are available under Frame rate above"),
+            experimental.then_some("High FPS options (144, 165) are available under Frame rate above"),
             |_, on| crate::user_store_file::set("experimentalScreenShare", json!(on)),
             cx,
         ))
