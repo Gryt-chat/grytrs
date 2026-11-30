@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px};
 use gryt_core::rich_presence::SeenApp;
@@ -11,6 +11,8 @@ use crate::{Client, game_detect, icons, rich_presence as rp, theme as t, ui};
 static HOW_OPEN: AtomicBool = AtomicBool::new(false);
 static DETECT_HOW_OPEN: AtomicBool = AtomicBool::new(false);
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
+static LOG_REFRESHED: AtomicI64 = AtomicI64::new(0);
+const LOG_REFRESH_MS: i64 = 2_000;
 static EDITING: Mutex<Option<String>> = Mutex::new(None);
 
 fn muted(text: impl Into<gpui::SharedString>) -> gpui::Div {
@@ -250,6 +252,14 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+pub fn tick_log() {
+    let now = rp::now_ms();
+    if LOG_OPEN.load(Ordering::Relaxed) && now - LOG_REFRESHED.load(Ordering::Relaxed) >= LOG_REFRESH_MS {
+        LOG_REFRESHED.store(now, Ordering::Relaxed);
+        crate::wake();
+    }
 }
 
 pub fn sync(c: &Client) {
