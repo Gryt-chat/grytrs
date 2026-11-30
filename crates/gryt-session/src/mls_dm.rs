@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Archive, Archived, Content};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::push_client::{self, Registration, Relay};
 use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-use crate::storage::Storage;
+use crate::storage::{install_id, load_push, save_push, Storage};
 
 pub const PEER_PINS_KEY: &str = "peer-pins";
 
@@ -18,6 +19,19 @@ pub enum Input {
     Session(Event),
     Send { conversation_id: String, id: String, text: String },
     History { conversation_id: String },
+    PushRegister(PushRequest),
+}
+
+pub struct PushRequest {
+    pub host: String,
+    pub relay_url: String,
+    pub token: String,
+    pub android: bool,
+    pub sandbox: bool,
+    pub muted: Vec<String>,
+    pub loud: Vec<String>,
+    pub everyone: bool,
+    pub dm_text: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +39,7 @@ pub enum DmEvent {
     Ready { device_id: String },
     Removed,
     History { conversation_id: String, messages: Vec<Archived> },
+    PushRegistered { dm_preview: bool },
     Message { conversation_id: String, seq: u64, sender: String, id: String, text: String },
     Sent { conversation_id: String, id: String, seq: u64 },
     Failed { conversation_id: String, id: String, error: String },
@@ -116,6 +131,17 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     }
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() { session_event(r, &*store, e).await },
+                Some(Input::PushRegister(p)) => {
+                    let device = running.as_ref().filter(|_| p.dm_text).map(|r| (r.driver.device_id().to_string(), r.driver.sign_key()));
+                    match push_register(&*store, &p, device.as_ref().map(|(id, key)| (id.as_str(), key))).await {
+                        Ok(payload) => {
+                            let dm_preview = payload.get("dmPreviewKey").is_some();
+                            let _ = commands.send(Command::PushRegister(payload));
+                            out(DmEvent::PushRegistered { dm_preview });
+                        }
+                        Err(e) => out(DmEvent::Error(e)),
+                    }
+                }
                 Some(Input::History { conversation_id }) => {
                     let messages = running.as_ref().map(|r| r.archive.messages(&conversation_id).to_vec()).unwrap_or_default();
                     out(DmEvent::History { conversation_id, messages });
@@ -126,7 +152,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
                     let Some(peer) = peer else { out(failed("unknown_conversation")); continue };
                     let content = Content::Message { id: id.clone(), text, reply_to: None, attachments: None };
-                    match r.driver.send(&conversation_id, &peer, &dm_archive::encode(&content), &[]).await {
+                    match r.driver.fly(&mut Flight::for_content(&conversation_id, &peer, &content, Some(&device_name), &[])).await {
                         Ok(seq) => {
                             let (me, device) = (r.people.me.clone(), r.driver.device_id().to_string());
                             r.apply(&*store, &seed, &conversation_id, &me, &device, content, now_ms());
@@ -156,6 +182,17 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
             }
         }
     }
+}
+
+async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&str, &[u8; 32])>) -> Result<serde_json::Value, String> {
+    let install_id = install_id(store)?;
+    let mut state = load_push(store);
+    let relay = Relay { url: &p.relay_url, android: p.android, sandbox: p.sandbox };
+    // trap: Session::emit fills in the real access token.
+    let r = Registration { access_token: "", install_id: &install_id, muted: &p.muted, loud: &p.loud, everyone: p.everyone, dm_text: p.dm_text, device };
+    let payload = push_client::register(&mut state, &relay, &p.host, &p.token, now_ms(), &r, &mut rand_core::OsRng).await.ok_or("The push relay didn't give this phone a capability.")?;
+    save_push(store, &state)?;
+    Ok(payload)
 }
 
 async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Running, String> {

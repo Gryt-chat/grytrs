@@ -289,7 +289,7 @@ Each step is one PR-sized piece.
 4. The voice engine in the same process: link the C engine through `cc`, drive it with the
    same commands the helper takes.
 5. Push registration and its rules in core, matched against `pushRules.ts` with fixtures.
-   Done in `push_rules`, `push_client` and `dm_preview`. Not wired into `gryt-session` or `gryt-ffi` yet.
+   Done in `push_rules`, `push_client` and `dm_preview`. `gryt-ffi` has `push_register` and `push_open` over them.
 6. The C ABI: start, command (JSON), event callback (JSON), stop. A C test that runs a join
    against a test server.
 
@@ -348,6 +348,11 @@ emulator when it's given one of each.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
+- `push_register` takes the OS push token, gets a capability from the relay and sends `push:register`, with a DM preview
+  key signed by this MLS device unless `dm_text` is false. The push state, preview keys included, is the `push` key in
+  `Storage`. `push_open` takes a push's `tag` and `blob` and needs no connection, so a notification extension can call it
+  on a session made with the same store. Sent DMs seal their line to the other person's phones. With a relay port,
+  `tests/dm.c` checks a line Ada seals opens on Bo's store.
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
