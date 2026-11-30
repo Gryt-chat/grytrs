@@ -710,7 +710,6 @@ pub struct Shared {
     pub import_problem: Option<String>,
     pub import_fetching: bool,
     pub importing: bool,
-    pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
     pub pending_emojis: Vec<emoji_upload::Pending>,
     pub uploading: bool,
     pub emoji_skipped: Option<String>,
@@ -11385,13 +11384,7 @@ fn spawn_session(
                             st.state.apply_members(ms);
                             avatar_change::on_members(&st, &auto_tx);
                         }
-                        Event::EmojiQueue(q) => {
-                            st.emoji_jobs = q
-                                .jobs
-                                .into_iter()
-                                .filter(|j| j.status == "queued" || j.status == "processing")
-                                .collect();
-                        }
+                        Event::EmojiQueue(q) => st.state.apply_emoji_queue(q),
                         Event::EmojisUpdated => {
                             custom_emoji::cache().refresh(&st.http_base());
                         }
