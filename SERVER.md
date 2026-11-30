@@ -27,7 +27,7 @@ happens in slices, and each one gets its own PR.
   refuses to start.
 - **Tokens.** HS256 JWTs signed with the same `JWT_SECRET`, so a signed-in
   client stays signed in across the switch.
-- **Uploads.** The same `DATA_DIR` layout on disk. S3 comes later.
+- **Uploads.** The same `DATA_DIR` layout on disk.
 - **Config.** The same environment variables.
 
 ## How it's checked
