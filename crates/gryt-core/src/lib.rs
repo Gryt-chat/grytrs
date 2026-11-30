@@ -90,6 +90,7 @@ pub mod friend_list;
 pub mod gallery;
 pub mod forum_tags;
 pub mod game_detect;
+pub mod game_list;
 pub mod game_programs;
 pub mod rich_presence;
 pub mod rich_presence_page;
