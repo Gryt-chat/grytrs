@@ -876,150 +876,9 @@ here, ahead of everything else, against the TSX.
       opened and drew, the main panel hid, and the call ending closed it and
       gave the width back. Not driven, since the debug pointer only reaches
       the main window: the pin, the close button and the resize.
-- [ ] Video on Gryt's own transport, which replaces WebRTC video everywhere in
-      Gryt (sfu#68, #69, #70). The share and camera rows below wait on it. So
-      far there's Core's `video_wire.rs` (the piece header, cutting a frame into
-      pieces, the three requests), `video_assembly.rs` (pieces back into frames,
-      a resend for a hole, a keyframe after a lost frame) and `video_seal.rs`
-      (the UDP seal, checked against bytes Go sealed). `sfu.rs` reads the video
-      offer. `h264.rs` encodes on the GPU through Media Foundation (AMF here,
-      NVENC or Quick Sync elsewhere), with Windows' software encoder as the
-      fallback. It decodes in software, which measured faster than Windows'
-      GPU path once the frame has to come back to CPU memory for GPUI. Core's
-      `video_link.rs` runs the UDP session, and `gryt-connect --video-send
-      <clip>` / `--video-recv` drive it. Checked through a local SFU: a
-      receiver that joined first asked for a keyframe, the sender restarted on
-      one, and 424 frames went out and arrived whole. Received video shows in a
-      strip at the bottom right. It's decoded in software, then the GPU
-      converts and scales it into a layer under GPUI's, which shows through a
-      hole the tile cuts. That needs GPUI from Gryt-chat/zed, which fills in
-      GPUI's empty Windows surface. The port shares the primary monitor too,
-      with `share <fps> [height] [kbps]` on the debug socket for now. Windows
-      Graphics Capture hands over a GPU texture, and the video processor scales
-      it to NV12. AMF encodes it right there, so only the encoded frame reaches
-      the CPU. On macOS, `h264_mac.rs` decodes with VideoToolbox, and each
-      stream's AVSampleBufferDisplayLayer shows the frames under GPUI's
-      layer through the hole `surface(Underlay)` cuts, as on Windows. The
-      decode thread hands frames straight to it, at most one per refresh.
-      Checked on a 240 Hz Mac against the PC's 1080p 240 fps pattern: 236-239
-      fps, 7.6 ms capture to screen. The Mac shares too, through the same
-      share button and picker: ScreenCaptureKit hands over frames and
-      VideoToolbox encodes them (`video_send_mac.rs`). Checked on
-      2026-11-24 with two port windows in one call through a local SFU with
-      `VIDEO_TRANSPORT=true`: a QuickTime window went out at 29 fps with a
-      7.7 ms encode, and the other window's tile read 480p 29 fps. None of
-      it is WebRTC, on either side. `sharepicker pick` takes part of a
-      window's title now, so a test can pick a window without anyone
-      looking at the picker. Camera tiles have Gryt's rounded corners now.
-      Still to come: 4K at 240 fps.
-- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
-      `ScreenShareControl` is in, in `share_ui.rs`. The bar button is grey and
-      idle as `Share your screen`. Live, it's green and opens a `You're
-      sharing` menu with a numbered row, its ✕, and `Stop sharing`. Starting
-      and stopping send `voice:screen:state`, checked against the dev server.
-      The rail's capsule has a share button as well, with the window count:
-      off, it brings the call back and opens the picker; live, it stops
-      every window, as `MiniControls` does. Drawn and checked in the tree;
-      not pressed, since the picker captures the screen.
-      A watched share's tile is Gryt's now: `StreamQualityPill` top left,
-      the ✕ chip top right, the title with the screen mark bottom left, and
-      `ShareTileBar`'s hover bar with `Stop watching` and fullscreen. A click
-      focuses it. `FocusedVideoView` fills the call. While the pointer's over
-      it, it shows the title and the stop-watching, fullscreen and back
-      buttons, and they hide 2.5 s after the pointer stops. Escape leaves
-      focus. Under it is a 140 px strip of everyone that scrolls sideways.
-      On macOS the focused share is in that strip too, drawn from a second
-      layer of the same stream. Windows has one layer per stream, so there
-      it's a card. Clicking the focused share again leaves focus, as Gryt's
-      `handleFocus` does. Your own share gets a tile too, decoded from
-      what the encoder sends, titled `Your Screen` and with nothing to stop
-      watching. Shares carry sound on Windows: everything but Gryt for a
-      screen, the window's own app for a window, none for a window of ours.
-      It plays mixed in with the voices while you watch. On macOS several
-      windows go out at once, each on its own track named in its stream id
-      (`gryt-video:<track>`), so stopping one leaves the others where they
-      are. The menu numbers each window with its quality select, sound switch
-      and ✕, has `Add a window`, and the button carries the count. A new
-      quality restarts that window's capture and keeps its sound. The voice
-      helper captures one app at a time, so the sound switches act as one
-      choice: turning a window's on takes it from the others, in the picker
-      and in the menu. Gryt's own windows show `Would echo`. Windows
-      still sends one window (`video_send::MULTI`). Checked between two port
-      windows: two windows arrived on tracks 1 and 2, stopping window 1 left
-      track 2 running, and an added window took track 1. Moving the sound to
-      window 2 started its frames (2124 out, 2112 in), a quality change kept
-      them going, and switching it off stopped them. A watched share's
-      hover bar has its own volume slider, 0 to 200 through `sliderToGain`,
-      which goes to the engine's `gains` under the share sound's id.
-      Checked: a click at a quarter set 0.029 on the sharer's share id.
-      The focused view has the share's volume too, as Gryt's: a mute button
-      that goes to 0 and back to 100, and an 80 px slider. A camera tile
-      focuses as well, titled `Your Camera` or `<name>'s Camera`, with no
-      volume or stop watching; in the strip it draws from its second view on
-      macOS and shows the avatar on Windows. Checked against
-      `gryt-connect --video-send <clip>` through a local SFU, and with
-      `--video-camera`, which sends the clip on track 0 as a camera: the
-      share's mute read `Unmute stream` and a slider click turned it back,
-      focus held through both, and the camera focused as `Tess's Camera` and
-      left focus from the strip. `onPopout` is in `video_popout.rs`: the
-      focused share or camera in a 640x480 window of its own, with Gryt's
-      toolbar (title, the share's volume, Pin, close) over the picture, and
-      out of the grid until the window closes or the item leaves the call.
-      On macOS it draws from a third view of the stream, which fits rather
-      than covers, as the popup's `<video>` does; on Windows it takes the
-      stream's one layer, since the grid no longer draws it. `shot video:`
-      and `tree video:` draw it. Checked with both bots: the share and the
-      camera each left the grid, and the share's window closed itself when
-      its sender left (GRYT-2332).
-- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
-      in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
-      150 px cards with a picture of each source, taken through the same
-      capture path the share uses. `capture_sources.rs` lists the windows a
-      person would pick, which leaves out tool windows, cloaked ones,
-      suspended app frames and our own. On macOS it takes several picks,
-      numbered in the order picked, with `Share N windows`; adding leaves out
-      what's already shared and says `Add a window`. The footer has
-      `shareSoundHint`. Each picked card has Gryt's quality
-      bar over its picture: a small select of the three screen presets,
-      starting at Sharp text · 30 as Gryt's settings do, and under a picked
-      card two sliders: height (144 up to the source's own, where the top is
-      native) and frame rate (up to the display's, 240 on a 240 Hz Mac). The
-      presets are shortcuts to them (Rust only, Gryt has the presets alone).
-      Share sends that height and `estimateBitrate`, interpolated between
-      the table's heights, and native keeps the source's
-      height and the sender's floor. 240 fps is no longer experimental in
-      Settings. `sharepicker fake` makes up two sources and prints what
-      `go` hands the encoder, `sharepicker custom <n> <height> <fps>`
-      stands in for the sliders. The quality is remembered per app in
-      `gryt:shareQualityByApp`, by the window's name since sources here have
-      no icon (Gryt's own macOS case), with Core's `share_app_key` matching
-      Gryt's hash for icons. On macOS the Screen Recording banner shows
-      while `CGPreflightScreenCaptureAccess` says no, with Open Settings.
-      Mac shares carry sound now, as Windows' do (GRYT-2277): a screen
-      takes everything but Gryt, a window its app's process tree, through
-      the voice helper's Core Audio process tap (voice#149, macOS 14.2 and
-      later). The window's app comes from the window server's owner pid.
-      `share stats` counts `audioOut` and `audioIn`. Checked between two
-      port windows: a shared window playing a tone sent 1480 frames and
-      the watcher got 1493. Needs `NSAudioCaptureUsageDescription` in the
-      bundle (GRYT-2278). Not yet: the sound switch, since Windows' shares
-      always carry sound too. Checked: Smooth · 60 went out with a 9747
-      kbps target and came back as the window's pick after a relaunch, and
-      the banner (forced with `sharepicker noaccess`) wraps with its bold
-      settings path. It fades out on close like the
-      other dialogs.
-      The list of sources is read again every three seconds while the
-      picker is open, as Gryt's `loadSources` interval does: pictures carry
-      over until new ones come, and a pick whose window has closed drops
-      out. Sources match by window or display id, so a retitled window
-      keeps its pick. Checked with a unit test only, since the picker
-      captures the screen.
-      `ScreenAudioSourcesModal` is Windows-only in Gryt
-      (`supportsPerApplicationAudio` is `win32` only), and its button is
-      hidden elsewhere, which the port matches on macOS by not having it.
-      It lists open windows, not apps playing sound, and ticks several at
-      once, so on Windows it waits on the voice helper capturing more than
-      one process at a time (GRYT-2346).
+- [ ] Video on Gryt's own transport: built and checked on Windows and macOS (`video_link.rs`, `h264.rs`, `h264_mac.rs`, `video_send_mac.rs`). Left: 4K at 240 fps.
+- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`: in, with `video_popout.rs`. Left: Windows sends one window (`video_send::MULTI`).
+- [ ] `ScreenSharePickerModal` is in. Left: the sound switch, and `ScreenAudioSourcesModal` on Windows, which waits on the voice helper capturing several processes (GRYT-2346).
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields`. Under way on
       macOS. `camera_mac.rs` runs an AVCaptureSession whose data output
       hands frames to a small Objective-C delegate, encodes them with the
@@ -3262,12 +3121,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
       it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
       than the top of the rail.
-- [ ] `richPresence`, `presenceHelper`. Blocked. Both sit on top of
-      Discord's local IPC connection, which Gryt takes over to hear what
-      games report. The game detection runs beside it. Testing the
-      connection on this machine would take it from the Discord that's
-      running here. Gryt's line about the two ways to show what you're
-      playing stays out until then, since only one of the two is in.
+- [ ] `richPresence`, `presenceHelper`. Blocked on Discord's local IPC connection.
 - [x] `watchedPrograms` and `howItWorks`, as `watched_programs.rs` in Core
       and on the Profile page under What you're playing. It asks first and
       reads nothing until you allow it. After that it reads the running
@@ -4044,22 +3898,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 The server and the SFU are next after the client (decided 2026-11-18, see
 `PLAN.md`). The rest are listed so the shape of a full Rust Gryt is written down.
 
-- [ ] `packages/server` — 116 TypeScript files. Socket handlers, the REST
-      routes, SQLite, object storage, the auth middleware. Review-required.
-- [ ] `packages/sfu` — 21 Go files. Ported after the client, with the server.
-- [ ] `packages/auth` — Keycloak and its realm. Not code to port.
-- [ ] `packages/crypto` — published to npm, and the one place where getting
-      the bytes wrong makes messages already sent unreadable.
-- [ ] `packages/image-worker` — 4 files, and it hands stranger-uploaded files
-      to an image decoder. See `findings/avif-avatars.md`.
-- [ ] `packages/reports` — 27 files, a public POST endpoint.
-- [ ] `packages/push` — the APNs and FCM keys.
-- [ ] `packages/bot` — 8 files, the bot SDK.
-- [ ] `packages/cli` — 33 Go files.
-- [ ] `packages/voice` — 47 TypeScript files over a C engine. The engine is
-      already native and this client drives it over its pipe.
-- [ ] `packages/mobile` — 122 files. The plan splits it: the UI becomes Swift
-      and Kotlin, the logic joins `core-rs`.
+- [x] `packages/server`: ported, 0 diffs in `scripts/server-parity` (`SERVER.md`). Left: S3 storage.
+- [x] `packages/sfu`: ported, 0 diffs against the Go SFU (`SFU.md`). WebRTC is not ported, since the own transports replace it.
+- [x] `packages/auth`: Keycloak and its realm. Not code to port.
+- [ ] `packages/crypto`: MLS is in Core (`mls.rs`, `mls_driver.rs`); the whole package is not done.
+- [x] `packages/image-worker`: ported, 0 diffs in `scripts/image-parity` and `scripts/video-parity` (`IMAGE_WORKER.md`).
+- [x] `packages/reports`: ported, 0 diffs in `scripts/reports-parity` (`REPORTS.md`).
+- [x] `packages/push`: ported, 0 diffs in `scripts/push-parity.mjs` (`PUSH.md`).
+- [x] `packages/bot`: ported as `crates/gryt-bot` (#510, #511, #512, #589).
+- [x] `packages/cli`: ported, 0 diffs in `scripts/cli-parity` (`CLI.md`).
+- [x] `packages/voice`: the engine is native already, and this client drives it over its pipe.
+- [ ] `packages/mobile`: plan in `MOBILE.md`. Only `gryt-session` and `gryt-ffi` exist so far.
 
 ## Known gaps that are not UI
 
@@ -4182,8 +4031,7 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       `joinServerOnce`'s "This server identified itself as" error.
       `gryt-connect` still gets through to the local test server, so the
       host the server names is the one the port dials.
-- [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
-      drives the voice engine.
+- [x] Settings had no counterpart in Gryt. It does now: the user settings dialog and its drawer (#657), under Client — settings.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
       `titlebar` row.
 - [x] Tables, rules and images in a message's Markdown. Tables and rules
