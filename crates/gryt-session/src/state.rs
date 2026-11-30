@@ -117,6 +117,7 @@ pub struct ServerState {
     pub replace_new: String,
     pub replace_since: Option<i64>,
     pub report_waiting: gryt_core::report_user::Waiting,
+    pub server_notices: gryt_core::server_notice::Store,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -1236,6 +1237,10 @@ impl ServerState {
         self.report_waiting.settle(id).then_some(if already { ALREADY } else { SENT })
     }
 
+    pub fn apply_server_notice(&mut self, host: &str, payload: &serde_json::Value) {
+        self.server_notices.set(host, payload);
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1565,6 +1570,13 @@ mod tests {
         st.report_waiting.start("u", 1);
         assert_eq!(st.apply_user_report_answer("u", true), Some(gryt_core::report_user::ALREADY));
         assert_eq!(st.apply_user_report_answer("u", false), None);
+    }
+
+    #[test]
+    fn a_server_notice_is_held_for_its_server() {
+        let mut st = ServerState::default();
+        st.apply_server_notice("h", &serde_json::json!({ "kind": "outdated_client", "version": "1.0.0" }));
+        assert!(st.server_notices.get("h").is_some() && st.server_notices.get("other").is_none());
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
