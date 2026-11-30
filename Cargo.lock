@@ -2695,7 +2695,10 @@ dependencies = [
 name = "gryt-ffi"
 version = "0.1.0"
 dependencies = [
+ "gryt-core",
+ "gryt-session",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

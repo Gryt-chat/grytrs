@@ -339,8 +339,9 @@ emulator when it's given one of each.
   spread them over 45 ms. It passes on macOS and the simulator. GRYT-2487.
 - `x86_64-linux-android`, for an Intel emulator, isn't tried. The emulator here is arm64.
 - `gryt-ffi` is the C ABI, with its header in `include/gryt.h`. It builds `libgryt_ffi.a` and
-  `libgryt_ffi.so` for all three, and `tests/abi.c` passes linked against it on the simulator and
-  the emulator. The XCFramework comes with the Swift package (step 7).
+  `libgryt_ffi.so` for all three. With `ABI_PORT` set to a local gryt-server, `tests/abi.c` joins it,
+  opens a text channel and reads its own message back, on macOS, the simulator and the emulator.
+  It needs `-lm` on Android. The XCFramework comes with the Swift package (step 7).
 
 ## Questions for Sivert
 
