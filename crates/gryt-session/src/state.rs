@@ -126,6 +126,13 @@ pub struct ScopePicker {
     pub loading: bool,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessageNotice {
+    pub title: String,
+    pub body: String,
+    pub in_channel: bool,
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct RefusedShown {
     pub again: Option<Command>,
@@ -1091,6 +1098,61 @@ impl ServerState {
         Some(fetches)
     }
 
+    pub fn message_notice(&self, m: &Message, level: gryt_core::notification_prefs::Level, suppress_everyone: bool, viewing_this_server: bool, window_focused: bool) -> Option<MessageNotice> {
+        let notify = {
+            let roles: Vec<String> = (!self.role.is_empty()).then(|| self.role.clone()).into_iter().collect();
+            let mentions_me = gryt_core::mentions::mentions_viewer(
+                m.body(),
+                m.text_fallback,
+                m.sender_id.as_deref(),
+                Some(self.me.as_str()),
+                Some((suppress_everyone, roles.as_slice())),
+            );
+            gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
+                sender: m.sender_id.as_deref(),
+                me: (!self.me.is_empty()).then_some(self.me.as_str()),
+                in_thread: m.thread_id.as_deref().is_some_and(|t| !t.is_empty()),
+                viewing_this_server,
+                window_focused,
+                mentions_me,
+            })
+        };
+        if !notify || m.mls_placeholder.is_some() {
+            return None;
+        }
+        let channel = |id: &str, _: Option<&str>| self.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
+        let plain = gryt_core::mentions::plain_text(m.body(), &channel);
+        let attachments = m.attachments.as_ref().map_or(0, Vec::len);
+        let is_channel = self.channels.iter().any(|c| c.id == m.conversation_id);
+        Some(MessageNotice {
+            title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
+            body: gryt_core::notification_prefs::notification_body(&plain, attachments),
+            in_channel: is_channel,
+        })
+    }
+
+    pub fn apply_message_arrival(&mut self, m: Message, now: i64) -> bool {
+        if let Some(call) = self.in_voice.clone() {
+            let plain = gryt_core::mentions::plain_text(
+                m.body(),
+                &|_, _| None,
+            );
+            let said = gryt_core::call_bubbles::Said {
+                message_id: &m.message_id,
+                conversation_id: &m.conversation_id,
+                sender_id: m.sender_id.as_deref().unwrap_or(""),
+                nickname: m.sender_nickname.as_deref(),
+                thread_id: m.thread_id.as_deref(),
+                reply_to: m.reply_to.as_deref(),
+                text: &plain,
+                raw: m.body(),
+                text_fallback: false,
+            };
+            self.call_bubbles.said(&said, &call, now);
+        }
+        self.apply_thread_reply(m).is_some_and(|m| self.apply_message(m))
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1360,6 +1422,25 @@ mod tests {
         assert!(st.call_bubbles.typing.contains("u") && st.typing.is_empty());
         st.apply_typing(who("c"), true, 2);
         assert_eq!(st.typing, vec![("u".to_string(), "Kari".to_string())]);
+    }
+
+    #[test]
+    fn a_message_notifies_unless_it_is_mine_or_the_window_is_on_this_server() {
+        use gryt_core::notification_prefs::Level;
+        let mut st = ServerState { me: "me".into(), open: Some("c".into()), in_voice: Some("c".into()), ..Default::default() };
+        let mut m = msg("c", "m1");
+        m.sender_id = Some("kari".into());
+        m.sender_nickname = Some("Kari".into());
+        m.text = Some("hello".into());
+        let note = st.message_notice(&m, Level::All, false, false, false).expect("a notice");
+        assert_eq!((note.title.as_str(), note.body.as_str(), note.in_channel), ("Kari", "hello", false));
+        assert!(st.message_notice(&m, Level::All, false, true, true).is_none());
+        assert!(st.message_notice(&m, Level::None, false, false, false).is_none());
+        m.sender_id = Some("me".into());
+        assert!(st.message_notice(&m, Level::All, false, false, false).is_none());
+        assert!(st.apply_message_arrival(m, 1));
+        assert_eq!(st.messages.len(), 1);
+        assert_eq!(st.call_bubbles.total, 1);
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
