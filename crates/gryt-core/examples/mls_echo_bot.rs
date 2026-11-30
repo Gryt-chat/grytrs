@@ -102,6 +102,9 @@ async fn main() {
                     };
                     if let Err(e) = r { println!("error    {}: {e}", p.name); }
                 }
+                _ = tokio::time::sleep_until(driver.next_due().map_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(3600), Into::into)) => {
+                    driver.run_due().await;
+                }
                 Some(m) = inbox.recv() => {
                     let dm_archive::Read::Content(Content::Message { text, .. }) = dm_archive::read(&m.plaintext) else { continue };
                     println!("got      {text:?} from {}", m.sender_server_user_id);
