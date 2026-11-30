@@ -1,9 +1,5 @@
-//! `@gryt/core`'s `termsAgreement`: the terms a device agrees to before its
-//! first message leaves it, and what `TermsPrompt` says.
-
 pub const TERMS_URL: &str = "https://gryt.chat/terms";
 pub const GUIDELINES_URL: &str = "https://gryt.chat/community-guidelines";
-/// The newer of the two pages' "Last updated" dates. Moving it asks again.
 pub const TERMS_VERSION: &str = "2026-09-03";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +14,6 @@ fn is_day(s: &str) -> bool {
         && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
 }
 
-/// `parseAgreement`: what storage held, or `None` when it isn't one.
 pub fn parse_agreement(raw: &str) -> Option<Agreement> {
     let v: serde_json::Value = serde_json::from_str(raw).ok()?;
     let version = v.get("version")?.as_str()?;
@@ -26,18 +21,15 @@ pub fn parse_agreement(raw: &str) -> Option<Agreement> {
     is_day(version).then(|| Agreement { version: version.into(), agreed_at: agreed_at.into() })
 }
 
-/// Newer terms cover older ones, so a downgrade doesn't ask twice.
 pub fn covers(agreement: Option<&Agreement>, version: &str) -> bool {
     agreement.is_some_and(|a| a.version.as_str() >= version)
 }
 
-/// `agreementAt`, as storage keeps it. `iso` is `toISOString()`.
 pub fn agreement_json(iso: &str) -> String {
     serde_json::json!({ "version": TERMS_VERSION, "agreedAt": iso }).to_string()
 }
 
 pub const TITLE: &str = "Before you post";
-/// The first paragraph around its two links.
 pub const AGREE_PARTS: [&str; 3] = ["Please agree to the ", " and the ", "."];
 pub const TERMS_LINK: &str = "Terms of Use";
 pub const GUIDELINES_LINK: &str = "Community Guidelines";

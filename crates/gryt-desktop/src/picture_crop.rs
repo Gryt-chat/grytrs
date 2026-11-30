@@ -1,6 +1,3 @@
-//! `PictureCropDialog`, for the server picture and the avatar: the whole picture shows, and the
-//! box or circle on it is what's kept. Drag moves it, a corner resizes it, a double click starts it over.
-
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
@@ -10,21 +7,17 @@ use crate::theme::{rgb, rgba};
 use crate::{theme as t, toasts, ui, Client};
 
 const FRAME: (f64, f64) = (300.0, 280.0);
-/// Room around the picture, so a corner handle on its edge isn't cut off by the frame.
 const PAD: f64 = 10.0;
 const DIM: u32 = 0x0a0b0fad;
 
 struct Cropping {
     shape: &'static pc::Shape,
-    /// The profile tab an avatar goes to; None for the server picture.
     tab: Option<String>,
     picture: Arc<image::RgbaImage>,
     shown: Arc<gpui::RenderImage>,
-    /// `smallCopy` and its scale, which the card preview is cut from.
     small: image::RgbaImage,
     small_scale: f64,
     preview: Option<Arc<gpui::Image>>,
-    /// A card banner, which goes to the card page's pending banner and previews as a whole card.
     banner: bool,
     preview_key: Option<String>,
     focus: Option<gpui::FocusHandle>,
@@ -32,7 +25,6 @@ struct Cropping {
     drag: Option<(Option<Corner>, Point<Pixels>)>,
 }
 
-/// The cropped PNG, and how the form draws it.
 #[derive(Clone)]
 pub struct Picked {
     pub png: Arc<Vec<u8>>,
@@ -63,7 +55,6 @@ fn toast(c: &Client, text: &str) {
     toasts::push(&mut st, toasts::line("picture", text, toasts::Tone::Bad, crate::now_ms()));
 }
 
-/// The hidden file input: the platform picker, then the dialog.
 pub fn choose(cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {
@@ -77,18 +68,14 @@ pub fn choose(cx: &mut Context<Client>) {
     .detach();
 }
 
-/// The server picture's dialog.
 pub fn open(c: &Client, path: &std::path::Path) {
     open_as(c, path, &pc::SERVER_ICON, None, false);
 }
 
-/// The card page's banner: a still picture is framed first.
 pub fn open_banner(c: &Client, path: &std::path::Path, shape: &'static pc::Shape) {
     open_as(c, path, shape, None, true);
 }
 
-/// `handleFileChange`: a still PNG, JPEG or WebP is framed first; GIFs, animated WebP and video
-/// go up as they are.
 pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
     let Ok(bytes) = std::fs::read(&path) else { return toast(c, pc::CANT_OPEN) };
     let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
@@ -99,7 +86,6 @@ pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
     }
 }
 
-/// The checks the dialog makes before it shows a picture, with Gryt's words for each.
 fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>, banner: bool) {
     let read = || -> Result<image::RgbaImage, &'static str> {
         if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
@@ -121,7 +107,6 @@ fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: O
     match read() {
         Ok(picture) => {
             let bx = pc::initial_box(picture.width() as f64, picture.height() as f64, shape.aspect);
-            // `smallCopy`: the frame never draws it bigger than 280px, so 1200 is plenty.
             let k = (1200.0 / picture.width().max(picture.height()) as f64).min(1.0);
             let small = image::imageops::thumbnail(&picture, ((picture.width() as f64 * k) as u32).max(1), ((picture.height() as f64 * k) as u32).max(1));
             let mut crop = Cropping { shape, tab, banner, preview_key: None, focus: None, shown: bgra(small.clone()), small, small_scale: k, preview: None, picture: Arc::new(picture), bx, drag: None };
@@ -146,7 +131,6 @@ fn drag_by(k: &mut Cropping, corner: Option<Corner>, dx: f64, dy: f64) {
     refresh_preview(k);
 }
 
-/// `draw`: the kept part of `picture`, whose pixels are `scale` of the original's, at `out_w` wide.
 fn cut(picture: &image::RgbaImage, b: pc::Box, scale: f64, aspect: f64, out_w: u32) -> image::RgbaImage {
     let (w, h) = (picture.width() as f64, picture.height() as f64);
     let (sx, sy) = ((b.x * scale).round().clamp(0.0, w - 1.0) as u32, (b.y * scale).round().clamp(0.0, h - 1.0) as u32);
@@ -161,10 +145,8 @@ fn png(out: &image::RgbaImage) -> Option<Vec<u8>> {
     Some(png)
 }
 
-/// `previewOf`: a 240px cut for the card beside an avatar's frame.
 fn refresh_preview(k: &mut Cropping) {
     if k.banner {
-        // Pictures are held by key for good, so it waits for the pointer to let go.
         if k.drag.is_none() {
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let key = format!("crop-preview:{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
@@ -176,7 +158,6 @@ fn refresh_preview(k: &mut Cropping) {
     }
 }
 
-/// `renderCrop` at 256 square, as PNG: the encoder Gryt falls back to where there's no WebP.
 fn use_crop(c: &mut Client) {
     let Some(k) = CROP.lock().expect("crop").take() else { return };
     let out = cut(&k.picture, k.bx, 1.0, k.shape.aspect, k.shape.out_w);
@@ -188,7 +169,6 @@ fn use_crop(c: &mut Client) {
     }
 }
 
-/// Debug: `use`, `cancel`, `reset`, `move dx dy`, or `resize nw|ne|sw|se dx dy`, in picture pixels.
 pub fn verb(c: &mut Client, verb: &str) {
     let words: Vec<&str> = verb.split_whitespace().collect();
     let n = |i: usize| words.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -262,7 +242,6 @@ fn handle(corner: Corner, cx: &mut Context<Client>) -> AnyElement {
     (if north { e.top(px(-7.0)) } else { e.bottom(px(-7.0)) }).into_any_element()
 }
 
-/// The dimming with the circle cut out of it, since GPUI has no radial gradient.
 fn hole(fw: f32, fh: f32, cx: f32, cy: f32, r: f32) -> Arc<gpui::Image> {
     let svg = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' width='{fw}' height='{fh}'><path fill-rule='evenodd' fill='#0a0b0f' fill-opacity='0.68' d='M0 0H{fw}V{fh}H0Z M{} {cy} a{r} {r} 0 1 0 {} 0 a{r} {r} 0 1 0 {} 0Z'/></svg>",
@@ -273,14 +252,12 @@ fn hole(fw: f32, fh: f32, cx: f32, cy: f32, r: f32) -> Arc<gpui::Image> {
     Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()))
 }
 
-/// `preview`: your card wearing the cut, drawn from your row on the server on screen.
 fn card(c: &Client, picture: Arc<gpui::Image>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shared = c.shared.clone();
     let mut view = shared.lock().expect("ui state");
     let key = "crop-preview".to_string();
     crate::images::cache().put(&view.file_url(&key, true)?, picture);
     let at = view.members.iter().position(|m| m.id == view.me)?;
-    // The card reads the avatar off the member list, so your row wears the cut while it's drawn.
     let held = std::mem::replace(&mut view.members[at].avatar, Some(key));
     let mut row = view.members[at].clone();
     (row.worn, row.tag, row.fingerprint) = (None, None, None);
@@ -315,7 +292,6 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::SURFACE))
         .child(gpui::img(gpui::ImageSource::Render(k.shown.clone())).absolute().left(px(left as f32)).top(px(top as f32)).w(px((w * s) as f32)).h(px((h * s) as f32)))
-        // The box dims what's outside it, as the TSX's 9999px shadow does; the circle cuts a round hole.
         .when(shape.round, |f| f.child(gpui::img(hole(fw, fh, bx + bw / 2.0, by + bh / 2.0, bw / 2.0)).absolute().inset_0().size_full()))
         .when(!shape.round, |f| {
             f.child(shade(0.0, 0.0, fw, by))
@@ -374,7 +350,6 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .flex_col()
         .gap_3()
         .p_4()
-        // Gryt's 40rem, and 32px more beside a card, which stays 320 wide here where Gryt's shrinks.
         .w(px(if side.is_some() { 672.0 } else { 640.0 }))
         .max_w_full()
         .rounded(px(t::radius_surface()))

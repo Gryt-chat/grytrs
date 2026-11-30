@@ -1,6 +1,3 @@
-//! `IdentityClaimPrompt` and `SaveWordsDialog`. The claim's
-//! answers are `guest_claim.rs`'s.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -21,8 +18,6 @@ pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement 
         .into_any_element()
 }
 
-/// `Dialog.Popup`: a column with 16px between its children, on top of
-/// whatever margins they carry.
 pub(crate) fn popup(width: f32) -> gpui::Div {
     div()
         .flex()
@@ -63,8 +58,6 @@ pub(crate) fn button(
     )
 }
 
-/// `IdentityClaimPrompt`: 36rem, and the buttons in a row because the card
-/// is wider than the 33rem the container query switches at.
 pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (server, last_used) = view.claim_ask.clone()?;
     let (before, name, after) = ip::claim_description(&server, last_used, crate::now_ms());
@@ -106,7 +99,6 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(backdrop("claim-prompt", p))
 }
 
-/// `SaveWordsDialog`, 30rem: the ask, then the words.
 pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.save_words.as_ref()?;
     let body = match shown {
@@ -148,12 +140,10 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
     Some(backdrop("save-words", p))
 }
 
-/// Show as code, open in whichever panel is on screen.
 static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const FILE_NAME: &str = "Gryt recovery key.txt";
 
-/// `recoveryKeyFileText`: the words, then how to use them.
 fn file_text(words: &str) -> String {
     [
         "Gryt recovery key",
@@ -169,7 +159,6 @@ fn file_text(words: &str) -> String {
     .join("\n")
 }
 
-/// Save as file: the save panel, opened in Downloads.
 fn save_file(words: String, cx: &mut Context<Client>) {
     let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default();
     let picked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
@@ -183,7 +172,6 @@ fn save_file(words: String, cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `RecoveryWordsPanel`: the 24 words, to copy, save as a file or scan.
 pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_label: &'static str, hide: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     div()
         .flex()

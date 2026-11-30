@@ -1,6 +1,3 @@
-//! `lastSelectedChannels`: the channel last open on each server, by normalised
-//! host, so coming back to a server opens there rather than on its first channel.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -17,12 +14,10 @@ fn held() -> &'static Mutex<HashMap<String, String>> {
     })
 }
 
-/// `getLastSelectedChannel`.
 pub fn get(host: &str) -> Option<String> {
     held().lock().expect("last channels").get(&gryt_core::invites::normalize_host(host)).cloned()
 }
 
-/// `setLastSelectedChannelForServer`. Written only when it changes.
 pub fn set(host: &str, channel_id: &str) {
     let mut all = held().lock().expect("last channels");
     let key = gryt_core::invites::normalize_host(host);

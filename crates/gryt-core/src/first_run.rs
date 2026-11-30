@@ -1,10 +1,5 @@
-//! What `AuthLoadingOverlay` and `Welcome` say, and which line the splash
-//! shows.
-
-/// When the wait is said out loud. A normal start never gets here.
 pub const SLOW_AFTER_MS: i64 = 5_000;
 
-/// `AccountsReach`: what the launch check found out about Gryt accounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     Reachable,
@@ -17,7 +12,6 @@ pub const ACCOUNTS_DOWN: &str = "Can't reach Gryt accounts right now. You can ke
 pub const OFFLINE: &str = "You're offline, so Gryt can't check your account. It'll open without signing you in.";
 pub const SLOW: &str = "This is taking longer than it should. Gryt will carry on without an account in a moment.";
 
-/// `splashMessage` and `SPLASH_COPY` together.
 pub fn splash_line(reach: Option<Reach>, slow: bool) -> &'static str {
     match reach {
         Some(Reach::Unreachable) => ACCOUNTS_DOWN,

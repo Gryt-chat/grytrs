@@ -1,7 +1,3 @@
-//! `@gryt/ui`'s `memberCard/colour.ts`: the member card's colours, worked out
-//! from what the member picked. `tests/card_colour_matches_gryt.rs` holds it
-//! to what Gryt's own file gives for 26 picks.
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Oklch {
     pub l: f64,
@@ -26,7 +22,6 @@ fn to_linear(v: f64) -> f64 {
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }
 
-/// sRGB hex to OKLCH.
 pub fn oklch(hex: &str) -> Oklch {
     let c = channels(hex).map(to_linear);
     let l = (0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]).cbrt();
@@ -42,7 +37,6 @@ pub fn oklch(hex: &str) -> Oklch {
     Oklch { l: big_l, c: (a * a + b * b).sqrt(), h }
 }
 
-/// OKLCH to sRGB, clipped to the gamut, still linear.
 pub fn ok_to_rgb(l: f64, c: f64, h: f64) -> [f64; 3] {
     let a = c * (h * std::f64::consts::PI / 180.0).cos();
     let b = c * (h * std::f64::consts::PI / 180.0).sin();
@@ -57,7 +51,6 @@ pub fn ok_to_rgb(l: f64, c: f64, h: f64) -> [f64; 3] {
     .map(|v| v.clamp(0.0, 1.0))
 }
 
-/// WCAG relative luminance of a linear sRGB triple.
 pub fn lum(rgb: &[f64; 3]) -> f64 {
     0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
 }
@@ -66,7 +59,6 @@ pub fn contrast(y1: f64, y2: f64) -> f64 {
     (y1.max(y2) + 0.05) / (y1.min(y2) + 0.05)
 }
 
-/// `Math.round`.
 fn js_round(n: f64) -> i64 {
     (n + 0.5).floor() as i64
 }
@@ -80,7 +72,6 @@ pub fn hex_of(rgb: &[f64; 3]) -> String {
     out
 }
 
-/// `top` over `under` at `alpha`, blended in sRGB as a browser composites it.
 pub fn blend(under: &str, top: &str, alpha: f64) -> String {
     let (a, b) = (channels(under), channels(top));
     hex_of(&[0, 1, 2].map(|i| to_linear(a[i] * (1.0 - alpha) + b[i] * alpha)))
@@ -90,8 +81,6 @@ pub fn lum_of(hex: &str) -> f64 {
     lum(&channels(hex).map(to_linear))
 }
 
-/// `Number.prototype.toFixed`: a tie rounds up, where Rust's own rounds to
-/// even, so it's worked out on the exact decimal value.
 pub fn to_fixed(x: f64, digits: usize) -> String {
     if x < 0.0 {
         let s = to_fixed(-x, digits);
@@ -124,19 +113,14 @@ pub fn to_fixed(x: f64, digits: usize) -> String {
     format!("{a}.{b}")
 }
 
-/// A number as JavaScript prints it in a string, for the chroma constants.
 fn js_num(x: f64) -> String {
     format!("{x}")
 }
 
-/// The game band lays the ink over the card at this strength.
 pub const BAND_OVERLAY: f64 = 0.07;
-/// Muted small text at 4.5:1, with room for a pattern over the card.
 pub const CARD_CONTRAST_TARGET: f64 = 5.0;
-/// Muted text on the game band, which has no pattern under it.
 pub const BAND_CONTRAST_TARGET: f64 = 4.6;
 
-/// `CARD_INKS`: (ink, muted) as OKLCH lightness and chroma.
 const DARK_INKS: [[f64; 2]; 2] = [[0.2, 0.02], [0.38, 0.03]];
 const LIGHT_INKS: [[f64; 2]; 2] = [[0.99, 0.005], [0.86, 0.02]];
 
@@ -152,7 +136,6 @@ struct End {
     s: Settled,
 }
 
-/// `settle`: moves one colour's lightness a step at a time until `ok` passes.
 fn settle(k: Oklch, dark: bool, ok: &dyn Fn(&str) -> bool, from: f64) -> End {
     let mut l = from;
     let c = k.c.min(0.2);
@@ -181,8 +164,6 @@ pub struct FullColours {
     pub muted_hex: String,
 }
 
-/// `fullColours`: the whole card in the member's colours, with whichever ink
-/// moves the pick least.
 pub fn full_colours(col: &Pick) -> FullColours {
     let k1 = oklch(&col.c1);
     let k2 = oklch(if col.gradient { &col.c2 } else { &col.c1 });
@@ -197,7 +178,6 @@ pub fn full_colours(col: &Pick) -> FullColours {
         };
         let mut a = settle(k1, dark, &ok, k1.l);
         let mut b = settle(k2, dark, &ok, k2.l);
-        // A gradient's middle is a colour too; nudge both ends until it passes.
         let mut i = 0;
         while i < 100 && !ok(&blend(&a.hex, &b.hex, 0.5)) {
             let step = if dark { 0.01 } else { -0.01 };
@@ -256,8 +236,6 @@ fn band_css(k: Oklch, l: f64) -> String {
     format!("oklch({}% {} {})", to_fixed(l * 100.0, 1), to_fixed(k.c.min(0.2), 3), to_fixed(k.h, 1))
 }
 
-/// `bandColours`: colour on the banner and band only. Dark ink from L 0.62,
-/// the band held about 4.5:1.
 pub fn band_colours(col: &Pick) -> BandColours {
     let c2 = if col.gradient { &col.c2 } else { &col.c1 };
     let (k1, k2) = (oklch(&col.c1), oklch(c2));
@@ -283,7 +261,6 @@ pub fn band_colours(col: &Pick) -> BandColours {
     }
 }
 
-/// `owlGradient`: the owl's tile colour into a darker step of it.
 pub fn owl_gradient(hex: &str) -> Pick {
     let k = oklch(hex);
     Pick { gradient: true, c1: hex.to_string(), c2: hex_of(&ok_to_rgb((k.l - 0.14).max(0.05), k.c, k.h)), angle: 160 }

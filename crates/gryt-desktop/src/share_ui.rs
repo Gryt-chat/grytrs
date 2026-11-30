@@ -1,6 +1,3 @@
-//! `ScreenShareControl` and `ScreenSharePickerModal`: the call bar's share button, the picker it opens, and the
-//! "You're sharing" menu while live. Several windows go out at once where `video_send::MULTI` says so.
-
 use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, Context, MouseButton, RenderImage, div, img, prelude::*, px};
@@ -17,7 +14,6 @@ enum Tab {
     Screens,
 }
 
-/// A picked card: the source, the quality and frame rate its select has, and its sound switch.
 #[derive(Clone)]
 struct Pick {
     source: Source,
@@ -29,15 +25,11 @@ struct Pick {
 struct Picker {
     tab: Tab,
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
-    /// In the order picked, which is the order they're numbered and go out in.
     picks: Vec<Pick>,
-    /// `getScreenCaptureAccess() === "granted"`, asked when the picker opens.
     access: bool,
-    /// "Add a window": the picks go next to what's already out.
     adding: bool,
 }
 
-/// A window going out: the track it's on, what it is, its name and quality.
 #[derive(Clone)]
 struct Share {
     track: u8,
@@ -46,25 +38,18 @@ struct Share {
     preset: ShareChoice,
 }
 
-/// The window whose sound goes out. The voice helper captures one app at a time, so turning one
-/// window's sound on turns the others' off.
 static SOUND: Mutex<Option<u8>> = Mutex::new(None);
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
-/// The picker as last drawn open, so it can be drawn again while it fades out.
 static LAST_SHOWN: Mutex<Option<Picker>> = Mutex::new(None);
 static MENU: Mutex<bool> = Mutex::new(false);
-/// What we're sharing, first window first.
 static SHARING: Mutex<Vec<Share>> = Mutex::new(Vec::new());
-/// Each picked card's quality select needs an id of its own.
 const MENU_QUALITY_IDS: [&str; 8] = ["share-row-quality-1", "share-row-quality-2", "share-row-quality-3", "share-row-quality-4", "share-row-quality-5", "share-row-quality-6", "share-row-quality-7", "share-row-quality-8"];
 const HEIGHT_IDS: [&str; 8] = ["share-height-1", "share-height-2", "share-height-3", "share-height-4", "share-height-5", "share-height-6", "share-height-7", "share-height-8"];
 const FPS_IDS: [&str; 8] = ["share-fps-1", "share-fps-2", "share-fps-3", "share-fps-4", "share-fps-5", "share-fps-6", "share-fps-7", "share-fps-8"];
-/// What the two sliders under a picked card add to its height.
 const SLIDERS_H: f32 = 56.0;
 const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
-/// `watchedShares`: remote shares are opt-in, by member and track.
 static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
 
 pub fn watched() -> Vec<(String, u8)> {
@@ -75,7 +60,6 @@ pub fn is_watched(user: &str, track: u8) -> bool {
     WATCHED.lock().unwrap().as_ref().is_some_and(|w| w.contains(&(user.to_string(), track)))
 }
 
-/// `watchShare` / `stopWatchingShare`: the SFU sends this share's frames only while it's watched.
 pub fn set_watched(user: &str, track: u8, on: bool) {
     let mut w = WATCHED.lock().unwrap();
     let w = w.get_or_insert_with(Default::default);
@@ -91,22 +75,18 @@ fn shares() -> Vec<Share> {
     SHARING.lock().unwrap().clone()
 }
 
-/// Set by the debug verb `fake`: sources are made up, and a share asks nothing of the capture or the encoder.
 static DRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn dry() -> bool {
     DRY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Which opening of the picker the source thread belongs to, so a closed one's thread stops.
 static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn still_open(opened: u64) -> bool {
     OPENED.load(std::sync::atomic::Ordering::Relaxed) == opened && PICKER.lock().unwrap().is_some()
 }
 
-/// Opens the picker and fills it in the background: the list, then a picture per source, again
-/// every three seconds while it's open, as Gryt's `loadSources` interval does.
 pub fn open_picker(adding: bool) {
     *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picks: Vec::new(), access: screen_access(), adding });
     let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -143,7 +123,6 @@ pub fn open_picker(adding: bool) {
         .ok();
 }
 
-/// A fresh source list: pictures carry over until new ones come, and a pick whose source has gone is dropped.
 fn refresh(p: &mut Picker, sources: &[Source]) {
     let old = std::mem::take(&mut p.sources);
     p.sources = sources.iter().map(|s| (s.clone(), old.iter().find(|(o, _)| o.same(s)).and_then(|(_, i)| i.clone()))).collect();
@@ -157,7 +136,6 @@ fn refresh(p: &mut Picker, sources: &[Source]) {
     });
 }
 
-/// Picks `source`, or unpicks it if it's picked. Where only one window can go out, a pick replaces the last.
 fn toggle(p: &mut Picker, source: &Source) {
     if let Some(at) = p.picks.iter().position(|x| x.source == *source) {
         p.picks.remove(at);
@@ -171,13 +149,11 @@ fn toggle(p: &mut Picker, source: &Source) {
     p.picks.push(Pick { source: source.clone(), preset: remembered(source), sound });
 }
 
-/// `sharepicker open|add|cancel|go [fps height kbps]|menu|remove <n>|sound <n> on|off|quality <n> <q@fps>|tab windows|tab screens|pick <n>`, as the clicks do.
 pub fn debug(c: &mut Client, line: &str) {
     let mut words = line.split_whitespace();
     match words.next() {
         Some("open") => open_picker(false),
         Some("add") => open_picker(true),
-        // fake: a picker with a screen and a window that aren't there, and no capture behind `go`.
         #[cfg(target_os = "macos")]
         Some("fake") => {
             DRY.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -188,7 +164,6 @@ pub fn debug(c: &mut Client, line: &str) {
             ];
             *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources, picks: Vec::new(), access: true, adding: false });
         }
-        // custom <pick n> <height> <fps>: a picked card's two sliders, as far as they go.
         Some("custom") => {
             let mut num = || words.next().and_then(|n| n.parse::<u32>().ok());
             if let (Some(n), Some(height), Some(fps)) = (num(), num(), num())
@@ -198,7 +173,6 @@ pub fn debug(c: &mut Client, line: &str) {
                 println!("share    pick {n}: {} ({})", pick.preset.key(), pick.preset.name());
             }
         }
-        // sound <row> on|off, quality <row> <quality@fps>: a live menu row's switch and select.
         Some("sound") => {
             let row = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track));
             if let Some(track) = row {
@@ -227,7 +201,6 @@ pub fn debug(c: &mut Client, line: &str) {
                 p.tab = if words.next() == Some("screens") { Tab::Screens } else { Tab::Windows };
             }
         }
-        // pick <n>, or pick <part of a window's title>
         Some("pick") => {
             let rest = words.collect::<Vec<_>>().join(" ");
             if let Some(p) = PICKER.lock().unwrap().as_mut() {
@@ -251,7 +224,6 @@ pub fn debug(c: &mut Client, line: &str) {
                 println!("share    {} sources, {} picked", p.sources.len(), p.picks.len());
             }
         }
-        // go [fps] [height] [kbps]: what's left out comes from each picked card's quality, as the button does.
         Some("go") => {
             let fixed: Vec<Option<u32>> = (0..3).map(|_| words.next().and_then(|w| w.parse().ok())).collect();
             let picks = PICKER.lock().unwrap().as_ref().map(|p| p.picks.clone()).unwrap_or_default();
@@ -275,7 +247,6 @@ pub fn debug(c: &mut Client, line: &str) {
             }
         }
         Some("stop") => stop(c),
-        // noaccess: draws the Screen Recording warning as if macOS hadn't granted it
         Some("noaccess") => {
             if let Some(p) = PICKER.lock().unwrap().as_mut() {
                 p.access = false;
@@ -295,7 +266,6 @@ pub fn close_picker() {
     *PICKER.lock().unwrap() = None;
 }
 
-/// One window about to go out, at its card's preset unless the debug verb says otherwise.
 struct Start {
     source: Source,
     name: String,
@@ -313,8 +283,6 @@ impl Start {
     }
 }
 
-/// Sends each window on the lowest free track and tells the server the whole list. The pick with its
-/// sound on takes the share's sound.
 fn go(c: &mut Client, starts: Vec<Start>) {
     let fresh = SHARING.lock().unwrap().is_empty();
     let mut sound = None;
@@ -341,7 +309,6 @@ fn go(c: &mut Client, starts: Vec<Start>) {
     announce(c);
 }
 
-/// Hands a window to the encoder. The debug verb `fake` turns the capture off and only says what it would have asked for.
 fn start_track(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     println!("share    track {track}: {fps} fps, height {}, {kbps} kbps", if height == u32::MAX { "native".into() } else { height.to_string() });
     if !dry() {
@@ -349,7 +316,6 @@ fn start_track(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     }
 }
 
-/// A window's quality from the menu: its capture starts again at the preset, keeping its sound.
 fn set_quality(track: u8, preset: ShareChoice) {
     let Some(share) = SHARING.lock().unwrap().iter_mut().find(|s| s.track == track).map(|s| {
         s.preset = within(&s.source, preset);
@@ -366,7 +332,6 @@ fn set_quality(track: u8, preset: ShareChoice) {
     }
 }
 
-/// A window's sound switch in the menu. On takes the sound from whichever window had it.
 fn set_sound(track: u8, on: bool) {
     let mut sound = SOUND.lock().unwrap();
     if on {
@@ -380,13 +345,11 @@ fn set_sound(track: u8, on: bool) {
     }
 }
 
-/// `voice:screen:state`: every window out, by the stream id that names its track.
 fn announce(c: &mut Client) {
     let shares = shares().into_iter().map(|s| (format!("gryt-video:{}", s.track), s.name)).collect();
     let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares });
 }
 
-/// Stops one window and keeps the rest; the last one stops the share.
 fn stop_one(c: &mut Client, track: u8) {
     if shares().len() <= 1 {
         return stop(c);
@@ -410,7 +373,6 @@ pub fn stop(c: &mut Client) {
     *MENU.lock().unwrap() = false;
 }
 
-/// The bar button: idle opens the picker, live opens the menu of what's shared.
 pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let out = shares().len();
     let live = out > 0;
@@ -429,7 +391,6 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = if live { gryt_core::call_controls::State::Live } else { gryt_core::call_controls::State::Idle };
     let button = crate::voice_view::bar_button_pub("call-share", icons::MONITOR_ARROW_UP_FILL, state, click);
     let menu = (live && *MENU.lock().unwrap()).then(|| gpui::deferred(live_menu(cx)).with_priority(1));
-    // How many windows are out, once there's more than one.
     let count = (out > 1).then(|| {
         div()
             .absolute()
@@ -449,7 +410,6 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(div().relative().child(button).children(count).children(menu).into_any_element())
 }
 
-/// `MiniControls`' share: off, it brings the call back and opens the picker there; on, it stops every window.
 pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let out = shares().len();
     let live = out > 0;
@@ -591,7 +551,6 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `shareSoundHint`. Sound is captured per app here on both systems, so a window's comes from its own app.
 fn sound_hint(picks_screen: bool) -> String {
     let lead = "Each picked window sets its own quality and sound";
     let lead = if crate::video_send::MULTI { format!("Click more than one to share several windows. {lead}") } else { lead.to_string() };
@@ -602,7 +561,6 @@ fn sound_hint(picks_screen: bool) -> String {
     }
 }
 
-/// The screen presets, and `also` (a card's own choice, the stored default) where it isn't one of them.
 fn presets(also: ShareChoice) -> Vec<ShareChoice> {
     let mut all: Vec<ShareChoice> = gryt_core::stream_quality::SCREEN_PRESETS.iter().map(|p| ShareChoice::of(p.quality, p.fps)).collect();
     for extra in [crate::screen_share_settings::default_preset(), also] {
@@ -613,14 +571,11 @@ fn presets(also: ShareChoice) -> Vec<ShareChoice> {
     all
 }
 
-/// `choice` held to what `source` is and the display can show.
 fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
     let (height, fps) = source.limits();
     choice.clamped(height, fps)
 }
 
-/// `shareQualityByApp` is keyed by the app's icon where the OS gives one. Sources here carry no
-/// icon, so it's the window's name, as Gryt does on macOS.
 fn app_key(source: &Source) -> String {
     let name = match source {
         Source::Window { title, .. } => title.as_str(),
@@ -629,7 +584,6 @@ fn app_key(source: &Source) -> String {
     gryt_core::stream_quality::share_app_key("", name)
 }
 
-/// `rememberedPreset`, whatever it was set to; the settings' default otherwise.
 fn remembered(source: &Source) -> ShareChoice {
     use gryt_core::stream_quality as sq;
     let choice = sq::remembered_preset(crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP).as_deref(), &app_key(source))
@@ -650,7 +604,6 @@ unsafe extern "C" {
     fn CGPreflightScreenCaptureAccess() -> bool;
 }
 
-/// Screen Recording, without asking for it. Only macOS has the question.
 fn screen_access() -> bool {
     #[cfg(target_os = "macos")]
     // SAFETY: a plain CoreGraphics query with no arguments.
@@ -659,12 +612,10 @@ fn screen_access() -> bool {
     true
 }
 
-/// The picker's warning while macOS hasn't let Gryt record the screen.
 fn access_banner(cx: &mut Context<Client>) -> AnyElement {
     const LEAD: &str = "macOS needs Screen Recording permission. Turn on Gryt in ";
     const PLACE: &str = "System Settings \u{2192} Privacy & Security \u{2192} Screen Recording";
     const TAIL: &str = ", then restart the app.";
-    // The body face's weights are families of their own, so the bold part is a run in the bold one.
     let run = |text: &str, family: &'static str| gpui::TextRun { len: text.len(), font: gpui::font(family), color: rgb(t::WARNING).into(), ..Default::default() };
     let runs = vec![run(LEAD, t::font_body()), run(PLACE, t::font_body_bold()), run(TAIL, t::font_body())];
     let open = ui::button("share-access-settings", ui::Tone::Neutral, ui::Size::XSmall)
@@ -696,7 +647,6 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Under a picked card: its height and frame rate, each from the least up to the source's own and the display's rate.
 fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
     let (max_height, max_fps) = source.limits();
     let height = if current.height == 0 { max_height } else { current.height.min(max_height) };
@@ -729,8 +679,6 @@ fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context
         .into_any_element()
 }
 
-/// A picked card's bar over its picture: the quality select and the sound switch, or "Would echo" on
-/// one of Gryt's own windows.
 fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
     let options = presets(current)
         .into_iter()
@@ -756,7 +704,6 @@ fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool,
         .rounded(px(10.0))
         .bg(crate::theme::rgba(0x111318e0))
         .text_color(rgb(0xe0e0e6))
-        // Its own clicks, so they don't also toggle the card under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], current.name(), options, cx)))
         .child(if own {
@@ -807,7 +754,6 @@ fn badge(text: &str, size: f32) -> impl IntoElement {
         .child(text.to_string())
 }
 
-/// The picker, or with `replay` the one last drawn open, for the overlay fading it out.
 pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
     let picker = if replay { LAST_SHOWN.lock().unwrap().clone() } else { PICKER.lock().unwrap().clone() };
     let p = picker.as_ref()?;

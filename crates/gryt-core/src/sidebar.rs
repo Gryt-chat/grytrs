@@ -1,14 +1,5 @@
-//! `sidebarTree.ts`: the sidebar is stored flat and drawn as one level of
-//! nesting, and this turns one into the other.
-//!
-//! All of it is here, not only what the list draws today, because the drag
-//! and the reorder are the same arithmetic and splitting them would mean two
-//! copies of `effectiveParent`.
-
 use serde::Deserialize;
 
-/// How far right a channel has to travel before it drops into the folder
-/// above.
 pub const NEST_THRESHOLD_PX: f32 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -26,29 +17,22 @@ pub struct Item {
     pub kind: Kind,
     #[serde(default)]
     pub position: Option<i64>,
-    /// `kind = channel`.
     #[serde(default, rename = "channelId")]
     pub channel_id: Option<String>,
-    /// `kind = spacer`.
     #[serde(default, rename = "spacerHeight")]
     pub spacer_height: Option<i64>,
-    /// `kind = separator` and `kind = folder`.
     #[serde(default)]
     pub label: Option<String>,
-    /// The folder this channel sits in. Only a channel ever has one, so a
-    /// folder inside a folder never comes back.
     #[serde(default, rename = "parentItemId")]
     pub parent_item_id: Option<String>,
 }
 
-/// One drawn row. There is no depth 2.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub item: Item,
     pub depth: u8,
 }
 
-/// `byPosition`: the position, then the id, so the order is total.
 fn by_position(a: &Item, b: &Item) -> std::cmp::Ordering {
     a.position
         .unwrap_or(0)
@@ -56,8 +40,6 @@ fn by_position(a: &Item, b: &Item) -> std::cmp::Ordering {
         .then_with(|| a.id.cmp(&b.id))
 }
 
-/// Which items are real folders, so a `parentItemId` can be checked against
-/// something rather than believed.
 fn folder_ids(items: &[Item]) -> Vec<&str> {
     items
         .iter()
@@ -66,8 +48,6 @@ fn folder_ids(items: &[Item]) -> Vec<&str> {
         .collect()
 }
 
-/// The parent an item actually has, which is not always the one it claims.
-/// An orphan goes to the top level rather than vanishing with a stale folder.
 fn effective_parent<'a>(item: &'a Item, folders: &[&str]) -> Option<&'a str> {
     if item.kind != Kind::Channel {
         return None;
@@ -76,12 +56,6 @@ fn effective_parent<'a>(item: &'a Item, folders: &[&str]) -> Option<&'a str> {
     folders.contains(&parent).then_some(parent)
 }
 
-/// `flattenSidebar`. `collapsed` drops a folder's children from the output;
-/// `reorder_payload` puts them back, so collapsing does not empty it.
-///
-/// `hide_empty` leaves out a folder with nothing under it: servers before
-/// GRYT-1306 send every folder, so one whose channels are all hidden arrives
-/// empty.
 pub fn flatten(items: &[Item], collapsed: &[String], hide_empty: bool) -> Vec<Row> {
     let folders = folder_ids(items);
     let mut top: Vec<&Item> = Vec::new();
@@ -124,9 +98,6 @@ pub fn flatten(items: &[Item], collapsed: &[String], hide_empty: bool) -> Vec<Ro
     rows
 }
 
-/// `resolveDropParent`: the folder a dragged item lands in, from where it was
-/// dropped and how far right it travelled. Between the thresholds is "no
-/// opinion", which keeps the membership it had.
 pub fn drop_parent(
     order: &[Item],
     moved_id: &str,
@@ -140,15 +111,12 @@ pub fn drop_parent(
     let at = order.iter().position(|i| i.id == moved_id)?;
     let folders = folder_ids(all);
 
-    // The nearest folder above the drop, which is the only one it could join.
     let mut above: Option<&str> = None;
     for candidate in order[..at].iter().rev() {
         if candidate.kind == Kind::Folder {
             above = Some(&candidate.id);
             break;
         }
-        // A top-level item that is not a folder ends the run: anything below
-        // it is outside whatever folder came before.
         if effective_parent(candidate, &folders).is_none() {
             break;
         }
@@ -164,16 +132,12 @@ pub fn drop_parent(
     (effective_parent(moved, &folders) == Some(above)).then(|| above.to_string())
 }
 
-/// One line of a reorder, in the object form the drag sends.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReorderEntry {
     pub item_id: String,
     pub parent_item_id: Option<String>,
 }
 
-/// `buildReorderPayload`: the full order with every item's folder stated
-/// outright. Children of a collapsed folder go back directly after it so the
-/// positions still match.
 pub fn reorder_payload(
     visible: &[Item],
     all: &[Item],
@@ -221,7 +185,6 @@ pub fn reorder_payload(
     out
 }
 
-/// One folder's share of `folderRollup`: what a shut folder wears for the channels inside it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rollup {
     pub children: usize,
@@ -230,8 +193,6 @@ pub struct Rollup {
     pub holds_selected: bool,
 }
 
-/// `folderRollup`, over the items drawn. It reads `parentItemId` as given, and a muted channel
-/// adds nothing but its place in the count. The open channel's unread doesn't count.
 pub fn folder_rollup(
     shown: &[Item],
     selected: Option<&str>,
@@ -264,8 +225,6 @@ pub fn folder_rollup(
     out
 }
 
-/// `restoreHiddenRows`: puts each hidden row back after the row it followed before the move,
-/// or at the start of its folder. The moved row is no anchor, so what followed it stays put.
 pub fn restore_hidden_rows(order: &[Item], before: &[Item], hidden: &[String], moved_id: &str) -> Vec<Item> {
     let folders = folder_ids(before);
     let start_of = |parent: Option<&str>| format!("start:{}", parent.unwrap_or(""));
@@ -308,9 +267,6 @@ pub fn restore_hidden_rows(order: &[Item], before: &[Item], hidden: &[String], m
     out
 }
 
-/// `moveAmongDrawn`: the drawn order after Move up or Move down, swapping
-/// with the next drawn sibling so hidden rows are stepped over. None when
-/// there is none that way.
 pub fn move_among_drawn(rows: &[Row], item_id: &str, up: bool) -> Option<Vec<Item>> {
     let mut blocks: Vec<(Item, Vec<Item>)> = Vec::new();
     for row in rows {
@@ -348,8 +304,6 @@ pub fn move_among_drawn(rows: &[Row], item_id: &str, up: bool) -> Option<Vec<Ite
     })
 }
 
-/// `folderChildrenInRows`: the rows drawn under a folder, which is what goes
-/// with it when it is dragged. None while it is collapsed.
 pub fn folder_children(rows: &[Row], folder_id: &str) -> Vec<Item> {
     let Some(at) = rows
         .iter()
@@ -364,8 +318,6 @@ pub fn folder_children(rows: &[Row], folder_id: &str) -> Vec<Item> {
         .collect()
 }
 
-/// `regroupFolder`: `order` with `children` put back right under their
-/// folder, wherever the folder ended up.
 pub fn regroup_folder(order: &[Item], folder_id: &str, children: &[Item]) -> Vec<Item> {
     let ids: Vec<&str> = children.iter().map(|c| c.id.as_str()).collect();
     let mut out = Vec::new();
@@ -382,8 +334,6 @@ pub fn regroup_folder(order: &[Item], folder_id: &str, children: &[Item]) -> Vec
     out
 }
 
-/// `orderChanged`: whether an order differs from another, by id and by
-/// folder.
 pub fn order_changed(
     before: &[Row],
     after_ids: &[String],
@@ -406,20 +356,15 @@ pub fn order_changed(
     was != moved_parent
 }
 
-/// `folderOf`: the folder a row is drawn in, or None for the top level and
-/// for a row that is not there.
 pub fn folder_of(items: &[Item], item_id: &str) -> Option<String> {
     let folders = folder_ids(items);
     let item = items.iter().find(|i| i.id == item_id)?;
     effective_parent(item, &folders).map(str::to_string)
 }
 
-/// `ChannelPlacement`: where a new channel goes. Neither field set means last
-/// at the top level.
 #[derive(Debug, Clone, Default)]
 pub struct Placement {
     pub folder_id: Option<String>,
-    /// The row to put it under. Ignored unless that row is in `folder_id`.
     pub after_item_id: Option<String>,
 }
 
@@ -427,13 +372,9 @@ pub struct Placement {
 pub struct NewSpot {
     pub position: i64,
     pub parent_item_id: Option<String>,
-    /// Set when there was no room under that row: it goes in beside it, and
-    /// `order_below` moves it.
     pub reorder_below: Option<String>,
 }
 
-/// `placeNewChannel`. Only siblings share an order, so "under a row" is the
-/// gap before its next sibling, and a gap of one has no whole number in it.
 pub fn place_new_channel(items: &[Item], placement: &Placement) -> NewSpot {
     let folders = folder_ids(items);
     let folder = placement
@@ -489,8 +430,6 @@ pub fn place_new_channel(items: &[Item], placement: &Placement) -> NewSpot {
     }
 }
 
-/// `orderBelow`: the whole sidebar with `new_id` moved to sit right under
-/// `after_id`, in that row's folder.
 pub fn order_below(items: &[Item], new_id: &str, after_id: &str) -> Option<Vec<ReorderEntry>> {
     if new_id == after_id {
         return None;
@@ -511,7 +450,6 @@ pub fn order_below(items: &[Item], new_id: &str, after_id: &str) -> Option<Vec<R
     Some(reorder_payload(&order, items, new_id, parent.as_deref()))
 }
 
-/// `settingsTitle`: the edit dialog's title for a row of this kind.
 pub fn settings_title(kind: Option<Kind>) -> &'static str {
     match kind {
         Some(Kind::Channel) => "Channel settings",
@@ -522,8 +460,6 @@ pub fn settings_title(kind: Option<Kind>) -> &'static str {
     }
 }
 
-/// `getInsertPosition` in `useSidebarEditor`, for a separator, spacer or folder
-/// added from the palette at `index` in the list as stored, not as sorted.
 pub fn palette_position(items: &[Item], index: usize) -> i64 {
     let prev_pos = match index.checked_sub(1).and_then(|i| items.get(i)) {
         Some(prev) => prev.position.unwrap_or(index as i64 * 10),
@@ -566,10 +502,8 @@ mod tests {
     #[test]
     fn a_palette_item_goes_after_the_last_one_as_stored() {
         let items = [item("a", Kind::Channel, 30, None), item("b", Kind::Channel, 10, None)];
-        // The last stored is at 10, with nothing after it, so 20.
         assert_eq!(palette_position(&items, 2), 20);
         assert_eq!(palette_position(&[], 0), 10);
-        // A next that sits below the previous one falls back to the highest plus 10.
         assert_eq!(palette_position(&items, 1), 40);
         let tight = [item("a", Kind::Channel, 5, None), item("b", Kind::Channel, 6, None)];
         assert_eq!(palette_position(&tight, 1), 16);
@@ -633,8 +567,6 @@ mod tests {
 
     #[test]
     fn only_a_channel_has_a_parent() {
-        // A folder claiming a parent is still top level, since a folder in a
-        // folder never comes back.
         let mut items = sample();
         items[0].parent_item_id = Some("f1".into());
         let rows = flatten(&items, &[], false);
@@ -643,8 +575,6 @@ mod tests {
 
     #[test]
     fn a_folder_holding_only_a_separator_is_empty() {
-        // A separator is not a channel, so it never has a parent, and the
-        // folder it claimed has nothing to see into.
         let mut rule = item("s", Kind::Separator, 20, None);
         rule.parent_item_id = Some("f".into());
         let items = vec![item("f", Kind::Folder, 10, None), rule];
@@ -695,7 +625,6 @@ mod tests {
     fn a_drag_joins_the_folder_above_only_past_the_threshold() {
         let items = sample();
         let order: Vec<Item> = flatten(&items, &[], false).into_iter().map(|r| r.item).collect();
-        // c3 sits under f1 already.
         assert_eq!(drop_parent(&order, "c3", 30.0, &items).as_deref(), Some("f1"));
         assert_eq!(drop_parent(&order, "c3", -30.0, &items), None, "dragged out");
         assert_eq!(
@@ -703,7 +632,6 @@ mod tests {
             Some("f1"),
             "no opinion keeps what it had"
         );
-        // c1 is above the folder, so there is none above it.
         assert_eq!(drop_parent(&order, "c1", 30.0, &items), None);
     }
 
@@ -711,8 +639,6 @@ mod tests {
     fn a_top_level_row_ends_the_run_of_a_folder() {
         let items = sample();
         let order: Vec<Item> = flatten(&items, &[], false).into_iter().map(|r| r.item).collect();
-        // c4 is top level and sits after c3, so the folder above is cut off
-        // by nothing here; but a second top-level row after it is.
         let mut deeper = order.clone();
         deeper.push(item("c5", Kind::Channel, 60, None));
         assert_eq!(drop_parent(&deeper, "c5", 30.0, &items), None, "not in the list");
@@ -737,7 +663,6 @@ mod tests {
         let rows = flatten(&sample(), &[], false);
         let moved = move_among_drawn(&rows, "c1", false).expect("down");
         let order: Vec<&str> = moved.iter().map(|i| i.id.as_str()).collect();
-        // c1 swaps with the whole folder block, which carries its children.
         assert_eq!(order, ["f1", "c2", "c3", "c1", "c4"]);
         assert_eq!(move_among_drawn(&rows, "c1", true), None, "nothing above it");
     }
@@ -764,7 +689,6 @@ mod tests {
         let items = sample();
         let rows = flatten(&items, &[], false);
         let kids = folder_children(&rows, "f1");
-        // The folder moved to the end, its children left behind.
         let order = vec![items[1].clone(), items[4].clone(), items[0].clone()];
         let back: Vec<String> = regroup_folder(&order, "f1", &kids)
             .into_iter()
@@ -795,7 +719,6 @@ mod tests {
     #[test]
     fn under_a_row_is_the_gap_before_its_next_sibling() {
         let items = sample();
-        // c2 is at 30 and c3 at 40, so under c2 is 35.
         let spot = place_new_channel(
             &items,
             &Placement {

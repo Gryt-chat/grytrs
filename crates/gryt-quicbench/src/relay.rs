@@ -1,6 +1,3 @@
-//! The relay for one run, in this process or on another machine. Remotely, `relay --listen` takes a
-//! run's arguments over TCP, starts a fresh relay process for it, and passes the offers back.
-
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
@@ -12,7 +9,6 @@ use gryt_sfu::hub::{self, Hub};
 
 use crate::*;
 
-/// Where each client sends ([a, b]) and its [audio, video] sessions.
 pub struct Offers {
     pub to: [SocketAddr; 2],
     pub sess: [[Arc<Sess>; 2]; 2],
@@ -99,7 +95,6 @@ impl Relay {
         }
     }
 
-    /// Datagrams the QUIC relay took in, by kind, less the receiver's three joins; -1 on UDP.
     pub fn got(&mut self) -> [i64; 2] {
         let quic = |q: &QuicRelay| [AUDIO, VIDEO].map(|k| q.got[k].load(Relaxed) as i64 - 3);
         match (&self.local, &mut self.ctl) {
@@ -116,7 +111,6 @@ impl Relay {
     }
 }
 
-/// `serve-run <args>`: one run's relay on every address; offers on stdout, counts after "done".
 pub async fn serve_run(args: &[String]) {
     let kv = kv(args);
     let (o, q, u) = start(&kv);
@@ -127,7 +121,6 @@ pub async fn serve_run(args: &[String]) {
     println!("got {} {}", got[0], got[1]);
 }
 
-/// `relay --listen addr:port`: one run at a time, each in a fresh process so every port is free again.
 pub fn listen(addr: &str, ports: &[String]) {
     let l = TcpListener::bind(addr).expect("--listen addr:port");
     eprintln!("relay: control on {addr}");

@@ -1,8 +1,3 @@
-//! `OnboardingTour` and `TourCursor`. A control the tour can point at carries
-//! an `anchor`, which writes its bounds each frame the way `data-tour` lets
-//! Gryt look one up. The route's presses aren't walked: most of them open
-//! settings or the add-server dialog, which aren't ported.
-
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels};
 use crate::theme::{rgb, rgba};
@@ -21,7 +16,6 @@ pub struct State {
 
 static ANCHORS: Mutex<Option<HashMap<&'static str, (Bounds<Pixels>, i64)>>> = Mutex::new(None);
 
-/// Put inside a `relative` control. It draws nothing.
 pub fn anchor(name: &'static str) -> AnyElement {
     gpui::canvas(
         move |bounds, _, _| {
@@ -34,7 +28,6 @@ pub fn anchor(name: &'static str) -> AnyElement {
     .into_any_element()
 }
 
-/// A target counts while it was drawn in the last few frames.
 fn rect(name: &str, now: i64) -> Option<Rect> {
     let held = ANCHORS.lock().expect("tour anchors");
     let (b, at) = held.as_ref()?.get(name)?;
@@ -67,7 +60,6 @@ fn advance(st: &mut Shared) {
     }
 }
 
-/// Once a frame: find the target when it's time, or give up on it.
 pub fn tick(st: &mut Shared) {
     let now = crate::now_ms();
     let Some(tour) = st.tour.as_mut() else { return };
@@ -92,8 +84,6 @@ fn mix(a: Rect, b: Rect, k: f32) -> Rect {
     Rect { left: m(a.left, b.left), top: m(a.top, b.top), width: m(a.width, b.width), height: m(a.height, b.height) }
 }
 
-/// The spotlight's `transition-[top,left,width,height]` on `--gryt-dur-spring` `ease-spring`: from
-/// where it was drawn to the next step's cut.
 fn gliding(to: Rect, now: i64) -> Rect {
     let along = |since: i64| t::ease_spring(((now - since) as f32 / t::DUR_SPRING_MS as f32).min(1.0));
     GLIDE.with(|g| {
@@ -118,7 +108,6 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
     if let Some(target) = tour.found.and_then(|_| rect(step.target, now)) {
         let (card_left, card_top) = tr::card_at(tr::cut(target), step.side, w, h);
         let c = gliding(tr::cut(target), now);
-        // `shadow-[0_0_0_9999px_rgb(0_0_0/0.5)]` as four panes around the cut.
         let scrim = div()
             .absolute()
             .inset_0()
@@ -196,7 +185,6 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
     } else {
         (0.0, 0.0)
     };
-    // `--gryt-tour-cursor`: pale-rimmed red, so it reads over the accent.
     let cursor_el = div()
         .absolute()
         .left(px(x))

@@ -1,5 +1,3 @@
-//! `video_send` where there's no screen capture yet.
-
 pub const SCREEN_TRACK: u8 = 1;
 
 pub fn keyframe_wanted_on(_: u8) {}

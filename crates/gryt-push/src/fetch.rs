@@ -1,6 +1,3 @@
-//! `gryt-server`'s HTTP/1.1 client, with the reply capped at `MAX_REPLY` so an upstream can't
-//! fill memory. By hand, since hyper's client half would add crates.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +6,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub struct Reply {
     pub status: u16,
     pub body: String,
-    /// Names lowercased, in the order they came.
     pub headers: Vec<(String, String)>,
 }
 
@@ -21,7 +17,6 @@ impl Reply {
 
 const MAX_REPLY: u64 = 64 * 1024;
 
-/// `fetch(url, { method: "POST", signal: AbortSignal.timeout(..) })`: the whole exchange inside `timeout`.
 pub async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<Reply, String> {
     request("POST", url, headers, Some(body.as_bytes()), timeout).await
 }
@@ -80,7 +75,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, head: &[u8]) -> R
     parse(&raw)
 }
 
-/// Status, then the body: chunked, cut to `content-length`, or up to the close.
 fn parse(raw: &[u8]) -> Result<Reply, String> {
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no header end")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_lowercase();

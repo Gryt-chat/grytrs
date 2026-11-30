@@ -1,6 +1,3 @@
-//! `card_pattern_fixtures.jsonl` is what `@gryt/ui`'s own `patternLayers`,
-//! `scatter` and `seedFromId` give, written by running them under bun.
-
 use gryt_core::card_pattern::{pattern_layers, scatter, seed_from_id, tile, Draw, Mark};
 use serde_json::Value;
 

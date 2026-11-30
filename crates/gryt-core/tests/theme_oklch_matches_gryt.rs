@@ -1,6 +1,3 @@
-//! `theme_oklch_fixtures.jsonl` is what `@gryt/theme`'s own `oklch.ts` gives,
-//! written by running it under bun over seeded colours.
-
 use gryt_core::theme::oklch::{
     alpha_scale, contrast, hex_to_oklch, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, oklch_to_hex, Anchors, Oklch,
 };
@@ -22,8 +19,7 @@ fn oklch_matches_gryt() {
         match f["kind"].as_str().unwrap() {
             "oklch" => {
                 let k = hex_to_oklch(f["hex"].as_str().unwrap());
-                // Each platform's libm rounds cbrt and pow its own way, so the last digits differ by machine.
-                // A grey's hue is atan2 of numbers near 1e-8, so there only its first digits mean anything.
+                // libm rounds cbrt and pow differently per platform, so a grey's hue (atan2 near 1e-8) only matches in its first digits.
                 let close = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol * b.abs().max(1.0);
                 let hue_tol = if k.c < 1e-6 { 1e-7 } else { 1e-12 };
                 assert!(

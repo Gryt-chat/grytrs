@@ -1,13 +1,8 @@
-//! `DiscordImportDialog`, `DiscordImportCard` and `DiscordImportReceipt`.
-//! The three steps, the card in the DM panel and the receipt draw here. The
-//! reading and the job are `discord_job`.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::discord_import as di;
 
-/// The dialog while it's open.
 #[derive(Debug, Clone, Default)]
 pub struct Dialog {
     pub step: u8,
@@ -15,11 +10,9 @@ pub struct Dialog {
     pub picked: Option<String>,
     pub error: Option<String>,
     pub plan: Option<di::Plan>,
-    /// Where the links in the package stop, which the reader would work out.
     pub links_until: Option<i64>,
 }
 
-/// The port runs as the desktop app, which is what `isElectron()` answers.
 const DESKTOP: bool = true;
 
 fn hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
@@ -43,7 +36,6 @@ fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-/// A line with several bold runs, the way `<b>` sits in the steps.
 fn rich(parts: &di::Rich) -> gpui::StyledText {
     let mut s = String::new();
     let mut bold = Vec::new();
@@ -63,7 +55,6 @@ fn rich(parts: &di::Rich) -> gpui::StyledText {
     gpui::StyledText::new(s).with_highlights(weights).with_font_family_overrides(bold)
 }
 
-/// `ImportSteps`: numbered circles in the accent, the text beside them.
 fn steps(list: Vec<di::Rich>) -> gpui::Div {
     div()
         .flex()
@@ -393,7 +384,6 @@ pub fn dialog(
     Some(backdrop("discord-dialog", popup("discord-popup").child(header).children(body)))
 }
 
-/// `Bar`: the label and "n of m", then a 6px track.
 fn bar(label: &'static str, count: di::Count) -> gpui::Div {
     let pct = count.pct() as f32 / 100.0;
     div()
@@ -444,7 +434,6 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
     button(id, tone, label, true, move |c, _, _| on(c), cx)
 }
 
-/// `DiscordImportCard`, for the DM panel's import section.
 pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = &crate::discord_job::shown(view)?;
     let peer = peer_name(view);
@@ -584,7 +573,6 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     })
 }
 
-/// `DiscordImportReceipt`, for a finished import.
 pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.discord_receipt {
         return None;
@@ -598,7 +586,6 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let gone: Vec<_> = left_out.iter().filter(|f| f.reason == di::Reason::NotDownloaded).cloned().collect();
     let close = |c: &mut Client| c.shared.lock().expect("ui state").discord_receipt = false;
     let can_retry = crate::discord_job::can_retry();
-    // `again`: the receipt closes and only those files go again.
     let again = |files: &[di::LeftOut]| {
         let urls: Vec<String> = files.iter().map(|f| f.url.clone()).collect();
         move |c: &mut Client| {

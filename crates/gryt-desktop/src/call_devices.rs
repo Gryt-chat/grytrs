@@ -1,6 +1,3 @@
-//! `MicMenu` and `HeadsetMenu`, and `SplitControl`'s arrow that opens them. Each menu is a
-//! 320px popup 12px above its control, its left edge on the control's.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -28,8 +25,6 @@ fn key(menu: Menu) -> &'static str {
     }
 }
 
-/// `SplitControl`: the arrow on the left, the button on the right, in one pill. Live greens the
-/// whole pill; anything else only colours the inner button.
 pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let open = view.device_menu == Some(menu);
     let live = state == State::Live;
@@ -56,7 +51,6 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         ))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             this.toggle_device_menu(menu);
-            // Off, the camera's arrow opens the preview too.
             #[cfg(target_os = "macos")]
             if menu == Menu::Camera && this.shared.lock().expect("ui state").device_menu == Some(Menu::Camera) && !crate::camera::running() {
                 crate::camera_ui::open_preview();
@@ -78,7 +72,6 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         .rounded_full()
         .bg(rgb(if live { t::SUCCESS_6 } else { t::NEUTRAL_5 }))
         .child(probe)
-        // `outline: 2px solid accent-9` 2px out, which takes no room.
         .children(open.then(|| div().absolute().top(px(-4.0)).bottom(px(-4.0)).left(px(-4.0)).right(px(-4.0)).rounded_full().border_2().border_color(rgb(t::ACCENT_9))))
         .child(arrow)
         .child(button)
@@ -116,7 +109,6 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `Select size="small"`, with its list drawn under it while open.
 pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
     let trigger = div()
         .id(id)
@@ -183,11 +175,9 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
                     }))
             }))
     });
-    // Deferred, so the list paints over the rows that come after it.
     div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(1))).into_any_element()
 }
 
-/// The open menu, at the window's root.
 pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let menu = view.device_menu?;
     let at = CONTROLS.lock().expect("controls").as_ref()?.get(key(menu)).copied()?;
@@ -197,7 +187,6 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
         Menu::Mic => {
             let current = cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).unwrap_or("").to_string();
             let options = view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()), view.fresh_mics.contains(d))).collect();
-            // Before the gate and the mute, so it moves whenever the mic hears you.
             let level = if view.in_voice.is_some() { cd::level(view.mic_raw_db) } else { 0.0 };
             let muted = view.muted || view.server_muted;
             let rnnoise = c.rnnoise;

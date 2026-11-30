@@ -1,25 +1,3 @@
-//! `NewMessageDialog.tsx`: the + next to Messages.
-//!
-//! Somebody on any of your servers, or a group on one of them. Mounted once
-//! above the server view, which a conversation on another server moves — a
-//! group made elsewhere moves that view, and the step after it has to
-//! survive, which is why `newMessageDialog.ts` is a store rather than state.
-//!
-//! The card is 440px at `--gryt-radius-popup` on `--gryt-surface`. The title
-//! and a close button, then the two tabs where any server takes a group, then
-//! the field at `--gryt-radius-control` holding the people picked as chips
-//! with the search on the end, then the list at `max-h-80` and `gap-0.5`.
-//! Group mode adds the note under the list and a footer with Create group.
-//!
-//! A row is a ghost button at `8px 10px` with `gap: 12`, or in group mode a
-//! `px-2.5 py-2` label at `--gryt-radius-lg` carrying a checkbox, going
-//! `--gryt-neutral-3` when picked and 45% when they are on another server.
-//!
-//! Two things are not here. The name-and-picture step is `GroupFaceFields`
-//! from `GroupDialog`, which has its own row, so creating a group opens it
-//! and stops. And the search field draws its text rather than taking the
-//! caret, the same gap the Messages column's own search has.
-
 use std::collections::BTreeSet;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
@@ -31,15 +9,9 @@ use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 const CARD: f32 = 440.0;
 const FACE: f32 = 32.0;
-/// `max-h-80`.
 const LIST_MAX: f32 = 320.0;
 
-/// `people`: one entry per connected server, with what it lets you do.
 fn people(view: &Shared) -> Vec<nm::ServerPeople> {
-    // One `Shared` is one server, and the dialog offers every connected one.
-    // The others contribute through `dm_feeds`, which is what this port has
-    // crossing servers; their member lists are not shared, so only the one
-    // being looked at can offer people for now.
     vec![nm::ServerPeople {
         host: view.host.clone(),
         self_id: (!view.me.is_empty()).then(|| view.me.clone()),
@@ -55,12 +27,9 @@ fn people(view: &Shared) -> Vec<nm::ServerPeople> {
                 status: Some(m.presence.clone()),
             })
             .collect(),
-        // `canOnServer(info, …)`, which is the permission list this
-        // connection was given.
         can_message: view.permissions.iter().any(|p| p == "send_direct_messages")
             && !crate::dm_feeds::store().dms_off(&view.host),
         can_group: view.permissions.iter().any(|p| p == "create_groups"),
-        // Unset until the server answers, which offers everybody, as Gryt's does.
         reachable: view.reachable.clone(),
     }]
 }
@@ -121,7 +90,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         );
     }
     if shown.is_empty() {
-        // The empty line replaces the list, so it is already inside it.
         let _ = (can_message_somewhere, &everyone);
     }
     card = card.child(body);
@@ -178,7 +146,6 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `Tabs.List` at `grid-cols-2`, drawn only where some server takes a group.
 fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
     let tab = |id: &'static str, label: &'static str, which: Mode, cx: &mut Context<Client>| {
         crate::ui::tab(id, label, mode == which)
@@ -201,7 +168,6 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The people picked sit in the field as chips, with the search on the end.
 fn field(view: &Shared, everyone: &[Candidate], cx: &mut Context<Client>) -> AnyElement {
     let picked: Vec<&Candidate> = view
         .new_message_group_host
@@ -232,8 +198,6 @@ fn field(view: &Shared, everyone: &[Candidate], cx: &mut Context<Client>) -> Any
         .border_color(rgb(t::NEUTRAL_6))
         .children(picked.iter().map(|c| chip(c, cx)).collect::<Vec<_>>())
         .child(
-            // A real field is a `composer::Composer` entity; this one draws
-            // what the debug socket puts in it, as the column's search does.
             div()
                 .flex_1()
                 .min_w(px(96.0))
@@ -472,7 +436,6 @@ fn row(
     .when(waiting, |d| d.opacity(0.5))
     .child(face(view, c))
     .child(label)
-    // `Spinner`: the row that was asked for says so while the server thinks.
     .children(asking.then(|| {
         div()
             .flex_none()
@@ -493,7 +456,6 @@ fn row(
     .into_any_element()
 }
 
-/// `Checkbox`: an 18px box going accent when ticked.
 fn checkbox(checked: bool) -> AnyElement {
     div()
         .flex()
@@ -546,8 +508,6 @@ fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement 
         .into_any_element()
 }
 
-/// `before`: every conversation that server had sent before the create went
-/// out, so the answer can be told from what was already there.
 pub fn conversations_on(host: &str) -> BTreeSet<String> {
     crate::dm_feeds::store()
         .all()

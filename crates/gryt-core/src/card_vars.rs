@@ -1,7 +1,3 @@
-//! `@gryt/ui`'s `memberCard/cardVars.ts`: the attributes and CSS variables a
-//! card root carries, from its style and the owl's colour, with the
-//! pattern's own layers from `card_pattern`.
-
 use crate::card_pattern::{pattern_layers, Draw, Mark, Tile};
 use crate::card_colour::{band_colours, blend, contrast, full_colours, hex_of, lum_of, ok_to_rgb, oklch, owl_gradient, to_fixed, Pick};
 use crate::card_style::{CardStyle, Fade, Fill};
@@ -13,11 +9,9 @@ pub enum Appearance {
     Dark,
 }
 
-/// `CardVarsOptions`.
 #[derive(Debug, Clone, Copy)]
 pub struct VarsOptions<'a> {
     pub appearance: Appearance,
-    /// Seeds a scatter pattern when the style has no shuffle of its own.
     pub seed: u32,
     pub tile: Option<&'a Tile>,
     pub mark: Option<&'a Mark>,
@@ -27,22 +21,17 @@ pub struct VarsOptions<'a> {
 pub struct CardVars {
     pub attrs: BTreeMap<String, String>,
     pub vars: BTreeMap<String, String>,
-    /// Muted text on the card at its lowest. Only when the card is coloured whole.
     pub contrast: Option<f64>,
-    /// The pattern's ink and strength as drawn, after the readability limit.
     pub pattern_ink: String,
     pub pattern_alpha: f64,
 }
 
-/// Small text needs this much on whatever a pattern leaves under it.
 pub const PATTERN_TEXT_CONTRAST: f64 = 4.5;
 
 fn hex_at(l: f64, c: f64, h: f64) -> String {
     hex_of(&ok_to_rgb(l, c, h))
 }
 
-/// `readablePatternAlpha`: the strongest a pattern can be before muted text
-/// drops under 4.5:1 on any of `surfaces`.
 pub fn readable_pattern_alpha(surfaces: &[&str], ink: &str, muted_hex: &str, wanted: f64) -> f64 {
     let muted_y = lum_of(muted_hex);
     let fits = |a: f64| surfaces.iter().all(|s| contrast(lum_of(&blend(s, ink, a)), muted_y) >= PATTERN_TEXT_CONTRAST);
@@ -65,7 +54,6 @@ fn map(pairs: &[(&str, String)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
 }
 
-/// `draw`: the pattern's layers, under whatever the colouring sets after them.
 fn drawn(style: &CardStyle, opts: &VarsOptions, ink: &str, alpha: f64, own: BTreeMap<String, String>) -> BTreeMap<String, String> {
     let d = Draw {
         ink: ink.into(),
@@ -90,7 +78,6 @@ fn drawn(style: &CardStyle, opts: &VarsOptions, ink: &str, alpha: f64, own: BTre
     vars
 }
 
-/// `cardVars`.
 pub fn card_vars(style: &CardStyle, owl_hex: &str, opts: &VarsOptions) -> CardVars {
     let mut out = colour_vars(style, owl_hex, opts);
     if style.p_layer_front {
@@ -119,7 +106,6 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, opts: &VarsOptions) -> CardVars
         let f = full_colours(&used);
         let own_ink = if f.dark { hex_at(0.2, 0.02, f.hue as f64) } else { hex_at(0.99, 0.005, f.hue as f64) };
         let ink = style.p_ink.clone().unwrap_or(own_ink);
-        // `PATTERN_ALPHA`, by ink and by whether the colour covers the card.
         let own_alpha = match (f.dark, style.cover_card) {
             (true, true) => 0.09,
             (true, false) => 0.2,
@@ -185,7 +171,6 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, opts: &VarsOptions) -> CardVars
         };
     }
 
-    // The owl's own colour at the theme's lightness, which is what --m-accent is.
     let hue = oklch(owl_hex).h;
     let dark = opts.appearance == Appearance::Dark;
     let ink = style.p_ink.clone().unwrap_or_else(|| hex_at(if dark { 0.76 } else { 0.52 }, if dark { 0.13 } else { 0.14 }, hue));

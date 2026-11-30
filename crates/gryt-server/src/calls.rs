@@ -1,6 +1,3 @@
-//! Ringing a DM: `socket/handlers/calls.ts` and `socket/utils/callRings.ts`. There's no
-//! `call:accept`: answering is joining the SFU room.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -23,7 +20,6 @@ fn emit_to(state: &State, sid: &str, event: &str, payload: &Value) {
     }
 }
 
-/// The caller too: they aren't being rung, and would otherwise sit on "ringing…".
 fn withdraw(state: &State, ring: &Ring, reason: &str, ended_by: Option<&str>) {
     let payload = json!({ "conversation_id": ring.conversation_id, "reason": reason, "ended_by": ended_by });
     for id in &ring.to {
@@ -40,21 +36,18 @@ fn end_ring(state: &State, conversation_id: &str) -> Option<Ring> {
     Some(ring)
 }
 
-/// `endRingsFor({ conversationId, answeredBy })`: answering is joining the room.
 pub(crate) fn answered(state: &State, conversation_id: &str, by: &str) {
     if let Some(ring) = end_ring(state, conversation_id) {
         withdraw(state, &ring, "answered", Some(by));
     }
 }
 
-/// `endRingsFor({ withdrawn })`: ended by the server, naming nobody, so a block reads as the caller giving up.
 pub(crate) fn withdrawn(state: &State, conversation_id: &str) {
     if let Some(ring) = end_ring(state, conversation_id) {
         withdraw(state, &ring, "cancelled", None);
     }
 }
 
-/// `endRingsFor({ callerGone })`: only the rings they started, once their last socket is gone.
 pub(crate) fn caller_gone(state: &State, server_user_id: &str) {
     let mine: Vec<String> = state.rings.lock().unwrap().values().filter(|r| r.from == server_user_id).map(|r| r.conversation_id.clone()).collect();
     for id in mine {
@@ -72,7 +65,6 @@ fn valid(p: &Value) -> bool {
     p.get("accessToken").is_some_and(Value::is_string) && p.get("conversationId").is_some_and(Value::is_string)
 }
 
-/// Who a ring can't reach: whoever blocked the caller, and in a one-to-one whoever they blocked.
 fn unreachable(db: &Connection, sid: &str, group: bool) -> rusqlite::Result<std::collections::HashSet<String>> {
     let mut out = crate::db::messages::blockers_of_sender(db, sid)?;
     if !group {
@@ -81,8 +73,6 @@ fn unreachable(db: &Connection, sid: &str, group: bool) -> rusqlite::Result<std:
     Ok(out)
 }
 
-/// Three permissions: `send_direct_messages` so this isn't a way back into DMs, `join_voice` so
-/// the room is joinable, and `start_calls`.
 pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
     if !valid(p) {
         return call_error(conn, json!({ "error": "invalid_payload", "message": "Invalid payload" }));
@@ -119,7 +109,6 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
             call_error(conn, json!({ "error": "nobody_to_ring", "message": "There is nobody else in this conversation" }));
             return Ok(());
         }
-        // Dropped without a word, like their messages: a block is never given away.
         let group = crate::db::messages::conversation_kind(&db, conversation_id)?.as_deref() == Some("group");
         let blocked = unreachable(&db, me, group)?;
         let rung: Vec<&String> = others.iter().filter(|id| !blocked.contains(*id)).collect();
@@ -137,7 +126,6 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
         let now = crate::time::now_ms();
         {
             let mut rings = state.rings.lock().unwrap();
-            // Two people pressing call at once is one call, and restarting the clock never times out.
             if rings.contains_key(conversation_id) {
                 call_error(conn, json!({ "error": "already_ringing", "message": "This conversation is already ringing" }));
                 return Ok(());
@@ -149,7 +137,6 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
                     let Some(state) = weak.upgrade() else { return };
                     let expired = {
                         let mut rings = state.rings.lock().unwrap();
-                        // A newer ring may have replaced this one after the sleep, too late for its abort.
                         if rings.get(&id).and_then(|r| r.timer.as_ref()).map(tokio::task::AbortHandle::id) != Some(tokio::task::id()) {
                             return;
                         }
@@ -168,7 +155,6 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
         for id in &callable {
             emit_to(state, id, "call:incoming", &incoming);
         }
-        // The caller's own devices, so a ring started on the phone shows on the laptop too.
         emit_to(state, me, "call:ringing", &incoming);
         Ok(())
     })();
@@ -178,13 +164,10 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Ends the ring for everybody, or a group keeps ringing after the caller was told no.
-/// `cancel` is the caller's own: anybody else saying stop is a decline.
 fn answer(state: &State, conn: &Conn, p: &Value, cancel: bool) {
     if !valid(p) {
         return call_error(conn, json!({ "error": "invalid_payload", "message": "Invalid payload" }));
     }
-    // A refused cancel goes unanswered, as in TS.
     if let Some(r) = crate::rate::limited(state, conn, if cancel { "call:cancel" } else { "call:decline" }, &crate::rate::CALL_ANSWER) {
         if !cancel {
             call_error(conn, r);
@@ -199,7 +182,6 @@ fn answer(state: &State, conn: &Conn, p: &Value, cancel: bool) {
     let me = auth.server_user_id.as_str();
     let conversation_id = p["conversationId"].as_str().unwrap();
     let mine = state.rings.lock().unwrap().get(conversation_id).is_some_and(|r| if cancel { r.from == me } else { r.to.iter().any(|t| t == me) });
-    // Silently fine: a ring that timed out just before the tap landed is the ordinary case.
     if !mine {
         return;
     }

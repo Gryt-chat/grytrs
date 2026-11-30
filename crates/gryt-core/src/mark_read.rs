@@ -1,15 +1,5 @@
-//! `MarkAsReadItem.tsx`: saying you are done with a server, a folder, a
-//! channel or a DM.
-//!
-//! Four counts sit behind one badge, two of them this client's and two the
-//! server's, so every scope clears both sides. Out here rather than in the
-//! menu because the arithmetic is the part worth testing, and the menu row
-//! is three lines of chrome around it.
-
 use std::collections::HashMap;
 
-/// What a mark-as-read covers. The same three the notification menu offers,
-/// plus a direct message. A folder is its channels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
     Server,
@@ -17,33 +7,20 @@ pub enum Scope {
     Conversation { id: String },
 }
 
-/// One thread's share of a conversation's unread. `useThreadUnread` keys its
-/// map by thread and carries the conversation on the entry, so a per-channel
-/// figure is a sum over the threads that name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadCount {
     pub conversation_id: String,
     pub count: usize,
 }
 
-/// The three trackers a badge is drawn from, as this client holds them.
-///
-/// `useUnreadTracker`, `useMentionTracker` and `useThreadUnread` each total
-/// their whole map for the server figure, so there is no separate server
-/// count to carry: it is the sum.
 #[derive(Debug, Clone, Default)]
 pub struct Tallies {
-    /// Messages nobody has looked at, by conversation.
     pub unread: HashMap<String, usize>,
-    /// Namings, by conversation.
     pub mentions: HashMap<String, usize>,
-    /// Replies nobody has looked at, by thread.
     pub threads: HashMap<String, ThreadCount>,
 }
 
 impl Tallies {
-    /// Thread mentions are not added in. A naming inside a thread counts on
-    /// its channel too, by design, so the channel figure already has it.
     pub fn conversation(&self, id: &str) -> usize {
         self.unread.get(id).copied().unwrap_or(0)
             + self.mentions.get(id).copied().unwrap_or(0)
@@ -62,7 +39,6 @@ impl Tallies {
     }
 }
 
-/// How much is waiting in a scope. Zero disables the menu row.
 pub fn waiting_in(scope: &Scope, tallies: &Tallies) -> usize {
     match scope {
         Scope::Server => tallies.server(),
@@ -73,43 +49,27 @@ pub fn waiting_in(scope: &Scope, tallies: &Tallies) -> usize {
     }
 }
 
-/// One emit the click sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Emit {
-    /// `read:set`. The server refuses one with no conversation, which is why
-    /// the server scope sends one per unread conversation rather than one
-    /// bare emit.
     ReadSet { conversation_id: String },
-    /// `mentions:seen`. No conversation means all of them, and the server has
-    /// always read it that way, so the server scope sends one rather than one
-    /// per channel.
     MentionsSeen {
         conversation_id: Option<String>,
-        /// Threads and all, which opening a channel deliberately does not do
-        /// (GRYT-1014). This is somebody saying they are finished with it.
         include_threads: bool,
     },
 }
 
-/// What the click clears locally.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Clear {
-    /// Every count on this server, all four trackers.
     Server,
-    /// This conversation's four.
     Conversation { id: String },
 }
 
-/// Everything one click does, in the order the TypeScript does it: the local
-/// clears, then the emits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Work {
     pub clears: Vec<Clear>,
     pub emits: Vec<Emit>,
 }
 
-/// `onClick`. `unread_ids` is this client's own unread snapshot, used only by
-/// the server scope, where the TypeScript walks it for the `read:set` emits.
 pub fn work_for(scope: &Scope, unread_ids: &[String]) -> Work {
     match scope {
         Scope::Server => Work {
@@ -137,8 +97,6 @@ pub fn work_for(scope: &Scope, unread_ids: &[String]) -> Work {
     }
 }
 
-/// `readConversation`: the four local clears, then `mentions:seen` with the
-/// threads and `read:set`, in that order.
 fn conversation_emits(id: &str) -> Vec<Emit> {
     vec![
         Emit::MentionsSeen {
@@ -242,9 +200,6 @@ mod tests {
 
     #[test]
     fn a_muted_mention_still_enables_the_row() {
-        // `visibleServerMentionCount` leaves muted channels out for the rail.
-        // `serverMentionCount`, which this uses, does not — deliberately, per
-        // GRYT-1465, so a muted naming can still be marked read.
         let mut t = Tallies::default();
         t.mentions.insert("muted".into(), 1);
         assert_eq!(waiting_in(&Scope::Server, &t), 1);

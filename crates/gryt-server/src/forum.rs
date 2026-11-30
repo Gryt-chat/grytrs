@@ -1,6 +1,3 @@
-//! `forum:topics` and `forum:topic:create` from `socket/handlers/chat.ts`: a forum channel's
-//! topics are threads whose root is the first message.
-
 use serde_json::{Map, Value, json};
 
 use crate::db::members;
@@ -10,7 +7,6 @@ use crate::permissions;
 use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
 use crate::socket::Conn;
 
-/// Every thread as a topic row, with its root's author and a preview. Token-less, like chat:fetch.
 pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(db) = &state.db else { return conn.emit("forum:error", "Failed to list topics".into()) };
@@ -71,8 +67,6 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// A root message and a titled thread, made together. The text is stored as typed, with no
-/// mention rewrite or profanity filter, as in TS (GRYT-2296).
 pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
     if !["conversationId", "title", "accessToken"].iter().all(|k| p.get(*k).is_some_and(Value::is_string)) {
         return conn.emit("forum:error", "Invalid payload".into());
@@ -168,7 +162,6 @@ pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
         for r in channel_recipients(state, &db, conversation_id, Some(sid))? {
             r.emit("thread:created", summary.clone());
         }
-        // What `insertMessage` hands back: the record as given, then its time and id.
         let mut root = Map::new();
         for (k, v) in [
             ("conversation_id", json!(conversation_id)), ("sender_server_id", json!(sid)), ("text", json!(text)), ("attachments", Value::Null),

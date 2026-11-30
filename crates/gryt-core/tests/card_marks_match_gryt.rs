@@ -1,7 +1,3 @@
-//! `card_marks_fixtures.jsonl` is what `@gryt/owl`'s `decodeWorn` and
-//! `owlAvatarSvg`, and `@gryt/ui`'s `owlMark` and `unicodeEmojiMark`, give,
-//! written by running them under bun. SVGs are compared by SHA-256.
-
 use gryt_core::card_marks::{owl_mark, unicode_emoji_mark, DEFAULT_EMOJI};
 use gryt_core::owl::{self, Options};
 use serde_json::{json, Map, Value};
@@ -11,7 +7,6 @@ fn sha(s: &str) -> String {
     Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The decoded look as `decodeWorn` returns it.
 fn look(o: &Options) -> Value {
     let wearing: Map<String, Value> = o.wearing.iter().map(|(s, n)| (s.to_string(), json!(n))).collect();
     let mut v = json!({ "wearing": wearing });

@@ -1,7 +1,3 @@
-//! `ImageLightbox` on react-motion-lightbox's moves: it opens out of the thumbnail and closes
-//! back into it, the pictures sit on a track that drags, flicks and glides, and the one in the
-//! middle zooms, pans and pulls down to close.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -13,12 +9,9 @@ use crate::{icons, images, now_ms, Client, Shared};
 
 const OPEN_MS: f64 = 500.0;
 const CLOSE_MS: f64 = 450.0;
-/// `FADE`: with no thumbnail to come out of, it fades and grows from 0.96.
 const FADE_MS: f64 = 220.0;
-/// `EASE_OUT`: `cubic-bezier(0.16, 1, 0.3, 1)`.
 const EASE_OUT: [f32; 4] = [0.16, 1.0, 0.3, 1.0];
 const RADIUS: f32 = 12.0;
-/// The room the toolbar and the thumbnail row take, and either side for the carets.
 const TOP: f32 = 68.0;
 const BOTTOM: f32 = 96.0;
 const SIDE: f32 = 72.0;
@@ -38,14 +31,11 @@ struct Drag {
     velocity: (f64, f64),
     moved: bool,
     on_picture: bool,
-    /// Locked once it's moved 8px: sideways drags the track, down pulls the picture.
     axis: Option<char>,
-    /// Where a zoomed picture was panned to at the press, and whether the drag ran past its edge.
     pan0: (f64, f64),
     over_edge: bool,
 }
 
-/// `zs`, `zx`, `zy`: the middle picture's zoom and pan, which pulling borrows too.
 #[derive(Clone, Copy)]
 struct Zoom {
     s: f64,
@@ -71,7 +61,6 @@ impl Zoom {
         *self = Zoom { s, x, y, from: (s, x, y), to: (s, x, y), start: None };
     }
 
-    /// On motion's 380/36 spring.
     fn spring_to(&mut self, to: (f64, f64, f64), now: f64) {
         self.from = (self.s, self.x, self.y);
         self.to = to;
@@ -99,23 +88,18 @@ struct Motion {
     items: Vec<String>,
     track: Track,
     phase: Phase,
-    /// The thumbnail it came out of, and the part of the picture that showed.
     origin: Option<(Bounds<Pixels>, [f64; 4])>,
     drag: Option<Drag>,
     sizes: HashMap<String, (f64, f64)>,
     focus: Option<gpui::FocusHandle>,
     zoom: Zoom,
     wheel: WheelSwipe,
-    /// Pulled down to close: the backdrop lightens with it.
     pulling: bool,
-    /// The middle picture's size, the box, and the box's centre on the window, from the last frame.
     here: (f64, f64),
     room: (f64, f64),
     centre: (f32, f32),
     last_index: usize,
-    /// Where the middle picture was drawn last, to tell a press on it from one on the backdrop.
     shown: Option<Bounds<Pixels>>,
-    /// The middle item is a video: a click plays it rather than zooming.
     video_now: bool,
     finished: bool,
 }
@@ -131,7 +115,6 @@ fn lerp(a: f32, b: f32, p: f32) -> f32 {
     a + (b - a) * p
 }
 
-/// Its pixels, read off the encoded file's header once.
 fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f64)> {
     if let Some(s) = sizes.get(url) {
         return Some(*s);
@@ -142,12 +125,10 @@ fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f
     Some((f64::from(w), f64::from(h)))
 }
 
-/// While it opens, closes or glides, the window draws every frame.
 pub fn animating() -> bool {
     M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some() || m.zoom.start.is_some() || m.pulling))
 }
 
-/// The close animation ended: the shell drops the lightbox's state.
 pub fn take_finished() -> bool {
     M.with_borrow_mut(|m| {
         let done = m.as_ref().is_some_and(|m| m.finished);
@@ -162,8 +143,6 @@ pub fn index() -> Option<usize> {
     M.with_borrow(|m| m.as_ref().map(|m| m.track.index))
 }
 
-/// The thumbnail an item opens out of and closes into, and the crop it showed: the whole
-/// picture, or for a grid tile filling its square, a NaN that asks for its middle at 1:1.
 fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
     if let Some(b) = crate::probe::bounds(&format!("thumb:{file_id}")) {
         return Some((b, [0.0, 0.0, 1.0, 1.0]));
@@ -171,7 +150,6 @@ fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
     crate::probe::bounds(&format!("thumb-fill:{file_id}")).map(|b| (b, [f64::NAN; 4]))
 }
 
-/// Esc, the close button or a press on the backdrop: it goes back into its thumbnail.
 pub fn close() {
     M.with_borrow_mut(|m| {
         if let Some(m) = m.as_mut().map(|m| {
@@ -197,7 +175,6 @@ pub fn go(step: i8, offsets: &dyn Fn(usize) -> (f64, f64)) {
     });
 }
 
-/// Opening and closing end by the clock, so a key that comes before the next frame sees it open.
 fn advance(m: &mut Motion, now: f64) {
     m.phase = match m.phase {
         Phase::Opening(s) if now - s >= if m.origin.is_some() { OPEN_MS } else { FADE_MS } => Phase::Open,
@@ -209,7 +186,6 @@ fn advance(m: &mut Motion, now: f64) {
     };
 }
 
-/// The wheel and a pinch zoom straight to `s` around the pointer, with no spring.
 fn zoom_at(m: &mut Motion, s: f64, at: gpui::Point<Pixels>) {
     if s <= 1.0 {
         m.zoom.set((1.0, 0.0, 0.0));
@@ -231,9 +207,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let (vw, vh) = (f32::from(size.width), f32::from(size.height));
     let (bw, bh) = ((vw - 2.0 * SIDE).max(80.0), (vh - TOP - BOTTOM).max(80.0));
     let (cx0, cy0) = (vw / 2.0, TOP + bh / 2.0);
-    // A staged file is a path on this machine, opened before it's sent.
     let urls: Vec<String> = view.lightbox.iter().map(|f| if f.starts_with('/') { f.clone() } else { view.file_url(f, false).unwrap_or_default() }).collect();
-    // Each item's attachment, from the chat it was opened in: a video's size and poster.
     let files: Vec<Option<gryt_core::protocol::Attachment>> = view
         .lightbox
         .iter()
@@ -267,7 +241,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         }
     });
 
-    // Every slide's size in the box, which also gives the track its stops.
     let fitted: Vec<(f64, f64)> = M.with_borrow_mut(|m| {
         let m = m.as_mut().expect("just made");
         urls.iter()
@@ -290,7 +263,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         if m.pulling && m.zoom.start.is_none() && m.drag.is_none() {
             m.pulling = false;
         }
-        // A new picture in the middle starts unzoomed.
         if m.track.index != m.last_index {
             m.last_index = m.track.index;
             m.zoom.set((1.0, 0.0, 0.0));
@@ -305,12 +277,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     if !focus.is_focused(window) {
         window.focus(&focus, cx);
     }
-    // Asked here, since the shell checks before this frame has made the lightbox's state.
     if animating() {
         window.request_animation_frame();
     }
 
-    // How far open it is, 0 to 1.
     let p = match phase {
         Phase::Opening(s) => ease((now - s) / if origin.is_some() { OPEN_MS } else { FADE_MS }),
         Phase::Open => 1.0,
@@ -328,13 +298,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             _ => 0.0,
         };
         let (left, top) = (cx0 + x + shift - w / 2.0, cy0 - h / 2.0);
-        // A video shows its poster until it's the one in the middle.
         let still = if is_video(i) { files[i].as_ref().filter(|a| a.has_thumbnail).and_then(|a| view.file_url(&a.file_id, true)) } else { Some(urls[i].clone()) };
         let picture = still.and_then(|u| images::cache().get(&u)).map(|image| img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element());
         let picture = picture.unwrap_or_else(|| div().size_full().bg(rgba(0xffffff14)).into_any_element());
         let el = match (k, origin) {
-            // Out of the thumbnail: the box runs from the thumbnail to its place, and the picture
-            // inside from the crop that showed to the whole of it.
             (0, Some((b, crop))) if p < 1.0 => {
                 let crop = if crop[0].is_nan() {
                     let (nw, nh) = M.with_borrow(|m| m.as_ref().and_then(|m| m.sizes.get(&urls[i]).copied())).unwrap_or((w as f64, h as f64));
@@ -379,7 +346,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 if pulling {
                     pic.left(px(zl)).top(px(zt)).into_any_element()
                 } else {
-                    // Zoomed in, it's cut off at the box.
                     let (bl, btop) = (cx0 - bw / 2.0, TOP);
                     div().absolute().left(px(bl)).top(px(btop)).w(px(bw)).h(px(bh)).overflow_hidden().child(pic.left(px(zl - bl)).top(px(zt - btop))).into_any_element()
                 }
@@ -395,7 +361,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .overflow_hidden()
                     .rounded(px(RADIUS))
                     .when(k == 0 && origin.is_none(), |d| d.opacity(p))
-                    // The neighbours only show once it's fully open.
                     .when(k != 0, |d| d.opacity(if phase == Phase::Open { 1.0 } else { 0.0 }))
                     .child(picture)
                     .into_any_element()
@@ -465,10 +430,8 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .id("lightbox")
             .absolute()
             .inset_0()
-            // Nothing under it sees a press, or the chat's video player would take focus and the keys.
             .occlude()
             .track_focus(&focus)
-            // --rml-backdrop, faded in with the opening.
             .bg(rgba(0x06070a00 | (240.0 * p * if pulling { 1.0 - (zoom.y.abs() as f32 / (bh * 0.6)).min(1.0) * 0.8 } else { 1.0 }) as u32))
             .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
                 let k = e.keystroke.key.as_str();
@@ -544,7 +507,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     let (dx, dy) = (f64::from(at.0 - d.from.0), f64::from(at.1 - d.from.1));
                     d.moved |= dx.abs().max(dy.abs()) > 4.0;
                     if m.zoom.zoomed() && !m.pulling {
-                        // Zoomed in, a drag pans; past the edge, the rest drags the track.
                         let want = d.pan0.0 + dx;
                         let (x, y) = lt::clamp_pan(m.zoom.s, want, d.pan0.1 + dy, m.here, m.room);
                         m.zoom.set((m.zoom.s, x, y));
@@ -568,7 +530,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                         }
                     }
                     if d.axis == Some('y') {
-                        // `pull`: it follows the pointer and shrinks to three quarters at the box's height.
                         let p = (dy.abs() / m.room.1.max(1.0)).min(1.0);
                         m.pulling = true;
                         m.zoom.set((1.0 - p * 0.25, 0.0, dy));
@@ -599,7 +560,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                         shut = true;
                     } else if !d.moved && m.video_now {
                     } else if !d.moved {
-                        // `toggleZoom`: in 2.5x around the click, or back out.
                         if m.zoom.zoomed() {
                             m.zoom.spring_to((1.0, 0.0, 0.0), now);
                         } else {
@@ -616,7 +576,6 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 cx.notify();
             }))
             .on_scroll(cx.listener(move |_, e: &gpui::ScrollEvent, _, cx| {
-                // Browser deltas: positive is right and down, which is GPUI's the other way round.
                 let d = e.delta.pixel_delta(px(16.0));
                 let (dx, dy) = (-f64::from(f32::from(d.x)), -f64::from(f32::from(d.y)));
                 M.with_borrow_mut(|m| {

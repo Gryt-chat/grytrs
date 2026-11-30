@@ -1,12 +1,9 @@
-//! `UserContextMenu.tsx`: which items a right-click on a person offers.
-
 use crate::friend_list::State;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     EditProfile,
     Message,
-    /// `friend:<action>`, with its label.
     Friend(&'static str, &'static str),
     Mention,
     CopyId,
@@ -29,7 +26,6 @@ impl Item {
         }
     }
 
-    /// `text-gryt-danger`. Unblocking only ever gives back, so it isn't.
     pub fn danger(self) -> bool {
         matches!(self, Item::Block | Item::Report)
     }
@@ -39,8 +35,6 @@ pub const COPIED: &str = "Copied user ID";
 pub const VOLUME: &str = "Volume";
 pub const RESET_VOLUME: &str = "Reset volume";
 
-/// `FRIEND_STEP`: one step at a time. Removing a friend lives in the Friends
-/// list, away from a quick right-click.
 pub fn friend_step(state: State) -> Option<Item> {
     match state {
         State::None => Some(Item::Friend("request", "Add friend")),
@@ -58,7 +52,6 @@ pub struct Input {
     pub can_report: bool,
 }
 
-/// The items above the volume slider, in the TSX's order.
 pub fn items(i: &Input) -> Vec<Item> {
     if i.is_self {
         return vec![Item::EditProfile, Item::CopyId];

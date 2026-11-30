@@ -1,7 +1,3 @@
-//! `signed_out_fixtures.jsonl` is what the client's own `signedOut.ts` writes and
-//! answers over a `localStorage` stand-in, for 21 stored values and 19 hosts,
-//! with `toISOString` pinned. The `iso` rows are the real `toISOString`.
-
 use gryt_core::js::iso_string;
 use gryt_core::signed_out::{clear_signed_out, is_signed_out, mark_signed_out};
 use serde_json::Value;

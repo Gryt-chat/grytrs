@@ -1,5 +1,3 @@
-//! `GET /icon` from `index.ts`, and `POST` and `DELETE /api/server/icon` from `routes/server.ts`.
-
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -11,23 +9,19 @@ use serde_json::json;
 use crate::http::{Res, State, full, json};
 
 const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
-/// Eight seconds at 60fps, `MAX_ICON_FRAMES`.
 const MAX_ICON_FRAMES: u64 = 480;
 const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 
-/// `GRYT_SERVER_ICON_MAX_MB`, then `SERVER_ICON_MAX_MB`, at least 1 and 25 by default.
 fn max_bytes() -> i64 {
     let raw = ["GRYT_SERVER_ICON_MAX_MB", "SERVER_ICON_MAX_MB"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or("25".into());
     let mb = crate::js::number(raw.trim());
     ((if mb.is_finite() { mb.max(1.0) } else { 25.0 }) * 1024.0 * 1024.0).floor() as i64
 }
 
-/// `sanitizeStoragePathSegment`.
 fn safe_host(host: &str) -> String {
     crate::js::trim(host).to_lowercase().chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
 }
 
-/// The owner sets the icon: an SVG stored sanitised, anything else written out by the worker.
 pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
     let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
     let Some(db) = &state.db else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
@@ -129,7 +123,6 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
         }
         crate::moderation::audit(&db, Some(&p.server_user_id), "icon_update", Some(&key), None);
     }
-    // TS sends every socket its info again for a raster icon only. GRYT-2368.
     if stored_mime != "image/svg+xml" {
         crate::details::broadcast_ui_update(state);
     }
@@ -140,7 +133,6 @@ fn no_icon() -> Res {
     json(StatusCode::NOT_FOUND, &json!({ "error": "no_icon", "message": "No server icon configured" }))
 }
 
-/// The stored icon, revalidated by its key: a fresh uuid per upload, so it's the ETag too.
 pub(crate) fn get(state: &State, if_none_match: Option<&str>) -> Res {
     let key = state.db.as_ref().and_then(|db| crate::db::members::server_config(&db.lock().unwrap()).ok().flatten()).and_then(|c| c.icon_url).filter(|k| !k.is_empty());
     let Some(key) = key else { return no_icon() };
@@ -171,7 +163,6 @@ fn refuse(status: StatusCode, error: &str, message: &str) -> Res {
     json(status, &json!({ "error": error, "message": message }))
 }
 
-/// The owner clears the icon; the old file goes and every socket gets its info again.
 pub(crate) fn delete(state: &State, auth: Option<&str>, host: &str) -> Res {
     let Some(db) = &state.db else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
     let cleared = {

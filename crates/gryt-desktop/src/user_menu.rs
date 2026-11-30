@@ -1,6 +1,3 @@
-//! `UserContextMenu.tsx`, on a member row's right-click. The same popup as
-//! the channel menu, `min-w-55` for someone else and `min-w-45` for you.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::server_confirm as sc;
@@ -15,11 +12,9 @@ pub struct Open {
     pub server_user_id: String,
     pub nickname: String,
     pub role: String,
-    /// A tile's video: the item id and title `video_popout::open` takes.
     pub popout: Option<(String, String)>,
 }
 
-/// A voice tile's right-click: the same menu, with Pop out video when the tile has a picture.
 pub fn open_from_tile(this: &Client, at: gpui::Point<gpui::Pixels>, id: &str, nickname: &str, popout: Option<(String, String)>) {
     let mut st = this.shared.lock().expect("ui state");
     let role = st.members.iter().find(|m| m.id == id).map(|m| m.role.clone()).unwrap_or_default();
@@ -120,7 +115,6 @@ fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> 
         .into_any_element()
 }
 
-/// Disconnect from voice in a group of its own, then the moderator's group.
 fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, cx: &mut Context<Client>) -> gpui::Div {
     let roles: Vec<gryt_core::member_facts::RoleSummary> =
         view.roles.iter().map(|r| gryt_core::member_facts::RoleSummary { id: r.id.clone(), name: r.name.clone(), rank: r.rank }).collect();
@@ -206,7 +200,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         popup = popup.child(row(ix, item, &open, &host, cx));
     }
     if !is_self {
-        // The slider, and Reset volume once it has moved off 100.
         let volume = view.user_volumes.get(&open.server_user_id).copied().unwrap_or(100);
         let who = open.server_user_id.clone();
         popup = popup.child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER))).child(

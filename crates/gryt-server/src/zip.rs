@@ -1,9 +1,5 @@
-//! fflate 0.8's `unzipSync`, as the emoji upload reads an archive: the central directory, stored
-//! and deflated entries, and zip64 sizes. Any fault fails the whole archive, as it throws in TS.
-
 use std::io::Read;
 
-/// Past this an entry is refused rather than allocated, where TS's `new Uint8Array` would throw.
 const ENTRY_MAX: u64 = 256 * 1024 * 1024;
 
 fn b2(d: &[u8], at: usize) -> Option<usize> {
@@ -18,7 +14,6 @@ fn b8(d: &[u8], at: usize) -> Option<u64> {
     d.get(at..at + 8).map(|b| u64::from_le_bytes(b.try_into().expect("eight bytes")))
 }
 
-/// Each entry's path and bytes, in directory order; a repeated path keeps its first place.
 pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut e = d.len().checked_sub(22)?;
     while b4(d, e)? != 0x0605_4b50 {
@@ -103,7 +98,6 @@ pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 
 #[cfg(test)]
 mod tests {
-    /// Written by Python's `zipfile`: a stored file, a deflated one in a folder, a UTF-8 name.
     #[test]
     fn reads_what_zipfile_writes() {
         const Z: &[u8] = &[80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 33, 0, 172, 42, 147, 216, 2, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 97, 46, 112, 110, 103, 104, 105, 80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 229, 144, 122, 93, 50, 138, 28, 118, 8, 0, 0, 0, 150, 0, 0, 0, 9, 0, 0, 0, 100, 105, 114, 47, 98, 46, 103, 105, 102, 75, 207, 76, 75, 31, 124, 8, 0, 80, 75, 3, 4, 20, 0, 0, 8, 0, 0, 0, 0, 33, 0, 131, 22, 220, 140, 1, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 98, 108, 195, 165, 46, 119, 101, 98, 112, 120, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 0, 0, 0, 0, 33, 0, 172, 42, 147, 216, 2, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0, 0, 97, 46, 112, 110, 103, 80, 75, 1, 2, 20, 3, 20, 0, 0, 0, 8, 0, 229, 144, 122, 93, 50, 138, 28, 118, 8, 0, 0, 0, 150, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 37, 0, 0, 0, 100, 105, 114, 47, 98, 46, 103, 105, 102, 80, 75, 1, 2, 20, 3, 20, 0, 0, 8, 0, 0, 0, 0, 33, 0, 131, 22, 220, 140, 1, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 84, 0, 0, 0, 98, 108, 195, 165, 46, 119, 101, 98, 112, 80, 75, 5, 6, 0, 0, 0, 0, 3, 0, 3, 0, 161, 0, 0, 0, 124, 0, 0, 0, 0, 0];

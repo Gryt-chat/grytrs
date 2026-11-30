@@ -1,32 +1,8 @@
-//! `CallBubbles.tsx`: what a person in the call just typed, popping from
-//! their tile. The newest is the loudest.
-//!
-//! Geometry, all of it hard-coded there rather than themed: the stack sits at
-//! `left: 14, top: 14, right: 14` inside the tile at `z-index: 3`, with
-//! `gap-1.5` between bubbles and items pinned left. A bubble is `#f4f3ff` on
-//! `#16151f` at `16px 16px 16px 4px`, `8px 12px` of padding, 14px at weight
-//! 600, under a `0 10px 28px rgba(0,0,0,.4)` shadow, and never wider than 88%
-//! of the tile. Over a camera it goes frosted instead: `rgba(20,22,30,.62)`
-//! behind a `rgba(255,255,255,.18)` border, white text.
-//!
-//! A quote above the line is 11px weight 700 with a 2px `--gryt-accent` rule
-//! down its left. Reactions hang off the corner at `right: -8, bottom: -12`
-//! as a pill on `#242439` behind `#3c3a64`. The action row under a hovered
-//! bubble is three 28px pills on `#1a1d24` behind `#2b303d`.
-//!
-//! Two things are not here. `backdropFilter: blur(8px)` has no GPUI element,
-//! so the glass variant is the fill and the border without the blur — and
-//! nothing in this client turns a camera on yet, so that variant is only
-//! reachable from the debug socket. And the three-line clamp is
-//! `-webkit-line-clamp`, which GPUI has no equivalent for; the text wraps and
-//! the tile clips it.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
 use crate::{emoji, icons, images, previews, theme as t, Client, Shared};
 
-/// `BUBBLE`, and `GLASS` over it.
 const PAPER: u32 = 0xf4f3ff;
 const INK: u32 = 0x16151f;
 const QUOTE_INK: u32 = 0x6360a0;
@@ -37,8 +13,6 @@ const ACT_FILL: u32 = 0x1a1d24;
 const ACT_BORDER: u32 = 0x2b303d;
 const ACT_INK: u32 = 0xe0e0e6;
 
-/// The stack over one tile, or nothing when that person has said nothing and
-/// is not typing.
 pub fn stack(
     view: &Shared,
     user_id: &str,
@@ -51,8 +25,6 @@ pub fn stack(
     if bubbles.is_empty() && !typing {
         return None;
     }
-    // `maxWidth: 88%` of the tile, measured off the stack's own box: the
-    // insets take 28 of the tile's width before the percentage applies.
     let most = ((tile_width - 28.0) * 0.88).max(0.0);
     let newest = bubbles.len().saturating_sub(1);
 
@@ -87,13 +59,9 @@ fn one(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let hovered = view.bubble_hover.as_deref() == Some(b.id.as_str());
-    // `animate={{ opacity: old && hovered !== b.id ? 0.55 : 1, scale: old ? 0.94 : 1 }}`.
-    // GPUI can't scale a laid-out box, so an older bubble only fades.
     let faded = old && !hovered;
     let (fill, ink) = if glass { (0x141620, 0xffffff) } else { (PAPER, INK) };
 
-    // `LinkCard`: a link said in the call, as a small card. Until the preview
-    // arrives, or if it never does, the bubble itself.
     if let Some(url) = b.url.as_deref()
         && let Some(card) = link_card(view, url, most, cx)
     {
@@ -193,7 +161,6 @@ fn one(
         .into_any_element()
 }
 
-/// Reply, React and Open in chat, only while the pointer is on the bubble.
 fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> AnyElement {
     div()
         .mt(px(6.0))
@@ -239,21 +206,17 @@ fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> Any
         .into_any_element()
 }
 
-/// `initial={{ opacity: 0, scale: 0.8, y: 8 }}` on the 420/30 spring: the fade and the rise, without
-/// the scale, which a laid-out box can't take in GPUI. The typing bubble only fades.
 fn pop(key: &str, rise: bool, bubble: AnyElement) -> AnyElement {
     let now = crate::now_ms();
     let p = crate::call_motion::sprung(crate::call_motion::BUBBLE, crate::call_motion::mounted(&format!("bubble-{key}"), now), now);
     div().relative().when(rise, |d| d.top(px(8.0 * (1.0 - p)))).opacity(p.clamp(0.0, 1.0)).child(bubble).into_any_element()
 }
 
-/// `y: [0, -3, 0]` over 0.9s on repeat, each dot 150ms after the last, on motion's `easeInOut`.
 fn bob(now: i64, dot: usize) -> f32 {
     let p = (now - dot as i64 * 150).rem_euclid(900) as f32 / 900.0;
     -3.0 * t::motion_ease_in_out(if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 })
 }
 
-/// Three dots that bob, 150ms apart, at their three opacities.
 fn dots(glass: bool) -> AnyElement {
     let now = crate::now_ms();
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
@@ -282,10 +245,6 @@ fn dots(glass: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// The card a link in the call turns into: 230px wide at `14px 14px 14px
-/// 4px`, a 90px picture if there is one, then the title at 13px weight 800
-/// over the host. `None` while the preview has not arrived and for good when
-/// it will not, which is what falls back to the plain bubble.
 fn link_card(
     view: &Shared,
     url: &str,
@@ -298,7 +257,6 @@ fn link_card(
         view.host
     );
     let data = previews::cache().get(&base, &view.token, url)?;
-    // `failed || !data?.title` falls through to the bubble, not to a card.
     let title = data.title.clone()?;
     let picture = data
         .image_id

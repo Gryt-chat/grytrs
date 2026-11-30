@@ -1,8 +1,3 @@
-//! `ServerGone.tsx` (`ServerGone`, `ServerAway`) and `CloudWelcome.tsx`.
-//! A Gryt Cloud server that doesn't answer says why, from its own address
-//! (410) or from the console, in place of "isn't answering". A brand-new one
-//! greets its owner once, in place of the empty channel's welcome.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -13,7 +8,6 @@ use gryt_core::cloud as cl;
 use crate::theme::{rgb, rgba};
 use crate::{icons, theme as t, ui, Client, Shared};
 
-/// Per host: asked yet, and what came back.
 fn answers() -> &'static Mutex<HashMap<String, Option<cl::Away>>> {
     static A: OnceLock<Mutex<HashMap<String, Option<cl::Away>>>> = OnceLock::new();
     A.get_or_init(Default::default)
@@ -42,7 +36,6 @@ fn ask(host: &str, server: &str, base: String) {
     });
 }
 
-/// In place of `UnreachableServer` when the server's gone, paused or down on Cloud's side.
 pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let away = {
         let mut held = answers().lock().expect("cloud away");
@@ -137,7 +130,6 @@ fn cheer_owl() -> Arc<gpui::Image> {
     OWL.get_or_init(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, include_bytes!("../assets/cheer-owl.svg").to_vec()))).clone()
 }
 
-/// Hosts greeted this run. The flag is cleared on the first look, as `CloudWelcome` clears it on mount.
 fn greeted() -> &'static Mutex<HashSet<String>> {
     static G: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     G.get_or_init(Default::default)
@@ -147,7 +139,6 @@ fn tile(glyph: &'static str) -> gpui::Div {
     div().flex().flex_none().items_center().justify_center().size(px(36.0)).rounded(px(t::radius_md())).bg(rgba(t::ACCENT_A3)).child(icons::icon(glyph, 18.0, t::ACCENT_11))
 }
 
-/// 3.5: the owner's first open of a brand-new Cloud server, in an empty channel.
 pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.role != "owner" {
         return None;

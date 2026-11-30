@@ -1,20 +1,5 @@
-//! `bento_layout::compute` against `lib/bentoLayout.ts` itself.
-//!
-//! The bento rule is a search over a few hundred candidate splits scored by
-//! summed logarithms, and a near-tie turns on the last few bits. Hand-written
-//! assertions would only say the output is plausible; this says it is the same
-//! output.
-//!
-//! `tests/fixtures/bento.json` is written by `scripts/bento-fixture.ts`, which
-//! runs the real TypeScript under Node and prints what it returns. Regenerate
-//! it when `bentoLayout.ts` changes:
-//!
-//!   node scripts/bento-fixture.ts > crates/gryt-core/tests/fixtures/bento.json
-
 use gryt_core::bento_layout::{compute, Item, Kind};
 
-/// Six decimals, which is what the fixture is rounded to. Anything the two
-/// disagree about is a different candidate winning, not a rounding step.
 const EPS: f64 = 1e-5;
 
 fn kind_of(s: &str) -> Kind {

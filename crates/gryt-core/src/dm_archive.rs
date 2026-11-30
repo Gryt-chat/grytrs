@@ -1,7 +1,3 @@
-//! `@gryt/core`'s `mls/content.ts` and the client's `applyContent.ts`: what goes inside an MLS
-//! message in a DM, and this device's archive of the DMs it has read. Everything decrypted is
-//! still a peer's input, so every field is checked. The archive is sealed under the seed.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +11,6 @@ const MAX_ID: usize = 64;
 const MAX_TEXT: usize = 32_000;
 const MAX_ATTACHMENTS: usize = 10;
 const MAX_LABEL: usize = 255;
-/// The longest RGI emoji, a kiss with two skin tones, is ten code points.
 const MAX_EMOJI_CODE_POINTS: usize = 12;
 const MAX_HISTORY_ENTRIES: usize = 200;
 const MAX_HISTORY_REACTIONS: usize = 20;
@@ -33,8 +28,6 @@ pub struct HistoryEntry {
     pub reactions: Vec<(String, Vec<String>)>,
 }
 
-/// `MlsImportEntry`: one message from the sender's own Discord data. Who wrote it is never in
-/// here; the reader takes the MLS sender.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportEntry {
     pub id: String,
@@ -49,16 +42,12 @@ pub enum Content {
     Edit { id: String, text: String },
     Delete { id: String },
     Reaction { id: String, emoji: String, add: bool },
-    /// The sender's own record, for a device that joined later (GRYT-1875).
     History { id: String, entries: Vec<HistoryEntry> },
-    /// The sender's Discord history, `source` "discord".
     Import { id: String, entries: Vec<ImportEntry> },
-    /// An import too big for messages: its entries in one sealed upload, id to key.
     ImportBundle { id: String, attachments: Map<String, Value> },
 }
 
 impl Content {
-    /// The message it is, or for an edit, a delete or a reaction, the one it changes.
     pub fn id(&self) -> &str {
         match self {
             Content::Message { id, .. } | Content::Edit { id, .. } | Content::Delete { id } | Content::Reaction { id, .. } => id,
@@ -70,9 +59,7 @@ impl Content {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Read {
     Content(Content),
-    /// From a newer app: skip it quietly.
     Newer,
-    /// Worth counting.
     Junk,
 }
 
@@ -88,8 +75,6 @@ fn is_count(v: &Value) -> Option<i64> {
     v.as_i64().filter(|n| *n >= 0 && *n <= (1i64 << 53) - 1).filter(|_| v.is_u64())
 }
 
-/// `isReactionEmoji`: one emoji's worth of emoji characters, so a peer can't put a sentence
-/// on a message as a reaction.
 fn is_reaction_emoji(v: &Value) -> Option<String> {
     let s = v.as_str()?;
     let custom = s.len() >= 4 && s.starts_with(':') && s.ends_with(':') && (2..=32).contains(&(s.len() - 2)) && s[1..s.len() - 1].chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
@@ -104,7 +89,6 @@ fn decodes_to(v: &Value, bytes: usize) -> bool {
     v.as_str().and_then(base64url_decode).is_some_and(|b| b.len() == bytes)
 }
 
-/// Only the fields a reader uses, each checked; None for anything off.
 fn read_attachments(v: &Value) -> Option<Map<String, Value>> {
     let map = v.as_object()?;
     if map.len() > MAX_ATTACHMENTS {
@@ -184,7 +168,6 @@ fn read_import_entry(v: &Value) -> Option<ImportEntry> {
     Some(e)
 }
 
-/// `readImportBundle`: a bundle's entries, or `None` for junk. A peer wrote it, so each is checked.
 pub fn read_import_bundle(bytes: &[u8]) -> Option<Vec<ImportEntry>> {
     let raw: Value = serde_json::from_slice(bytes).ok()?;
     if raw["v"] != json!(VERSION) {
@@ -193,7 +176,6 @@ pub fn read_import_bundle(bytes: &[u8]) -> Option<Vec<ImportEntry>> {
     raw["entries"].as_array()?.iter().map(read_import_entry).collect()
 }
 
-/// Discord's epoch: nothing there is older.
 const DISCORD_EPOCH: i64 = 1_420_070_400_000;
 
 fn from_raw(raw: &Value) -> Option<Content> {
@@ -242,7 +224,6 @@ fn from_raw(raw: &Value) -> Option<Content> {
 
 const KNOWN: [&str; 7] = ["message", "edit", "delete", "reaction", "history", "import", "import_bundle"];
 
-/// `readMlsDmContent`.
 pub fn read(bytes: &[u8]) -> Read {
     let Ok(raw) = std::str::from_utf8(bytes).map_err(drop).and_then(|s| serde_json::from_str::<Value>(s).map_err(drop)) else {
         return Read::Junk;
@@ -272,12 +253,10 @@ fn import_body(e: &ImportEntry) -> Value {
     b
 }
 
-/// `encodeImportBundle`: the file an `import_bundle` points at.
 pub fn encode_import_bundle(entries: &[ImportEntry]) -> Vec<u8> {
     serde_json::to_vec(&json!({ "v": VERSION, "entries": entries.iter().map(import_body).collect::<Vec<_>>() })).expect("entries serialise")
 }
 
-/// `encodeMlsDmContent` for what this app sends.
 pub fn encode(content: &Content) -> Vec<u8> {
     let body = match content {
         Content::Message { id, text, reply_to, attachments } => {
@@ -317,7 +296,6 @@ pub struct Reaction {
 #[serde(rename_all = "camelCase")]
 pub struct Archived {
     pub message_id: String,
-    /// Milliseconds.
     pub sent_at: i64,
     pub sender_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -331,15 +309,12 @@ pub struct Archived {
     pub reactions: Vec<Reaction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited_at: Option<i64>,
-    /// Set on an entry from someone else's shared history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_by: Option<String>,
-    /// "discord" for a message the sender imported from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported_from: Option<String>,
 }
 
-/// `applyMlsReaction`: adding twice or removing what isn't there changes nothing.
 pub fn apply_reaction(reactions: &mut Vec<Reaction>, emoji: &str, user: &str, add: bool) {
     match (reactions.iter_mut().find(|r| r.src == emoji), add) {
         (None, true) => reactions.push(Reaction { src: emoji.into(), amount: 1, users: vec![user.into()] }),
@@ -356,11 +331,9 @@ pub fn apply_reaction(reactions: &mut Vec<Reaction>, emoji: &str, user: &str, ad
     reactions.retain(|r| r.amount > 0);
 }
 
-/// One server's DMs as this device read them, oldest first per conversation.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Archive {
     pub conversations: BTreeMap<String, Vec<Archived>>,
-    /// `outbox`: text sends waiting for the connection, so quitting doesn't lose them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<Outboxed>,
 }
@@ -375,11 +348,8 @@ pub struct Outboxed {
     pub at: i64,
 }
 
-/// `MAX_HISTORY_BATCH_BYTES` and `MAX_HISTORY_ENTRIES` from `content.ts`.
 pub const MAX_HISTORY_BATCH_BYTES: usize = 48 * 1024;
 
-/// `historyBatches`: history as messages small enough to send, oldest first. One entry too big
-/// to go on its own is left out. Sized with the longest id, so any id fits.
 pub fn history_batches(mut entries: Vec<HistoryEntry>, mut new_id: impl FnMut() -> String) -> Vec<Content> {
     let size = |batch: &[HistoryEntry]| encode(&Content::History { id: "x".repeat(MAX_ID), entries: batch.to_vec() }).len();
     entries.sort_by_key(|e| e.sent_at);
@@ -404,8 +374,6 @@ pub fn history_batches(mut entries: Vec<HistoryEntry>, mut new_id: impl FnMut() 
 
 const MAX_FILES_PER_SEND: usize = 10;
 
-/// `importBatches`: split as `historyBatches` splits, then so no send carries over ten files.
-/// An entry a reader would refuse is left out.
 pub fn import_batches(mut entries: Vec<ImportEntry>, mut new_id: impl FnMut() -> String) -> Vec<Content> {
     let size = |batch: &[ImportEntry]| encode(&Content::Import { id: "x".repeat(MAX_ID), entries: batch.to_vec() }).len();
     entries.sort_by_key(|e| e.sent_at);
@@ -446,7 +414,6 @@ pub fn import_batches(mut entries: Vec<ImportEntry>, mut new_id: impl FnMut() ->
 }
 
 impl Archive {
-    /// `wholeConversation` as history entries: everything this device has in one DM.
     pub fn history(&self, conversation_id: &str) -> Vec<HistoryEntry> {
         self.messages(conversation_id)
             .iter()
@@ -473,17 +440,13 @@ impl Archive {
         list.insert(at, m);
     }
 
-    /// A message a link's history handed over, in its place by time. One already here is replaced.
     pub fn adopt(&mut self, conversation_id: &str, m: Archived) {
         self.put(conversation_id, m);
     }
 
-    /// `applyMlsContent`. Only the sender edits or deletes a message, a peer can't overwrite
-    /// one of yours by reusing its id, and anyone in it can react.
     pub fn apply(&mut self, conversation_id: &str, sender_id: &str, sender_device_id: Option<&str>, content: Content, at: i64) {
         let find = |a: &Self, id: &str| a.messages(conversation_id).iter().find(|m| m.message_id == id).cloned();
         match content {
-            // `acceptImport`: filed under the MLS sender, and dated between Discord's start and now.
             Content::Import { entries, .. } => {
                 for e in entries.into_iter().filter(|e| (DISCORD_EPOCH..=at).contains(&e.sent_at)) {
                     if find(self, &e.id).is_some() {
@@ -493,7 +456,6 @@ impl Archive {
                     self.put(conversation_id, m);
                 }
             }
-            // The session opens these into an `Import` first.
             Content::ImportBundle { .. } => {}
             Content::History { entries, .. } => {
                 for e in entries {
@@ -506,7 +468,6 @@ impl Archive {
                 }
             }
             Content::Reaction { id, emoji, add } => {
-                // A reaction to something this device never had has nothing to go on.
                 if let Some(mut m) = find(self, &id) {
                     apply_reaction(&mut m.reactions, &emoji, sender_id, add);
                     self.put(conversation_id, m);
@@ -519,7 +480,6 @@ impl Archive {
                 }
                 let m = Archived {
                     message_id: id,
-                    // A repeat after a crash keeps its first time, so it doesn't jump down the list.
                     sent_at: existing.as_ref().map_or(at, |e| e.sent_at),
                     sender_id: sender_id.into(),
                     sender_device_id: sender_device_id.map(String::from),
@@ -583,7 +543,6 @@ mod import_tests {
         a.apply("dm", "alice", None, content, 1_800_000_000_000);
         let m = a.messages("dm");
         assert_eq!((m.len(), m[0].sender_id.as_str(), m[0].imported_from.as_deref()), (1, "alice", Some("discord")));
-        // Another source, or a bundle with two files, is junk rather than newer.
         assert_eq!(read(br#"{"v":1,"type":"import","id":"i1","source":"slack","entries":[{"id":"d1","sentAt":1,"text":"x"}]}"#), Read::Junk);
         assert!(read_import_bundle(br#"{"v":1,"entries":[{"id":"d1","sentAt":1700000000000,"text":"hi"}]}"#).is_some_and(|e| e.len() == 1));
         assert!(read_import_bundle(br#"{"v":1,"entries":[{"id":"","sentAt":1,"text":"hi"}]}"#).is_none());
@@ -596,7 +555,6 @@ mod emoji_tests {
 
     #[test]
     fn reactions_are_what_gryt_takes() {
-        // Each answer is what `isReactionEmoji` in content.ts gives in node.
         for (v, ok) in [("👍", true), ("👍🏽", true), ("🇳🇴", true), ("1️⃣", true), ("#️⃣", true), (":party_parrot:", true), ("a", false), ("hello", false), ("👍a", false), ("©", true), ("#", false), ("\u{200d}", false), ("❤️", true), ("👨‍👩‍👧‍👦", true), ("★", false), ("→", false)] {
             assert_eq!(is_reaction_emoji(&Value::from(v)).is_some(), ok, "{v:?}");
         }
@@ -674,7 +632,6 @@ mod tests {
         a.apply("c", "me", Some("d1"), msg("m1", "hei"), 10);
         a.apply("c", "them", None, msg("m2", "hallo"), 5);
         assert_eq!(a.messages("c").iter().map(|m| m.message_id.as_str()).collect::<Vec<_>>(), ["m2", "m1"]);
-        // Somebody else can't edit, delete or overwrite your message.
         a.apply("c", "them", None, Content::Edit { id: "m1".into(), text: "x".into() }, 11);
         a.apply("c", "them", None, Content::Delete { id: "m1".into() }, 11);
         a.apply("c", "them", None, msg("m1", "hijacked"), 11);

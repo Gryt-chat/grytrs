@@ -1,15 +1,3 @@
-//! `FilteredContacts.tsx`: what the app held back against your contact
-//! settings (GRYT-1470).
-//!
-//! Quiet on purpose. No badge, closed until opened, and gone once nothing is
-//! in it, so somebody who never gets held-back mail never sees this at all.
-//!
-//! `px-2 pb-2` around a toggle at `mt-2 px-2 py-1` in `--gryt-radius-md`:
-//! "Filtered", a hairline rule taking the room, the count in tabular figures
-//! at 70%, then the caret. Open, a note at `px-2` and one ghost button per
-//! row — the name at 14px over what they did and which server, at 12px in
-//! `--gryt-muted` — then Clear on its own.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -110,8 +98,6 @@ fn row(item: &Item, cx: &mut Context<Client>) -> AnyElement {
         .clone()
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| filter::SOMEBODY.to_string());
-    // `servers[item.host]?.name || item.host`, which the feeds store answers
-    // for any server rather than only the one on screen.
     let server = crate::dm_feeds::store().name(&item.host);
     let under = format!("{} · {}", filter::summary(item), server);
     let open = (item.host.clone(), item.conversation_id.clone());
@@ -149,8 +135,6 @@ fn row(item: &Item, cx: &mut Context<Client>) -> AnyElement {
     .on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
-            // `admitConversation` then open it: letting one in is what tells
-            // the guard this conversation is wanted.
             this.admit_filtered(&open.0, &open.1);
             cx.notify();
         }),

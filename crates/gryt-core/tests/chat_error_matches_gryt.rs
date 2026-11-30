@@ -1,14 +1,9 @@
-//! `chat_error_fixtures.jsonl` is what the client's own `handleChatErrorEvent`
-//! does under node for 60 seeded runs of `chat:error`, with fake timers, so the
-//! two-second toast debounce runs on the same clock. Toasts are a stub's record.
-
 use gryt_core::chat_error::{handle_chat_error, RecentToasts};
 use serde_json::{json, Value};
 
 #[test]
 fn chat_error_matches_gryt() {
     let mut steps = 0;
-    // Module-wide there, and the fake clock runs on from one run to the next.
     let mut recent = RecentToasts::default();
     for line in include_str!("chat_error_fixtures.jsonl").lines().filter(|l| !l.trim().is_empty()) {
         let f: Value = serde_json::from_str(line).unwrap();

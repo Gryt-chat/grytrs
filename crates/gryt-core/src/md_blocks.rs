@@ -1,10 +1,3 @@
-//! The block half of a message's Markdown: which lines are code, headings,
-//! quotes, bullets, rules and tables, as `remark-gfm` and `remark-breaks` split
-//! them in `MarkdownRenderer`. Inline marks are the desktop's business.
-//!
-//! One piece per source line outside a table, since `remark-breaks` makes every
-//! newline a hard break. Lists, quotes and fences keep this port's simpler reading.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     Body,
@@ -15,25 +8,18 @@ pub enum LineKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
-    /// A fenced block's body, not parsed further.
     Code(String),
     Line(LineKind, String),
-    /// `<hr />`.
     Rule,
-    /// A blank line between two blocks, which starts a new paragraph.
     Blank,
-    /// The header row first. Every row has the header's width, padded or cut,
-    /// which is what the table's HTML ends up with. Cells keep their inline marks.
     Table(Vec<Vec<String>>),
 }
 
-/// Up to three spaces of indent, as CommonMark allows before a block.
 fn dedent(line: &str) -> Option<&str> {
     let n = line.len() - line.trim_start_matches(' ').len();
     (n <= 3).then(|| &line[n..])
 }
 
-/// `***`, `- - -`, `___` and longer: three or more of one marker, spaces between.
 pub fn is_rule(line: &str) -> bool {
     let Some(s) = dedent(line) else { return false };
     let Some(mark) = s.chars().next().filter(|c| matches!(c, '-' | '*' | '_')) else { return false };
@@ -48,7 +34,6 @@ pub fn is_rule(line: &str) -> bool {
     count >= 3
 }
 
-/// A setext underline: `=` for a first-level heading, `-` for a second, no gaps.
 fn setext(line: &str) -> Option<u8> {
     let s = dedent(line)?.trim_end();
     let mark = s.chars().next()?;
@@ -74,14 +59,11 @@ fn atx(s: &str) -> bool {
     (1..=6).contains(&hashes) && (s.len() == hashes || s[hashes..].starts_with([' ', '\t']))
 }
 
-/// What ends a table's body: a blank line, or a line that starts another block.
 fn starts_block(line: &str) -> bool {
     let Some(s) = dedent(line) else { return false };
     s.trim().is_empty() || is_rule(line) || list_item(s) || atx(s) || s.starts_with('>') || s.starts_with("```") || s.starts_with("~~~")
 }
 
-/// A row's cells: an outer pipe on either side is dropped, `\|` is a pipe, and
-/// each cell is trimmed. A pipe inside backticks still splits, as GFM has it.
 fn cells(line: &str) -> Vec<String> {
     let mut s = line.trim();
     s = s.strip_prefix('|').unwrap_or(s);
@@ -103,8 +85,6 @@ fn cells(line: &str) -> Vec<String> {
     out.into_iter().map(|c| c.trim().to_string()).collect()
 }
 
-/// The delimiter row's width, when the line is one: `:?-+:?` cells with a pipe
-/// somewhere, since a lone `-` under a line is a heading.
 fn delimiter(line: &str) -> Option<usize> {
     let s = dedent(line)?;
     if !s.contains('|') || list_item(s) {
@@ -128,7 +108,6 @@ fn fit(mut row: Vec<String>, width: usize) -> Vec<String> {
 pub fn split(text: &str) -> Vec<Piece> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<Piece> = Vec::new();
-    // Where the paragraph a setext underline would turn into a heading starts.
     let mut paragraph: Option<usize> = None;
     let mut i = 0;
     while i < lines.len() {

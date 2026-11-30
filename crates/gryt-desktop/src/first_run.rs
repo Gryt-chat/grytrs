@@ -1,7 +1,3 @@
-//! `AuthLoadingOverlay` and `Welcome`. The port has no account sign-in to
-//! wait for and no stored settings to remember the welcome in, so both open
-//! from the debug socket.
-
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Animation, AnimationExt, Context, MouseButton};
@@ -11,7 +7,6 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// When the splash opened, and what the accounts check found.
     pub splash: Option<(i64, Option<fr::Reach>)>,
     pub welcome: bool,
 }
@@ -25,8 +20,6 @@ fn logo() -> Arc<gpui::Image> {
 const RAIL: f32 = 168.0;
 const RUNNER: f32 = RAIL * 0.4;
 
-/// `AuthLoadingOverlay`: the whole window on `--gryt-bg`, the logo, a hairline
-/// with a runner crossing it, and one line under it.
 pub fn splash(view: &Shared) -> Option<AnyElement> {
     let (since, reach) = view.first_run.splash?;
     let slow = crate::now_ms() - since >= fr::SLOW_AFTER_MS;
@@ -96,7 +89,6 @@ fn close(c: &Client) {
     c.shared.lock().expect("ui state").first_run.welcome = false;
 }
 
-/// `Welcome`, 27rem: a message from Sivert rather than a dialog with a title.
 pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.first_run.welcome {
         return None;
@@ -158,8 +150,6 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }),
         ));
-    // `isSignedIn === false`, which is always the case here: the port has no
-    // account sign-in.
     let link = div()
         .flex()
         .flex_wrap()

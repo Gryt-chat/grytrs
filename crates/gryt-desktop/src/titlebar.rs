@@ -1,6 +1,3 @@
-//! `Titlebar`: the 36px strip Gryt draws in place of the OS one, with the
-//! window buttons Electron's `titleBarOverlay` puts on the right.
-
 use crate::theme as t;
 use gpui::{div, prelude::*, px, AnyElement, Window, WindowControlArea};
 use crate::theme::{rgb, rgba};
@@ -8,11 +5,9 @@ use crate::theme::{rgb, rgba};
 pub const HEIGHT: f32 = 36.0;
 const NEUTRAL_A3: u32 = 0xcdcfff12;
 const NEUTRAL_A9: u32 = 0xdfe9ff67;
-/// Electron's caption buttons: 46px wide, a red close on hover.
 const BUTTON_W: f32 = 46.0;
 const CLOSE_HOVER: u32 = 0xe81123;
 
-/// Segoe Fluent Icons is Windows 11's; Windows 10 has the same glyphs in MDL2.
 fn glyph_font() -> &'static str {
     "Segoe Fluent Icons"
 }

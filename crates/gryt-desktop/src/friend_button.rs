@@ -1,18 +1,3 @@
-//! `FriendButton.tsx` and `FriendRequestDialog.tsx`: the one step you can
-//! take next with this person (GRYT-1471, GRYT-1573).
-//!
-//! A row at `gap-1.5`, or `gap-1` compact. Each step is a small button with
-//! its icon at 14px; `compact` drops to a bare 16px icon button only once
-//! `isTinyWindow` says so, since the header has room for a label until then.
-//!
-//! The caption under the row is the step's own hint, and only a single step
-//! that asks first gets one — today that is outgoing's cancel. A compact row
-//! has no room for it and carries the hint as a tooltip there instead.
-//!
-//! The dialog is 24rem: their name in the title, the server under it, their
-//! card, then Accept and Decline sharing a row. A request already answered
-//! still opens, and says so rather than offering the two buttons again.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -30,14 +15,10 @@ fn glyph(icon: Icon) -> &'static str {
     }
 }
 
-/// `useFriendState(host, serverUserId)`: the book first, then what the
-/// server lists.
 pub fn state_of(host: &str, server_user_id: &str) -> State {
     crate::friends::store().state_of(host, server_user_id)
 }
 
-/// The step row, or nothing at all. `None` for yourself, for a friend, and
-/// where there is no server to ask.
 pub fn row(
     view: &Shared,
     host: &str,
@@ -63,7 +44,6 @@ pub fn row(
         return None;
     }
 
-    // `isTinyWindow` only drops the label once the window is genuinely tiny.
     let icon_only = compact
         && gryt_core::narrow_layout::is_tiny_window(view.window_width(), true);
     let caption = fb::caption(&steps, compact).map(str::to_string);
@@ -91,7 +71,6 @@ pub fn row(
     Some(out.into_any_element())
 }
 
-/// `MemberIdentityCard`'s friend steps: icon buttons, the first one plain, the rest quiet.
 #[allow(clippy::too_many_arguments)]
 pub fn card_buttons(
     view: &Shared,
@@ -179,7 +158,6 @@ fn button(
     .into_any_element()
 }
 
-/// `ConfirmDialog`: the step that asks first, held until it is answered.
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, server_user_id, step) = view.friend_pending.clone()?;
     let ask = step.confirm.clone()?;
@@ -257,8 +235,6 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// `FriendRequestDialog`: their whole card, the server it came through, and
-/// Accept / Decline right there.
 pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, server_user_id) = view.friend_request_open.clone()?;
     let member = view.members.iter().find(|m| m.id == server_user_id);
@@ -270,7 +246,6 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
     let mut card = div()
         .flex()
         .flex_col()
-        // `w-[24rem]`.
         .w(px(384.0))
         .max_w_full()
         .gap_3()
@@ -295,8 +270,6 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         );
 
     if let Some(m) = member {
-        // `MemberIdentityCard inline`. The card this client draws is the
-        // popover's, so this is the same face and name at the card's size.
         card = card.child(
             div()
                 .flex()

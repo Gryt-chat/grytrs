@@ -1,10 +1,3 @@
-//! `NewFolderDialog` and `SidebarEditDialog`.
-//!
-//! The two `ScopePicker` blocks are not here — who may use a channel or a
-//! folder is its own component and its own pair of events, and it belongs
-//! with server administration. Nor is the Tags block, which is
-//! `ForumTagsField`.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -15,19 +8,14 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-/// The line under "Who can use this folder".
 const FOLDER_NOTE: &str = "Channels in this folder follow these permissions unless they have their own. If someone can\u{2019}t see any of its channels, they won\u{2019}t see the folder either.";
 
-/// Which dropdown in the edit dialog is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
     Level,
     Bitrate,
 }
 
-/// `Max Bitrate`'s options. Default is the first of them rather than being
-/// separated off: the library's `Select` takes a flat list and it reads well
-/// enough without a rule.
 pub const BITRATES: [(&str, Option<i64>); 7] = [
     ("Default", None),
     ("32 kbps", Some(32_000)),
@@ -38,8 +26,6 @@ pub const BITRATES: [(&str, Option<i64>); 7] = [
     ("510 kbps", Some(510_000)),
 ];
 
-/// The dialog shell both share: a 32rem card over `bg-black/60`, with the
-/// title and a close button at the top.
 fn shell(
     id: &'static str,
     title: String,
@@ -47,8 +33,6 @@ fn shell(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let close: &'static str = id;
-    // `max-h-[calc(100dvh-3rem)] overflow-y-auto`: the voice block makes
-    // this the one dialog tall enough to need it.
     let card = div()
         .id((id, 2u64))
         .flex()
@@ -104,7 +88,6 @@ fn shell(
         .into_any_element()
 }
 
-/// A labelled block: `text-sm font-medium` over the control, 8px apart.
 fn block(text: &str, optional: bool, control: AnyElement) -> AnyElement {
     div()
         .flex()
@@ -115,9 +98,6 @@ fn block(text: &str, optional: bool, control: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// `Switch`: a 24x40 track at the pill radius over `--gryt-surface-raised`
-/// behind a hairline, 2px of padding, and an 18px thumb that travels 16px.
-/// Checked, the track takes the accent and the thumb takes the background.
 fn switch(id: &'static str, on: bool, enabled: bool, cx: &mut Context<Client>) -> AnyElement {
     let which: &'static str = id;
     div()
@@ -158,8 +138,6 @@ fn switch(id: &'static str, on: bool, enabled: bool, cx: &mut Context<Client>) -
         .into_any_element()
 }
 
-/// A switch with its name and its line beside it, which is the shape every
-/// voice setting takes.
 fn toggle(
     id: &'static str,
     name: &str,
@@ -199,8 +177,6 @@ fn toggle(
         .into_any_element()
 }
 
-/// `NewFolderDialog`: names a folder before it exists, the way Create
-/// channel does.
 pub fn new_folder(
     view: &Shared,
     name: &gpui::Entity<crate::composer::Composer>,
@@ -252,7 +228,6 @@ pub fn new_folder(
     ))
 }
 
-/// `SidebarEditDialog`. One form per kind, and the title says which.
 pub fn edit(
     view: &Shared,
     fields: &EditFields<'_>,
@@ -324,8 +299,6 @@ pub fn edit(
                     .into_any_element(),
             );
 
-            // `Who can use this channel`, with the folder note above it when
-            // the channel has struck out on its own.
             let mut who = div()
                 .flex()
                 .flex_col()
@@ -371,7 +344,6 @@ pub fn edit(
                     "Disable Noise Reduction",
                     "Raw audio with no processing for lower latency",
                     view.edit_rnnoise,
-                    // eSports mode turns it on and locks it.
                     !view.edit_esports,
                     cx,
                 ));
@@ -415,18 +387,12 @@ pub fn edit(
                 fields.height.clone().into_any_element(),
             ));
         }
-        // A folder is renamed through the field a separator uses. The
-        // difference is the empty case: a nameless separator is a rule, a
-        // nameless folder is a row nobody can tell apart.
         Kind::Separator | Kind::Folder => {
             body.push(block(
                 if item.kind == Kind::Folder { "Name" } else { "Label" },
                 false,
                 fields.label.clone().into_any_element(),
             ));
-            // Channels in this folder follow these unless they have their
-            // own, and somebody who cannot see any of its channels does not
-            // see the folder either.
             if item.kind == Kind::Folder {
                 body.push(
                     div()
@@ -458,7 +424,6 @@ pub fn edit(
     ))
 }
 
-/// The dialog's four text fields, handed in rather than reached for.
 pub struct EditFields<'a> {
     pub name: &'a gpui::Entity<crate::composer::Composer>,
     pub description: &'a gpui::Entity<crate::composer::Composer>,
@@ -467,8 +432,6 @@ pub struct EditFields<'a> {
     pub tags: &'a gpui::Entity<crate::composer::Composer>,
 }
 
-/// The height a spacer is saved at: `Math.max(0, Math.min(500, parseInt(...)))`
-/// with anything unreadable counting as nought.
 pub fn spacer_height(typed: &str) -> i64 {
     let n: i64 = typed
         .trim()
@@ -491,7 +454,6 @@ mod tests {
         assert_eq!(spacer_height("-4"), 0);
         assert_eq!(spacer_height("tall"), 0);
         assert_eq!(spacer_height(""), 0);
-        // `parseInt` takes the digits it finds and stops.
         assert_eq!(spacer_height("32px"), 32);
     }
 

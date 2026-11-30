@@ -1,14 +1,9 @@
-//! `utils/pageMetadata.ts`: a page's card from its `<meta>` and `<link>` tags, by regex as TS
-//! does it. JS's `\s` is spelled out, since Rust's differs, and the one lookahead becomes a
-//! consumed character, chosen per pattern so the match can't change.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-/// JS's `\s`: WhiteSpace and LineTerminator, `\u{feff}` in and `\u{85}` out.
 pub(crate) const WS: &str = r"\t\n\x0B\x0C\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
 
 fn attr_value() -> String {
@@ -23,7 +18,6 @@ fn first_group(c: &regex::Captures) -> Option<String> {
     c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3)).map(|m| m.as_str().to_string())
 }
 
-/// `Number.parseInt(s, radix)`: leading whitespace, a sign, then as many digits as there are.
 fn parse_int(s: &str, radix: u32) -> Option<f64> {
     let t = crate::js::trim(s);
     let (neg, t) = match t.strip_prefix('-') {
@@ -38,7 +32,6 @@ fn parse_int(s: &str, radix: u32) -> Option<f64> {
     Some(if neg { -n } else { n })
 }
 
-/// `decodeHtmlEntities`: numeric and a dozen named ones. Anything it can't place stays as written.
 pub(crate) fn decode_entities(s: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let r = RE.get_or_init(|| re(r"(?i)&(#x?[0-9a-f]+|[a-z]+);"));
@@ -77,14 +70,11 @@ pub(crate) fn decode_entities(s: &str) -> String {
     .into_owned()
 }
 
-/// `extractMeta`: `content` off the first `<meta>` naming `key`, in either attribute order.
 fn meta(html: &str, key: &str) -> Option<String> {
     static CACHE: OnceLock<Mutex<HashMap<String, [Regex; 2]>>> = OnceLock::new();
     let mut cache = CACHE.get_or_init(Mutex::default).lock().unwrap();
     let [a, b] = cache.entry(key.to_string()).or_insert_with(|| {
         let k = regex::escape(key);
-        // `k(?=[\s>])`: where `content` follows, a `>` can never lead to a match, so only
-        // whitespace is consumed there; where the key comes last, consuming either is harmless.
         let key = |end: &str| format!(r#"(?:property|name|itemprop)[{WS}]*=[{WS}]*(?:"{k}"|'{k}'|{k}[{end}])"#);
         let v = attr_value();
         [re(&format!(r"(?i)<meta[^>]*?{}[^>]*?content[{WS}]*=[{WS}]*{v}", key(WS))), re(&format!(r"(?i)<meta[^>]*?content[{WS}]*=[{WS}]*{v}[^>]*?{}", key(&format!("{WS}>"))))]
@@ -125,7 +115,6 @@ fn attr(tag: &str, name: &str) -> Option<String> {
     r.captures(tag).as_ref().and_then(first_group)
 }
 
-/// `extractLinkHref`, a tag at a time so a rel and an href can't come from different tags.
 fn link_href(html: &str, rels: &[&str]) -> Option<String> {
     for tag in link_tags(html) {
         let rel = attr(tag, "rel").unwrap_or_default().to_lowercase();
@@ -153,13 +142,11 @@ fn dimension(raw: Option<String>) -> Option<i64> {
     parse_int(&raw?, 10).filter(|n| *n > 0.0 && *n <= 20000.0).map(|n| n as i64)
 }
 
-/// `extractFavicon`: a touch icon first, since `/favicon.ico` is often 16px or an HTML 404.
 fn favicon(html: &str, base: &str) -> Option<String> {
     let href = link_href(html, &["apple-touch-icon", "apple-touch-icon-precomposed"]).or_else(|| link_href(html, &["icon", "shortcut icon"])).or_else(|| link_href(html, &["mask-icon"]));
     absolute(href, base).or_else(|| url::Url::parse(base).ok().map(|u| format!("{}://{}/favicon.ico", u.scheme(), &u[url::Position::BeforeHost..url::Position::AfterPort])))
 }
 
-/// `sanitizeThemeColor`: only what can go straight into CSS.
 fn theme_color(raw: Option<String>) -> Option<String> {
     static RES: OnceLock<[Regex; 4]> = OnceLock::new();
     let [hex, rgb, hsl, named] = RES.get_or_init(|| [re(r"(?i)^#[0-9a-f]{3,8}$"), re(&format!(r"(?i)^rgba?\([\d.{WS},%/]+\)$")), re(&format!(r"(?i)^hsla?\([\d.{WS},%/a-z]+\)$")), re(r"(?i)^[a-z]{3,20}$")]);
@@ -176,7 +163,6 @@ fn oembed_href(html: &str) -> Option<String> {
     link_tags(html).into_iter().filter(|t| ty.is_match(t)).find_map(|t| attr(t, "href").filter(|r| !r.is_empty()).map(|r| crate::js::trim(&decode_entities(&r)).to_string()))
 }
 
-/// `parsePageMetadata`, in the key order TS returns.
 pub(crate) fn parse(html: &str, base: &str) -> Map<String, Value> {
     let m = |k: &str| meta(html, k);
     let title = m("og:title").or_else(|| m("twitter:title")).or_else(|| title_tag(html));
@@ -203,8 +189,6 @@ pub(crate) fn parse(html: &str, base: &str) -> Map<String, Value> {
     out
 }
 
-/// `charsetFromContentType`. shortcut: of the charsets TextDecoder knows, only UTF-8 and
-/// windows-1252 (with its latin1 labels) decode here; the rest read as UTF-8.
 pub(crate) fn decode(bytes: &[u8], content_type: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let label = RE.get_or_init(|| re(r#"(?i)charset[\t\n\x0B\x0C\r ]*=[\t\n\x0B\x0C\r ]*["']?([A-Za-z0-9_-]+)"#)).captures(content_type).map(|c| c[1].to_lowercase());
@@ -225,7 +209,6 @@ pub(crate) fn decode(bytes: &[u8], content_type: &str) -> String {
 mod tests {
     use serde_json::Value;
 
-    /// Made by `scripts/server-parity/page-metadata-corpus.cjs` against the TS parser.
     #[test]
     fn matches_ts_page_by_page() {
         let cases: Value = serde_json::from_str(include_str!("page_metadata_corpus.json")).unwrap();

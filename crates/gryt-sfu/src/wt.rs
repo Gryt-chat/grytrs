@@ -1,6 +1,3 @@
-//! `server.go`: WebTransport over HTTP/3 on `AUDIO_TRANSPORT_PORT`, for browsers, into the same
-//! hubs as the UDP sessions.
-
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
@@ -12,7 +9,6 @@ use hyper::{Response, StatusCode};
 use crate::cert::Certs;
 use crate::hub::{Hub, Out};
 
-/// Handed out over the authenticated signalling WebSocket after a join, used once.
 const TICKET_TTL: Duration = Duration::from_secs(30);
 
 struct Ticket {
@@ -36,23 +32,18 @@ impl Tickets {
         token
     }
 
-    /// Its peer and room once; a second try, or one after it expired, fails.
     pub fn redeem(&self, token: &str) -> Option<(String, String)> {
         let t = self.0.lock().unwrap().remove(token)?;
         (Instant::now() <= t.expires).then_some((t.peer_id, t.room_id))
     }
 }
 
-/// The `ticket` query parameter; tickets are base64url, so nothing in one is escaped.
 pub fn ticket_of(query: Option<&str>) -> &str {
     query.unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("ticket=")).unwrap_or("")
 }
 
-/// 50 ms of one sender; past it packets drop, since late audio is useless and TCP would queue it.
 pub const WS_QUEUE: usize = 20;
-/// Sender id, header and the largest Opus packet.
 pub const WS_READ_LIMIT: usize = 4 + 8 + 1275;
-/// A few keyframes' worth of pieces; past it they drop and the viewer asks for a resend.
 pub const VIDEO_WS_QUEUE: usize = 1024;
 pub const VIDEO_WS_READ_LIMIT: usize = 4 + crate::video::HEADER + crate::video::MAX_PIECE;
 
@@ -64,7 +55,6 @@ impl Out for QueueOut {
     }
 }
 
-/// `/audio-ws` and `/video-ws`: the same packets as binary WebSocket messages, for networks that block UDP.
 pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crate::conn::Stream, queue: usize) {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -105,7 +95,6 @@ pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crat
     hub.leave(&m);
 }
 
-/// A session's datagrams out; quinn drops the oldest when the send buffer is full.
 struct DatagramOut(Mutex<h3_datagram::datagram_handler::DatagramSender<h3_quinn::datagram::SendDatagramHandler, Bytes>>);
 
 impl Out for DatagramOut {
@@ -122,7 +111,6 @@ pub struct Wt {
     pub certs: Arc<Certs>,
     pub tickets: Tickets,
     audio: Arc<Hub>,
-    /// On with `VIDEO_TRANSPORT`; its tickets are its own, the cert is shared.
     video: Option<Arc<Hub>>,
     pub video_tickets: Tickets,
 }
@@ -133,7 +121,6 @@ impl Wt {
         Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default() })
     }
 
-    /// `https://<host>:<port>/<path>` for each public address.
     pub fn urls(&self, path: &str) -> Vec<String> {
         self.hosts.iter().map(|h| format!("https://{}/{path}", crate::udp::join_host_port(h, self.port))).collect()
     }
@@ -162,7 +149,6 @@ impl Wt {
         }
     }
 
-    /// Only `h3` is offered today; a native client's own ALPN would branch here (SFU.md 6.5).
     async fn connection(&self, conn: quinn::Connection) {
         let built = h3::server::builder().enable_webtransport(true).enable_extended_connect(true).enable_datagram(true).max_webtransport_sessions(1).send_grease(true).build(h3_quinn::Connection::new(conn)).await;
         let Ok(mut h3c) = built else { return };
@@ -211,7 +197,6 @@ async fn session_loop(hub: &Arc<Hub>, peer_id: &str, room_id: &str, session: h3_
     hub.leave(&m);
 }
 
-/// `http.Error`.
 async fn refuse(stream: &mut Stream, status: StatusCode, body: &'static str) {
     let res = Response::builder().status(status).header("content-type", "text/plain; charset=utf-8").header("x-content-type-options", "nosniff").body(()).expect("static headers");
     if stream.send_response(res).await.is_ok() && stream.send_data(Bytes::from_static(body.as_bytes())).await.is_ok() {

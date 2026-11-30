@@ -1,5 +1,3 @@
-//! `limits.ts`: bans, and the per-window counters kept in SQLite so a restart clears nothing.
-
 use rusqlite::Connection;
 
 use crate::config::RateLimits;
@@ -17,7 +15,6 @@ pub struct Submitter {
     pub subject: Option<String>,
 }
 
-/// `banFor`, weakest first: ip, install, subject, app.
 pub fn ban_for(db: &Connection, who: &Submitter, now_iso: &str) -> rusqlite::Result<Option<(String, &'static str)>> {
     let targets = [("ip", Some(&who.ip)), ("install", who.install_id.as_ref()), ("subject", who.subject.as_ref()), ("app", Some(&who.app_id))];
     for (kind, value) in targets {
@@ -65,7 +62,6 @@ fn windows(who: &Submitter, l: &RateLimits) -> Vec<(String, i64, i64)> {
     list
 }
 
-/// `assertWithinLimits`: a 429 naming the full window of the first one that's full.
 pub fn assert_within(db: &Connection, who: &Submitter, l: &RateLimits, now: i64) -> Result<(), HttpError> {
     for (bucket, window, max) in windows(who, l) {
         let used = db::count_rate_events(db, &bucket, now - window).map_err(|_| HttpError::internal())?;

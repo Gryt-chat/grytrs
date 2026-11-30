@@ -1,6 +1,3 @@
-//! `cert.go`: browsers trust a self-signed certificate by its hash (`serverCertificateHashes`)
-//! only if it is ECDSA and valid for at most 14 days. Its hash reaches the client in `room_joined`.
-
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -34,14 +31,12 @@ fn seq(parts: &[&[u8]]) -> Vec<u8> {
     tlv(0x30, &parts.concat())
 }
 
-/// UTCTime, `YYMMDDHHMMSSZ`.
 fn utc_time(t: SystemTime) -> Vec<u8> {
     let s = crate::http::rfc3339(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
     let digits: String = s[2..19].chars().filter(char::is_ascii_digit).collect();
     tlv(0x17, format!("{digits}Z").as_bytes())
 }
 
-/// The certificate's DER and its PKCS#8 key: Go's template, with a random serial under 2^62.
 fn make(ips: &[IpAddr], now: SystemTime) -> Result<(Vec<u8>, Vec<u8>), ring::error::Unspecified> {
     let rng = SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)?;
@@ -92,7 +87,6 @@ impl Certs {
         Certs { ips, cur: Mutex::default() }
     }
 
-    /// The certificate and its base64 SHA-256, made anew when the old one is due.
     pub fn current(&self) -> Option<(Arc<CertifiedKey>, String)> {
         let mut cur = self.cur.lock().unwrap();
         if let Some(c) = cur.as_ref().filter(|c| c.made.elapsed() < ROTATE) {

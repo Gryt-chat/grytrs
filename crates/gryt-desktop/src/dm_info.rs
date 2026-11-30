@@ -1,35 +1,3 @@
-//! `DmInfoPanel.tsx`: the panel beside an open conversation.
-//!
-//! 336px of `--gryt-neutral-2` at `--gryt-radius-lg`, in the slot the member
-//! list takes in a channel — `sidePanel === "dm-member"` there, so the two
-//! never share the row.
-//!
-//! Board D1 is a person: `p-2` and `gap-3`, their card as the first row, then
-//! the options bare at `gap-4 px-1.5`, then Pinned and Shared files, and Hide
-//! conversation pushed to the bottom by `mt-auto`.
-//!
-//! Board 3 is a group: `px-4 pb-2 pt-5` and `gap-5`, the 72px face and the
-//! name centred, then who is in it with a presence dot and a status on the
-//! right, then the same files section, then Leave group in `--gryt-danger`.
-//!
-//! The card row is `MemberCardView compact` from `@gryt/ui`: the banner
-//! collapses to the row's height and the over paints its surface gradient
-//! over the owl colour, so what shows is a tint at the top fading to surface.
-//! A 48px face with a 13px dot, the name at 17px weight 800, the status at
-//! 12.5px in the presence colour, and Full card on the end.
-//!
-//! Three things are not here. `MemberIdentityCard` is the full card and has
-//! its own row, so Full card opens the popover this client already draws.
-//! `GroupFace` is a grid of up to four faces and has its own row too; a
-//! group takes one disc for now, as it does in the list. And the import card
-//! is `DiscordImportCard`, which is the Discord import's row.
-//!
-//! Shared files reads this device's own MLS archive, which this port has
-//! none of, so the section says what the real client says on a device with
-//! no archive: nothing shared that this device has. The pinned section is
-//! absent rather than empty, because a message sent over MLS cannot be
-//! pinned and since 1.12 that is every new one in a DM.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -40,12 +8,9 @@ use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 pub const PANEL_WIDTH: f32 = 336.0;
 
-/// The 48px face on the compact card, and the 72px one on a group.
 const CARD_FACE: f32 = 48.0;
 const GROUP_FACE: f32 = 72.0;
 
-/// `grid-cols-3 gap-1.5`: GPUI has no grid, so the cell is worked out from
-/// what the section is given rather than by the browser.
 const FILE_GAP: f32 = 6.0;
 
 pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -62,7 +27,6 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     })
 }
 
-/// The shell both boards share: the width, the colour and the scroll.
 fn aside() -> gpui::Stateful<gpui::Div> {
     div()
         .id("dm-info")
@@ -90,8 +54,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
         .gap_3()
         .p_2()
         .child(match member {
-            // `shrink-0`: the card clips its overflow, so in this column it
-            // was squeezed and cut off instead of the panel scrolling.
             Some(m) => div().flex_none().child(mini_card(view, &m, cx)).into_any_element(),
             None => no_member_header(view, &who, &name).into_any_element(),
         })
@@ -101,9 +63,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 .flex_col()
                 .gap_4()
                 .px(px(6.0))
-                // `DirectMessagePrivacyNotice` sits above the composer in the
-                // conversation there. No body here yet, so it stands under
-                // the card instead.
                 .child(crate::dm_privacy::notice(view))
                 .child(
                     div()
@@ -126,8 +85,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                             true,
                             cx,
                         ))
-                        // `reencryptProgress`: absent until the archive is
-                        // being rewritten, and not clickable when it is.
                         .children(view.dm_reencrypt.map(|(done, total)| {
                             option(
                                 "dm-info-reencrypt",
@@ -144,8 +101,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 .child(shared_files(view, PANEL_WIDTH - 16.0 - 12.0)),
         )
         .child(
-            // `footerButton`: `mt-auto` so it sits on the bottom of a short
-            // panel rather than under the last section.
             div()
                 .id("dm-info-hide")
                 .mt_auto()
@@ -173,9 +128,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
         .into_any_element()
 }
 
-/// The row a conversation with somebody the member list has never carried
-/// gets: `linear-gradient(135deg, accent-9 at 22%, neutral-3 70%)` at radius
-/// 20, with the face and the name and nothing else to say.
 fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
     div()
         .flex()
@@ -184,7 +136,6 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
         .gap_3()
         .p_3()
         .rounded(px(20.0))
-        // GPUI has no gradient on a div, so this is the 135° ramp's middle.
         .bg(rgb(t::mix(t::ACCENT_9, t::NEUTRAL_3, 0.22)))
         .child(disc(view, &who.server_user_id, name, who.avatar_worn.as_deref(), 48.0))
         .child(
@@ -200,16 +151,12 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
         )
 }
 
-/// `MemberCardView compact`: the banner collapsed to one row, the over's
-/// gradient over the owl colour, and Full card on the end.
 fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElement {
     let label = t::presence_label(&m.presence).to_string();
     let where_line = info::where_line(Some(&label), m.activity.as_deref());
     let id = m.id.clone();
 
     div()
-        // `.gmc-frame.compact`: full width, and the 1px edge is the card's
-        // own border below.
         .flex()
         .flex_col()
         .w_full()
@@ -219,9 +166,6 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
         .border_1()
         .border_color(rgb(t::BORDER))
         .child(
-            // `.gmc.compact .gmc-over`: `10px 14px 10px 10px`, items centred.
-            // The owl colour shows through the top of the surface gradient;
-            // GPUI paints one colour, so this is that ramp's own middle.
             div()
                 .flex()
                 .items_center()
@@ -230,9 +174,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                 .pr(px(14.0))
                 .pb(px(10.0))
                 .pl(px(10.0))
-                // The member's own card, as their row in the member list paints it.
                 .relative()
-                // Inside the card's 1px border, so its corner less that.
                 .children(crate::member_card::row_layers(m, "dm-mini-card".into(), true, t::radius_lg() - 1.0))
                 .child(face_with_dot(view, m))
                 .child(
@@ -256,8 +198,6 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                                         .text_ellipsis()
                                         .child(emoji::shortcodes(&m.name).to_string()),
                                 )
-                                // `NameTag` in the card's own muted ink, so
-                                // it reads on a card coloured whole.
                                 .children(m.tag.clone().map(|tag| {
                                     div()
                                         .flex_none()
@@ -277,8 +217,6 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                         ),
                 )
                 .child(
-                    // `children` on a compact card. `MemberIdentityCard` is
-                    // its own row, so this opens the card this client draws.
                     div()
                         .id("dm-info-full-card")
                         .flex_none()
@@ -299,8 +237,6 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
         .into_any_element()
 }
 
-/// `.gmc-av` at 48px with `.gmc.compact .gmc-dot` on the corner: 13px with a
-/// 2px surface edge, at `right: 0; bottom: 0`.
 fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
     div()
         .relative()
@@ -325,12 +261,8 @@ fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
         .into_any_element()
 }
 
-/// `resolveAvatarSrc` draws an owl when there is no file. `@gryt/owl` is a
-/// TypeScript package this crate does not carry, so a letter on the member's
-/// own colour stands in — the same stand-in the list's rows use.
 fn disc(view: &Shared, id: &str, name: &str, worn: Option<&str>, size: f32) -> AnyElement {
     let still = crate::owls::designed_for(name, worn).or_else(|| view.avatar_url(id).and_then(|url| images::cache().get(&url)));
-    // `MiniCard`'s `avatarType="video"`: a video avatar plays here too.
     if let Some(url) = view.members.iter().find(|m| m.id == id).and_then(|row| crate::member_card::playing_avatar(view, row)) {
         return div().flex_none().size(px(size)).child(crate::member_card::card_video(&url, still, |i| i.rounded(px(size / 2.0)))).into_any_element();
     }
@@ -355,8 +287,6 @@ fn disc(view: &Shared, id: &str, name: &str, worn: Option<&str>, size: f32) -> A
     }
 }
 
-/// `Heading`: `items-baseline px-0.5`, the title at 13px bold in
-/// `neutral-11`, the detail pushed right at 12px in `muted`.
 fn heading(title: &str, detail: Option<String>) -> AnyElement {
     div()
         .flex()
@@ -380,8 +310,6 @@ fn heading(title: &str, detail: Option<String>) -> AnyElement {
         .into_any_element()
 }
 
-/// `Option`: a 38px pill, the icon in `muted`, the label taking the room and
-/// a detail on the end. Not clickable reads at 50% with no hover.
 fn option(
     id: &'static str,
     icon: &'static str,
@@ -420,7 +348,6 @@ fn option(
             d.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    // Search is the DM search panel's own row.
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
                     } else if what == info::SEARCH_LABEL {
@@ -435,9 +362,6 @@ fn option(
         .into_any_element()
 }
 
-/// `Pinned`. Absent rather than empty: a message sent over MLS cannot be
-/// pinned, which since 1.12 is every new one in a DM, so an empty section
-/// would promise a feature the conversation does not have.
 fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let list = &view.dm_message_pins;
     if list.is_empty() {
@@ -484,8 +408,6 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// `SharedFiles`. The count and the newest few, read out of this device's own
-/// archive; nothing is asked of the server but the bytes of a picture.
 fn shared_files(view: &Shared, room: f32) -> AnyElement {
     let files: Vec<gryt_core::protocol::Attachment> = view
         .dm_open
@@ -610,8 +532,6 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
                         .child(info::ADD_LABEL)
-                        // `onAdd` opens the same dialog there, scrolled
-                        // to Add people.
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener({
@@ -655,9 +575,6 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
         .into_any_element()
 }
 
-/// One person in a group: a 32px `Avatar size="small"` with the dot cut out
-/// by the panel's own colour, the name, and the status on the right in its
-/// own colour.
 fn member_row(view: &Shared, p: &Participant) -> AnyElement {
     let m = view.members.iter().find(|r| r.id == p.server_user_id);
     let presence = m.map(|r| r.presence.clone());

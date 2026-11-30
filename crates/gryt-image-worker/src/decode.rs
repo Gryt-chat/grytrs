@@ -1,6 +1,3 @@
-//! Opening a stranger's file with bounds: the format from its first bytes, the pixel count from
-//! its header before any pixel is decoded, and the decoders' own allocation cap.
-
 use std::io::Cursor;
 
 use image::codecs::gif::GifDecoder;
@@ -8,7 +5,6 @@ use image::codecs::webp::WebPDecoder;
 use image::metadata::Orientation;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage};
 
-/// sharp's `limitInputPixels`; for an animation it counts every frame that's read.
 pub const MAX_INPUT_PIXELS: u64 = 100_000_000;
 pub const PIXEL_LIMIT: &str = "Input image exceeds pixel limit";
 
@@ -22,7 +18,6 @@ fn looks_svg(b: &[u8]) -> bool {
     (t.starts_with("<?xml") || t.starts_with("<svg") || t.starts_with("<!--")) && head.contains("<svg")
 }
 
-/// The formats sharp would hand on, named the way its errors name them.
 pub fn format(b: &[u8]) -> Result<ImageFormat, String> {
     if looks_svg(b) {
         return Err("Unsupported image format: svg".into());
@@ -48,7 +43,6 @@ fn check_pixels(w: u32, h: u32, frames: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// An AVIF with no `ispe`, or one over the cap, is refused before it is opened.
 pub fn check_avif(b: &[u8], fmt: ImageFormat) -> Result<(), String> {
     if fmt != ImageFormat::Avif {
         return Ok(());
@@ -59,14 +53,10 @@ pub fn check_avif(b: &[u8], fmt: ImageFormat) -> Result<(), String> {
 
 pub struct Still {
     pub img: RgbaImage,
-    /// Left for the caller to apply when `still` was asked not to.
     pub orientation: Orientation,
-    /// Not yet applied: sharp's `stats()` reads the pixels as stored, its pipeline converts them.
     pub icc: Option<Vec<u8>>,
 }
 
-/// libjpeg calls a scan that ends before its EOI marker truncated, and sharp's `failOn` with it;
-/// zune-jpeg fills the rest in grey. Past the first SOS, 0xFF is only ever stuffed or a marker.
 fn jpeg_complete(b: &[u8]) -> bool {
     let mut i = 2;
     while i + 2 <= b.len() {
@@ -89,7 +79,6 @@ fn jpeg_complete(b: &[u8]) -> bool {
     false
 }
 
-/// The children of an ISO-BMFF box body, as (type, body). Stops at the first box that doesn't fit.
 fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     std::iter::from_fn(move || {
         let size = u32::from_be_bytes(b.get(..4)?.try_into().ok()?) as usize;
@@ -101,8 +90,6 @@ fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-/// The largest `ispe` in an AVIF's `meta`, read before dav1d sees the file: image's decoder
-/// decodes the whole picture as soon as it's opened.
 fn avif_extent(b: &[u8]) -> Option<(u32, u32)> {
     let meta = boxes(b).find(|(k, _)| k == b"meta")?.1.get(4..)?;
     let ipco = boxes(boxes(meta).find(|(k, _)| k == b"iprp")?.1).find(|(k, _)| k == b"ipco")?.1;
@@ -112,8 +99,6 @@ fn avif_extent(b: &[u8]) -> Option<(u32, u32)> {
         .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
 }
 
-/// Frames in a GIF or animated WebP, counted from the container without decoding any, so the
-/// pixel cap covers every frame as sharp's `pages: -1` does.
 pub fn frame_count(b: &[u8], fmt: ImageFormat) -> u64 {
     match fmt {
         ImageFormat::WebP => b.get(12..).map_or(0, |body| riff(body).filter(|(k, _)| k == b"ANMF").count() as u64),
@@ -166,7 +151,6 @@ fn gif_frames(b: &[u8]) -> u64 {
     n
 }
 
-/// An embedded RGB profile converted to sRGB, as sharp does before writing anything out.
 pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
     let Some(icc) = icc else { return };
     use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
@@ -186,7 +170,6 @@ pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
     }
 }
 
-/// libvips' profile for a CMYK JPEG with none of its own (data/LICENSE-cmyk-icm.txt).
 static CMYK_ICC: &[u8] = include_bytes!("../data/cmyk.icm");
 
 fn adobe_app14(b: &[u8]) -> bool {
@@ -208,8 +191,6 @@ fn adobe_app14(b: &[u8]) -> bool {
     false
 }
 
-/// lcms turns on black point compensation for a perceptual transform into a v4 profile, and
-/// libvips' sRGB is v4: linear light is stretched so the CMYK profile's black lands on 0.
 fn black_point_lut(src: &moxcms::ColorProfile, t: &dyn moxcms::TransformExecutor<u16>) -> Result<Vec<u8>, String> {
     use moxcms::ProfileVersion::*;
     let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -230,8 +211,6 @@ fn black_point_lut(src: &moxcms::ColorProfile, t: &dyn moxcms::TransformExecutor
         .collect())
 }
 
-/// A CMYK or YCCK JPEG to sRGB through its own CMYK profile or libvips' one, as sharp does
-/// (perceptual intent), or None for any other JPEG. The pixel count was checked by the caller.
 fn cmyk_jpeg(b: &[u8], icc: Option<&[u8]>) -> Result<Option<RgbaImage>, String> {
     use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
     use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
@@ -245,7 +224,6 @@ fn cmyk_jpeg(b: &[u8], icc: Option<&[u8]>) -> Result<Option<RgbaImage>, String> 
     d.set_options(opts.jpeg_set_out_colorspace(space));
     let (w, h) = d.dimensions().ok_or("JPEG without a size")?;
     let mut px = d.decode().map_err(err)?;
-    // libjpeg's YCCK to CMYK, then libvips' inversion of Adobe CMYK, folded into one step.
     let invert = adobe_app14(b);
     for p in px.chunks_exact_mut(4) {
         if space == ColorSpace::YCCK {
@@ -281,7 +259,6 @@ fn cmyk_jpeg(b: &[u8], icc: Option<&[u8]>) -> Result<Option<RgbaImage>, String> 
     RgbaImage::from_raw(w, h, px).map(Some).ok_or_else(|| "CMYK JPEG of the wrong size".into())
 }
 
-/// The first picture in full, turned upright when `orient`.
 pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> {
     if fmt == ImageFormat::Jpeg && !jpeg_complete(b) {
         return Err("premature end of JPEG image".into());
@@ -314,8 +291,6 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
-/// Composited frames of a GIF or animated WebP, or None for any other file. Each frame is
-/// checked against the pixel cap before the next is decoded.
 pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterator<Item = Result<Frame, String>> + 'a>>, String> {
     let (w, h, frames) = match fmt {
         ImageFormat::Gif => {
@@ -346,7 +321,6 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
         let f = match (f, check_pixels(w, h, read)) {
             (_, Err(e)) => Err(e),
             (Ok(f), Ok(())) => Ok(f),
-            // libvips keeps the frames of a cut-off GIF that decoded; a broken first frame is still an error.
             (Err(_), _) if gif && read > 1 => return None,
             (Err(e), _) => Err(err(e)),
         };
@@ -374,7 +348,6 @@ mod tests {
 
     #[test]
     fn cmyk_like_libvips() {
-        // A flat colour as Adobe CMYK (sharp) and as YCCK (ImageMagick), against what sharp makes of each.
         for (b, want) in [(&include_bytes!("testdata/cmyk.jpg")[..], [200, 49, 21]), (include_bytes!("testdata/ycck.jpg"), [191, 81, 44])] {
             let px = still(b, ImageFormat::Jpeg, true).unwrap().img.get_pixel(8, 8).0;
             assert!(px.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 3), "{px:?} against {want:?}");

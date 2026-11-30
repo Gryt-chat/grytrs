@@ -1,11 +1,3 @@
-//! `ServerBotsTab.tsx`: bots, and what they have been allowed to do.
-//!
-//! A `gap-6` column. The intro, the policy switch in its own Surface, the
-//! claim token when there is one, then three sections: what is waiting, the
-//! register form, and what has been answered.
-//!
-//! One gap. The name field draws its text rather than taking the caret.
-
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -28,8 +20,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .iter()
         .filter(|bot| b::Status::parse(&bot.status) == b::Status::Pending)
         .collect();
-    // Approved and still asking. It is in the answered list below as well,
-    // with what it already holds.
     let wants_more: Vec<&protocol::BotEntry> = bots
         .iter()
         .filter(|bot| {
@@ -124,8 +114,6 @@ fn switch(on: bool, busy: bool, cx: &mut Context<Client>) -> AnyElement {
     track.into_any_element()
 }
 
-/// The claim token. Shown once: the server leaves it out of the list, so
-/// there is nowhere to go back and read it.
 fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyElement {
     ui::surface(false)
         .child(
@@ -143,8 +131,6 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                         .items_center()
                         .gap_2()
                         .child(
-                            // `wordBreak: break-all`: a token is one long
-                            // word and still has to fit the card.
                             div()
                                 .flex_1()
                                 .min_w(px(0.0))
@@ -189,8 +175,6 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
         .into_any_element()
 }
 
-/// A bot that is in and asking for more. What it holds is ticked and dead;
-/// only the new ask can be answered.
 fn more_card(view: &Shared, bot: &protocol::BotEntry, cx: &mut Context<Client>) -> AnyElement {
     let empty = BTreeSet::new();
     let chosen = view.bot_ticked.get(&bot.registration_id).unwrap_or(&empty);
@@ -354,8 +338,6 @@ fn decide(
     button.into_any_element()
 }
 
-/// One permission with its sentence. A ticked, dead one is something the
-/// bot already has.
 fn permission_row(
     permission: &str,
     checked: bool,
@@ -407,7 +389,6 @@ fn permission_row(
     row.into_any_element()
 }
 
-/// `Checkbox`: an 18px box going accent when ticked.
 fn checkbox(checked: bool, disabled: bool) -> AnyElement {
     div()
         .flex()
@@ -424,8 +405,6 @@ fn checkbox(checked: bool, disabled: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Naming a bot that does not exist yet. No permissions on purpose: a
-/// half-filled form would leave one that can do nothing.
 fn register(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let name = view.bot_name.clone();
     let ready = b::can_create(&name, view.bots_busy);

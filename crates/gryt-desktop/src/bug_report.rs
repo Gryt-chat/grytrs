@@ -1,6 +1,3 @@
-//! `ReportDialog`: the bug report and feedback form, and its "thanks"
-//! screen. The report it posts goes to `packages/reports`, not to a server.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -8,16 +5,13 @@ use gryt_core::bug_report as br;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// The form while it's open. Keyed on the kind, so switching starts clean.
 #[derive(Debug, Clone)]
 pub struct Form {
     pub kind: br::Kind,
-    /// `logs !== null`: captured when the box is ticked, not at send.
     pub logs: Option<Vec<String>>,
     pub show_attached: bool,
     pub show_json: bool,
     pub sending: bool,
-    /// What went wrong, and the text it went wrong on. Typing clears it.
     pub error: Option<(String, String)>,
     pub sent: bool,
     pub screen: Option<br::Screen>,
@@ -40,13 +34,10 @@ impl Form {
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
-/// `sessionUptimeSec` counts from here. Called once at startup.
 pub fn mark_started() {
     let _ = STARTED.set(Instant::now());
 }
 
-/// `installId()`: random per install, kept in a file. Unwritable storage
-/// gives nothing rather than a fresh id every time.
 pub fn install_id() -> Option<String> {
     let base = crate::local_store::config_base()?;
     let path = base.join("gryt-rs").join("report-install-id");
@@ -62,8 +53,6 @@ pub fn install_id() -> Option<String> {
     Some(fresh)
 }
 
-/// `useDiagnostics()`, from what the port knows. What it can't know is left
-/// out rather than guessed.
 pub fn diagnostics(view: &Shared, form: &Form) -> br::Diagnostics {
     br::Diagnostics {
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
@@ -192,7 +181,6 @@ fn body(
                 .child(br::privacy_line(form.logs.is_some())),
         )
         .child({
-            // `.gryt-link`: accent-11, underlined at rest in 42% of it, 3px under.
             let url = br::issue_url(&report);
             let (before, link, after) = br::SCREENSHOT;
             div()
@@ -286,7 +274,6 @@ fn body(
         )
 }
 
-/// `Sent`. It waits for Done rather than closing itself.
 fn sent(popup: gpui::Div, kind: br::Kind, cx: &mut Context<Client>) -> gpui::Div {
     popup
         .child(title().child(br::sent_title(kind)))
@@ -306,8 +293,6 @@ fn sent(popup: gpui::Div, kind: br::Kind, cx: &mut Context<Client>) -> gpui::Div
         )
 }
 
-/// A `<details>`: the summary line with its disclosure triangle, and what it
-/// hides under it when open.
 fn details(
     id: &'static str,
     summary: &'static str,
@@ -333,7 +318,6 @@ fn details(
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                // `<summary>`'s own disclosure triangle, 12px with its space before the text.
                 .child(icons::icon(
                     if open { icons::CARET_DOWN_FILL } else { icons::PLAY_FILL },
                     10.0,
@@ -352,7 +336,6 @@ fn details(
         .into_any_element()
 }
 
-/// The `dl`: a muted label column and the values in the code font.
 fn list(lines: &[(&'static str, String)]) -> AnyElement {
     let labels = div()
         .flex()
@@ -377,7 +360,6 @@ fn list(lines: &[(&'static str, String)]) -> AnyElement {
         .into_any_element()
 }
 
-/// The `pre`, 256px at most, scrolling past that.
 fn json(text: &str) -> AnyElement {
     div()
         .id("bug-report-pre")
@@ -395,8 +377,6 @@ fn json(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `Checkbox`: a 20px box on surface-raised at radius-sm, filled with the accent when ticked.
-// shortcut: no hover scale or border; give it an id and press_scale when that matters.
 pub(crate) fn checkbox(checked: bool) -> AnyElement {
     div()
         .flex()

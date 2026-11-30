@@ -1,5 +1,3 @@
-//! `connectionToasts.tsx`: what a server that stopped retrying says.
-
 pub const GAVE_UP_MS: i64 = 8_000;
 
 pub fn gave_up(server_name: &str) -> String {

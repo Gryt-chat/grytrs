@@ -1,6 +1,3 @@
-//! "Programs you add" on the Profile page, and the poll behind it, as `createProcessWatcher` runs
-//! it in Gryt's main process: every ten seconds while the list has something on it.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -14,17 +11,14 @@ use crate::{global_store, icons, theme as t, ui, Client};
 
 static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
 static PLAYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-// Starts set, so the saved activity goes out once at start.
 static CHANGED: AtomicBool = AtomicBool::new(true);
 static POKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
-/// What the picker offers, fetched on demand and never kept past the page.
 static OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static PICKED: Mutex<String> = Mutex::new(String::new());
 static LOADING: AtomicBool = AtomicBool::new(false);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static HOW_OPEN: AtomicBool = AtomicBool::new(false);
-/// Fetched once each time the section is first drawn after being allowed.
 static FETCHED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
@@ -51,8 +45,6 @@ mod win {
     }
 }
 
-/// `listRunningExecutables`: every running executable. On Windows a snapshot rather than
-/// `tasklist`, so there's no process to spawn and no console to flash.
 pub fn list_running() -> Vec<String> {
     let mut out = Vec::new();
     #[cfg(windows)]
@@ -69,7 +61,6 @@ pub fn list_running() -> Vec<String> {
         while more {
             let len = entry.exe.iter().position(|c| *c == 0).unwrap_or(entry.exe.len());
             let name = String::from_utf16_lossy(&entry.exe[..len]);
-            // PID 0 is "[System Process]" here, where tasklist calls it System Idle Process.
             if entry.pid != 0 && !name.is_empty() {
                 out.push(name);
             }
@@ -77,17 +68,14 @@ pub fn list_running() -> Vec<String> {
         }
         CloseHandle(snapshot);
     }
-    // `comm` is cut to fifteen characters, as TS reads it, so a long name typed by hand never matches.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::fs::read_dir("/proc") {
         for e in dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))) {
-            // Gone between the listing and the read is the normal case.
             if let Some(comm) = std::fs::read_to_string(e.path().join("comm")).ok().filter(|c| !c.trim().is_empty()) {
                 out.push(comm.trim().to_string());
             }
         }
     }
-    // `comm=` is the executable path with no arguments, so nothing typed on a command line gets in.
     #[cfg(target_os = "macos")]
     if let Ok(o) = std::process::Command::new("ps").args(["-axo", "comm="]).output() {
         out.extend(String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from));
@@ -113,8 +101,6 @@ fn poke() {
     }
 }
 
-/// The poller. It reads nothing while the list is empty, and looks again straight away when
-/// the list changes, so a program already running shows without the ten-second wait.
 pub fn start() {
     if consent().is_some() {
         *WATCHED.lock().expect("watched") = wp::read_watch_list(global_store::get(wp::LIST_KEY).as_ref());
@@ -144,7 +130,6 @@ fn set_watched(list: Vec<Watched>) {
     poke();
 }
 
-/// `processes-set-consent`: withdrawing takes the list with it, which is what stops the poll.
 fn set_consent(allow: bool) {
     if allow {
         global_store::set(wp::CONSENT_KEY, serde_json::json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)));
@@ -175,7 +160,6 @@ fn pick(c: &Client, name: &str, cx: &mut Context<Client>) {
     c.watch_label.update(cx, |f, _| f.set_placeholder(hint));
 }
 
-/// `add`: the typed label, or the program's own name less `.exe`.
 fn add(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let picked = PICKED.lock().expect("watched").trim().to_string();
     if picked.is_empty() {
@@ -194,7 +178,6 @@ fn remove(entry: &str) {
     set_watched(watched().into_iter().filter(|w| w.r#match != entry).collect());
 }
 
-/// The line servers hear changed: a program started or stopped.
 pub fn sync(c: &mut Client) {
     if CHANGED.swap(false, Ordering::Relaxed) {
         crate::profile::push_activity(c);
@@ -205,7 +188,6 @@ fn small_text(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(text))
 }
 
-/// `HowItWorks`: a `<details>` whose summary opens the explanation under it.
 fn how_it_works(cx: &mut Context<Client>) -> AnyElement {
     let open = HOW_OPEN.load(Ordering::Relaxed);
     div()
@@ -312,7 +294,6 @@ fn field(label: &'static str, body: impl IntoElement) -> gpui::Div {
     div().flex().flex_col().gap_1().flex_1().min_w_0().child(small_text(label)).child(body)
 }
 
-/// `WatchedPrograms`.
 pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     if consent().is_none() {
         return div()
@@ -419,7 +400,6 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `profile watch allow|forget|refresh|pick <name>|label <text>|add|remove <match>|how|state`.
 pub fn verb(c: &mut Client, rest: &str, window: &mut Window, cx: &mut Context<Client>) {
     match rest.split_once(' ').unwrap_or((rest, "")) {
         ("allow", _) => set_consent(true),
@@ -471,7 +451,6 @@ mod unix_tests {
         let me = std::env::current_exe().unwrap();
         let me = gryt_core::watched_programs::normalise_executable(me.to_str().unwrap());
         let names = super::list_running();
-        // Linux cuts `comm` to fifteen characters.
         let found = names.iter().map(|n| gryt_core::watched_programs::normalise_executable(n)).any(|k| !k.is_empty() && me.starts_with(&k));
         assert!(found, "{names:?}");
     }

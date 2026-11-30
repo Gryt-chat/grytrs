@@ -1,6 +1,3 @@
-//! `thread:create`, `thread:fetch`, `thread:status:set` and `thread:tags:set` from
-//! `socket/handlers/chat.ts`. A thread lives in its channel; DMs have none.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -26,7 +23,6 @@ fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> 
     }
 }
 
-/// The token, then access with refusals on `thread:error`: (sid, gryt, is_dm).
 fn authorise(db: &Connection, state: &State, conn: &Conn, p: &Value) -> rusqlite::Result<Option<(String, String, bool)>> {
     let Some(auth) = require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(None) };
     match crate::chat::conversation_access(db, p["conversationId"].as_str().unwrap_or(""), &auth.server_user_id)? {
@@ -42,7 +38,6 @@ fn readers(state: &State, db: &Connection, conversation_id: &str, is_dm: bool, s
     if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, sender) } else { channel_recipients(state, db, conversation_id, sender) }
 }
 
-/// Start a thread from a message. Nothing is posted; the first reply is a chat:send with its id.
 pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
     if !["conversationId", "rootMessageId", "accessToken"].iter().all(|k| p.get(*k).is_some_and(Value::is_string)) {
         return conn.emit("thread:error", "Invalid payload".into());
@@ -66,7 +61,6 @@ pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
             conn.emit("thread:error", json!({ "error": "already_in_thread", "message": "You can't start a thread from a message that is already in one." }));
             return Ok(());
         }
-        // Idempotent: a double click, or two people at once, gets the one thread.
         let thread = match msgs::thread_by_root(db, root_id)? {
             Some(t) => t,
             None => {
@@ -92,8 +86,6 @@ pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// The replies in a thread, and its root on the first page. Token-less, like chat:fetch.
-/// TS takes `limit` and `before` as given here, unlike chat:fetch (GRYT-2295); so does this.
 pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(db) = &state.db else { return conn.emit("thread:error", "Failed to fetch thread".into()) };
@@ -119,7 +111,6 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
             conn.emit("thread:error", not_found());
             return Ok(());
         };
-        // `new Date(before)` in TS: an unreadable one throws, and the reply is the generic failure.
         let before = match p.get("before").and_then(Value::as_str) {
             Some(b) => match crate::time::parse_iso(b) {
                 Some(ms) => Some(crate::time::iso(ms)),
@@ -127,7 +118,6 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
             },
             None => None,
         };
-        // SQLite refuses a fractional LIMIT, so TS fails the request; so does this.
         let limit = match p.get("limit").and_then(Value::as_f64) {
             Some(l) if l.fract() != 0.0 || !l.is_finite() => return Err(rusqlite::Error::InvalidParameterName("limit".into())),
             Some(l) => l as i64,
@@ -135,7 +125,6 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
         };
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
         let replies = msgs::thread_messages(&db, thread_id, limit, before.as_deref())?;
-        // Before the block filter, unlike chat:fetch: a page of blocked senders shouldn't end the scrollback.
         let has_more = replies.len() as i64 >= limit;
         let now = crate::time::now_ms();
         let enrich = |list: Vec<Message>| -> rusqlite::Result<Vec<Message>> {
@@ -172,7 +161,6 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The checks status and tags share: send rights here, the thread, and author or moderator.
 fn editable(db: &Connection, conn: &Conn, p: &Value, sid: &str, gryt: &str) -> rusqlite::Result<Option<Thread>> {
     let conversation_id = p["conversationId"].as_str().unwrap_or("");
     let may = |perm| permissions::may_in_channel(db, conversation_id, Some(sid), perm, Some(gryt));
@@ -198,7 +186,6 @@ fn update_of(t: &Thread) -> Value {
     })
 }
 
-/// 'solved' stays repliable; 'closed' stops new replies, which chat:send checks.
 pub(crate) fn set_status(state: &State, conn: &Conn, p: &Value) {
     if !["conversationId", "threadId", "accessToken"].iter().all(|k| p.get(*k).is_some_and(Value::is_string)) {
         return conn.emit("thread:error", "Invalid payload".into());
@@ -210,7 +197,6 @@ pub(crate) fn set_status(state: &State, conn: &Conn, p: &Value) {
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p)? else { return Ok(()) };
         let Some(thread) = editable(db, conn, p, &sid, &gryt)? else { return Ok(()) };
         let conversation_id = p["conversationId"].as_str().unwrap();
-        // The answer has to be a reply in this thread, and only rides on solved.
         let mut answer = None;
         if status == "solved"
             && let Some(id) = p.get("answerMessageId").and_then(Value::as_str)
@@ -237,7 +223,6 @@ pub(crate) fn set_status(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Unknown tag ids are dropped against the channel's own list.
 pub(crate) fn set_tags(state: &State, conn: &Conn, p: &Value) {
     if !["conversationId", "threadId", "accessToken"].iter().all(|k| p.get(*k).is_some_and(Value::is_string)) || !p.get("tagIds").is_some_and(Value::is_array) {
         return conn.emit("thread:error", "Invalid payload".into());

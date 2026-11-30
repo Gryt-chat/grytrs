@@ -1,6 +1,3 @@
-//! `preprocessSmileys` from `remarkEmoji.ts`: text smileys like `:)` become
-//! shortcodes before the Markdown is read. Code spans and fences are left be.
-
 pub use crate::smileys_data::SMILEYS;
 
 pub const TITLE: &str = "Smiley conversion";
@@ -9,7 +6,6 @@ pub const ENABLE_ALL: &str = "Enable All";
 pub const DISABLE_ALL: &str = "Disable All";
 pub const FOOT: &str = "Click a chip to toggle that conversion on or off. Disabled smileys stay as typed text.";
 
-/// `CATEGORY_ORDER` in `SmileySettings`.
 pub const CATEGORIES: &[(&str, &[&str])] = &[
     ("Happy", &["slightly_smiling_face", "smile", "grin", "blush", "smirk", "laughing", "joy", "sweat_smile", "wink"]),
     ("Love", &["kissing_heart", "heart", "broken_heart"]),
@@ -23,8 +19,6 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
     ("Other", &["smiley_cat", "raised_hands", "wave"]),
 ];
 
-/// `SMILEY_ENTRIES`: each shortcode once, with every smiley that makes it, in
-/// the table's order.
 pub fn entries() -> Vec<(&'static str, Vec<&'static str>)> {
     let mut out: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
     for (smiley, code) in SMILEYS {
@@ -40,13 +34,11 @@ pub fn entries() -> Vec<(&'static str, Vec<&'static str>)> {
     out
 }
 
-/// `primarySmiley`: the first one of three characters or fewer.
 pub fn primary(shortcode: &str) -> &'static str {
     let list = entries().into_iter().find(|(c, _)| *c == shortcode).map(|(_, l)| l).unwrap_or_default();
     list.iter().find(|s| s.chars().count() <= 3).or(list.first()).copied().unwrap_or("")
 }
 
-/// The smileys longest first, which is the order the regex tries them in.
 fn by_length() -> &'static [(&'static str, &'static str)] {
     static SORTED: std::sync::OnceLock<Vec<(&str, &str)>> = std::sync::OnceLock::new();
     SORTED.get_or_init(|| {
@@ -60,9 +52,6 @@ fn edge(c: Option<char>) -> bool {
     c.is_none_or(char::is_whitespace)
 }
 
-/// `convertSmileys`: scanned left to right, the longest smiley at each place.
-/// One that isn't between whitespace stays as typed, and scanning goes on
-/// after it, as `String.replace` does with a match its callback gives back.
 fn convert(text: &str, disabled: &[String], out: &mut String) {
     let mut i = 0;
     let mut prev: Option<char> = None;
@@ -88,8 +77,6 @@ fn convert(text: &str, disabled: &[String], out: &mut String) {
     }
 }
 
-/// Where the code part starting at `i` ends, if one starts there: a fence
-/// first, then an inline span, as the split's alternation tries them.
 fn code_end(text: &str, i: usize) -> Option<usize> {
     let rest = &text[i..];
     if rest.starts_with("```") {

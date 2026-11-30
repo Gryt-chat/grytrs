@@ -1,6 +1,3 @@
-//! `electron/updateFeedPin.ts`: which release a pressed Check for Updates points at, and what
-//! to say when GitHub can't be asked.
-
 use crate::semver;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,7 +18,6 @@ fn without_v(tag: &str) -> &str {
     tag.strip_prefix('v').unwrap_or(tag)
 }
 
-/// `versionToBeat`. A pending variant switch, or leaving beta, wants a release that isn't newer.
 pub fn version_to_beat(current: &str, want_prerelease: bool, variant_switch_pending: bool) -> String {
     if variant_switch_pending || (!want_prerelease && semver::prerelease(current).is_some()) {
         return "0.0.0".into();
@@ -29,7 +25,6 @@ pub fn version_to_beat(current: &str, want_prerelease: bool, variant_switch_pend
     current.to_string()
 }
 
-/// `chooseFeedRelease`: newest first, and the first that has its files up.
 pub fn choose_feed_release(
     releases: &[Release],
     current: &str,
@@ -58,7 +53,6 @@ pub fn choose_feed_release(
     Choice::NoneInstallable { skipped }
 }
 
-/// `newerReleaseTags`: tags from releases.atom newer than `floor`, newest first, each once.
 pub fn newer_release_tags(tags: &[String], floor: &str, want_prerelease: bool) -> Vec<(String, String)> {
     let mut seen: Vec<&String> = Vec::new();
     for t in tags {
@@ -76,8 +70,6 @@ pub fn newer_release_tags(tags: &[String], floor: &str, want_prerelease: bool) -
     out
 }
 
-/// `rateLimitResetAt`: `retry-after` or a spent hour's `x-ratelimit-reset`, the later one.
-/// Header names match case-blind and values come trimmed, as `Headers` gives them.
 pub fn rate_limit_reset_at(headers: &[(&str, &str)], now: f64) -> Option<f64> {
     let get = |name: &str| headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim());
     let mut times = Vec::new();
@@ -91,7 +83,6 @@ pub fn rate_limit_reset_at(headers: &[(&str, &str)], now: f64) -> Option<f64> {
     times.into_iter().reduce(f64::max)
 }
 
-/// `lookupFailedMessage`, with the reset rounded up to the minute.
 pub fn lookup_failed_message(retry_at: Option<f64>, now: f64, format_time: &dyn Fn(f64) -> String) -> String {
     let could_not = "Couldn't check GitHub for updates right now.";
     match retry_at {

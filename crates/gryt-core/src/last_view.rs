@@ -1,6 +1,3 @@
-//! The client's `lastView.ts`: what was on screen when Gryt last closed, so the
-//! next launch opens the same page rather than the top of the rail.
-
 use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,7 +7,6 @@ pub enum LastView {
     Discovery,
 }
 
-/// `isLastView`: anything unreadable is nothing, so a bad value opens the rail's top server.
 pub fn last_view_from(v: &Value) -> Option<LastView> {
     let o = v.as_object()?;
     let host = || o.get("host").and_then(Value::as_str).map(String::from);
@@ -29,7 +25,6 @@ pub fn last_view_from(v: &Value) -> Option<LastView> {
     }
 }
 
-/// What `writeLastView` stores.
 pub fn last_view_value(view: &LastView) -> Value {
     match view {
         LastView::Server { host } => json!({ "kind": "server", "host": host }),
@@ -38,7 +33,6 @@ pub fn last_view_value(view: &LastView) -> Value {
     }
 }
 
-/// `lastViewHost`: the server underneath, whichever kind of page it was.
 pub fn last_view_host(view: Option<&LastView>) -> Option<&str> {
     match view? {
         LastView::Server { host } | LastView::Dm { host, .. } => Some(host),

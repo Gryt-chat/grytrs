@@ -1,7 +1,3 @@
-//! `server-pins.ts` and the messages half of `serverAuth.ts`: trust-on-first-use pins of
-//! server identity keys, filed under the key rather than the address, and the decision
-//! on each `server:identity` answer.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +29,6 @@ pub enum BlockReason {
 #[serde(rename_all = "camelCase")]
 pub struct BlockedServer {
     pub host: String,
-    /// Absent when the server withdrew its proof, which blocks the address rather than a key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_id: Option<String>,
     pub expected_key_id: String,
@@ -88,7 +83,6 @@ pub enum Decision {
 }
 
 impl Decision {
-    /// The shape Gryt's `ServerProofDecision` has, for logs and the fixtures.
     pub fn to_json(&self) -> Value {
         match self {
             Decision::Trusted { key_id, moved_from } => {
@@ -121,12 +115,9 @@ impl Decision {
     }
 }
 
-/// Where Gryt's code throws instead of deciding: a null header or payload, a key WebCrypto
-/// won't import, a signature that isn't base64url. Gryt's connection then hangs held.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thrown(pub String);
 
-/// Gryt's five localStorage keys, as one file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pins {
     #[serde(rename = "serverIdentityPins", default)]
@@ -150,7 +141,6 @@ impl Pins {
         self.host_index.get(host).map(String::as_str)
     }
 
-    /// A name for the server at an address that survives both moving and rotating.
     pub fn origin_key_id(&self, host: &str) -> Option<String> {
         let key_id = self.expected_key_id(host)?;
         Some(self.pins.get(key_id).and_then(|p| p.origin_key_id.clone()).unwrap_or_else(|| key_id.to_string()))
@@ -175,12 +165,10 @@ impl Pins {
         self.host_index.insert(host.to_string(), key_id.to_string());
     }
 
-    /// The lineage another device knows a server by, used once when this device first pins it.
     pub fn expect_lineage(&mut self, host: &str, origin_key_id: &str) {
         self.lineage_hints.insert(host.to_string(), origin_key_id.to_string());
     }
 
-    /// Every address that expected the old key moves with it, or the rest drop to first-join.
     pub fn replace_pin(&mut self, old_key_id: &str, new_key_id: &str, jwk: Value, host: &str, now: i64) {
         let previous = self.pins.remove(old_key_id);
         self.pins.insert(
@@ -207,7 +195,6 @@ impl Pins {
         self.host_index.retain(|_, id| id != key_id);
     }
 
-    /// What leaving a server does. Not `forget_pin`: one key answers at several hosts.
     pub fn forget_host(&mut self, host: &str) {
         let key_id = self.host_index.remove(host);
         self.blocked.retain(|b| b.host != host);
@@ -227,7 +214,6 @@ impl Pins {
         self.blocked.push(entry);
     }
 
-    /// Once per install, drop the `proof_withdrawn` blocks a stale timer made. Pins stay.
     pub fn clear_withdrawn_blocks_once(&mut self) -> usize {
         if self.withdrawn_cleared {
             return 0;
@@ -238,14 +224,11 @@ impl Pins {
         before - self.blocked.len()
     }
 
-    /// Lifts a block and drops the stale expectation, or the next join is refused again.
     pub fn unblock(&mut self, host: &str, key_id: Option<&str>) {
         self.blocked.retain(|b| !(b.host == host && b.key_id.as_deref() == key_id));
         self.host_index.remove(host);
     }
 
-    /// `handleUnblock`: unblocking says the server was replaced, so the key it expected is
-    /// retired too, unless another address still expects it.
     pub fn unblock_and_retire(&mut self, entry: &BlockedServer) {
         self.unblock(&entry.host, entry.key_id.as_deref());
         if !self.host_index.values().any(|id| *id == entry.expected_key_id) {
@@ -253,27 +236,23 @@ impl Pins {
         }
     }
 
-    /// `duplicatesOf`: the other rail entries whose pins name the same server, in rail order.
     pub fn duplicates_of(&self, ordered_hosts: &[String], host: &str) -> Vec<String> {
         let Some(id) = self.origin_key_id(host) else { return Vec::new() };
         ordered_hosts.iter().filter(|h| h.as_str() != host && self.origin_key_id(h).as_deref() == Some(id.as_str())).cloned().collect()
     }
 
-    /// The page's order: the server seen most recently first.
     pub fn pins_by_last_seen(&self) -> Vec<&ServerPin> {
         let mut v: Vec<&ServerPin> = self.pins.values().collect();
         v.sort_by(|a, b| b.last_seen_at.cmp(&a.last_seen_at));
         v
     }
 
-    /// The newest block first.
     pub fn blocked_by_date(&self) -> Vec<&BlockedServer> {
         let mut v: Vec<&BlockedServer> = self.blocked.iter().collect();
         v.sort_by(|a, b| b.blocked_at.cmp(&a.blocked_at));
         v
     }
 
-    /// `evaluateServerProof`. Writes nothing, so a decision can be checked without a pin.
     pub fn evaluate(&self, host: &str, proof: Option<&str>, sent_nonce: &str, vouches: &[String], now: i64) -> Result<Decision, Thrown> {
         let expected = self.expected_key_id(host);
         let Some(proof) = proof.filter(|p| !p.is_empty()) else {
@@ -313,8 +292,6 @@ impl Pins {
         Ok(Decision::Pin { key_id: parsed.key_id, jwk: parsed.jwk })
     }
 
-    /// `applyServerProofDecision`. Only the two refusals that mean something else now answers
-    /// where a known server used to become a standing block.
     pub fn apply(&mut self, host: &str, decision: &Decision, now: i64) {
         match decision {
             Decision::Pin { key_id, jwk } => {
@@ -345,7 +322,6 @@ impl Pins {
         }
     }
 
-    /// Every hop is checked against the key the hop before it established.
     fn follow_vouches(&self, vouches: &[String], from: &str, to: &str, now: i64) -> Result<Option<Vec<String>>, Thrown> {
         if vouches.is_empty() || from == to {
             return Ok(None);
@@ -381,7 +357,6 @@ const MAX_VOUCH_HOPS: usize = 16;
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-/// `@gryt/crypto`'s `base64UrlDecode`: either alphabet, padded or not, and leftover bits dropped.
 pub fn base64url_decode(value: &str) -> Option<Vec<u8>> {
     let clean = value.trim_end_matches('=');
     let mut out = Vec::with_capacity(clean.len() * 6 / 8);
@@ -409,7 +384,6 @@ pub fn base64url(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// `createClientNonce`: 32 bytes, the size the server uses for its own challenge.
 pub fn client_nonce() -> String {
     use rand_core::RngCore as _;
     let mut b = [0u8; 32];
@@ -417,7 +391,6 @@ pub fn client_nonce() -> String {
     base64url(&b)
 }
 
-/// `JSON.stringify` of one member, close enough for a thumbprint: strings and numbers as JS writes them.
 fn js_json(v: &Value) -> String {
     match v {
         Value::Number(n) => js::number_to_string(n.as_f64().unwrap_or(f64::NAN)),
@@ -425,7 +398,6 @@ fn js_json(v: &Value) -> String {
     }
 }
 
-/// RFC 7638. The member order is the spec's: lexicographic, no whitespace.
 pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
     let get = |k: &str| jwk.get(k).filter(|v| js::truthy(v));
     let (Some(Value::String(kty)), Some(crv), Some(x), Some(y)) = (jwk.get("kty"), get("crv"), get("x"), get("y")) else {
@@ -444,7 +416,6 @@ pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
     Ok(base64url(&Sha256::digest(canonical.as_bytes())))
 }
 
-/// WebCrypto's `importKey` then `verify`. An import failure throws there, so it's `Thrown` here.
 fn verify(jwk: &Value, signing_input: &str, signature: &[u8]) -> Result<bool, Thrown> {
     use p256::ecdsa::signature::Verifier as _;
     if jwk.get("kty").and_then(Value::as_str) != Some("EC") {
@@ -471,7 +442,6 @@ struct ParsedProof {
     signature: Vec<u8>,
 }
 
-/// Decode one JWT part to JSON, as `JSON.parse(new TextDecoder().decode(...))` does.
 fn json_part(part: &str) -> Result<Value, String> {
     let bytes = base64url_decode(part).ok_or("Error: Not base64url")?;
     serde_json::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("SyntaxError: {e}"))
@@ -571,7 +541,6 @@ fn parse_vouch(vouch: &str, now: i64) -> Result<Option<ParsedVouch>, Thrown> {
     }))
 }
 
-/// `logDecision`: a pin, a move, a rotation, a server with no proof, or a refusal.
 pub fn log_line(host: &str, decision: &Decision) -> Option<String> {
     match decision {
         Decision::Pin { key_id, .. } => Some(format!("[ServerAuth] Pinned {host} as {key_id}")),
@@ -586,7 +555,6 @@ pub fn log_line(host: &str, decision: &Decision) -> Option<String> {
     }
 }
 
-/// `describeGap`: a rough gap in words.
 pub fn describe_gap(ms: f64) -> String {
     let unit = |n: f64, word: &str| format!("{} {word}{}", js::number_to_string(n), if n == 1.0 { "" } else { "s" });
     let seconds = js::round(ms / 1000.0);
@@ -604,12 +572,10 @@ pub fn describe_gap(ms: f64) -> String {
     unit(js::round(hours / 24.0), "day")
 }
 
-/// `serverProofHelpUrl`.
 pub fn help_url(failure: &Failure) -> Option<&'static str> {
     matches!(failure, Failure::Expired { .. }).then_some("https://docs.gryt.chat/docs/use/troubleshooting#server-clock-is-wrong")
 }
 
-/// `serverProofErrorMessage`: what to show when a server is refused.
 pub fn refusal_message(failure: &Failure, pins: &Pins) -> String {
     match failure {
         Failure::KeyMismatch { .. } => "This address is answering with a different server identity than the one you joined before. If you rebuilt this server on purpose, remove it from the blocked list in settings.".into(),
@@ -644,7 +610,6 @@ mod tests {
         p.save_pin("k1", json!({}), "a", None, 1);
         p.save_pin("k1", json!({}), "c", None, 2);
         p.save_pin("k2", json!({}), "b", None, 3);
-        // A rotated key keeps its origin, so the old address and the new one still group.
         p.replace_pin("k1", "k3", json!({}), "d", 4);
         p.host_index.insert("a".into(), "k3".into());
         let order: Vec<String> = ["d", "b", "a", "c", "e"].map(String::from).to_vec();

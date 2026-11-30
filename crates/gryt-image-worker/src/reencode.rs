@@ -1,15 +1,10 @@
-//! `reencode.ts`: uploads under `quarantine/` are never served as sent. Each is decoded and
-//! written out again at the size its use needs, and only the new file reaches anybody.
-
 use image::codecs::avif::{AvifEncoder, ColorSpace};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 
 use crate::decode::{self, err};
 use crate::{colour, pixels, webp_anim};
 
-/// Past this a file is not decoded at all, whatever the server's upload limit says.
 pub const MAX_QUARANTINE_BYTES: usize = 64 * 1024 * 1024;
-/// Twenty seconds at 15 fps. Only these first frames are read.
 pub const MAX_ANIMATED_FRAMES: usize = 300;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,7 +50,6 @@ impl Use {
     }
 }
 
-/// The use a quarantined key is for, or None for a key outside quarantine.
 pub fn use_of_key(key: &str) -> Option<Use> {
     [("quarantine/banners/", Use::Banner), ("quarantine/avatars/", Use::Avatar), ("quarantine/emojis/", Use::Emoji), ("quarantine/uploads/", Use::Upload)]
         .into_iter()
@@ -63,7 +57,6 @@ pub fn use_of_key(key: &str) -> Option<Use> {
         .map(|(_, u)| u)
 }
 
-/// Where the written-out file and its thumbnail go.
 pub fn output_keys(u: Use, file_id: &str, ext: &str, thumb_ext: &str) -> (String, String) {
     (format!("{}/{file_id}.{ext}", u.profile().prefix), format!("thumbnails/{file_id}.{thumb_ext}"))
 }
@@ -81,8 +74,6 @@ pub struct Reencoded {
     pub colour: Option<String>,
 }
 
-/// sharp's `effort` 0-9 runs the other way from rav1e's speed 1-10. ravif leaves out the alpha
-/// plane of an opaque picture, where libheif writes it full.
 pub fn avif(img: &RgbaImage, quality: u8, effort: u8) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let enc = AvifEncoder::new_with_speed_quality(&mut out, 10u8.saturating_sub(effort).clamp(1, 10), quality).with_colorspace(ColorSpace::Bt709);
@@ -90,8 +81,6 @@ pub fn avif(img: &RgbaImage, quality: u8, effort: u8) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
-/// Decode and write out again. Errs on anything it cannot decode in full, so the job fails
-/// and the original stays in quarantine, unserved.
 pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     if bytes.is_empty() || bytes.len() > MAX_QUARANTINE_BYTES {
         return Err("File is empty or too large to process".into());

@@ -1,7 +1,3 @@
-//! A link's old messages: `historySender.ts`, `historyReceiver.ts`, `serverHistory.ts` and the
-//! client's `historyRecords.ts`. Chunks go up to one of the user's own servers under
-//! `/api/link-history/<transfer>/<n>`, never Gryt's relay, and are listed to the new device sealed.
-
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{json, Map, Value};
@@ -10,20 +6,13 @@ use crate::dm_archive::{Archived, Reaction};
 use crate::history_chunks::{self as hc, Entry, Record};
 use crate::pairing::HistoryProgress;
 
-/// The server's 256 MiB per user, less room for the tail.
 pub const SNAPSHOT_MAX_BYTES: usize = 248 * 1024 * 1024;
 pub const ENVELOPE_ENTRIES: usize = 400;
 pub const PAGE_ENTRIES: usize = 180;
-/// The relay allows 64 messages a session; N and the envelope use five.
 const MAX_CHUNKS: usize = ENVELOPE_ENTRIES + 40 * PAGE_ENTRIES;
-/// The new device only gets a token once it has joined, which can trail the envelope.
 const TOKEN_WAIT_SECS: u64 = 90;
-/// Long enough for a server to restart in the middle of a link.
 const NETWORK_PATIENCE_SECS: u64 = 180;
 
-/* ── Records, as `historyRecords.ts` shapes them ───────────────────── */
-
-/// `toHistoryRecord`: one archived DM message as it crosses.
 pub fn to_record(scope: &str, conversation_id: &str, m: &Archived) -> Record {
     let mut message = Map::new();
     message.insert("senderId".into(), json!(m.sender_id));
@@ -44,8 +33,6 @@ pub fn to_record(scope: &str, conversation_id: &str, m: &Archived) -> Record {
     Record { scope: scope.into(), conversation_id: conversation_id.into(), message_id: m.message_id.clone(), sent_at: m.sent_at, message: Value::Object(message) }
 }
 
-/// `fromHistoryRecord`: None for a record that isn't a message this app can show. Bad optional
-/// fields are dropped, and so is an attachment that can't be opened, not its message.
 pub fn from_record(r: &Record) -> Option<Archived> {
     let m = r.message.as_object()?;
     let (sender_id, text, attachments) = (m.get("senderId")?.as_str()?, m.get("text")?.as_str()?, m.get("attachments")?.as_object()?);
@@ -70,25 +57,18 @@ pub fn from_record(r: &Record) -> Option<Archived> {
     })
 }
 
-/* ── The server's store ─────────────────────────────────────────────── */
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreError {
-    /// Retried for a while.
     Network,
-    /// Ends the snapshot early.
     Full,
-    /// A chunk the store doesn't have.
     Missing,
     Refused,
 }
 
-/// `historyStoreError`.
 pub fn store_error(status: u16) -> StoreError {
     match status {
         404 => StoreError::Missing,
         413 | 429 => StoreError::Full,
-        // A stale token gets refreshed by the connection, and a server error may pass.
         401 => StoreError::Network,
         s if s >= 500 && s != 503 => StoreError::Network,
         _ => StoreError::Refused,
@@ -97,7 +77,6 @@ pub fn store_error(status: u16) -> StoreError {
 
 pub type TokenFor = std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
-/// `serverHistoryStore`: one transfer's slots on one server.
 #[derive(Clone)]
 pub struct ServerStore {
     pub base: String,
@@ -127,7 +106,6 @@ impl ServerStore {
         if (200..300).contains(&r.status) { Ok(r.body) } else { Err(store_error(r.status)) }
     }
 
-    /// Network failures are tried again with backoff for three minutes, as Gryt does.
     async fn patiently(&self, method: &str, n: usize, body: Option<&[u8]>) -> Result<Vec<u8>, StoreError> {
         let start = std::time::Instant::now();
         let mut wait = 2;
@@ -155,7 +133,6 @@ impl ServerStore {
     }
 }
 
-/// `chooseHistoryServer`: whether a server holds linked devices' history, from its `/info`.
 pub async fn takes_link_history(base: &str) -> bool {
     let url = format!("{}/info", base.trim_end_matches('/'));
     matches!(crate::http::get(&url, 256 * 1024).await, Ok(r) if r.status == 200 && serde_json::from_slice::<Value>(&r.body).is_ok_and(|v| v["linkHistory"] == json!(true)))
@@ -167,46 +144,35 @@ pub fn new_transfer() -> String {
     crate::pairing_relay::b64(&b)
 }
 
-/* ── A: the sender ─────────────────────────────────────────────────── */
-
-/// One chunk as a history message lists it: its slot and its manifest entry.
 fn listed(n: usize, e: &Entry) -> Value {
     let mut v = serde_json::to_value(e).unwrap_or_default();
     v["n"] = json!(n);
     v
 }
 
-/// `createHistorySender`, run in order rather than alongside: the snapshot is sealed newest day
-/// first, uploaded, and listed in the envelope and then in pages.
 pub struct Sender {
     pub store: ServerStore,
     pub key: [u8; 32],
-    /// Planned and not yet uploaded, newest first, then the tail. True where the cap applies.
     queue: std::collections::VecDeque<(Vec<Record>, bool)>,
-    /// Uploaded and not yet listed.
     unlisted: Vec<(usize, Entry)>,
     slot: usize,
     bytes: usize,
     pub progress: HistoryProgress,
-    /// While set, the last page isn't final: more of the tail is coming.
     pub hold: bool,
 }
 
 impl Sender {
-    /// The whole archive, planned. `records` is every DM message on the servers in the envelope.
     pub fn new(store: ServerStore, records: &[Record]) -> Result<Sender, String> {
         let queue = hc::plan(records)?.into_iter().map(|c| (c, true)).collect();
         let progress = HistoryProgress { total: Some(records.len() as u64), ..Default::default() };
         Ok(Sender { store, key: hc::new_key(), queue, unlisted: Vec::new(), slot: 0, bytes: 0, progress, hold: false })
     }
 
-    /// `send(records)`: the tail goes after the snapshot, past the cap, which leaves room for it.
     pub fn add_tail(&mut self, records: &[Record]) -> Result<(), String> {
         self.queue.extend(hc::plan(records)?.into_iter().map(|c| (c, false)));
         Ok(())
     }
 
-    /// Seals and uploads the next planned chunk. False once there's none, or the cap or server says stop.
     pub async fn upload_one(&mut self) -> Result<bool, StoreError> {
         let Some((records, capped)) = self.queue.pop_front() else { return Ok(false) };
         let (entry, sealed) = hc::seal(&self.key, &records).map_err(|_| StoreError::Refused)?;
@@ -216,7 +182,6 @@ impl Sender {
         let n = self.slot;
         match self.store.put(n, &sealed).await {
             Ok(()) => {}
-            // The server's own caps: whatever didn't fit stays behind, as with our own.
             Err(StoreError::Full) if capped => return Ok(self.truncate()),
             Err(e) => return Err(e),
         }
@@ -234,7 +199,6 @@ impl Sender {
         false
     }
 
-    /// `forEnvelope`: what's up by `until`, at most 400, for the envelope's manifest.
     pub async fn for_envelope(&mut self, until: std::time::Instant) -> Result<hc::Manifest, StoreError> {
         while std::time::Instant::now() < until && self.unlisted.len() < ENVELOPE_ENTRIES && self.upload_one().await? {}
         let take = self.unlisted.len().min(ENVELOPE_ENTRIES);
@@ -242,7 +206,6 @@ impl Sender {
         Ok(hc::Manifest { chunks })
     }
 
-    /// The next history message, or None once the final one has been handed out.
     pub async fn next_message(&mut self, finished: &mut bool) -> Result<Option<Value>, StoreError> {
         if *finished {
             return Ok(None);
@@ -272,8 +235,6 @@ impl Sender {
     }
 }
 
-/// `HistoryNotedMessage`: one MLS message this device archived while a link ran. A sent one has
-/// epoch -1, since a send's epoch isn't known where it's archived.
 #[derive(Debug, Clone)]
 pub struct Noted {
     pub host: String,
@@ -283,13 +244,9 @@ pub struct Noted {
     pub record: Record,
 }
 
-/// Each server's groups, by conversation: the seq the snapshot covers up to.
 pub type Snap = std::collections::HashMap<String, std::collections::HashMap<String, u64>>;
-/// Each server's groups the new device went into, by conversation: the seq and epoch it went in at.
 pub type Added = std::collections::HashMap<String, std::collections::HashMap<String, (u64, u64)>>;
 
-/// `createTailRecorder().take`: what the new device needs of what was noted. Past the snapshot,
-/// and before its add, or sent in an older epoch that landed after it.
 pub fn tail(noted: Vec<Noted>, snap: &Snap, added: &Added) -> Vec<Record> {
     noted
         .into_iter()
@@ -299,10 +256,6 @@ pub fn tail(noted: Vec<Noted>, snap: &Snap, added: &Added) -> Vec<Record> {
         .collect()
 }
 
-/* ── N: the receiver ───────────────────────────────────────────────── */
-
-/// `createHistoryReceiver`: listed chunks fetched newest first, each checked against its entry,
-/// each message stored once.
 pub struct Receiver {
     pub store: ServerStore,
     key: Vec<u8>,
@@ -319,7 +272,6 @@ impl Receiver {
         Receiver { store, key, pending: BTreeMap::new(), slots: HashSet::new(), ids: HashSet::new(), stored: HashSet::new(), final_seen: false, progress: HistoryProgress::default() }
     }
 
-    /// A slot or chunk listed twice is a replay or a bug; neither gets a second look.
     fn add(&mut self, n: usize, entry: Entry) -> Result<(), ()> {
         if !self.slots.insert(n) || !self.ids.insert(entry.id.clone()) {
             return Err(());
@@ -328,7 +280,6 @@ impl Receiver {
         Ok(())
     }
 
-    /// The envelope's manifest: slots 0 onwards, in order.
     pub fn list_manifest(&mut self, manifest: &hc::Manifest) -> Result<(), ()> {
         for (n, e) in manifest.chunks.iter().enumerate() {
             self.add(n, e.clone())?;
@@ -336,7 +287,6 @@ impl Receiver {
         Ok(())
     }
 
-    /// One of A's history messages. An error means it's tampered with.
     pub fn list(&mut self, message: &Value) -> Result<(), ()> {
         let chunks = message["chunks"].as_array().filter(|_| !self.final_seen).ok_or(())?;
         for c in chunks {
@@ -359,8 +309,6 @@ impl Receiver {
         self.pending.is_empty()
     }
 
-    /// Fetches the newest listed chunk and hands its new records to `sink`. An error from the
-    /// sink ends the link as history_failed.
     pub async fn fetch_one(&mut self, sink: &mut (dyn FnMut(Vec<Record>) -> Result<(), String> + Send)) -> Result<(), String> {
         let Some((&n, _)) = self.pending.iter().max_by_key(|(_, e)| e.last) else { return Ok(()) };
         let entry = self.pending.remove(&n).expect("just found");
@@ -386,7 +334,6 @@ impl Receiver {
         Ok(())
     }
 
-    /// The session's gone: whatever is still listed won't arrive.
     pub fn abandon(&mut self) {
         self.progress.missing += self.pending.len() as u64;
         self.pending.clear();
@@ -397,7 +344,6 @@ impl Receiver {
 mod tests {
     use super::*;
 
-    /// As approver.test.ts's tail: the snapshot covers seq 3 and N went in at seq 6, epoch 2.
     #[test]
     fn the_tail_is_what_the_new_device_cant_read() {
         let noted = |seq, epoch, id: &str| Noted {
@@ -419,7 +365,6 @@ mod tests {
         ];
         let ids: Vec<String> = tail(all.clone(), &snap, &added).into_iter().map(|r| r.message_id).collect();
         assert_eq!(ids, ["before the add", "sent before the add", "old epoch, after the add", "sent after the add"]);
-        // A group with no position and no add: everything noted goes.
         assert_eq!(tail(all, &Snap::new(), &Added::new()).len(), 6);
     }
 

@@ -1,7 +1,3 @@
-//! `internal/websocket/handler.go` and `handler_join.go`, without WebRTC: a Gryt server's control
-//! connection, and a client's join and its messages. shortcut: `offer`, `answer`, `candidate`,
-//! layers and video demand wait for the transports (SFU.md).
-
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -17,25 +13,18 @@ pub struct Sfu {
     pub cfg: Config,
     pub rooms: Manager,
     pub audio: Arc<Hub>,
-    /// On with `VIDEO_TRANSPORT`; its sender ids are its own.
     pub video: Option<Arc<Hub>>,
-    /// The native engine's sealed UDP, only beside `wt`.
     pub udp: Option<Arc<Udp>>,
-    /// The own transport; without it room_joined carries no offer.
     pub wt: Option<Arc<crate::wt::Wt>>,
-    /// Virtual voice members' users, by peer id, beside the connections' own.
     pub virtual_users: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
-/// `live.userOf` for everyone in a room: its connections, then the virtual members.
 pub fn users_in(sfu: &Sfu, room_id: &str) -> std::collections::HashMap<String, String> {
     let mut users: std::collections::HashMap<String, String> = sfu.rooms.connections(room_id).into_iter().map(|(c, u, _)| (c, u)).collect();
     users.extend(sfu.virtual_users.lock().unwrap().iter().map(|(p, u)| (p.clone(), u.clone())));
     users
 }
 
-/// `sendSenders`: which sender id is which user, to everyone in the room, then whether anyone
-/// in it is still without a session, from whichever hub changed, as Go has it (GRYT-2324).
 pub fn send_senders(sfu: &Sfu, event: &str, room_id: &str, senders: &std::collections::HashMap<String, u32>) {
     let conns = sfu.rooms.connections(room_id);
     let named = users_in(sfu, room_id);
@@ -55,7 +44,6 @@ fn webrtc_audio_wanted(sfu: &Sfu, room_id: &str, senders: &std::collections::Has
     }
 }
 
-/// `roomChanged`: a join or leave, when the transport is on.
 fn room_changed(sfu: &Sfu, room_id: &str) {
     if sfu.udp.is_some() {
         webrtc_audio_wanted(sfu, room_id, &sfu.audio.senders(room_id));
@@ -68,7 +56,6 @@ fn client_id() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `{"event","data"}`, with `data` itself JSON in a string.
 fn envelope(raw: &str) -> Option<(String, String)> {
     let v: Value = serde_json::from_str(raw).ok()?;
     let event = v.get("event").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -76,8 +63,6 @@ fn envelope(raw: &str) -> Option<(String, String)> {
     Some((event, data))
 }
 
-/// `json.Unmarshal` into one of `pkg/types`' structs: null is the zero struct, and a field
-/// of the wrong type, or anything but an object, is an error.
 fn decode(data: &str, strings: &[&str]) -> Option<Value> {
     match serde_json::from_str::<Value>(data).ok()? {
         Value::Null => Some(json!({})),
@@ -94,7 +79,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// One upgraded connection, routed by path as `HandleWebSocket` routes it.
 pub async fn connection(sfu: Arc<Sfu>, ws: conn::Stream, server: bool) {
     let (c, mut reader, writer) = conn::open(ws, client_id(), sfu.cfg.ping_interval, sfu.cfg.pong_timeout);
     crate::metrics::WEBSOCKETS.fetch_add(1, Relaxed);
@@ -228,7 +212,6 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             Read::TimedOut => break Ended::Unresponsive,
         };
         let Some((event, _)) = envelope(&raw) else { continue };
-        // At most once a second: far below what a person presses, far above what a loop costs.
         if event == "still_here" && last_still_here.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1)) {
             last_still_here = Some(std::time::Instant::now());
             sfu.rooms.still_here(&room_id);
@@ -248,7 +231,6 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     ended
 }
 
-/// The periodic sweeps from `cmd/sfu/main.go`.
 pub fn start_sweeps(sfu: &Arc<Sfu>) {
     let s = sfu.clone();
     tokio::spawn(async move {

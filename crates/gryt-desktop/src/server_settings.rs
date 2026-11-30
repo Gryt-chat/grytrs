@@ -1,19 +1,3 @@
-//! `ServerSettingsModal.tsx`: the shell its tabs live in.
-//!
-//! `min(1320px, 100vw - 4rem)` by `min(860px, 100vh - 4rem)`. Sized rather
-//! than bounded: 1040x700 was chosen for a column of fields and then
-//! inherited by the role editor, which is a table of every role against
-//! every permission, so the widest thing in here decides the size.
-//!
-//! A 200px rail on the left, the open tab's pages listed under it, then the
-//! version lines in the code font at `12px 16px`. The page takes the rest.
-//!
-//! `useRoomForSettingsRail` turns the rail into a drawer below a width
-//! (`settings_drawer.rs`), which `narrow_layout.rs` already answers.
-//!
-//! Which tabs exist is `server_settings.rs` in Core. Every page inside them
-//! is its own row; this draws the shell, the rail and an empty page.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -47,15 +31,11 @@ pub fn dialog(
     if !view.server_settings_open {
         return None;
     }
-    // `known = Array.isArray(list)`: whether the server sent a list at all,
-    // which is not the same as sending an empty one.
     let known = view.permissions_known;
     let has = |p: &str| holds(view, p);
-    // `hostedServerAt` isn't asked here, so Hosting shows for a Cloud plan or `manage_server`.
     let hosted = view.cloud_usage.is_some();
 
     let w = ss::width(view.window_width() as f32);
-    // No height override, and the window is the one `restart.sh` opens.
     let h = ss::height(832.0);
 
     let drawer = !rail_fits(view.window_width());
@@ -182,7 +162,6 @@ fn rail(
                     }),
                 ),
         );
-        // As in user settings: the tab you're in lists its pages under it.
         if active && pages.len() > 1 {
             rail = rail.child(div().flex().flex_col().gap(px(2.0)).mt(px(2.0)).mb_1().children(pages.iter().map(|page| {
                 let on = open.is_some_and(|(_, p)| p.value == page.value);
@@ -214,7 +193,6 @@ fn rail(
         }
     }
 
-    // The version lines, in the code font under the rail.
     rail.child(
         div()
             .flex()
@@ -230,9 +208,6 @@ fn rail(
     .into_any_element()
 }
 
-/// One set of lines for both layouts. A server without a media worker is a
-/// normal deployment, so that line is absent rather than dashed — a
-/// permanent "—" would read as something being broken.
 fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let status = view.version_status.as_ref();
     let line = |label: String, chip: Option<String>| div().flex().items_center().gap_2().child(div().opacity(0.5).child(label)).children(chip.map(warning_chip));
@@ -267,8 +242,6 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     out
 }
 
-/// `Chip tone="warning"`: `px-3 py-1 text-xs font-medium` in the warning
-/// steps, at `--gryt-radius-control`.
 fn warning_chip(text: String) -> gpui::Div {
     div()
         .px_3()
@@ -355,8 +328,6 @@ fn page(
         }
         _ => {}
     }
-    // Every other page is its own row. The shell says which one it would
-    // draw rather than drawing a blank.
     page.children(open.map(|(tab, _)| {
         div()
             .flex()
@@ -376,25 +347,20 @@ fn page(
     .into_any_element()
 }
 
-/// A permission this role holds, and `DISCORD_OWNER` for the owner where the bridge is offered.
 fn holds(view: &Shared, p: &str) -> bool {
     view.permissions.iter().any(|held| held == p) || (p == ss::DISCORD_OWNER && view.role == "owner" && view.discord_bridge)
 }
 
-/// The page on screen, as the id this crate draws it under.
 pub fn shown(view: &Shared) -> Option<&'static str> {
     let has = |p: &str| holds(view, p);
     let tabs = ss::visible(view.permissions_known, &has, view.cloud_usage.is_some());
     ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, view.permissions_known, &has).map(|(_, p)| p.shows)
 }
 
-/// How wide the page beside the rail is: the dialog, less its padding, the
-/// rail and the gap between them.
 pub fn page_width(view: &Shared) -> f32 {
     ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 16.0
 }
 
-/// The rail becomes a drawer below this width.
 pub fn rail_fits(window_width: i64) -> bool {
     gryt_core::narrow_layout::has_room_for_settings_rail(
         window_width,
@@ -402,7 +368,6 @@ pub fn rail_fits(window_width: i64) -> bool {
     )
 }
 
-/// The one button that opens it, for anywhere that wants one.
 #[allow(dead_code)]
 pub fn open_button(cx: &mut Context<Client>) -> AnyElement {
     ui::button("open-server-settings", ui::Tone::Neutral, ui::Size::Small)

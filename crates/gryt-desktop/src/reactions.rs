@@ -1,6 +1,3 @@
-//! Where `recentReactions.ts` keeps its uses: one JSON file in the port's data
-//! folder, holding what Gryt's `localStorage` would, under the same keys.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -19,7 +16,6 @@ fn held() -> &'static Mutex<HashMap<String, String>> {
     })
 }
 
-/// Every row draws a hover bar each frame, so the lists are worked out once per record.
 type Lists = HashMap<(String, bool, usize), Vec<String>>;
 
 fn lists() -> &'static Mutex<Lists> {
@@ -39,17 +35,14 @@ fn list(host: &str, by_count: bool, count: usize) -> Vec<String> {
     out
 }
 
-/// The hover bar's and the right-click menu's four: most used first.
 pub fn frequent(host: &str, count: usize) -> Vec<String> {
     list(host, true, count)
 }
 
-/// The picker's "Recently used": last used first.
 pub fn recent(host: &str, count: usize) -> Vec<String> {
     list(host, false, count)
 }
 
-/// A full or unwritable disk loses the order next launch, and nothing else.
 pub fn record(host: &str, src: &str) {
     lists().lock().expect("reactions").clear();
     let mut all = held().lock().expect("reactions");

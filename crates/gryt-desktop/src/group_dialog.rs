@@ -1,23 +1,3 @@
-//! `GroupDialog.tsx`: a group's settings, and `GroupFaceFields` with it.
-//!
-//! There is no owner. Anybody in a group can rename it, add somebody or
-//! leave, and nobody can remove anybody else, which is what the description
-//! says in as many words.
-//!
-//! The card is 440px at `--gryt-radius-popup`. The title and description,
-//! then the face fields — an 80px square at `--gryt-radius-md` over Choose a
-//! picture, the caption, and the name field with its 80-character cap and
-//! its hint. Then Add people at `max-h-60` and `gap-1`, each row a
-//! `px-2 py-1` label at `--gryt-radius-md` hovering to
-//! `--gryt-surface-raised`. The footer puts Leave group on the left in
-//! `--gryt-danger` and Done on the right.
-//!
-//! Adding is one way once picked: there is no Save to cancel out of, so a
-//! click goes straight to the server (GRYT-1350). A ticked row is locked.
-//!
-//! One gap. The egg is `@gryt/owl`, a TypeScript package this crate does not
-//! carry, so a group with no picture shows a letter on its own colour.
-
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -29,7 +9,6 @@ use crate::{emoji, icons, theme as t, ui, Client, Shared};
 
 const CARD: f32 = 440.0;
 const FACE: f32 = 80.0;
-/// `max-h-60`.
 const LIST_MAX: f32 = 240.0;
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -53,7 +32,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             is_bot: m.role == "bot",
         })
         .collect();
-    // `contact:reachable` has no caller here, and unset offers everybody.
     let people = gd::candidates(&members, Some(&view.me), None, &already);
 
     let typed = view.group_name.clone();
@@ -168,8 +146,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// `GroupFaceFields`: the picture, its two buttons and its caption, then the
-/// name with its hint.
 fn face_fields(
     seed: &str,
     picture: Option<Option<std::sync::Arc<gpui::Image>>>,
@@ -192,9 +168,6 @@ fn face_fields(
                 .items_center()
                 .gap_1()
                 .child(
-                    // `h-20 w-20 rounded-(--gryt-radius-md) text-2xl`. The egg
-                    // is `@gryt/owl`, so this is a letter on the group's own
-                    // colour.
                     div()
                         .flex()
                         .items_center()
@@ -252,9 +225,6 @@ fn face_fields(
                         .child(gd::NAME_LABEL),
                 )
                 .child(
-                    // `TextField` with `maxLength={80}`. This one draws its
-                    // text rather than taking the caret, as the DM search
-                    // does.
                     div()
                         .flex()
                         .w_full()
@@ -361,8 +331,6 @@ fn checkbox(checked: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `uploadGroupPicture`: the platform picker, then the file to `/api/uploads/group-icon`, then
-/// the group's `icon_file_id`. A file the server would not take says so in a toast.
 fn choose_picture(c: &mut Client, conversation_id: String, cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {

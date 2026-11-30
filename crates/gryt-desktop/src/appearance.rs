@@ -1,6 +1,3 @@
-//! `ThemeSettings`, the Theme page: its Mode, and the theme in use put on the window the way
-//! Gryt's `main.tsx` puts it on the document.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, WindowAppearance};
@@ -12,7 +9,6 @@ use crate::theme::{self as t, rgb};
 use crate::Client;
 
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
-/// The families GPUI's text system has, read at start and again once faces arrive from Google.
 static INSTALLED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub fn know_fonts(names: Vec<String>) {
@@ -20,18 +16,15 @@ pub fn know_fonts(names: Vec<String>) {
     refresh();
 }
 
-/// On this machine already, not counting faces fetched from Google this run.
 pub fn on_machine(family: &str) -> bool {
     let fetched = crate::google_fonts::FETCHED.lock().expect("fonts").contains(&family.to_lowercase());
     !fetched && INSTALLED.lock().expect("fonts").iter().any(|n| n.eq_ignore_ascii_case(family))
 }
 
-/// The theme's three stacks, body, headings and code.
 pub fn theme_stacks() -> Vec<String> {
     let theme = shown_theme();
     ["body", "display", "mono"].iter().map(|r| gryt_core::theme::fonts::font_for(theme.fonts.as_ref(), r)).collect()
 }
-/// The theme editor's draft: what the window shows while the editor is open.
 static DRAFT: std::sync::Mutex<Option<gryt_core::theme::document::GrytTheme>> = std::sync::Mutex::new(None);
 
 pub fn set_draft(draft: Option<gryt_core::theme::document::GrytTheme>) {
@@ -61,12 +54,10 @@ pub const GOOGLE_GROUP: (&str, &str) = (
     "A theme can name any typeface. Turning this on lets Gryt fetch the ones that are not already on this machine from fonts.google.com, which means Google sees your address and that you are running Gryt. Off, a theme that names one of those falls back to a face you already have.",
 );
 
-/// `resolvedAppearance`: anything but `dark` draws light, as Gryt's class toggle does.
 pub fn is_dark() -> bool {
     DARK.load(Ordering::Relaxed)
 }
 
-/// The window's own appearance, for `system`. Checked every frame; a change re-applies.
 pub fn follow(system: WindowAppearance) {
     let dark = matches!(system, WindowAppearance::Dark | WindowAppearance::VibrantDark);
     if SYSTEM_DARK.swap(dark, Ordering::Relaxed) != dark {
@@ -74,18 +65,15 @@ pub fn follow(system: WindowAppearance) {
     }
 }
 
-/// The theme in use, as variables in either appearance.
 pub fn vars(light: bool) -> std::collections::BTreeMap<String, String> {
     let theme = shown_theme();
     create_gryt_theme(&theme_to_options(&theme, if light { Appearance::Light } else { Appearance::Dark }))
 }
 
-/// The stored mode and theme, turned into the colours every `rgb` call draws with.
 pub fn refresh() {
     let settings = crate::local_store::theme_with(SYSTEM_DARK.load(Ordering::Relaxed));
     let dark = settings.resolved_appearance() == "dark";
     let theme = shown_theme();
-    // A face fetched from Google counts only while that's allowed, as the web drops its link.
     let google = GOOGLE_FONTS.load(Ordering::Relaxed);
     let installed = |f: &str| on_machine(f) || (google && crate::google_fonts::FETCHED.lock().expect("fonts").contains(&f.to_lowercase()));
     use gryt_core::theme::fonts::face_for;
@@ -95,14 +83,11 @@ pub fn refresh() {
     crate::addons::theme_changed();
 }
 
-/// `setAppearancePreference`.
 pub fn set_mode(mode: &str) {
     crate::local_store::set_item("theme.appearancePreference", mode.to_string());
     refresh();
 }
 
-/// `Radio`: 20px round on surface-raised with a border, the border and a 10px dot in the
-/// accent once picked.
 pub(crate) fn radio(on: bool) -> AnyElement {
     div()
         .flex()

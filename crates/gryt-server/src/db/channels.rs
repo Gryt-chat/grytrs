@@ -1,6 +1,3 @@
-//! Channels, sidebar rows and permission scopes, read the way
-//! `db/sqlite/{channels,channelScopes}.ts` read them.
-
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -32,7 +29,6 @@ pub struct Channel {
 }
 
 impl Channel {
-    /// `channelNotificationLevel`: what a member who set nothing gets.
     pub fn notification_level(&self) -> &'static str {
         self.default_notification.unwrap_or(if self.automated { "none" } else { "all" })
     }
@@ -54,12 +50,10 @@ fn lower(r: &Row, k: &str) -> rusqlite::Result<String> {
     Ok(r.get::<_, Option<String>>(k)?.unwrap_or_default().to_lowercase())
 }
 
-/// `intToBool`: exactly 1.
 fn flag(r: &Row, k: &str) -> rusqlite::Result<bool> {
     Ok(r.get::<_, Option<i64>>(k)? == Some(1))
 }
 
-/// `parseForumTags`: at most 40, each with an id and a name.
 pub fn forum_tags(raw: Option<&str>) -> Vec<Value> {
     let Some(Value::Array(a)) = raw.filter(|s| !s.is_empty()).and_then(|s| serde_json::from_str(s).ok()) else { return Vec::new() };
     let cut = |v: Option<&Value>, n| v.map(|v| js::slice(&js::string(v), n).to_string()).unwrap_or_default();
@@ -93,7 +87,6 @@ fn row_to_channel(r: &Row) -> rusqlite::Result<Channel> {
         description: r.get("description")?,
         require_push_to_talk: flag(r, "require_push_to_talk")?,
         disable_rnnoise: flag(r, "disable_rnnoise")?,
-        // A fractional bitrate is stored REAL, as TS binds it.
         max_bitrate: r.get::<_, Option<f64>>("max_bitrate")?.map(|b| b as i64),
         esports_mode: flag(r, "esports_mode")?,
         text_in_voice: flag(r, "text_in_voice")?,
@@ -138,14 +131,11 @@ pub fn list_sidebar_items(db: &Connection) -> rusqlite::Result<Vec<SidebarItem>>
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedScope {
-    /// None is every role's server-wide answer.
     pub scope_id: Option<String>,
     pub folder_id: Option<String>,
     pub follows_folder: bool,
 }
 
-/// `resolveChannelScopes`: the folder's scope while a channel follows one, else its own.
-/// In channel order, as TS iterates its Map. `Some("")` is kept, and reads as no scope.
 pub fn resolve_scopes(channels: &[Channel], items: &[SidebarItem]) -> Vec<(String, ResolvedScope)> {
     let folder_scopes: HashMap<&str, Option<&str>> =
         items.iter().filter(|i| i.kind == "folder").map(|i| (i.item_id.as_str(), i.permission_scope_id.as_deref())).collect();
@@ -172,7 +162,6 @@ pub struct Rule {
     pub allow: bool,
 }
 
-/// `listAllPermissionRules`, by scope, dropping rules for anything not channel-scoped.
 pub fn all_permission_rules(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<Rule>>> {
     let mut stmt = db.prepare("SELECT scope_id, role_id, permission, effect FROM channel_permission_rules")?;
     let mut by_scope: HashMap<String, Vec<Rule>> = HashMap::new();
@@ -194,7 +183,6 @@ fn mark_seeded(db: &Connection) -> rusqlite::Result<()> {
     db.execute("INSERT OR IGNORE INTO schema_meta (key, value) VALUES (?, '1')", [DEFAULTS_SEEDED]).map(drop)
 }
 
-/// `upsertServerChannel` with only what seeding sets; the rest go to their defaults.
 fn upsert_seed_channel(db: &Connection, id: &str, name: &str, voice: bool, position: f64, description: Option<&str>, now: &str) -> rusqlite::Result<()> {
     let id = js::slice(js::trim(id), 64);
     let name = js::slice(js::trim(name), 80);
@@ -210,7 +198,6 @@ fn upsert_seed_channel(db: &Connection, id: &str, name: &str, voice: bool, posit
     .map(drop)
 }
 
-/// `ensureDefaultChannels`: once per server, so deleting every channel sticks.
 pub fn ensure_default_channels(db: &Connection, cfg: &crate::Config, now_ms: i64) -> rusqlite::Result<bool> {
     if !list_channels(db)?.is_empty() {
         mark_seeded(db)?;
@@ -226,7 +213,6 @@ pub fn ensure_default_channels(db: &Connection, cfg: &crate::Config, now_ms: i64
     upsert_seed_channel(db, "random", "Random", false, 20.0, Some("Random discussions and off-topic chat"), &now)?;
     let (voice_id, voice_name) = (or(&cfg.voice_channel_id, "voice", 64), or(&cfg.voice_channel_name, "Voice Chat", 80));
     upsert_seed_channel(db, &voice_id, &voice_name, true, 30.0, Some("Voice communication channel"), &now)?;
-    // TS ignores anything here that throws, a bad row or a failed write alike.
     if let Some(Value::Array(extra)) = cfg.additional_channels.as_deref().and_then(|s| serde_json::from_str(s).ok()) {
         let mut pos = 40.0;
         for ch in extra.iter().filter(|c| js::truthy(Some(c))) {
@@ -248,7 +234,6 @@ pub fn ensure_default_channels(db: &Connection, cfg: &crate::Config, now_ms: i64
     Ok(true)
 }
 
-/// `ensureDefaultSidebarItems`: true when it seeded something, so permission answers moved.
 pub fn ensure_default_sidebar_items(db: &Connection, cfg: &crate::Config, now_ms: i64) -> rusqlite::Result<bool> {
     if !list_sidebar_items(db)?.is_empty() {
         mark_seeded(db)?;
@@ -269,7 +254,6 @@ pub fn ensure_default_sidebar_items(db: &Connection, cfg: &crate::Config, now_ms
 }
 
 
-/// What `upsertServerChannel` takes, before it normalises it.
 pub struct ChannelWrite<'a> {
     pub channel_id: &'a str,
     pub name: &'a str,
@@ -287,7 +271,6 @@ pub struct ChannelWrite<'a> {
     pub notification: Option<&'a str>,
 }
 
-/// `upsertServerChannel`: every column but the scope, which only the scope handlers write.
 pub fn upsert_channel(db: &Connection, c: &ChannelWrite, now: &str) -> rusqlite::Result<()> {
     use rusqlite::types::Value as Sql;
     let id = js::slice(js::trim(c.channel_id), 64);
@@ -309,13 +292,11 @@ pub fn upsert_channel(db: &Connection, c: &ChannelWrite, now: &str) -> rusqlite:
     .map(drop)
 }
 
-/// `setChannelLook`: false when there's no such channel.
 pub fn set_look(db: &Connection, channel_id: &str, poster: Option<&Value>, color: Option<&str>, now: &str) -> rusqlite::Result<bool> {
     db.execute("UPDATE channels SET poster = ?, color = ?, updated_at = ? WHERE channel_id = ?", rusqlite::params![poster.map(Value::to_string), color, now, channel_id])
         .map(|n| n > 0)
 }
 
-/// `deleteServerChannel`: its messages, threads, read markers and webhooks go with it.
 pub fn delete_channel(db: &Connection, channel_id: &str) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     for table in ["messages", "threads", "read_markers"] {
@@ -326,13 +307,10 @@ pub fn delete_channel(db: &Connection, channel_id: &str) -> rusqlite::Result<()>
     tx.commit()
 }
 
-/// Every channel's resolved scope as it reads right now.
 pub fn scopes_now(db: &Connection) -> rusqlite::Result<HashMap<String, ResolvedScope>> {
     Ok(resolve_scopes(&list_channels(db)?, &list_sidebar_items(db)?).into_iter().collect())
 }
 
-/// `keepScopesOfChannelsLeavingFolders`: leaving a folder never opens a channel. A folder's
-/// private scope is copied, since it dies with the folder.
 fn keep_scopes(db: &Connection, before: &HashMap<String, ResolvedScope>, now: &str) -> rusqlite::Result<()> {
     let after = scopes_now(db)?;
     for (channel, was) in before {
@@ -355,7 +333,6 @@ fn keep_scopes(db: &Connection, before: &HashMap<String, ResolvedScope>, now: &s
     Ok(())
 }
 
-/// `writeKeepingFolderScopes`: the write and the scopes it hands out commit together.
 fn keeping_folder_scopes(db: &Connection, now: &str, write: impl FnOnce() -> rusqlite::Result<()>) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     let before = scopes_now(db)?;
@@ -364,7 +341,6 @@ fn keeping_folder_scopes(db: &Connection, now: &str, write: impl FnOnce() -> rus
     tx.commit()
 }
 
-/// What `upsertServerSidebarItem` takes.
 pub struct ItemWrite<'a> {
     pub item_id: &'a str,
     pub kind: &'a str,
@@ -375,7 +351,6 @@ pub struct ItemWrite<'a> {
     pub parent_item_id: Option<String>,
 }
 
-/// `upsertServerSidebarItem`: one row per channel, the one written winning, and only into a folder.
 pub fn upsert_sidebar_item(db: &Connection, it: &ItemWrite, now: &str) -> rusqlite::Result<()> {
     let id = js::slice(js::trim(it.item_id), 64).to_string();
     if id.is_empty() {
@@ -396,7 +371,6 @@ pub fn upsert_sidebar_item(db: &Connection, it: &ItemWrite, now: &str) -> rusqli
         Some(p) => db.query_row("SELECT kind FROM sidebar_items WHERE item_id = ?", [&p], |r| r.get::<_, Option<String>>(0)).optional()?.flatten().filter(|k| k.to_lowercase() == "folder").map(|_| p),
         None => None,
     };
-    // Wrapped every time: a write that moves no channel out of a folder keeps nothing.
     keeping_folder_scopes(db, now, || {
         db.execute(
             "INSERT INTO sidebar_items (item_id, kind, position, channel_id, spacer_height, label, parent_item_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
@@ -410,7 +384,6 @@ pub fn upsert_sidebar_item(db: &Connection, it: &ItemWrite, now: &str) -> rusqli
     })
 }
 
-/// `addChannelRowIfMissing`: a new channel's first row, at the end.
 pub fn add_channel_row(db: &Connection, channel_id: &str, parent: Option<String>, now: &str) -> rusqlite::Result<()> {
     if db.query_row("SELECT 1 FROM sidebar_items WHERE kind = 'channel' AND channel_id = ?", [channel_id], |_| Ok(())).optional()?.is_some() {
         return Ok(());
@@ -420,7 +393,6 @@ pub fn add_channel_row(db: &Connection, channel_id: &str, parent: Option<String>
     upsert_sidebar_item(db, &ItemWrite { item_id: &item, kind: "channel", position: Some(end), channel_id: Some(channel_id.into()), spacer_height: None, label: None, parent_item_id: parent }, now)
 }
 
-/// `deleteServerSidebarItem`: a folder's channels stay, out of it, and an unused private scope goes after.
 pub fn delete_sidebar_item(db: &Connection, item_id: &str, now: &str) -> rusqlite::Result<()> {
     let id = js::slice(js::trim(item_id), 64);
     if id.is_empty() {
@@ -440,7 +412,6 @@ pub fn delete_sidebar_item(db: &Connection, item_id: &str, now: &str) -> rusqlit
     Ok(())
 }
 
-/// `dropPermissionScopeIfUnused`: templates stay, as does anything a channel or folder still points at.
 pub fn drop_scope_if_unused(db: &Connection, scope: &str) -> rusqlite::Result<()> {
     let template: Option<Option<i64>> = db.query_row("SELECT is_template FROM channel_permission_scopes WHERE scope_id = ?", [scope], |r| r.get(0)).optional()?;
     if template.is_none_or(|t| t.unwrap_or(0) != 0) {
@@ -473,12 +444,10 @@ pub fn scope(db: &Connection, scope_id: &str) -> rusqlite::Result<Option<Scope>>
     db.query_row("SELECT * FROM channel_permission_scopes WHERE scope_id = ?", [scope_id], row_to_scope).optional()
 }
 
-/// `listPermissionTemplates`: built-in first, then by name.
 pub fn templates(db: &Connection) -> rusqlite::Result<Vec<Scope>> {
     db.prepare("SELECT * FROM channel_permission_scopes WHERE is_template = 1 ORDER BY is_system DESC, name ASC")?.query_map([], row_to_scope)?.collect()
 }
 
-/// `listPermissionRules`: channel permissions only.
 pub fn rules_of(db: &Connection, scope_id: &str) -> rusqlite::Result<Vec<Rule>> {
     let rows: Vec<Rule> = db
         .prepare("SELECT role_id, permission, effect FROM channel_permission_rules WHERE scope_id = ?")?
@@ -487,7 +456,6 @@ pub fn rules_of(db: &Connection, scope_id: &str) -> rusqlite::Result<Vec<Rule>> 
     Ok(rows.into_iter().filter(|r| CHANNEL_PERMISSIONS.contains(&r.permission.as_str())).collect())
 }
 
-/// `createPermissionScope`: an existing id keeps whether it's a template and only takes the name.
 pub fn create_scope(db: &Connection, scope_id: Option<&str>, name: Option<&str>, template: bool, now: &str) -> rusqlite::Result<String> {
     let id = scope_id.map(js::trim).filter(|s| !s.is_empty()).map_or_else(|| format!("scope_{}", &crate::db::members::random_uuid()[..12]), String::from);
     let id = js::slice(&id, 64).to_string();
@@ -500,7 +468,6 @@ pub fn create_scope(db: &Connection, scope_id: Option<&str>, name: Option<&str>,
     Ok(id)
 }
 
-/// `replacePermissionRules`: the whole matrix, since inherit is an absent cell.
 pub fn replace_rules(db: &Connection, scope_id: &str, rules: &[(String, String, String)], now: &str) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     tx.execute("DELETE FROM channel_permission_rules WHERE scope_id = ?", [scope_id])?;
@@ -517,7 +484,6 @@ pub fn replace_rules(db: &Connection, scope_id: &str, rules: &[(String, String, 
     tx.commit()
 }
 
-/// `setChannelPermissionScope`: the channel's own choice, Everyone included, unless it follows its folder.
 pub fn set_channel_scope(db: &Connection, channel_id: &str, scope_id: Option<&str>, follow: bool, now: &str) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     let previous: Option<String> = tx.query_row("SELECT permission_scope_id FROM channels WHERE channel_id = ?", [channel_id], |r| r.get(0)).optional()?.flatten();
@@ -544,7 +510,6 @@ pub fn set_folder_scope(db: &Connection, folder_id: &str, scope_id: Option<&str>
     tx.commit()
 }
 
-/// `deletePermissionTemplate`: what used it goes to Everyone, which only widens access.
 pub fn delete_template(db: &Connection, scope_id: &str, now: &str) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     tx.execute("UPDATE channels SET permission_scope_id = NULL, follows_folder = 0, updated_at = ? WHERE permission_scope_id = ?", [now, scope_id])?;

@@ -1,6 +1,3 @@
-//! `attachments.ts` from `@gryt/crypto`: a file the server stores and can't read. Each file has
-//! its own AES-256-GCM key, bound to the conversation and to an id the sender makes up.
-
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde::{Deserialize, Serialize};
 
@@ -9,8 +6,6 @@ use crate::server_pins::base64url_decode;
 
 pub const SEALED_ATTACHMENT_TYPE: &str = "gryt-sealed-attachment";
 
-/// `SealedAttachmentKey`: what a reader needs to open one file. `name` and `mime` are the
-/// sender's words, unverified.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SealedAttachmentKey {
     pub id: String,
@@ -39,7 +34,6 @@ fn random<const N: usize>() -> [u8; N] {
     out
 }
 
-/// `sealAttachment`: the bytes to upload, and the key that goes inside the message.
 pub fn seal(bytes: &[u8], conversation_id: &str, name: Option<&str>, mime: Option<&str>, size: Option<(u32, u32)>) -> (Vec<u8>, SealedAttachmentKey) {
     let id = b64url(&random::<16>());
     let key = random::<32>();
@@ -61,7 +55,6 @@ pub fn seal(bytes: &[u8], conversation_id: &str, name: Option<&str>, mime: Optio
     (buf, meta)
 }
 
-/// `openAttachment`. Unlike a message there's no ordinary reason for this to fail.
 pub fn open(ciphertext: &[u8], conversation_id: &str, meta: &SealedAttachmentKey) -> Result<Vec<u8>, String> {
     const BROKEN: &str = "This file is damaged and can't be opened.";
     let key = base64url_decode(&meta.key).ok_or(BROKEN)?;
@@ -81,7 +74,6 @@ mod tests {
 
     #[test]
     fn opens_a_file_sealed_by_gryt_crypto() {
-        // From `sealAttachment` in @gryt/crypto, conversation "dm_abc".
         let ct = base64::engine::general_purpose::STANDARD.decode("IC6aH6/kqx7ny6ZK1/Yh7h4bx0cPwWNLzqWiI6TNhyNxg/T6AA==").unwrap();
         let meta: SealedAttachmentKey = serde_json::from_str(
             r#"{"id":"ldKwskUqphnuwqzyCArQlg","key":"5dcACIyY9WeAfGJg7HVPBPa-6b3JKi1kvOW2OCTH1lc","iv":"Coiu2MzKuvXAs81h","size":21,"name":"hei.txt","mime":"text/plain"}"#,

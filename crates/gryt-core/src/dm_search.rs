@@ -1,19 +1,13 @@
-//! `useLocalDmSearch`: search over this device's own copy of its DMs, in the same shape as
-//! the server's search so one panel draws both. Nothing leaves the device.
-
 use crate::protocol::{Message, SearchFile, SearchHit};
 
 const SNIPPET: usize = 90;
-/// Enough to page through by scrolling; past this the box wants narrowing.
 const MAX_HITS: usize = 1000;
 
-/// `localSnippet`: the match wrapped in U+0002 … U+0003, the way the server marks it.
 pub fn snippet(text: &str, needle: &str) -> String {
     let flat: Vec<char> = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
     let lower: Vec<char> = flat.iter().flat_map(|c| c.to_lowercase()).collect();
     let n: Vec<char> = needle.chars().collect();
     let cut = |a: usize, b: usize| flat[a.min(flat.len())..b.min(flat.len())].iter().collect::<String>();
-    // Lowercasing that changes length (rare) falls back to the start, as a miss does.
     let at = (!n.is_empty() && lower.len() == flat.len()).then(|| lower.windows(n.len()).position(|w| w == n.as_slice())).flatten();
     let Some(at) = at else { return cut(0, SNIPPET) };
     let start = at.saturating_sub(30);
@@ -44,7 +38,6 @@ fn passes(m: &Message, filters: &[(&str, &str)]) -> bool {
     })
 }
 
-/// Messages and files that match, newest first, from each `(conversation, its messages)`.
 pub fn search(conversations: &[(&str, &[Message])], query: &str, filters: &[(&str, &str)]) -> (Vec<SearchHit>, Vec<SearchHit>) {
     let needle = query.trim().to_lowercase();
     let only = filters.iter().find(|(k, _)| *k == "in").map(|(_, v)| *v);

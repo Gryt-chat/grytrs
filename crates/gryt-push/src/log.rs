@@ -1,6 +1,3 @@
-//! `console.log(new Date().toISOString(), ...)`, as `index.ts` logs. Nothing secret goes in.
-
-/// `Date.prototype.toISOString`.
 pub fn iso(ms: i64) -> String {
     let t = ms.rem_euclid(86_400_000);
     format!("{}T{:02}:{:02}:{:02}.{:03}Z", crate::store::day(ms), t / 3_600_000, t / 60_000 % 60, t / 1000 % 60, t % 1000)

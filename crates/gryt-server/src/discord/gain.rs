@@ -1,13 +1,8 @@
-//! `gain.ts`'s level and gate, for what Gryt says into Discord: each 20 ms frame brought toward
-//! one loudness, and nothing sent during silence. In f64, as JS computes it, so both round alike.
-
 use super::opus::{Decoder, Encoder};
 
 const FRAME: usize = 960;
 
-/// Speech is brought to about -25 dBFS RMS, which measured the same as Discord's own processing (-24 LUFS).
 const TARGET_RMS: f64 = 0.055;
-/// Under this a frame is quiet. The gate opens after `OPEN_AFTER` loud frames, so a lone key click isn't sent.
 const GATE_RMS: f64 = 0.003;
 const OPEN_AFTER: usize = 3;
 const HANG: usize = 10;
@@ -23,13 +18,11 @@ impl Default for Level {
     }
 }
 
-/// `levelFrame`: scales one frame in place, and says whether it's loud enough to count as sound.
 pub(crate) fn level_frame(pcm: &mut [f32], st: &mut Level) -> bool {
     let sum: f64 = pcm.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
     let rms = (sum / pcm.len() as f64).sqrt();
     let loud = rms >= GATE_RMS;
     if loud {
-        // Follows the speaker's average, from 1x, and never cuts; the gate caps the boost at about 18x.
         let level = st.level.unwrap_or(TARGET_RMS);
         let level = level + (rms - level) * 0.1;
         st.level = Some(level);
@@ -41,7 +34,6 @@ pub(crate) fn level_frame(pcm: &mut [f32], st: &mut Level) -> bool {
     loud
 }
 
-/// `Gate`: sends while open; when closed, holds the last few packets so a word's first syllable goes out with it.
 #[derive(Default)]
 pub(crate) struct Gate {
     open: bool,
@@ -73,11 +65,9 @@ impl Gate {
     }
 }
 
-/// `gain.ts`' `GRYT_FRAME`: Gryt's engines decode 2.5 ms frames only (GRYT-2427).
 pub(crate) const GRYT_FRAME: usize = 120;
 const GRYT_BITRATE: i32 = 192000;
 
-/// `Reframer`: one Discord speaker's packets in, Gryt's 2.5 ms packets out. `None` for a packet that doesn't decode.
 pub(crate) struct Reframer {
     decoder: Decoder,
     encoder: Encoder,
@@ -94,7 +84,6 @@ impl Reframer {
     }
 }
 
-/// `Leveller`: one speaker's packets in, louder 20 ms packets out, nothing during silence.
 pub(crate) struct Leveller {
     decoder: Decoder,
     encoder: Encoder,
@@ -109,7 +98,6 @@ impl Leveller {
         Some(Leveller { decoder: Decoder::new(FRAME, 1)?, encoder: Encoder::new(FRAME, 64000, 5, 1)?, buf: [0.0; FRAME], filled: 0, level: Level::default(), gate: Gate::default() })
     }
 
-    /// A packet libopus can't decode gives nothing; in TS the throw takes the server down (GRYT-2422).
     pub(crate) fn push(&mut self, packet: &[u8]) -> Vec<Vec<u8>> {
         let Ok(pcm) = self.decoder.decode(Some(packet)) else { return vec![] };
         let mut out = vec![];
@@ -123,7 +111,6 @@ impl Leveller {
                 continue;
             }
             self.filled = 0;
-            // Encoded even when gated, so the encoder never jumps across a gap.
             let loud = level_frame(&mut self.buf, &mut self.level);
             let Ok(p) = self.encoder.encode(&self.buf) else { return vec![] };
             out.extend(self.gate.push(p, loud));
@@ -131,7 +118,6 @@ impl Leveller {
         out
     }
 
-    /// A new speaker: their decoder state and level start fresh.
     pub(crate) fn reset(&mut self) {
         if let Some(d) = Decoder::new(FRAME, 1) {
             self.decoder = d;
@@ -146,7 +132,6 @@ impl Leveller {
 mod tests {
     use sha2::{Digest, Sha256};
 
-    /// Frames of LCG noise at a level that rises, falls and drops into silence, so the gate opens and closes.
     fn frames() -> Vec<Vec<f32>> {
         let mut seed = 7u32;
         (0..120)
@@ -162,7 +147,6 @@ mod tests {
             .collect()
     }
 
-    /// `gain.ts` run over the same frames: the PCM out and which frame numbers the gate let through.
     #[test]
     fn reframes_a_20_ms_packet_into_eight_that_play_at_the_level_sent() {
         let tone: Vec<f32> = (0..960).map(|i| 0.2 * (i as f32 / 8.0).sin()).collect();
@@ -196,8 +180,6 @@ mod tests {
         assert_eq!(sent, want);
     }
 
-    /// `ts-leveller.ts` in `scripts/bridge-voice-parity/`: the same packets through `Leveller`, an
-    /// undecodable one at 50 and a new speaker at 300, hashed with each packet's u16 length in front.
     #[test]
     fn levels_packets_as_the_ts_leveller_does() {
         let n = 144000;

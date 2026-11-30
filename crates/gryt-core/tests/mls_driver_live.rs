@@ -1,7 +1,3 @@
-//! The driver against a real server, with a raw OpenMLS member on the other side.
-//! `GRYT_TEST_SERVER=127.0.0.1:5013 cargo test -p gryt-core --test mls_driver_live -- --ignored`
-//! on a throwaway server that lets guests join.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -47,7 +43,6 @@ async fn connect(seed: [u8; 32], name: &str) -> Client {
     Client { commands, wire: Wire::new(requests), pushes, events, me, scope }
 }
 
-/// Pins by person key, for everybody in this test.
 #[derive(Default)]
 struct Pins(Mutex<HashMap<[u8; 32], String>>);
 
@@ -108,7 +103,6 @@ async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_res
     let mut driver = Driver::open(None, seed_b, &b.scope, "Driver", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox.clone()), save).unwrap();
     driver.start().await.unwrap();
 
-    // The raw side: a device with KeyPackages, a DM, a group, B's package claimed and added.
     let raw = Mls::new(MlsDevice::create(&seed_a, &a.scope, "Raw", now()).unwrap(), &a.scope, |_| true);
     let device = raw.device.device_id.clone();
     let (kp, _) = raw.key_package(now()).unwrap();
@@ -129,7 +123,6 @@ async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_res
     feed(&mut driver, &mut b).await;
     assert_eq!(inbox.0.lock().unwrap().iter().map(|m| m.plaintext.clone()).collect::<Vec<_>>(), vec![b"hei fra openmls".to_vec()]);
 
-    // Closed, a message sent meanwhile, opened again from what it saved: it catches up.
     drop(driver);
     let (p, m) = send(raw.encrypt(&mut group, b"while you were away").unwrap());
     a.wire.call("mls:send", p, m).await.unwrap();
@@ -145,7 +138,6 @@ async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_res
     assert!(got[1].0 > got[0].0);
 }
 
-/// A guest takes messages from friends only, and these two aren't, so B opens up first.
 async fn dm(a: &mut Client, b: &Client) -> String {
     let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
     b.commands.send(Command::SetContactPrefs(everyone)).unwrap();
@@ -164,7 +156,6 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
     let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
     let mut a = connect(seed_a, "Ada").await;
     let mut b = connect(seed_b, "Bo").await;
-    // Both publish their bindings, as every join does, and pin each other off the member list.
     let mut people = Vec::new();
     for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
         let identity = gryt_core::seed::local_identity(seed, &c.scope).unwrap();

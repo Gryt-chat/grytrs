@@ -1,6 +1,3 @@
-//! `GET /api/media/metadata` (`routes/mediaMetadata.ts`, `utils/remoteImageMetadata.ts`,
-//! `utils/imageHeaderSize.ts`): a remote picture's type and size, read off its header.
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -10,10 +7,8 @@ const TTL: Duration = Duration::from_secs(3600);
 const CACHE_MAX: usize = 1000;
 const READ_MAX: usize = 450_000;
 
-/// Insertion order, so the oldest goes first when it's full, as a JS `Map` gives it.
 static CACHE: Mutex<Vec<(String, Value, Instant)>> = Mutex::new(Vec::new());
 
-/// `imageHeaderSize`: never a decode, since the bytes are a stranger's. Unknown formats are None.
 pub(crate) fn header_size(b: &[u8]) -> Option<(u32, u32)> {
     let ok = |w: u32, h: u32| (w > 0 && h > 0 && w <= 65535 && h <= 65535).then_some((w, h));
     let be32 = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -38,7 +33,6 @@ pub(crate) fn header_size(b: &[u8]) -> Option<(u32, u32)> {
         };
     }
     if b.len() >= 4 && b[0] == 0xff && b[1] == 0xd8 {
-        // The markers, walked to the first start-of-frame.
         let mut at = 2;
         while at + 9 < b.len() {
             if b[at] != 0xff {
@@ -62,7 +56,6 @@ pub(crate) fn header_size(b: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// `fetchRemoteImageMetadata`: cached an hour; anything that goes wrong is the empty answer.
 pub(crate) async fn metadata(url: &str) -> Value {
     if let Some((_, v, _)) = CACHE.lock().unwrap().iter().find(|(u, _, at)| u == url && at.elapsed() < TTL) {
         return v.clone();
@@ -85,7 +78,6 @@ pub(crate) async fn metadata(url: &str) -> Value {
     data
 }
 
-/// The route: token, `use_link_previews`, then the lookup.
 pub(crate) async fn get(state: &crate::http::State, auth: Option<&str>, host: &str, query: Option<&str>) -> crate::http::Res {
     {
         let Some(db) = &state.db else { return crate::http::json(hyper::StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };

@@ -1,5 +1,3 @@
-//! Polls: `polls/poll.ts`. What a send asks for, checked; the stored shape; the fallback text.
-
 use serde_json::{Map, Value, json};
 
 const QUESTION_MAX: usize = 300;
@@ -8,7 +6,6 @@ const OPTIONS_MIN: usize = 2;
 const OPTIONS_MAX: usize = 10;
 const DURATION_MAX_S: f64 = 7.0 * 24.0 * 60.0 * 60.0;
 
-/// What each refusal tells the person who hit it.
 pub fn refusal(code: &str) -> String {
     match code {
         "poll_question" => format!("A poll needs a question of up to {QUESTION_MAX} characters."),
@@ -24,7 +21,6 @@ pub fn refusal(code: &str) -> String {
     }
 }
 
-/// `Number(v)` for what a poll field can hold. shortcut: hex and binary strings read as NaN.
 pub(crate) fn js_number(v: &Value) -> f64 {
     match v {
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
@@ -38,7 +34,6 @@ pub(crate) fn js_number(v: &Value) -> f64 {
     }
 }
 
-/// `parsePoll`: the stored poll, or the refusal's code.
 pub fn parse(input: &Value, now_ms: i64) -> Result<Value, &'static str> {
     let field = |k: &str| input.get(k).filter(|v| !v.is_null());
     let question = input.get("question").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
@@ -83,7 +78,6 @@ pub fn parse(input: &Value, now_ms: i64) -> Result<Value, &'static str> {
     }))
 }
 
-/// `pollFallbackText`: what an app without polls shows instead.
 pub fn fallback_text(poll: &Value) -> String {
     format!("📊 Poll: {}\nThis version of Gryt can't show polls. Update Gryt to see it and vote.", poll["question"].as_str().unwrap_or(""))
 }

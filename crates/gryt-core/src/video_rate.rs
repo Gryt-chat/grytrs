@@ -1,18 +1,10 @@
-//! Video congestion control (GRYT-2389), the same numbers as `rateControl.ts` in @gryt/voice. A viewer
-//! tallies its resends and queueing delay and sends them in its demand; the sender's bitrate follows the
-//! SFU's worst-of-viewers sum.
-
 use std::time::{Duration, Instant};
 
 pub const TICK: Duration = Duration::from_secs(1);
-/// While loss or queueing is up, a demand goes this often: the sender can't cut on what it hasn't heard.
 pub const FAST_TICK: Duration = Duration::from_millis(250);
-/// The SFU counts one demand per viewer and track in 100 ms.
 const EARLY_GAP: Duration = Duration::from_millis(100);
-/// The quickest arrival in the last one or two of these is the delay's zero.
 const BASE_WINDOW: Duration = Duration::from_secs(5);
 
-/// One stream's pieces and frames since the last tick, on the viewer: `LayerControl`'s loss and `QueueDelay`.
 #[derive(Default)]
 pub struct Tally {
     since: Option<Instant>,
@@ -25,7 +17,6 @@ pub struct Tally {
     base: (Option<i64>, Option<i64>),
     base_since: Option<Instant>,
     fast: bool,
-    /// The last two frames' queueing, µs, newest first.
     latest_us: (u64, u64),
 }
 
@@ -34,13 +25,10 @@ impl Tally {
         self.got += 1;
     }
 
-    /// Pieces asked for again.
     pub fn resent(&mut self, n: usize) {
         self.asked += n as u32;
     }
 
-    /// A frame's first piece, stamped `timestamp` µs on the sender, in at `at`. The two clocks' offset
-    /// cancels against the quickest frame seen in the last 5 to 10 s.
     pub fn arrived(&mut self, timestamp: u32, at: Instant) {
         let epoch = *self.epoch.get_or_insert(at);
         let age = (at.duration_since(epoch).as_micros() as u32).wrapping_sub(timestamp);
@@ -56,11 +44,9 @@ impl Tally {
         self.frames += 1;
     }
 
-    /// Once a tick: the demand's loss (out of 255) and delay (4 ms steps), or None if nothing came.
     pub fn tick(&mut self, now: Instant) -> Option<(u8, u8)> {
         let since = *self.since.get_or_insert(now);
         let waited = now.duration_since(since);
-        // Two frames in a row queued: that goes out at once, as the last saw it, since the window's mean is mostly from before.
         let floor = DELAY_FLOOR_MS as u64 * 1000;
         let early = !self.fast && self.frames > 1 && waited >= EARLY_GAP && self.latest_us.0.min(self.latest_us.1) >= floor;
         if waited < if self.fast { FAST_TICK } else { TICK } && !early {
@@ -76,48 +62,34 @@ impl Tally {
 }
 
 pub const LOSS_LIMIT: f64 = 0.05;
-/// Queueing under this is jitter. Over it and up by `DELAY_RISE_MS` since the last report, a queue is building.
 pub const DELAY_FLOOR_MS: f64 = 25.0;
 const DELAY_RISE_MS: f64 = 10.0;
-/// A viewer reports at `FAST_TICK` from this much queueing, so a rise is seen before the queue overflows.
 pub const FAST_DELAY_MS: f64 = 5.0;
-/// A queue this long is cut on even when it holds steady.
 pub const QUEUE_DELAY_MS: f64 = 100.0;
-/// Loss with no queueing is the line's, and cutting doesn't help it. Over this much the link is going out.
 const OUTAGE_LOSS: f64 = 0.5;
 const BACK_OFF: f64 = 0.85;
-/// Growth per second: a share of the target, and a step.
 const GROW: f64 = 0.16;
 const GROW_STEP: f64 = 100_000.0;
 const HOLD_MS: f64 = 1500.0;
-/// Between these shares of the rate last cut from, growth is `GROW_NEAR` a second: the next probe overshoots slowly.
 const KNEE: (f64, f64) = (0.85, 1.0);
 const GROW_NEAR: f64 = 0.08;
-/// Over this much loss the first cut of a bad spell goes deeper, by half the loss: a full link loses far more than 5%.
 const HEAVY_LOSS: f64 = 0.1;
-/// How often the sender reads its own byte count and the viewers' worst, as `STATS_MS`.
 pub const STATS_EVERY: Duration = Duration::from_millis(250);
 pub const MIN_BITRATE: f64 = 300_000.0;
-/// A keyframe asked mid-stream goes at this share of the target: at the full rate it overflows the queue that lost a frame.
 const KEYFRAME_SHARE: f64 = 0.25;
 
-/// The bitrate for one keyframe asked mid-stream, `keyframeBitrate` in rateControl.ts. Bit/s.
 pub fn keyframe_bitrate(target: f64) -> f64 {
     MIN_BITRATE.max(target * KEYFRAME_SHARE)
 }
 
-/// `RateControl`: backs off to below what went on loss or queueing, holds, then grows to the ceiling. Bit/s.
 pub struct RateControl {
     pub target: f64,
     min: f64,
     max: f64,
     last: Option<(f64, u64)>,
     hold_until: f64,
-    /// The last reading was bad too.
     bad: bool,
-    /// The delay in the last viewer report.
     delay: f64,
-    /// The rate the last spell of queueing or loss first cut from, until growth passes it.
     ceiling: Option<f64>,
 }
 
@@ -126,8 +98,6 @@ impl RateControl {
         RateControl { target, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, ceiling: None }
     }
 
-    /// One reading at `at` ms: bytes sent so far, and the worst viewer loss (0 to 1) and delay (ms) since the
-    /// last, or None if no viewer reported.
     pub fn update(&mut self, at: f64, bytes_sent: u64, viewer: Option<(f64, f64)>) -> f64 {
         let Some((p_at, p_bytes)) = self.last.replace((at, bytes_sent)) else { return self.target };
         if at <= p_at {
@@ -144,10 +114,8 @@ impl RateControl {
             let went = if rate > 0.0 { rate } else { self.target };
             let deeper = if !self.bad && viewer_loss > HEAVY_LOSS { 1.0 - viewer_loss / 2.0 } else { 1.0 };
             let from = self.target.min(went);
-            // Deeper by the queue's share of a second, so it drains in about one.
             let drain = 1.0 - (delay / 1000.0).min(0.5);
             self.target = self.min.max(from * BACK_OFF * deeper * drain);
-            // A cut while the queue drains sees less go, not a smaller link.
             self.ceiling = Some(self.ceiling.filter(|_| at < self.hold_until).map_or(from, |c| c.max(from)));
             self.hold_until = at + HOLD_MS;
             self.bad = true;
@@ -177,7 +145,6 @@ mod tests {
         assert_eq!(t.tick(t0), None);
         for i in 0..90u32 {
             t.received();
-            // Frames 10 ms apart on the sender, the later half 20 ms behind on the way.
             let late = if i >= 45 { 20_000 } else { 0 };
             t.arrived(7_000_000 + i * 10_000, t0 + Duration::from_micros((i * 10_000 + late) as u64));
         }
@@ -197,7 +164,6 @@ mod tests {
         let t0 = Instant::now();
         let mut t = Tally::default();
         assert_eq!(t.tick(t0), None);
-        // Frames 10 ms apart; 6 and 7 come 30 and 40 ms late, 4 alone 50 ms late.
         for (i, late) in [0, 0, 0, 0, 50, 0, 30, 40].into_iter().enumerate() {
             t.received();
             t.arrived(i as u32 * 10_000, t0 + Duration::from_millis(i as u64 * 10 + late));
@@ -207,7 +173,6 @@ mod tests {
         assert_eq!(t.tick(t0 + Duration::from_millis(200)), None, "fast now, and not due");
     }
 
-    /// The same steps, and numbers, as `check-video-wire.ts` takes rateControl.ts through. 6 Mbit/s goes.
     #[test]
     fn rate_control_matches_the_web_sender() {
         let bytes = |at: f64, mbit: f64| (mbit * 1e6 * at / 8000.0) as u64;

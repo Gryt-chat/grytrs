@@ -1,6 +1,3 @@
-//! `discord/presence.ts`: the Discord server's members for the member list, and a nudge when
-//! their status changes.
-
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -14,14 +11,11 @@ use crate::http::State;
 static FETCHED_FOR: Mutex<Option<String>> = Mutex::new(None);
 static PENDING: AtomicBool = AtomicBool::new(false);
 
-/// discord.js's `member.displayName`: the server nickname, the global name, the username.
 pub(crate) fn display_name(member: &Value) -> String {
     let u = &member["user"];
     [&member["nick"], &u["global_name"], &u["username"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty())).unwrap_or_default().to_string()
 }
 
-/// `member.displayAvatarURL({ extension: "png", size })`: the server picture, the account's, or
-/// Discord's default for the account.
 pub(crate) fn avatar_url(guild_id: &str, member: &Value, size: u32) -> String {
     let u = &member["user"];
     let uid = u["id"].as_str().unwrap_or_default();
@@ -36,8 +30,6 @@ pub(crate) fn avatar_url(guild_id: &str, member: &Value, size: u32) -> String {
     format!("https://cdn.discordapp.com/embed/avatars/{index}.png")
 }
 
-/// Discord allows one full member list per 30 seconds; the members intent keeps the cache
-/// current after it.
 pub(crate) async fn ensure_members(guild_id: &str) {
     if FETCHED_FOR.lock().unwrap().as_deref() == Some(guild_id) {
         return;
@@ -49,7 +41,6 @@ pub(crate) async fn ensure_members(guild_id: &str) {
     }
 }
 
-/// People on the linked server who are synced and not linked to a member here.
 pub(crate) fn people(db: &Connection, guild: &Guild) -> rusqlite::Result<Vec<Value>> {
     let linked: Vec<String> = db.prepare("SELECT discord_user_id FROM discord_member_links")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
@@ -63,7 +54,6 @@ pub(crate) fn people(db: &Connection, guild: &Guild) -> rusqlite::Result<Vec<Val
     Ok(out)
 }
 
-/// A nudge, not the list: clients ask again, so a burst of changes costs one fetch each.
 pub(crate) fn nudge(state: &std::sync::Arc<State>) {
     if PENDING.swap(true, Ordering::SeqCst) {
         return;

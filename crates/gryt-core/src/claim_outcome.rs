@@ -1,6 +1,3 @@
-//! `lib/identityClaimOutcome.ts`: what the server did with a yes to moving this
-//! device's guest onto the account, from `identityClaim` on `server:joined`.
-
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -18,7 +15,6 @@ pub struct Toast {
     pub message: &'static str,
 }
 
-/// `claimOutcomeToast`. A server too old to say sends nothing, and gets no toast.
 pub fn claim_outcome_toast(outcome: &Value) -> Option<Toast> {
     let (tone, message) = match outcome.as_str()? {
         "carried" => (Tone::Success, "Moved the guest to your account."),
@@ -30,16 +26,12 @@ pub fn claim_outcome_toast(outcome: &Value) -> Option<Toast> {
     Some(Toast { tone, message })
 }
 
-/// `guestIsGone`: after this answer the server has no guest from this device.
 pub fn guest_is_gone(outcome: &Value) -> bool {
     matches!(outcome.as_str(), Some("carried" | "merged" | "no_prior_membership"))
 }
 
-/// A join answers well inside this, so a later one isn't the answer to this yes.
 pub const CLAIM_OUTCOME_WAIT_MS: i64 = 20_000;
 
-/// `expectClaimOutcome` and `takeClaimOutcome`. Every rejoin reports the stored yes
-/// again, so only the one right after the click gets a toast.
 #[derive(Debug, Clone, Default)]
 pub struct ClaimWaits(HashMap<String, i64>);
 

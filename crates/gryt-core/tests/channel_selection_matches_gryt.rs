@@ -1,6 +1,3 @@
-//! `channel_selection_fixtures.jsonl` is what the client's own `selectChannel`
-//! gives over every mix of current pick, host, channel list and saved channel.
-
 use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
 use serde_json::Value;
 

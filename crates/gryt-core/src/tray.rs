@@ -1,6 +1,3 @@
-//! The tray icon from Gryt's `electron/main.ts`: which picture it shows, what its tooltip says
-//! and what its right-click menu holds, for the voice state the window reports.
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VoiceState {
     pub in_voice: bool,
@@ -9,7 +6,6 @@ pub struct VoiceState {
     pub server_name: Option<String>,
 }
 
-/// `currentTrayIconPath` on Windows and Linux: the build's `tray-*.png`.
 pub fn icon(v: &VoiceState) -> &'static str {
     if !v.in_voice {
         "tray-idle"
@@ -22,7 +18,6 @@ pub fn icon(v: &VoiceState) -> &'static str {
     }
 }
 
-/// `trayTooltip`.
 pub fn tooltip(v: &VoiceState) -> String {
     if !v.in_voice {
         return "Gryt".into();
@@ -56,7 +51,6 @@ fn action(label: impl Into<String>, command: Command) -> Item {
     Item::Action { label: label.into(), command, checked: None, enabled: true }
 }
 
-/// `buildTrayContextMenu`, less the update entries, which wait for an installer.
 pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
     let mut items = vec![action(if window_visible { "Hide Gryt" } else { "Show Gryt" }, Command::ToggleWindow)];
     if v.in_voice {
@@ -72,7 +66,6 @@ pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
     items
 }
 
-/// `closeToTray`, stored in `gryt-config.json` and on unless somebody turned it off.
 pub fn close_to_tray(config: Option<&serde_json::Value>) -> bool {
     config.and_then(|c| c.get("closeToTray")).and_then(serde_json::Value::as_bool).unwrap_or(true)
 }

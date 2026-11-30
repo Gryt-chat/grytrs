@@ -1,5 +1,3 @@
-//! `role_definitions` and the bot registry, read the way `db/sqlite/{roleDefinitions,bots}.ts` do.
-
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::permissions::{Permission, parse_permissions};
@@ -31,7 +29,6 @@ fn row_to_definition(r: &Row) -> rusqlite::Result<RoleDefinition> {
     })
 }
 
-/// Highest rank first, so a list reads top-down like the hierarchy.
 pub fn list_role_definitions(db: &Connection) -> rusqlite::Result<Vec<RoleDefinition>> {
     let mut stmt = db.prepare("SELECT * FROM role_definitions ORDER BY rank DESC, role_id ASC")?;
     stmt.query_map([], row_to_definition)?.collect()
@@ -41,7 +38,6 @@ pub fn role_definition(db: &Connection, role_id: &str) -> rusqlite::Result<Optio
     db.query_row("SELECT * FROM role_definitions WHERE role_id = ?", [role_id], row_to_definition).optional()
 }
 
-/// What a bot's standing reads: only an approved one gets any.
 pub struct BotGrant {
     pub approved: bool,
     pub rank: i64,
@@ -59,12 +55,10 @@ pub fn bot_grant(db: &Connection, bot_id: &str) -> rusqlite::Result<Option<BotGr
     .optional()
 }
 
-/// `positiveOrNull`: zero and below read as no threshold.
 fn positive(v: Option<f64>) -> Option<i64> {
     v.filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor() as i64)
 }
 
-/// The whole `RoleDefinitionRecord`, as TS sends it in `server:roles:definition:updated`.
 pub fn definition_record(db: &Connection, role_id: &str) -> rusqlite::Result<Option<serde_json::Value>> {
     db.query_row("SELECT * FROM role_definitions WHERE role_id = ?", [role_id], record).optional()
 }

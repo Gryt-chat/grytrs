@@ -1,5 +1,3 @@
-//! `MessageStyleSettings`: how messages are drawn, and which side yours go on.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {
     Cozy,
@@ -29,7 +27,6 @@ pub const SIDES: [(Side, &str, &str); 2] = [
     (Side::Right, "On the right", "Easier to spot what you said."),
 ];
 
-/// The previews' colours: two other people, then you.
 pub const OTHERS: [u32; 2] = [0xe58aa8, 0x8cc0ea];
 pub const MINE: u32 = 0xe8a96b;
 

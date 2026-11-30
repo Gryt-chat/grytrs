@@ -1,8 +1,3 @@
-//! Windows' badge and notifications. Electron's `setBadgeCount` does nothing on Windows, so Gryt only flashes
-//! the taskbar there; this flashes it too and puts the count over the taskbar button as well.
-//! Notifications are real toasts under the app id a Start-menu shortcut carries, so they stay in the
-//! notification centre; the tray balloon is the fallback when that can't be set up.
-
 use std::sync::{Mutex, OnceLock};
 
 use windows::Data::Xml::Dom::XmlDocument;
@@ -34,18 +29,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement};
 
-/// The id toasts go out under, and the one the Start-menu shortcut carries so Windows knows it.
 const APP_ID: &str = "Gryt.Desktop";
-/// The class Windows starts or calls for a toast clicked after the run that showed it is gone.
 const ACTIVATOR: GUID = GUID::from_u128(0x677b9f6f_6f81_4a48_b8e7_a0100a0980e5);
-/// Every toast's group, so a clicked one can be taken out of the centre by its tag.
 const GROUP: &str = "gryt";
 
-/// Where the last balloon's click goes, for the fallback. A toast carries its own.
 static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
-/// A toast that was clicked, and where it goes (None for a direct message).
 static CLICKED: Mutex<Option<Option<(String, String)>>> = Mutex::new(None);
-/// Toasts still on screen or in the centre. One dropped here loses its click.
 static SHOWN: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
 
 thread_local! {
@@ -57,7 +46,6 @@ pub fn badge(count: u32) {
     if hwnd.0.is_null() {
         return;
     }
-    // `flashFrame(count > 0)`: until the window is next in front, as Electron's flash lasts.
     let flags = if count > 0 { FLASHW_TRAY | FLASHW_TIMERNOFG } else { FLASHW_STOP };
     let flash = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: flags, uCount: 0, dwTimeout: 0 };
     unsafe {
@@ -68,7 +56,6 @@ pub fn badge(count: u32) {
     }
 }
 
-/// On a thread of its own, since an uploaded face is fetched before the toast can carry it.
 pub fn show(note: &super::Note) {
     let (title, body, to, face) = (note.title.clone(), note.body.clone(), note.to.clone(), note.face.clone());
     std::thread::spawn(move || {
@@ -81,10 +68,8 @@ pub fn show(note: &super::Note) {
     });
 }
 
-/// The face drawn at this size, square; Windows crops it round.
 const FACE: u32 = 96;
 
-/// The sender's face as a PNG in the temp folder, by its content, for the toast to show.
 fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::PathBuf> {
     use gryt_core::owl_avatar::Face;
     let img = match face {
@@ -101,7 +86,6 @@ fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::Pat
     Some(path)
 }
 
-/// GPUI's own SVG renderer, which needs no window, unpremultiplied as the PNG wants.
 fn owl(svg: &str) -> Option<image::RgbaImage> {
     let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(()));
     let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
@@ -119,7 +103,6 @@ fn owl(svg: &str) -> Option<image::RgbaImage> {
     image::RgbaImage::from_raw(FACE, FACE, bytes)
 }
 
-/// An uploaded picture, fetched and cut to a square. A format `image` can't read leaves the toast without one.
 fn uploaded(url: &str) -> Option<image::RgbaImage> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
     let response = runtime.block_on(gryt_core::http::get(url, 8 << 20)).ok()?;
@@ -148,7 +131,6 @@ pub fn clicked() -> Option<(String, String)> {
     crate::tray::balloon_clicked().then(|| LAST.lock().unwrap().take()).flatten()
 }
 
-/// The Start-menu shortcut that tells Windows who `APP_ID` is. Rewritten each launch, so it follows the exe.
 fn registered() -> Result<()> {
     static DONE: OnceLock<std::result::Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| shortcut().map_err(|e| e.to_string()))
@@ -190,10 +172,8 @@ fn escaped(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// `silent: true`, as Gryt's: the app plays its own sound for the same message.
 fn toast(title: &str, body: &str, to: Option<(String, String)>, picture: Option<&std::path::Path>) -> Result<()> {
     registered()?;
-    // The sender's face where the app's logo would go, cropped round.
     let image = picture
         .map(|p| format!("<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>", escaped(&p.to_string_lossy())))
         .unwrap_or_default();
@@ -228,7 +208,6 @@ fn toast(title: &str, body: &str, to: Option<(String, String)>, picture: Option<
     Ok(())
 }
 
-/// The toast's own event and the activator both fire for one click while the run that showed it is up.
 fn open(tag: &str, to: Option<(String, String)>) {
     static LAST_TAG: Mutex<String> = Mutex::new(String::new());
     let mut last = LAST_TAG.lock().unwrap();
@@ -247,7 +226,6 @@ fn open(tag: &str, to: Option<(String, String)>) {
     crate::wake();
 }
 
-/// The toast's `launch` attribute: its tag, then host and channel unless it was a direct message.
 fn launched(args: &str) -> (String, Option<(String, String)>) {
     let mut parts = args.split_whitespace();
     let tag = parts.next().unwrap_or_default().to_string();
@@ -283,7 +261,6 @@ impl IClassFactory_Impl for Factory_Impl {
     }
 }
 
-/// Registers the activator for as long as the app runs, and tells Windows how to start it for a click.
 fn serve_clicks() {
     // Before the shortcut, whose apartment-threaded init would win and leave calls waiting on a message loop.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -336,7 +313,6 @@ fn overlay(hwnd: HWND, count: u32) -> Result<()> {
 }
 
 const SIZE: usize = 32;
-/// `--gryt-danger-9`, the badge red, and a dark ring to lift it off the icon under it.
 const RED: [u8; 3] = [0xe5, 0x48, 0x4d];
 const RING: [u8; 3] = [0x14, 0x14, 0x1a];
 
@@ -355,7 +331,6 @@ fn top_down_32bpp() -> BITMAPINFO {
     }
 }
 
-/// How much of each pixel the label covers, 0 to 255: Segoe UI bold, drawn antialiased white on black.
 fn text_coverage(label: &str) -> Result<Vec<u8>> {
     let info = top_down_32bpp();
     unsafe {
@@ -385,7 +360,6 @@ fn text_coverage(label: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// A red disc in a dark ring with the count in white, as premultiplied BGRA.
 fn pixels(coverage: &[u8]) -> Vec<u8> {
     let mut px = vec![0u8; SIZE * SIZE * 4];
     let centre = SIZE as f32 / 2.0;

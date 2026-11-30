@@ -1,16 +1,3 @@
-//! The join handshake as a state machine over frames, with no socket in it.
-//!
-//! Frames in, actions out. The transport writes what it is told and hands back
-//! what it read, which keeps the whole flow testable without a server:
-//!
-//! ```text
-//! open        ->  40
-//! 40          ->  42["server:join",{"nickname":..}]
-//! challenge   ->  42["server:verify",{certificate,assertion}]
-//! joined      ->  tokens kept
-//! details     ->  Ready
-//! ```
-
 use serde_json::{json, Value};
 
 use crate::identity::Identity;
@@ -27,210 +14,111 @@ use crate::socketio::{self, Packet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// Nothing sent yet.
     New,
-    /// Socket.IO CONNECT sent, waiting for it back.
     Connecting,
-    /// `server:identify` sent, everything else held until the proof is checked.
     Identifying,
-    /// `server:join` sent, waiting for the challenge.
     Joining,
-    /// `server:verify` sent, waiting for the tokens.
     Verifying,
-    /// Tokens held. `server:details` may still be in flight.
     Joined,
     Failed,
 }
 
-/// What the transport should do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Send(String),
     Event(Event),
-    /// Write `frame` after `delay_ms`, replacing whatever was waiting.
     SendLater { delay_ms: u64, frame: String },
-    /// Drop whatever `SendLater` left waiting.
     CancelLater,
-    /// Call `on_timer` after `delay_ms`.
     Timer { delay_ms: u64 },
 }
 
-/// `IDENTITY_TIMEOUT_MS`: an older server never answers, and silence is no proof.
 pub const IDENTITY_TIMEOUT_MS: u64 = 5000;
 
-/// What came of one `token:revoked`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Revocation {
-    /// A refresh or a fresh join is waiting. `retry` counts from 1.
     Retrying { retry: u32 },
-    /// Signed out on purpose, elsewhere. Retrying would undo it.
     Ended,
-    /// Ended too many times in a row to keep trying.
     GaveUp,
 }
 
-/// What the app should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Ready,
-    /// Every `server:details` after the first. `info()` has the new role and permissions.
     InfoUpdated,
     Channels(Vec<Channel>),
-    /// `sidebar_items`: the folders, separators and spacers the channel
-    /// column is drawn from. A server that sends none has the channel list
-    /// for a sidebar, which is what the port did until now.
     Sidebar(Vec<crate::sidebar::Item>),
     Members(Vec<Member>),
-    /// `discord:people`: who's on Discord changed.
     DiscordPeople,
-    /// `plugin:message` from a server plugin, for the addon with the id the server stamped. `data` is unchecked.
     PluginMessage { plugin_id: String, topic: String, data: Value },
     Message(protocol::Message),
-    /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>, protocol::PageOf),
-    /// A message whose text or reactions changed. Replace the one with this id.
     Edited(protocol::Message),
     Deleted(protocol::Deleted),
-    /// `chat:attachments`.
     AttachmentsSettled(protocol::AttachmentsSettled),
-    /// `token:error` that a refresh can't fix, or with nothing to refresh with.
-    /// `message` is the server's, if it sent one.
     TokenError { message: Option<String>, terminal: bool },
-    /// `token:refreshed`. The new token and file key are on the session.
     TokenRefreshed,
-    /// `token:revoked`. The access token is gone. `message` is the server's.
     Revoked { message: Option<String>, outcome: Revocation },
-    /// A challenge left unanswered, since this device was signed out here.
     SignedOutHere,
-    /// A challenge left unanswered, since it named a host this session didn't dial.
-    /// `None` when it named none.
     WrongHost { claimed: Option<String> },
-    /// `token:invalid`. Both tokens are gone and a fresh join follows in two
-    /// seconds, which is what Gryt's reload comes to for this server.
     TokenInvalid,
-    /// `server:kicked`. Every token is gone, and Gryt takes the server out of the sidebar.
-    /// `reason` is what the admin gave; `ban` is `action: "ban"`.
     Kicked { reason: Option<String>, ban: bool },
-    /// `server:session:replaced`, with its toast. Both tokens are gone.
     SessionReplaced(String),
-    /// `profile:media-refused`: the worker turned down an upload, so the old avatar or banner stays.
     MediaRefused(String),
-    /// `profile:error`: the server turned down a profile or card update, in its own words.
     ProfileError(String),
-    /// `Command::Close` ran: the client is done with this server.
     Closed,
-    /// `chat:merge_user`.
     MergeUser { from: String, to: String },
-    /// `chat:purge_user`.
     PurgeUser { gone: String },
-    /// True for typing, false for stopping.
     Typing(protocol::Typing, bool),
-    /// A seat in a voice channel, with where the SFU is and a one-time token.
     VoiceGranted(protocol::VoiceGrant),
-    /// The server put us out of the call: `voice:kicked`, a `duplicate_connection` error, an
-    /// empty `voice:stream:set`, `voice:channel:joined` false or `voice:room:leave`.
     VoiceDropped { reason: &'static str, toast: Option<String> },
-    /// `dm:list`: every direct conversation on this server, and whether it
-    /// takes new ones. A server from before direct messages answers neither
-    /// this nor `dm:opened`, so the list stays empty and the section never
-    /// appears.
     DirectMessages {
         conversations: Vec<crate::dm::Conversation>,
-        /// `None` from a server too old to say; it is heard from when it
-        /// refuses one.
         allow_dms: Option<bool>,
     },
-    /// `dm:opened`: one conversation, new or brought forward.
     DirectOpened(Box<crate::dm::Conversation>),
-    /// `dm:left`: a group this account is out of for good.
     DirectLeft(String),
-    /// `server:roles`: who holds which role, for the whole server.
     MemberRoles(Vec<crate::protocol::MemberRoles>),
-    /// `server:settings`, the answer to asking and to every save.
     ServerSettings(Box<crate::server_overview::Settings>),
-    /// `storage:overview`.
     StorageOverview(Box<crate::storage::Overview>),
-    /// `storage:purge`: a count, or what a delete freed.
     StoragePurged(crate::storage::Purged),
-    /// `storage:files`: one page of the Files view.
     StorageFiles(Box<crate::storage::FilesPage>),
-    /// `storage:deleted`.
     StorageDeleted(crate::storage::Deleted),
-    /// `storage:error`, in the server's words.
     StorageError(String),
-    /// `server:role:updated`: one member's roles after a give or take landed.
     MemberRoleUpdated(crate::protocol::MemberRoles),
-    /// `server:bans`: every ban on this server.
     Bans(Vec<crate::protocol::Ban>),
-    /// `server:unban:success`. Carries nothing worth keeping: it says the
-    /// unban took, and the list has to be asked for again.
     Unbanned,
-    /// `server:audit`: the last hundred entries, newest first.
     Audit(Vec<crate::protocol::AuditEntry>),
-    /// `server:joinRequests`: everybody waiting to be let in.
     JoinRequests(Vec<crate::protocol::JoinRequest>),
-    /// `server:joinRequest:decided`: one of them answered. Who, and
-    /// which way, for the toast.
     JoinRequestDecided {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
-    /// `server:permissions:templates`: every template, and the permissions a
-    /// template can set when the server sends them.
     PermissionTemplates {
         permissions: Vec<String>,
         templates: Vec<crate::templates::Template>,
     },
-    /// `server:user:replace:success`. The member list follows on its own:
-    /// the server broadcasts it after a replace.
     UserReplaced { target: String, owner_updated: bool },
-    /// `server:invites`: every invite, live and dead.
     Invites(Vec<crate::invites::Invite>),
-    /// `server:invite:created`: one, for the front of the list.
     InviteCreated(crate::invites::Invite),
-    /// `server:invite:revoked`: one code's flag.
     InviteRevoked { code: String, revoked: bool },
-    /// `server:members:invites`: each member who joined on an invite, by server user id.
     MemberInvites(Vec<(String, crate::gallery::MemberInvite)>),
-    /// `server:roles:definitions`: what the invite form's role picker
-    /// offers, once the ones an invite may not hand out are dropped.
     RoleDefinitions {
         roles: Vec<crate::invites::Definition>,
-        /// The same list as the editor draws it, member counts included, so a new role shows.
         listed: Vec<crate::protocol::Role>,
-        /// The permissions this server knows, in its own order. The grid
-        /// draws a row for each.
         permissions: Vec<String>,
-        /// Which role a new member starts in, by how they signed in.
         defaults: crate::role_settings::Defaults,
-        /// The identity tiers the server takes. None from a server too old
-        /// to say, which isn't the same as an empty list.
         identity_tiers: Option<Vec<String>>,
     },
-    /// `reports:list`. `user_reports` is absent from a server that predates
-    /// them, which draws the same as none.
-    /// `user:blocks`. Absent on a server from before blocking, so the list
-    /// just stays empty.
     Blocks(Vec<crate::report_user::BlockedPerson>),
     VersionStatus(crate::protocol::VersionStatus),
-    /// `read:list`: unread counts, and which conversations have a marker.
     ReadList { counts: crate::unread::Counts, marked: Vec<String> },
-    /// `mentions:list`: its counts by conversation, and the rows they came from.
     MentionCounts(crate::unread::Counts, Vec<crate::unread::MentionRow>),
-    /// `mention:new`, with the conversation it landed in and its kind.
     MentionNew(String, Option<String>),
-    /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
-    /// `contact:reachable`'s answer: the people asked about who'd take a direct message.
     Reachable(Vec<String>),
-    /// `server:info`'s `joinPolicy`, sent on connect and after a settings change. Only the
-    /// three words the server sends; anything else is unknown and not sent on.
     JoinPolicy(String),
-    /// `report:user_submitted`, about this person.
     UserReportSubmitted(String),
-    /// `report:user_already_reported`.
     UserReportAlready(String),
-    /// `report:submitted` and `report:already_reported`, for a message: true when it's new.
     MessageReported { message_id: String, new: bool },
     Reports {
         reports: Vec<crate::reports::MessageReport>,
@@ -245,120 +133,58 @@ pub enum Event {
         reported: String,
         action: Option<crate::reports::UserAction>,
     },
-    /// `server:roles:definition:updated`: a save landed.
     RoleSaved,
-    /// `server:bots`: every registration, and whether bots may ask at all.
     Bots {
         bots: Vec<crate::protocol::BotEntry>,
         policy: crate::bots::Policy,
     },
-    /// `server:bot:registered`: the claim token, once. It is not in the
-    /// list, so losing this is losing it.
     BotRegistered { nickname: String, claim_token: String },
-    /// `server:clients`: which voice channel each connection is in. The
-    /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
-    /// The same `server:clients`, keyed by socket id as `held_presence` and
-    /// `call_members` want it, in the order serde_json's map keeps.
     Roster(crate::held_presence::Roster),
-    /// `voice:call:members`: who is in this conversation's call.
     CallMembers { conversation_id: String, server_user_ids: Vec<String> },
-    /// `voice:framing`: where a connection's face sits in its camera, as `object-position` fractions.
     Framing { client_id: String, x: f64, y: f64 },
-    /// Our own entry in `server:clients`, found by socket id. How a member
-    /// muted before this session learns it.
     OwnClient(crate::protocol::PublicClient),
-    /// `server:muted`. `until` is `parseMuteExpiry` of its `expiresAt`.
     ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
-    /// `server:deafened`.
     ServerDeafened(bool),
-    /// `moderationResult`: one of ours went through. The toast's words.
     ModerationDone(&'static str),
-    /// `chat:error`, as sent, for `chat_error::handle_chat_error`.
     ChatError(Value),
-    /// `friend:list`: friends, and requests each way. What the book is
-    /// reconciled against rather than taken from (GRYT-1471).
     Friends(crate::friend_list::List),
-    /// `friend:request:incoming`: somebody asking. Held back where the
-    /// contact settings would refuse a message from them.
     FriendRequest(crate::friend_list::Person),
-    /// `voice:device:disconnect`: the same account joined voice somewhere
-    /// else, so this device was put out. The server's own wording and the
-    /// device it says took over, neither of which the web client draws.
     DeviceSwitch {
         message: String,
         new_device: Option<String>,
     },
-    /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
-    /// The server's clock minus ours in microseconds, from `serverNow` against the round trip's middle.
     ServerClock(i64),
-    /// The server does not consider us properly registered.
     Stale,
-    /// The server refused something. Fatal only during the handshake.
-    /// The description, and the parts it was made from: a card has to tell
-    /// a refusal from a failure, and only the code says which.
     Refused(String, protocol::Refusal),
-    /// A conversation's pinned messages, answering FetchPins.
     Pins(protocol::Pins),
-    /// One message's pin state changed.
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
-    /// A forum channel's topics, whole. The list is refetched rather than
-    /// patched, so this replaces whatever was there.
     Topics(protocol::ForumTopics),
-    /// One topic landed. The list is asked for again rather than appended
-    /// to, which is what `useForum` does.
     TopicCreated,
-    /// `forum:error`, which like `thread:error` is sometimes a bare string.
     ForumError(String),
-    /// A thread was started, or its count or status moved.
     ThreadChanged(protocol::Thread),
-    /// The same thread as the server wrote it, for `useThreads`' summaries, which merge it.
-    /// `kind` is `history` (the `threads` on a `chat:history` page), `created`, `updated` or `deleted`.
     ThreadSummary { kind: &'static str, payload: Value },
-    /// Its replies, and the root on the first page.
     ThreadHistory(protocol::ThreadHistory),
-    /// `thread:error`, which is sometimes a bare string.
     ThreadError(String),
-    /// The reply to a scope get, for a channel or a folder.
     Scope(protocol::ScopeState),
-    /// This server's custom emoji changed, for anybody.
     EmojisUpdated,
-    /// What is still converting, which only somebody who may manage emoji
-    /// is sent.
     EmojiQueue(protocol::EmojiQueue),
-    /// A page of search hits, answering Search.
     SearchResults(protocol::SearchResults),
-    /// A frame we could not read. Worth surfacing rather than dropping, since it
-    /// means the server and this client disagree about the protocol.
     Undecodable(String),
-    /// The pins after this connection's proof was checked, to be saved.
     PinsChanged(crate::server_pins::Pins),
-    /// `logDecision`'s line, when it has one.
     IdentityLog(String),
-    /// The server's identity was refused and the connection is over.
     IdentityRefused { reason: &'static str, message: String, help_url: Option<&'static str> },
 }
 
-/// What the app asks the session to do, so a UI thread can drive the socket
-/// without holding it. The session turns these into frames, because it is what
-/// holds the access token.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// `token:refresh`, as Gryt's per-server timer sends it: the refresh token if
-    /// there is one, else the access token. Gryt's third branch is its invite
-    /// rejoin; here the join handshake does that, so with neither it sends nothing.
     RefreshToken,
     FetchHistory { conversation_id: String, limit: u32 },
-    /// Older than a message id, for scrollback.
     FetchBefore { conversation_id: String, limit: u32, before: String },
-    /// Half a page either side of one message, as `useHistoryWindow.openAt` asks.
     FetchAround { conversation_id: String, limit: u32, around: String },
-    /// Newer than an ISO time, paging a window down towards the present.
     FetchAfter { conversation_id: String, limit: u32, after: String },
-    /// `chat:send` carrying a poll instead of text. `PollDialog` is what
-    /// builds one there.
     Poll {
         conversation_id: String,
         question: String,
@@ -368,27 +194,19 @@ pub enum Command {
         ends_in_seconds: Option<i64>,
         allowed_roles: Option<Vec<String>>,
     },
-    /// `poll:vote`. An empty `choices` takes a vote back, which is what the
-    /// card's own link sends.
     EmojiQueue,
-    /// `forum:topics`: the index for a forum channel.
     FetchTopics { conversation_id: String },
-    /// `forum:topic:create`, which is a thread and its first message in one.
     CreateTopic {
         conversation_id: String,
         title: String,
         text: String,
         tag_ids: Vec<String>,
     },
-    /// `thread:create`. Idempotent at the server: a double click, or two
-    /// people at once, resolves to one thread.
     CreateThread {
         conversation_id: String,
         root_message_id: String,
         title: Option<String>,
     },
-    /// `thread:fetch`. `before` pages backwards; without it the reply
-    /// carries the root as well.
     FetchThread {
         conversation_id: String,
         thread_id: String,
@@ -406,20 +224,13 @@ pub enum Command {
         thread_id: String,
         tag_ids: Vec<String>,
     },
-    /// `server:channels:scope:get` or `server:folders:scope:get`.
     GetScope { channel_id: Option<String>, folder_id: Option<String> },
-    /// The `scopeSetPayload` for whichever it is about.
     SetScope {
         channel_id: Option<String>,
         folder_id: Option<String>,
         payload: serde_json::Value,
     },
-    /// Back to the folder's scope. The server answers with the channel's
-    /// scope again, so the dropdown shows the folder's choice.
     FollowFolder { channel_id: String },
-    /// `createChannel`'s first half. One command per frame here, because
-    /// `apply` answers with one action, and two emits there are two frames
-    /// anyway.
     UpsertChannel {
         channel_id: String,
         name: String,
@@ -429,17 +240,10 @@ pub enum Command {
         description: Option<String>,
         level: String,
         parent_item_id: Option<String>,
-        /// A forum's tag palette, empty for every other kind.
         tags: Vec<crate::forum_tags::Tag>,
     },
-    /// `contact:prefs:set`, now and on every join after, as `useContactPrefsSync` does.
     SetContactPrefs(crate::contact_prefs::Prefs),
-    /// `push:presence`, now and on every join after, as `useSockets` does: whether
-    /// you're away from this desktop, so the server knows to wake your phone.
     SetBackground(bool),
-    /// Its second half: the row that points at the channel. Both carry
-    /// `parentItemId`, so one made in a folder is never drawn outside it
-    /// first.
     UpsertSidebarItem {
         item_id: String,
         kind: String,
@@ -447,115 +251,66 @@ pub enum Command {
         position: i64,
         parent_item_id: Option<String>,
     },
-    /// `dm:list`, which also carries the access token the way the server's
-    /// own handler asks for it.
     ListDirectMessages,
-    /// `openDm`: open one with this person, or bring the existing one
-    /// forward. The server answers with `dm:opened` either way.
     OpenDirectMessage { target_server_user_id: String },
-    /// `dm:group:create`. The server answers with a `dm:opened` carrying no
-    /// request id, so the caller works out which one it was.
     CreateGroup { member_ids: Vec<String> },
-    /// `dm:group:update`: the name and the picture, both optional.
     UpdateGroup {
         conversation_id: String,
         name: Option<String>,
         icon_file_id: Option<String>,
     },
-    /// `dm:group:add`: somebody else into a group you are in. There is no
-    /// owner, so anybody in it may.
     AddToGroup { conversation_id: String, target_server_user_id: String },
-    /// `dm:group:leave`.
     LeaveGroup { conversation_id: String },
-    /// `server:roles:list`: who holds which role, for the whole server.
     ListMemberRoles,
-    /// `server:settings:get`, asked when the Overview tab opens.
     GetServerSettings,
-    /// `storage:overview`, for `manage_server`.
     StorageOverview,
-    /// `storage:purge` with `storage::purge_payload`.
     StoragePurge(Value),
-    /// `storage:files` with `storage::files_payload`.
     StorageFiles(Value),
-    /// `storage:delete`, at most `storage::DELETE_CHUNK` ids.
     StorageDelete(Vec<String>),
-    /// `server:settings:update` with only the fields that changed.
     UpdateServerSettings(serde_json::Map<String, Value>),
     ListBans,
     ListBots,
     ListInvites,
-    /// `server:members:invites`: which invite each member joined with.
     ListMemberInvites,
     ListTemplates,
-    /// `server:permissions:template:save`, with `templates::save_payload`.
     SaveTemplate(serde_json::Value),
     DeleteTemplate(String),
-    /// `server:user:replace`. Both ids trimmed by the server as well.
     ReplaceUser { target: String, new_gryt_user_id: String },
-    /// `server:invites:create`, with the payload `invites::create_payload`
-    /// built from the form.
     CreateInvite(serde_json::Value),
     RevokeInvite(String),
     ListRoleDefinitions,
-    /// `server:roles:definitions:save`, with the whole role in it.
     SaveRole(serde_json::Value),
     ListReports,
     ReportUser { server_user_id: String, reason: String },
     ListBlocks,
-    /// `server:version:check`. Refused without `view_server_status`.
     CheckVersion,
     Block(String),
     Unblock(String),
     ResolveReport(serde_json::Value),
     ResolveUserReport(serde_json::Value),
-    /// `server:roles:defaults:set`, with `role_settings::defaults_payload`.
     SetRoleDefault(serde_json::Value),
-    /// `server:bots:policy:set`: whether a bot may knock at all.
     BotPolicy(crate::bots::Policy),
-    /// `server:bots:decide`, keyed by the bot rather than by the
-    /// registration. `rank` only goes with an answer to a bot asking for
-    /// more; a first answer leaves it to the server.
     DecideBot {
         bot_id: Option<String>,
         approved: bool,
         permissions: Vec<String>,
         rank: Option<i64>,
     },
-    /// `server:bots:register`: a name and nothing else. A bot made here
-    /// holds nothing until somebody says otherwise.
     RegisterBot(String),
-    /// `server:bots:revoke`, keyed by the registration, because a bot
-    /// that never claimed its token has no bot id.
     RevokeBot(String),
-    /// `server:audit:list`. The limit goes every time; the tab has no
-    /// paging, so this is the last hundred rather than all of it.
     ListAudit,
     ListJoinRequests,
-    /// `server:joinRequests:decide`. Answered by
-    /// `server:joinRequest:decided` rather than by a fresh list.
     DecideJoinRequest {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
-    /// `server:roles:add` and `server:roles:remove`. Add and remove rather
-    /// than replace: `server:roles:set` still replaces the whole set, and
-    /// sending that here would make every change a chance to drop one.
     MemberRole { add: bool, server_user_id: String, role: String },
     ListFriends,
-    /// `read:list` and `mentions:list`, asked on every join.
     ListRead,
     ListMentions,
-    /// `contact:reachable`: which of these people would take a direct message from you.
     ContactReachable(Vec<String>),
-    /// One of `friend:request`, `friend:accept`, `friend:decline`,
-    /// `friend:cancel` or `friend:remove`.
     Friend { action: String, server_user_id: String },
-    /// `MarkAsReadItem`'s two emits, one `mark_read::Emit` at a time. Kept
-    /// as one command per emit so the scope's order is the caller's.
     MarkRead(crate::mark_read::Emit),
-    /// `saveSelectedSidebarItem` for a separator, a folder or a spacer. A
-    /// label and a height rather than a channel, and no parent: only a
-    /// channel ever has one.
     SaveSidebarItem {
         item_id: String,
         kind: String,
@@ -563,8 +318,6 @@ pub enum Command {
         label: Option<String>,
         spacer_height: Option<i64>,
     },
-    /// The same for a channel. Every field goes every time: the server
-    /// writes whatever comes, so leaving one out cleared it.
     SaveChannel {
         channel_id: String,
         name: String,
@@ -586,99 +339,52 @@ pub enum Command {
         choices: Vec<usize>,
     },
     Send {
-        /// The thread a reply belongs to, where the panel is open.
         thread_id: Option<String>,
         conversation_id: String,
         text: String,
-        /// The message being replied to, if any.
         reply_to: Option<String>,
-        /// File ids from `POST /api/uploads`. The server stores the message
-        /// with them attached and sends them back enriched.
         attachments: Vec<String>,
     },
     Edit { conversation_id: String, message_id: String, text: String },
     Delete { conversation_id: String, message_id: String },
-    /// `chat:report`, which the server refuses without the access token.
     ReportMessage { conversation_id: String, message_id: String },
     Pin { conversation_id: String, message_id: String, pinned: bool },
     FetchPins { conversation_id: String },
-    /// Whole-server search, one tab at a time. A request with nothing to narrow by comes back
-    /// empty rather than listing everything.
     Search(protocol::SearchRequest),
     FetchMembers,
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, typing: bool },
-    /// Asks the server for a seat in a voice channel. The answer is
-    /// Event::VoiceGranted, carrying where the SFU is and a token.
     JoinVoice(String),
-    /// Tells the server whether we actually got into the channel, which is
-    /// what moves presence to in_voice.
     VoiceJoined(bool),
-    /// Mute, deafen and away. The server refuses to record unmuted without
-    /// `speak`, so it may come back muted whatever was asked for.
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
-    /// `plugin:message` to this server's half of an addon. Dropped with no token, as TS skips a server not joined.
     PluginMessage { plugin_id: String, topic: String, data: Value },
-    /// `presence:activity` carrying a Rich Presence card, the way a game
-    /// client sends one.
     Playing(serde_json::Value),
-    /// Asks the server to re-broadcast the member list, which is how presence
-    /// stays current. Also what `presence:stale` answers if we are not properly
-    /// registered.
     Heartbeat,
-    /// `server:join` again, for a server waiting on a moderator.
     Rejoin,
-    /// "Use this server here again": the signed-out mark lifted, and a join.
     ResumeHere,
-    /// `handleServerMuteUser`: a server mute, which covers text as well as voice.
     ServerMute { target_server_user_id: String, muted: bool },
-    /// `handleDisconnectUser`: out of voice, still on the server.
     DisconnectFromVoice { target_server_user_id: String },
-    /// `voice:screen:state`: what we share, as (stream id, name) per window, first window first. Empty stops it.
     ScreenState { shares: Vec<(String, String)> },
-    /// `voice:camera:state`: the camera on or off, its stream named for the track it goes out on.
     CameraState(bool),
-    /// `voice:framing:set`: where our own face sits, for everyone else's crop.
     Framing { x: f64, y: f64 },
-    /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
-    /// `server:sidebar:reorder`: bare ids, or `{itemId, parentItemId}` entries where a move had
-    /// to step over hidden rows.
     SidebarReorder(Vec<Value>),
-    /// `confirmDelete`'s first emit, for any sidebar item.
     SidebarItemDelete { item_id: String },
-    /// Its second, for a channel.
     ChannelDelete { channel_id: String },
-    /// `handleServerDeafenUser`.
     ServerDeafen { target_server_user_id: String, deafened: bool },
-    /// `handleBanUser`. `None` minutes is permanent, sent as null.
     Ban { target_server_user_id: String, reason: Option<String>, expires_in_minutes: Option<i64>, delete_content: bool, revoke_invite: bool },
-    /// The Bans tab's `onUnban`, by Gryt id.
     Unban { gryt_user_id: String },
-    /// The client is done with this server, so the connection ends.
     Close,
-    /// `profile:update` with a new name for this server.
     Nickname(String),
-    /// `profile:update` with `avatarWorn`: None clears a designed owl, so a new picture or a
-    /// removal isn't drawn over by the owl left behind.
     AvatarWorn(Option<String>),
-    /// `profile:update` with `cardStyle`. The server reads it again and drops what it doesn't know.
     CardStyle(serde_json::Value),
-    /// `profile:update` with a whole card from Edit my card.
     ProfileUpdate(serde_json::Value),
-    /// `avatar:updated`, after a new avatar or a removal.
     AvatarUpdated,
-    /// An event the app hands itself, as if the server had sent it. The dev
-    /// fakes use it so the real handler runs; nothing goes out.
     Deliver(Box<Event>),
-    /// Round trip, answered by `diagnostics:pong` carrying our own t0 back.
     Ping,
 }
 
-/// One claim out of a JWT payload, without verifying it. The server signed it
-/// and we are reading our own copy, so there is nothing here to attack: a
-/// forged token would be refused by the server long before this.
 fn jwt_claim(token: &str, claim: &str) -> Option<String> {
     use base64::Engine as _;
     let payload = token.split('.').nth(1)?;
@@ -698,34 +404,21 @@ pub struct Session {
     access_token: Option<String>,
     refresh_token: Option<String>,
     info: Option<protocol::ServerInfo>,
-    /// Every address this server advertises for voice, which is what the
-    /// doctor checks one at a time. Kept beside `info` because the voice path
-    /// takes a grant instead and would otherwise drop the list.
     sfu_hosts: Vec<String>,
     heartbeat_ms: u64,
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
-    /// The host this session dialled, which a challenge has to name.
     host: String,
-    /// Socket.IO's id for this connection, which keys `server:clients`.
     sid: Option<String>,
-    /// The last `SetContactPrefs`, sent again on each join.
     contact_prefs: Option<crate::contact_prefs::Prefs>,
-    /// The last `SetBackground`, sent again on each join.
     background: Option<bool>,
-    /// The last activity line, sent again on each join, since the server keeps it per connection.
     activity: Option<String>,
-    /// Shared by every server, so a key seen at one address is known at the next.
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
-    /// Set for a guest: the key is worked out per server at the challenge, once the server is pinned.
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
-    /// Signed in: the account key and the certificate Gryt's identity service gave it.
     account: Option<(Identity, String)>,
-    /// A yes to moving this device's guest here onto the account: the challenge signs a link.
     claim_link: bool,
     answered_as_guest: bool,
-    /// `identityClaim` on the last `server:joined`.
     identity_claim: Option<Value>,
     identify_nonce: Option<String>,
 }
@@ -761,7 +454,6 @@ impl Session {
         }
     }
 
-    /// `guardSocket`: the server proves its identity before anything else is sent.
     pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
         self.pins = Some(pins);
         self
@@ -772,7 +464,6 @@ impl Session {
         self
     }
 
-    /// `answerChallenge`'s account half: the key's assertion speaks for the certificate's `sub`.
     pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
         self.account = Some((key.with_subject(sub), certificate));
         self
@@ -783,7 +474,6 @@ impl Session {
         self
     }
 
-    /// The last challenge was answered with the guest key, which is `rememberGuestScope`'s cue.
     pub fn answered_as_guest(&self) -> bool {
         self.answered_as_guest
     }
@@ -792,7 +482,6 @@ impl Session {
         self.identity_claim.as_ref()
     }
 
-    /// The silence timer. A server that never answered `server:identify` offered no proof.
     pub fn on_timer(&mut self) -> Vec<Action> {
         self.settle_identity(None, Vec::new())
     }
@@ -806,7 +495,6 @@ impl Session {
         let nonce = self.identify_nonce.take().unwrap_or_default();
         let now = now_ms();
         let mut p = pins.lock().unwrap_or_else(|e| e.into_inner());
-        // Gryt's connection hangs held where its check throws. Refusing is the safer reading.
         let decision = p
             .evaluate(&self.host, proof, &nonce, &vouches, now)
             .unwrap_or_else(|Thrown(why)| Decision::Block(Failure::Malformed(why)));
@@ -831,20 +519,16 @@ impl Session {
         out
     }
 
-    /// `isSignedOut` for this host. A challenge goes unanswered while it holds.
     pub fn with_signed_out(mut self, signed_out: bool) -> Self {
         self.signed_out = signed_out;
         self
     }
 
-    /// Needed by a server whose join policy is `invite`. The first identity on a
-    /// fresh server becomes its owner and needs none.
     pub fn with_invite(mut self, code: impl Into<String>) -> Self {
         self.invite_code = Some(code.into());
         self
     }
 
-    /// What a server that admits people by request shows its moderators.
     pub fn with_note(mut self, note: &str) -> Self {
         self.join_note = Some(note.trim().to_string()).filter(|n| !n.is_empty());
         self
@@ -858,7 +542,6 @@ impl Session {
         self.identity.subject()
     }
 
-    /// The scope this server's keys are worked out under, as the challenge uses it.
     pub fn identity_scope(&self) -> String {
         let origin = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&self.host));
         crate::seed::identity_scope_for(&self.host, origin.as_deref())
@@ -876,14 +559,11 @@ impl Session {
         self.access_token.as_deref()
     }
 
-    /// The interval the server asked for, once it has said.
     pub fn heartbeat_ms(&self) -> u64 {
         self.heartbeat_ms
     }
 
     pub fn can(&self, permission: &str) -> bool {
-        // A server that sent no list refuses nothing, so one that predates
-        // permissions is not locked out of its own features.
         let Some(info) = self.info.as_ref() else {
             return true;
         };
@@ -893,20 +573,16 @@ impl Session {
         }
     }
 
-    /// Called once the WebSocket is open. Everything after this is a reply.
     pub fn start(&mut self) -> Vec<Action> {
         self.state = State::Connecting;
         vec![Action::Send(socketio::encode_connect())]
     }
 
-    /// An authed emit. Every one of these carries the access token, as the
-    /// bot SDK does.
     fn contact_prefs_action(&self) -> Option<Action> {
         let p = self.contact_prefs?;
         self.emit(events::CONTACT_PREFS_SET, json!({ "messages": p.messages.as_str(), "calls": p.calls.as_str() }))
     }
 
-    /// No token: the flag is this socket's own, and lying about it only changes your own pushes.
     fn presence_action(&self) -> Option<Action> {
         let background = self.background?;
         self.access_token.as_ref()?;
@@ -936,7 +612,6 @@ impl Session {
                 }
                 Vec::new()
             }
-            // The server pings and we answer, which is the v4 direction.
             Packet::Ping => vec![Action::Send(socketio::encode_pong())],
             Packet::Pong => Vec::new(),
             Packet::Connect(ack) => {
@@ -962,7 +637,6 @@ impl Session {
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
             Packet::Event { name, data } => self.on_event(&name, data),
-            // Nothing sends requests with ack ids yet, and bytes need the transport to reassemble them.
             Packet::Ack { .. } | Packet::BinaryEvent { .. } | Packet::AwaitingBinary { .. } => {
                 vec![Action::Event(Event::Undecodable("an ack or binary packet, which nothing asked for yet".into()))]
             }
@@ -985,8 +659,6 @@ impl Session {
         payload
     }
 
-    /// Asks for a channel's recent messages. The answer arrives as
-    /// `Event::History`.
     pub fn fetch_history(&self, conversation_id: &str, limit: u32) -> Option<Action> {
         self.emit(
             events::CHAT_FETCH,
@@ -1001,12 +673,6 @@ impl Session {
         )
     }
 
-    /// None before the tokens arrive, which is the same answer as "not yet".
-    /// Our own id on this server, which is what a message's sender is keyed
-    /// by. Read out of the access token: nothing else the server sends carries
-    /// it, and the client needs it to tell its own messages apart.
-    /// What reads uploads on this server: a signing key on a current one, a
-    /// token on an older one, nothing before `server:joined`.
     pub fn file_access(&self) -> &crate::files::Access {
         &self.file_access
     }
@@ -1026,8 +692,6 @@ impl Session {
         jwt_claim(self.access_token.as_deref()?, "serverUserId")
     }
 
-    /// The whole access-token payload, for tests and for saying what the
-    /// server thinks this session is.
     pub fn token_claims(&self) -> Option<Value> {
         use base64::Engine as _;
         let payload = self.access_token.as_deref()?.split('.').nth(1)?;
@@ -1067,8 +731,7 @@ impl Session {
                 if typing { events::CHAT_TYPING } else { events::CHAT_STOP_TYPING },
                 json!({ "conversationId": conversation_id, "threadId": Value::Null }),
             ),
-            // These two take a bare value rather than an object, so they
-            // cannot carry the access token and do not go through emit.
+            // These two take a bare value, not an object, so they cannot carry the token and skip emit.
             Command::JoinVoice(channel_id) => Some(Action::Send(socketio::encode_event(
                 events::VOICE_ROOM_REQUEST,
                 &[json!(channel_id)],
@@ -1168,9 +831,7 @@ impl Session {
                     }
                 }),
             ),
-            // The only command that carries the token in its payload: the
-            // handler checks `manage_emojis` against it rather than against
-            // the socket.
+            // The only command carrying the token in its payload: the handler checks `manage_emojis` against it, not the socket.
             Command::UpsertChannel {
                 channel_id,
                 name,
@@ -1188,7 +849,6 @@ impl Session {
                     "name": name,
                     "type": kind,
                     "description": description,
-                    // A voice channel gets its text half on the same row.
                     "textInVoice": kind == "voice",
                     "layout": layout,
                     "automated": automated,
@@ -1336,7 +996,6 @@ impl Session {
                     "botId": bot_id,
                     "decision": if approved { "approved" } else { "denied" },
                 });
-                // A refusal carries neither, the way the tab sends it.
                 if approved && let Some(map) = payload.as_object_mut() {
                     map.insert("permissions".into(), json!(permissions));
                     if let Some(rank) = rank {
@@ -1411,8 +1070,6 @@ impl Session {
                 self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
             }
             Command::Friend { action, server_user_id } => {
-                // The server names the action, so this is the event rather
-                // than a field in one.
                 let event = match action.as_str() {
                     "request" => events::FRIEND_REQUEST,
                     "accept" => events::FRIEND_ACCEPT,
@@ -1434,8 +1091,6 @@ impl Session {
                     events::READ_SET,
                     json!({ "conversationId": conversation_id }),
                 ),
-                // Omitted rather than null when there is none: the server
-                // reads a missing conversation as every one of them.
                 crate::mark_read::Emit::MentionsSeen {
                     conversation_id: None,
                     ..
@@ -1486,7 +1141,6 @@ impl Session {
                     "type": kind,
                     "description": description,
                     "requirePushToTalk": require_ptt,
-                    // eSports mode turns it off whatever the toggle says.
                     "disableRnnoise": esports || disable_rnnoise,
                     "maxBitrate": max_bitrate,
                     "eSportsMode": esports,
@@ -1610,8 +1264,6 @@ impl Session {
                 if let Some(id) = reply_to {
                     payload["replyToMessageId"] = json!(id);
                 }
-                // A reply in the panel goes to the thread rather than the
-                // channel's own stream.
                 if let Some(id) = thread_id {
                     payload["threadId"] = json!(id);
                 }
@@ -1644,8 +1296,6 @@ impl Session {
                     "pinned": pinned
                 }),
             ),
-            // Token-less, like chat:fetch: the server reads the permission off
-            // the socket rather than off a token.
             Command::FetchPins { conversation_id } => Some(Action::Send(socketio::encode_event(
                 events::CHAT_PINS,
                 &[json!({ "conversationId": conversation_id })],
@@ -1660,15 +1310,11 @@ impl Session {
             }
             Command::Playing(card) => self.emit(
                 events::PRESENCE_ACTIVITY,
-                // With `rich` and no `activity` the server writes the line
-                // from the card's own name, which is what a game client does.
                 json!({ "rich": card }),
             ),
         }
     }
 
-    /// `token:error`: the access token is gone either way. Codes a refresh token
-    /// can't fix drop it too, since sending it back would loop forever.
     fn on_token_error(&mut self, info: &Value) -> Vec<Action> {
         const TERMINAL: [&str; 4] = ["refresh_token_invalid", "refresh_token_expired", "membership_required", "banned"];
         self.access_token = None;
@@ -1687,14 +1333,11 @@ impl Session {
         }
     }
 
-    /// `token:revoked`, planned by `sessionRecovery`. The retry's frame is fixed
-    /// now, with the refresh token as it stands, as Gryt's timer closes over it.
     fn on_token_revoked(&mut self, info: &Value, now: i64) -> Vec<Action> {
         use crate::session_recovery::{plan_recovery, RecoveryPlan, Stop};
         let reason = info.get("reason").and_then(Value::as_str);
         let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from);
         self.access_token = None;
-        // Its refresh token names a membership another tab merged away.
         if reason == Some("identity_merged") {
             self.refresh_token = None;
         }
@@ -1703,7 +1346,6 @@ impl Session {
         match plan {
             RecoveryPlan::Stop(why) => {
                 self.refresh_token = None;
-                // `markSignedOut`, for this session. The app writes it down.
                 self.signed_out |= why == Stop::Deliberate;
                 let outcome = if why == Stop::Deliberate { Revocation::Ended } else { Revocation::GaveUp };
                 vec![Action::CancelLater, Action::Event(Event::Revoked { message, outcome })]
@@ -1724,7 +1366,6 @@ impl Session {
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
         let first = data.into_iter().next().unwrap_or(Value::Null);
         match name {
-            // An `error` answer carries no proof, and is read as none.
             events::IDENTITY => {
                 let proof = first.get("proof").and_then(Value::as_str).map(String::from);
                 let vouches = first
@@ -1744,8 +1385,7 @@ impl Session {
                         self.access_token = Some(t.access_token);
                         self.refresh_token = t.refresh_token;
                         self.state = State::Joined;
-                        // Every join, as `registerServerSocketEvents` does: the server only
-                        // broadcasts the list when it changes, so a rejoin otherwise gets none.
+                        // Every join: the server broadcasts the list only when it changes, so a rejoin otherwise gets none.
                         let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
                         out.extend(self.contact_prefs_action());
                         out.extend(self.presence_action());
@@ -1760,13 +1400,10 @@ impl Session {
                 if let Some(t) = first.get("accessToken").and_then(Value::as_str) {
                     self.access_token = Some(t.to_string());
                 }
-                // The key is renewed with the access token, and the old one
-                // stops working the moment either version counter moves.
                 self.absorb_file_access(&first);
                 vec![Action::Event(Event::TokenRefreshed)]
             }
             events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
-            // Both, not just the access token: a kicked client with a refresh token mints a new one.
             events::SERVER_KICKED => {
                 self.access_token = None;
                 self.refresh_token = None;
@@ -1775,7 +1412,6 @@ impl Session {
                 let ban = first.get("action").and_then(Value::as_str) == Some("ban");
                 vec![Action::Event(Event::Kicked { reason, ban })]
             }
-            // Asking for the profile again puts the old one back where settings read it.
             events::PROFILE_MEDIA_REFUSED => {
                 let what = if first.get("purpose").and_then(Value::as_str) == Some("banner") { "banner" } else { "avatar" };
                 vec![
@@ -1783,7 +1419,6 @@ impl Session {
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }
-            // Only a string is a reason, as `cardSettings` reads it.
             events::PROFILE_ERROR => first.as_str().map(|t| vec![Action::Event(Event::ProfileError(t.to_string()))]).unwrap_or_default(),
             events::SERVER_SESSION_REPLACED => {
                 self.access_token = None;
@@ -1859,8 +1494,6 @@ impl Session {
                     Err(_) => Vec::new(),
                 }
             }
-            // The server answers a react with the whole updated message, so
-            // this is an edit by another name.
             events::CHAT_REACTION | events::CHAT_EDITED => {
                 match serde_json::from_value::<protocol::Message>(first) {
                     Ok(m) => vec![Action::Event(Event::Edited(m))],
@@ -1881,7 +1514,6 @@ impl Session {
                     "chat:pins unreadable: {e}"
                 )))],
             },
-            // No payload: it only says the list moved.
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
             events::FORUM_TOPICS_LIST => {
                 match serde_json::from_value::<protocol::ForumTopics>(first) {
@@ -1923,7 +1555,6 @@ impl Session {
                     )))],
                 }
             }
-            // Sometimes an object with a message, sometimes a bare string.
             events::THREAD_ERROR => {
                 let said = first
                     .get("message")
@@ -1992,7 +1623,6 @@ impl Session {
                     )))],
                 }
             }
-            // Sometimes an object, sometimes a bare string, like server:error.
             events::VOICE_ROOM_ERROR => {
                 let why = Refusal::from_value(&first);
                 vec![Action::Event(Event::Refused(why.describe(), why))]
@@ -2046,7 +1676,6 @@ impl Session {
                     _ => Vec::new(),
                 }
             }
-            // No `templates` is no answer, and the tab ignores it.
             events::SERVER_PERMISSION_TEMPLATES => {
                 let Some(templates) = first
                     .get("templates")
@@ -2085,8 +1714,6 @@ impl Session {
                 Some(invite) => vec![Action::Event(Event::InviteCreated(invite))],
                 None => Vec::new(),
             },
-            // Both halves have to be there and be the right kind, or the
-            // row is left alone.
             events::SERVER_MEMBERS_INVITES => {
                 let rows = first.get("members").and_then(Value::as_array).cloned().unwrap_or_default();
                 let members = rows
@@ -2261,7 +1888,6 @@ impl Session {
                     .and_then(|v| v.as_str())
                     .unwrap_or_default()
                     .to_string();
-                // No token is nothing to show, and the tab drops it.
                 if claim_token.is_empty() {
                     return Vec::new();
                 }
@@ -2285,7 +1911,6 @@ impl Session {
             events::SERVER_KICK_SUCCESS | events::SERVER_BAN_SUCCESS | events::SERVER_MUTE_SUCCESS | events::SERVER_DEAFEN_SUCCESS => {
                 crate::text_mute::moderation_result(name, &first).map(|t| Action::Event(Event::ModerationDone(t))).into_iter().collect()
             }
-            // `data.muted` on a missing payload throws there, so nothing happens.
             events::SERVER_MUTED | events::SERVER_DEAFENED if first.is_null() => Vec::new(),
             events::SERVER_MUTED => {
                 let muted = first.get("muted").is_some_and(crate::js::truthy);
@@ -2324,8 +1949,6 @@ impl Session {
                 })]
             }
             events::SERVER_CLIENTS => {
-                // Keyed by socket id, and one member can hold two. The value
-                // is what matters, so the keys go.
                 let clients: Vec<crate::protocol::PublicClient> = first
                     .as_object()
                     .map(|m| {
@@ -2345,7 +1968,6 @@ impl Session {
                 out.extend(mine.map(|c| Action::Event(Event::OwnClient(c))));
                 out
             }
-            // Dropped unless it names a conversation and lists its members, as Gryt's handler does.
             events::VOICE_CALL_MEMBERS => {
                 let conversation = first.get("conversation_id").and_then(Value::as_str).filter(|c| !c.is_empty());
                 let ids = first.get("server_user_ids").and_then(Value::as_array);
@@ -2366,8 +1988,6 @@ impl Session {
             }
             events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
                 Some(list) => vec![Action::Event(Event::Friends(list))],
-                // Malformed reads as nothing rather than throwing inside a
-                // socket handler.
                 None => Vec::new(),
             },
             events::FRIEND_REQUEST_INCOMING => {
@@ -2385,14 +2005,10 @@ impl Session {
                     None => Vec::new(),
                 }
             }
-            // The same shape as `dm:error`: a report, never fatal.
             events::FRIEND_ERROR => {
                 let refusal = Refusal::from_value(&first);
                 vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
             }
-            // A report, never fatal. A contact preference refusing one DM
-            // says nothing about the connection, and `fail` marked the whole
-            // server unreachable over it.
             events::DM_ERROR => {
                 let refusal = Refusal::from_value(&first);
                 vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
@@ -2410,9 +2026,6 @@ impl Session {
                     .to_string(),
             ))],
             events::VOICE_DEVICE_DISCONNECT => {
-                // `data.type === "device_switch"` there. The server has sent
-                // no other kind, and a client that assumed so would draw the
-                // wrong modal for the next one.
                 if first.get("type").and_then(|t| t.as_str()) != Some("device_switch") {
                     return Vec::new();
                 }
@@ -2432,7 +2045,6 @@ impl Session {
             events::VOICE_ROOM_LEAVE => {
                 vec![Action::Event(Event::VoiceDropped { reason: "room_leave", toast: None })]
             }
-            // `server_voice_disconnect` there, raised from four places, each with its reason.
             events::VOICE_KICKED => {
                 let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(crate::js::string);
                 let toast = reason.unwrap_or_else(|| "You were disconnected from voice by an admin.".into());
@@ -2451,7 +2063,6 @@ impl Session {
             events::SERVER_ERROR => {
                 let refusal = Refusal::from_value(&first);
                 let why = refusal.describe();
-                // Fatal before the tokens arrive, a report afterwards.
                 if self.state == State::Joined {
                     vec![Action::Event(Event::Refused(why, refusal))]
                 } else {
@@ -2468,12 +2079,10 @@ impl Session {
             Ok(c) => c,
             Err(e) => return self.fail(format!("server:challenge unreadable: {e}")),
         };
-        // Signing whatever host the other end names would hand it an assertion good elsewhere.
         let claimed = challenge.server_host.clone().unwrap_or_default();
         if !crate::challenge_host::challenge_host_matches(&self.host, &claimed) {
             return vec![Action::Event(Event::WrongHost { claimed: challenge.server_host })];
         }
-        // The keypair still works, so answering would sign this device back in.
         if self.signed_out {
             return vec![Action::Event(Event::SignedOutHere)];
         }
@@ -2482,7 +2091,6 @@ impl Session {
             Ok(k) => k,
             Err(why) => return self.fail(why.into()),
         };
-        // A server that names no tiers is an older one, which only knew accounts.
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
         self.answered_as_guest = self.account.is_none() || !takes_account;
         let mut link = None;
@@ -2492,7 +2100,6 @@ impl Session {
                     Ok(a) => a,
                     Err(e) => return self.fail(format!("assertion: {e}")),
                 };
-                // A failed link costs the carry-over, not the join, as Gryt's `.catch` does.
                 if let Some(seed) = self.seed.filter(|_| self.claim_link) {
                     link = crate::seed::local_identity(&seed, &self.identity_scope())
                         .ok()
@@ -2539,8 +2146,6 @@ impl Session {
         }
         let first_time = self.info.is_none();
         self.info = Some(details.server_info);
-        // A list where the server sends one, the single address on an older
-        // one.
         self.sfu_hosts = if details.sfu_hosts.is_empty() {
             details.sfu_host.clone().into_iter().collect()
         } else {
@@ -2568,7 +2173,6 @@ impl Session {
     }
 }
 
-/// The payload Gryt's call bar sends: the first window as the old single pair, every window in `shares`.
 fn screen_state(shares: &[(String, String)]) -> serde_json::Value {
     let first = shares.first().map(|(id, _)| id.as_str()).unwrap_or("");
     let mut out = json!({ "enabled": !shares.is_empty(), "videoStreamId": first, "audioStreamId": "" });
@@ -2633,9 +2237,6 @@ mod tests {
 
     #[test]
     fn a_device_switch_reads_a_new_device_the_server_does_not_send() {
-        // The field is in the web client's type and nothing fills it. Read
-        // here so the day something does, this carries it rather than
-        // dropping it.
         let mut s = session();
         let out = s.on_frame(
             r#"42["voice:device:disconnect",{"type":"device_switch","message":"m","newDevice":{"clientId":"c1","nickname":"the phone"}}]"#,
@@ -2651,7 +2252,6 @@ mod tests {
 
     #[test]
     fn another_kind_of_device_disconnect_draws_nothing() {
-        // `data.type === "device_switch"` is the only one the modal is for.
         let mut s = session();
         let out = s.on_frame(
             r#"42["voice:device:disconnect",{"type":"something_else","message":"m"}]"#,
@@ -2698,7 +2298,6 @@ mod tests {
         assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
         assert!(matches!(events(&out)[0], Event::PinsChanged(_)));
         assert!(pins.lock().unwrap().expected_key_id("chat.example.com").is_some());
-        // The silence timer firing late changes nothing.
         assert!(s.on_timer().is_empty());
     }
 
@@ -2723,17 +2322,14 @@ mod tests {
             let key = if key.is_empty() { String::new() } else { format!(r#","serverKey":"{key}""#) };
             (s.on_frame(&format!(r#"42["server:challenge",{{"nonce":"n1","serverHost":"chat.example.com"{key}}}]"#)), s.state())
         };
-        // Relayed from a server with another key: nothing is signed.
         let (out, state) = challenge("key-of-t");
         assert!(sent(&out).is_empty() && state == State::Failed, "{out:?}");
-        // The proved key is signed whether the challenge names it or leaves it out.
         for key in ["key-of-m", ""] {
             let (out, _) = challenge(key);
             let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
             let (_, claims, _) = jws_parts(v[1]["assertion"].as_str().unwrap()).unwrap();
             assert!(claims.contains(r#""server_key":"key-of-m""#), "{claims}");
         }
-        // Unguarded, nothing was proved: a challenge naming a key is refused.
         let mut s = session();
         s.start();
         s.on_frame(r#"40{"sid":"a"}"#);
@@ -2786,7 +2382,6 @@ mod tests {
         let (_, claims, _) = jws_parts(v[1]["assertion"].as_str().unwrap()).unwrap();
         assert!(claims.contains(r#""sub":"user-1""#) && claims.contains(r#""aud":"chat.example.com""#), "{claims}");
 
-        // A server that only takes guests gets the guest key, signed in or not.
         let mut s = session().with_seed(seed).with_account(Identity::generate(), "ca.cert.here".into(), "user-1".into());
         s.start();
         s.on_frame(r#"40{"sid":"a"}"#);
@@ -2848,7 +2443,6 @@ mod tests {
         let frame = &sent(&out)[0];
         assert!(frame.starts_with(r#"42["server:verify","#));
 
-        // The assertion really is bound to this challenge.
         let v: Value = serde_json::from_str(&frame[2..]).unwrap();
         let assertion = v[1]["assertion"].as_str().unwrap();
         let (_, claims, _) = jws_parts(assertion).unwrap();
@@ -2921,7 +2515,6 @@ mod tests {
         assert_eq!(sent(&s.on_frame("2")), vec!["3"]);
     }
 
-    /// Ready fires once. A second details is an update, not a second join.
     #[test]
     fn ready_fires_only_the_first_time() {
         let mut s = session();
@@ -2938,8 +2531,6 @@ mod tests {
         let mut s = session();
         let out = s.on_frame(r#"42["server:error",{"error":"banned","message":"you are not welcome"}]"#);
         assert_eq!(s.state(), State::Failed);
-        // The code travels beside the description: a card has to tell a
-        // refusal from a failure, and only the code says which.
         assert_eq!(
             events(&out),
             vec![Event::Refused(
@@ -2956,7 +2547,6 @@ mod tests {
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let out = s.on_frame(r#"42["server:error","something"]"#);
         assert_eq!(s.state(), State::Joined);
-        // A bare string is the error, which `from_value` already handles.
         assert_eq!(
             events(&out),
             vec![Event::Refused(
@@ -2985,7 +2575,6 @@ mod tests {
         let mut s = session();
         let out = s.on_frame("45[\"binary\"]");
         assert!(matches!(events(&out)[0], Event::Undecodable(_)));
-        // Unreadable is not fatal: the connection is still good.
         assert_eq!(s.state(), State::New);
     }
 
@@ -3108,7 +2697,6 @@ mod tests {
         }
         let out = s.on_token_revoked(&info, 10_010);
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { outcome: Revocation::GaveUp, .. })]));
-        // Counted from the last retry, not the last refusal, and with the refresh token gone.
         let out = s.on_token_revoked(&info, 10_004 + 120_000);
         assert!(matches!(&out[..], [
             Action::SendLater { delay_ms: 1000, frame },
@@ -3134,7 +2722,6 @@ mod tests {
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { message: None, outcome: Revocation::Ended })]));
         let out = s.on_frame(r#"42["token:revoked"]"#);
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, frame }, _] if frame.starts_with(r#"42["server:join""#)));
-        // Signed out on purpose, so the rejoin's challenge goes unanswered.
         let challenge = r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#;
         assert_eq!(s.on_frame(challenge), vec![Action::Event(Event::SignedOutHere)]);
     }
@@ -3178,7 +2765,6 @@ mod tests {
         let mut s = session();
         let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":["u1","u2"]}]"#);
         assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec!["u1".into(), "u2".into()] }]);
-        // An empty list still counts: it's how a call ends.
         let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":[]}]"#);
         assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec![] }]);
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"","server_user_ids":["u1"]}]"#)).is_empty());
@@ -3192,7 +2778,6 @@ mod tests {
         use crate::contact_prefs::{Prefs, Rule};
         let mut s = session();
         let prefs = Prefs { messages: Rule::Everyone, calls: Rule::Nobody };
-        // Before a token there's nothing to send it with, so it waits for the join.
         assert!(s.apply(Command::SetContactPrefs(prefs)).is_none());
         let out = s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let sent: Vec<&String> = out.iter().filter_map(|a| if let Action::Send(f) = a { Some(f) } else { None }).collect();
@@ -3353,7 +2938,6 @@ mod tests {
     }
 }
 
-/// `{ conversationId: n }`, ignoring anything that isn't a count.
 fn counts_of(v: Option<&Value>) -> crate::unread::Counts {
     v.and_then(Value::as_object)
         .map(|m| m.iter().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect())

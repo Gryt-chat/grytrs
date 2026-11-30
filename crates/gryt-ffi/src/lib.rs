@@ -4,7 +4,6 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-/// Called from any thread the host likes, so the queue is behind a lock.
 pub struct GrytSession {
     events: Mutex<VecDeque<Value>>,
 }
@@ -49,7 +48,6 @@ pub extern "C" fn gryt_session_poll_event_json(session: *mut GrytSession) -> *mu
     // SAFETY: as in gryt_session_send_json.
     let Some(session) = (unsafe { session.as_ref() }) else { return std::ptr::null_mut() };
     match session.events.lock().expect("event queue").pop_front() {
-        // serde_json escapes NUL, so the text never holds one.
         Some(event) => CString::new(event.to_string()).expect("no NUL in JSON").into_raw(),
         None => std::ptr::null_mut(),
     }

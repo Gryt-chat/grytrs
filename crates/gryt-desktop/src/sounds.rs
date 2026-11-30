@@ -1,6 +1,3 @@
-//! `useVoiceSounds`, the message sound and the ringtone (`notificationSound.ts`), each at the
-//! switch, volume and preset the user store keeps for it.
-
 use gryt_core::sound::{resolve_sound, slider_to_gain, Sound, MESSAGE_SOUNDS, RINGTONES};
 
 const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.mp3");
@@ -31,8 +28,6 @@ fn ringtone(id: &str) -> &'static [u8] {
     }
 }
 
-/// One of Gryt's sounds, as `SoundSettings` is given it: the user-store keys, the volume it starts at,
-/// the volume Reset goes back to, and the presets it can pick from.
 pub struct Spec {
     pub enabled: &'static str,
     pub volume: &'static str,
@@ -58,12 +53,10 @@ impl Spec {
         v.as_f64().unwrap_or(self.stored_default).clamp(0.0, 100.0).round() as u32
     }
 
-    /// What `customSoundFile` holds: an uploaded file's data URL, `preset:<id>`, or nothing.
     pub fn stored(&self) -> Option<String> {
         crate::user_store_file::read().get(self.file, serde_json::Value::Null).as_str().map(str::to_string)
     }
 
-    /// `resolveSound`: the upload, the preset, or the first.
     fn bytes(&self, stored: Option<&str>) -> Option<std::borrow::Cow<'static, [u8]>> {
         let first = self.presets.map_or("", |p| p[0].0);
         let sound = match self.presets {
@@ -81,7 +74,6 @@ impl Spec {
     }
 }
 
-/// A `data:` URL's bytes, which is how Gryt keeps an uploaded sound.
 fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
     let (_, b64) = url.strip_prefix("data:")?.split_once(";base64,")?;
@@ -103,7 +95,6 @@ pub enum Voice {
 }
 
 pub fn voice(which: Voice) {
-    // Someone else coming and going rides on your own connect and disconnect settings.
     let (spec, fixed) = match which {
         Voice::Connect => (&CONNECT_SOUND, None),
         Voice::Disconnect => (&DISCONNECT_SOUND, None),
@@ -117,14 +108,12 @@ pub fn voice(which: Voice) {
     }
 }
 
-/// `playPreviewSound`: one at a time, so the next cuts the last off, at `volume` whether it's on or not.
 pub fn preview(spec: &Spec, stored: Option<&str>, volume: u32) {
     if let Some(bytes) = spec.bytes(stored) {
         play_preview(&bytes, slider_to_gain(volume as f64, 100.0) as f32);
     }
 }
 
-/// A slider being dragged previews once it has stood still this long, as Gryt's does on release.
 const SETTLE_MS: i64 = 300;
 static SETTLING: std::sync::Mutex<Option<(&'static Spec, u32, i64)>> = std::sync::Mutex::new(None);
 
@@ -138,7 +127,6 @@ pub fn preview_when_still(spec: &'static Spec, volume: u32) {
 
 static MESSAGE_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// From a session's thread: a message that notifies. It sounds on the next main-thread tick.
 pub fn message_arrived() {
     MESSAGE_WAITING.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::wake();
@@ -146,14 +134,11 @@ pub fn message_arrived() {
 
 static TEST_RING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `sound ring` on the debug socket: rings as if somebody were calling, until asked again.
 pub fn test_ring() {
     TEST_RING.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
     crate::wake();
 }
 
-/// On the main thread, every tick, the window hidden or not: the waiting message sound, a settled
-/// preview, and the ringtone on repeat for as long as somebody is calling.
 pub fn tick(ringing: bool) {
     let ringing = ringing || TEST_RING.load(std::sync::atomic::Ordering::Relaxed);
     if MESSAGE_WAITING.swap(false, std::sync::atomic::Ordering::Relaxed) {
@@ -220,7 +205,6 @@ mod platform {
         });
     }
 
-    /// AppKit decodes the mp3 itself. A sound stops when it's dropped, so each is held until it ends.
     pub fn play(bytes: &[u8], gain: f32) {
         let Some(sound) = sound(bytes, gain) else { return };
         sound.play();

@@ -1,6 +1,3 @@
-//! Invites: the admin handlers in `socket/handlers/admin.ts`, `db/sqlite/invites.ts`, and the
-//! role an invite hands out (`services/inviteRoles.ts`).
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -25,7 +22,6 @@ pub(crate) struct Invite {
     pub granted_role_rank: Option<i64>,
 }
 
-/// `rowToInvite`: a negative count on either side means unlimited, and both then read -1.
 fn row_to_invite(r: &Row) -> rusqlite::Result<Invite> {
     let max = r.get::<_, Option<i64>>("max_uses")?.unwrap_or(1);
     let remaining = r.get::<_, Option<i64>>("uses_remaining")?.unwrap_or(0);
@@ -52,7 +48,6 @@ fn all(db: &Connection) -> rusqlite::Result<Vec<Invite>> {
     db.prepare("SELECT * FROM invites")?.query_map([], row_to_invite)?.collect()
 }
 
-/// `consumeServerInvite`: one use spent, or why not.
 pub(crate) fn consume(db: &Connection, code: &str, now: i64) -> rusqlite::Result<Result<(), &'static str>> {
     let norm = crate::js::trim(code).to_lowercase();
     if norm.is_empty() {
@@ -81,7 +76,6 @@ pub(crate) fn consume(db: &Connection, code: &str, now: i64) -> rusqlite::Result
     Ok(if changed > 0 { Ok(()) } else { Err("used_up") })
 }
 
-/// `INVITE_ROLE_REFUSAL_TEXT`.
 pub(crate) fn refusal_text(reason: &str) -> &'static str {
     match reason {
         "unknown_role" => "no such role",
@@ -94,8 +88,6 @@ pub(crate) fn refusal_text(reason: &str) -> &'static str {
     }
 }
 
-/// What `mayBindRoleToInvite` and `mayRedeemInviteRole` both ask: each can stop being true
-/// between making the invite and using it.
 fn always_true(role: Option<&RoleDefinition>) -> Result<&RoleDefinition, &'static str> {
     let Some(role) = role else { return Err("unknown_role") };
     if role.role_id == "owner" {
@@ -113,12 +105,10 @@ fn always_true(role: Option<&RoleDefinition>) -> Result<&RoleDefinition, &'stati
     Ok(role)
 }
 
-/// `mayBindRoleToInvite`: strictly below the actor, or it's a promotion two steps removed.
 pub(crate) fn may_bind(role: Option<&RoleDefinition>, actor_rank: i64) -> Result<(), &'static str> {
     always_true(role).and_then(|r| if r.rank >= actor_rank { Err("rank_not_below_actor") } else { Ok(()) })
 }
 
-/// `applyInviteRole`: on a refusal it writes an audit row and carries on.
 pub(crate) fn apply_role(db: &Connection, code: &str, server_user_id: &str, now: i64) -> rusqlite::Result<()> {
     let Some(i) = invite(db, code)? else { return Ok(()) };
     let Some(role_id) = i.granted_role_id.filter(|r| !r.is_empty()) else { return Ok(()) };
@@ -163,7 +153,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Behind `manage_invites`, not `create_invite`: who came in on whose link isn't for everyone who can make one.
 pub(crate) fn members_invites(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -195,7 +184,6 @@ pub(crate) fn members_invites(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `createServerInvite`: twelve lowercase url-safe characters unless a custom code is asked for.
 fn insert(db: &Connection, by: &str, infinite: bool, max_uses: Option<f64>, expires_at: Option<&str>, note: Option<&str>, custom: Option<&str>, role: Option<(&str, i64)>, now: &str) -> rusqlite::Result<Option<Invite>> {
     let max = if infinite { -1 } else { max_uses.unwrap_or(1.0).floor().clamp(1.0, 1000.0) as i64 };
     let note = note.map(|n| crate::js::slice(n, 200).to_string());
@@ -237,7 +225,6 @@ pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
         let infinite = p.get("infinite") == Some(&Value::Bool(true));
         let max_uses = (!infinite).then(|| p.get("maxUses").and_then(Value::as_f64).unwrap_or(1.0));
         let now = crate::time::now_ms();
-        // `new Date` keeps whole milliseconds.
         let expires_at = p.get("expiresInHours").and_then(Value::as_f64).filter(|h| *h > 0.0).map(|h| crate::time::iso(now + (h.min(24.0 * 365.0) * 3_600_000.0) as i64));
         let custom = p.get("customCode").and_then(Value::as_str);
         let wants = p.get("grantsRole").and_then(Value::as_str).map(|r| crate::js::trim(r).to_lowercase()).unwrap_or_default();
@@ -256,10 +243,8 @@ pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
                 (Ok(()), r) => role = r.map(|r| (r.role_id, r.rank)),
             }
         }
-        // `String(note)` on anything truthy.
         let note = p.get("note").filter(|n| crate::js::truthy(Some(n))).map(crate::js::string);
         let made = insert(&db, me, infinite, max_uses, expires_at.as_deref(), note.as_deref(), custom, role.as_ref().map(|(id, rank)| (id.as_str(), *rank)), &crate::time::iso(now))?;
-        // A bad or taken custom code throws in TS, and the catch answers this.
         let Some(i) = made else { return Err(rusqlite::Error::InvalidQuery) };
         audit(&db, Some(me), "invite_create", Some(&i.code), Some(json!({
             "infinite": infinite, "maxUses": i.max_uses, "expiresAt": i.expires_at, "grantsRole": i.granted_role_id, "grantsRoleRank": i.granted_role_rank,

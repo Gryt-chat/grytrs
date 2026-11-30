@@ -1,13 +1,7 @@
-//! `ForumTagsField`'s rules: what a typed name becomes, and when it is
-//! refused.
-
 use serde::{Deserialize, Serialize};
 
-/// A forum's tag palette is capped. Forty is what the field allows.
 pub const MAX_TAGS: usize = 40;
 
-/// And one name is cut at forty characters, twice: once as it is typed and
-/// once in the slug.
 pub const MAX_NAME: usize = 40;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,12 +14,6 @@ pub struct Tag {
     pub color: Option<String>,
 }
 
-/// `slugifyTag`: lowercased, anything but a letter or a digit folded to a
-/// dash, the runs squeezed, the ends trimmed, cut at forty.
-///
-/// The TypeScript falls back to `tag-<random>` for a name that leaves
-/// nothing. That is a name nobody typed, so this answers None and the caller
-/// decides.
 pub fn slug(name: &str) -> Option<String> {
     let folded: String = name
         .trim()
@@ -50,17 +38,12 @@ pub fn slug(name: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// What happens when somebody presses Enter in the field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Added {
-    /// Nothing typed, or the palette is full, or that slug is already there.
-    /// All three clear the field and change nothing.
     Nothing,
     Tag(Tag),
 }
 
-/// `add()`. A duplicate and a full palette both clear the draft silently,
-/// which is what the field does rather than saying no.
 pub fn add(tags: &[Tag], typed: &str) -> Added {
     let name: String = typed.trim().chars().take(MAX_NAME).collect();
     if name.is_empty() {
@@ -75,7 +58,6 @@ pub fn add(tags: &[Tag], typed: &str) -> Added {
     Added::Tag(Tag { id, name, emoji: None, color: None })
 }
 
-/// The chip's own label: the emoji, a space, then the name.
 pub fn chip_label(tag: &Tag) -> String {
     match tag.emoji.as_deref().filter(|e| !e.is_empty()) {
         Some(emoji) => format!("{emoji} {}", tag.name),

@@ -1,18 +1,12 @@
-//! The client's `common/utils/owlAvatar.ts`: which face a person gets.
-
 use crate::owl;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Face<U> {
-    /// The owl they designed: their seed wearing `worn`, which decodes.
     Designed { seed: String, worn: String },
     Uploaded(U),
-    /// The owl their name draws.
     Named(String),
 }
 
-/// `resolveAvatarSrc`: the owl they designed, then a picture they uploaded,
-/// then the owl their name draws. A worn code that doesn't decode is skipped.
 pub fn face<U>(uploaded: Option<U>, nickname: &str, worn: Option<&str>) -> Option<Face<U>> {
     let seed = owl::avatar_seed(nickname);
     if let (Some(seed), Some(worn)) = (&seed, worn.filter(|w| !w.is_empty())) {

@@ -1,6 +1,3 @@
-//! `discord/outbound.ts` and `avatarLink.ts`'s link: Gryt's messages, edits, deletes, pins and
-//! reactions into the linked Discord server, each fire-and-forget.
-
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -56,7 +53,6 @@ fn link_for(db: &Connection, gryt_message_id: &str) -> rusqlite::Result<Option<L
     .optional()
 }
 
-/// `discordChannelFor`: (Discord channel, webhook id, webhook token). A skipped match still answers, GRYT-2330.
 fn channel_for(db: &Connection, gryt_channel_id: &str) -> rusqlite::Result<Option<(String, Option<String>, Option<String>)>> {
     db.query_row("SELECT discord_channel_id, webhook_id, webhook_token FROM discord_bridge_channels WHERE gryt_channel_id = ? LIMIT 1", [gryt_channel_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()
 }
@@ -65,10 +61,8 @@ fn text(m: &Message, k: &str) -> Option<String> {
     m.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from)
 }
 
-/// Marks a high surrogate left alone by a cut, which `json` writes back as `\udXXX`.
 const LONE: u32 = 0x10_FC00;
 
-/// `s.slice(0, n)`: a pair cut in half keeps its high surrogate, as JS leaves it.
 fn cut(s: &str, n: usize) -> String {
     let (mut units, mut out) = (0, String::new());
     for c in s.chars() {
@@ -85,12 +79,10 @@ fn cut(s: &str, n: usize) -> String {
     out
 }
 
-/// `JSON.stringify`, lone surrogates included. shortcut: a real U+10FC00..U+10FFFF in the text is written as one too.
 fn json(v: &Value) -> String {
     v.to_string().chars().map(|c| if c as u32 >= LONE { format!("\\u{:04x}", c as u32 - LONE + 0xD800) } else { c.to_string() }).collect()
 }
 
-/// `channels.fetch`: the cache first, then Discord, cached after.
 async fn channel(b: &Bot, id: &str) -> Result<Value, RestError> {
     if let Some(c) = b.cache.lock().unwrap().channel(id).cloned() {
         return Ok(c);
@@ -101,7 +93,6 @@ async fn channel(b: &Bot, id: &str) -> Result<Value, RestError> {
     Ok(c)
 }
 
-/// `channel.messages.fetch(id)`: the cache first, then Discord, cached after.
 async fn message(b: &Bot, channel_id: &str, id: &str) -> Result<Value, RestError> {
     if let Some(m) = b.cache.lock().unwrap().message(channel_id, id).cloned() {
         return Ok(m);
@@ -117,15 +108,12 @@ struct Hook {
     channel_id: String,
 }
 
-/// `webhookFor`: the channel's webhook, made the first time it's needed. None for a channel
-/// that can't have one.
 async fn webhook_for(b: &Bot, gryt_channel_id: &str) -> Result<Option<Hook>, String> {
     let Some((channel_id, id, token)) = b.db(|db| channel_for(db, gryt_channel_id))? else { return Ok(None) };
     if let (Some(id), Some(token)) = (id.filter(|s| !s.is_empty()), token.filter(|s| !s.is_empty())) {
         return Ok(Some(Hook { id, token, channel_id }));
     }
     let c = channel(b, &channel_id).await.map_err(|e| e.to_string())?;
-    // Every guild channel discord.js knows has `createWebhook` but a category.
     if c["type"].as_i64() == Some(4) {
         return Ok(None);
     }
@@ -145,7 +133,6 @@ fn reply_line(db: &Connection, m: &Message) -> rusqlite::Result<String> {
     Ok(format!("> ↪ https://discord.com/channels/{guild}/{}/{}\n", link.channel_id, link.message_id))
 }
 
-/// `filesOf`: the files Discord can take, read from disk. A missing one is skipped.
 fn files_of(b: &Bot, m: &Message) -> Result<Vec<(Vec<u8>, String)>, String> {
     let ids: Vec<String> = match m.get("attachments").and_then(Value::as_array) {
         Some(a) if b.db(|db| Ok(super::db::syncs(db, "files")))? => a.iter().take(MAX_FILES).map(crate::js::string).collect(),
@@ -163,7 +150,6 @@ fn files_of(b: &Bot, m: &Message) -> Result<Vec<(Vec<u8>, String)>, String> {
     Ok(out)
 }
 
-/// Keyed by the bot token, so a link can't be made up and a new token retires the old ones.
 pub(crate) fn sign(bot_token: &str, server_user_id: &str, file_id: &str) -> String {
     use hmac::Mac;
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(bot_token.as_bytes()).expect("any key length");
@@ -172,7 +158,6 @@ pub(crate) fn sign(bot_token: &str, server_user_id: &str, file_id: &str) -> Stri
     sig[..32].to_string()
 }
 
-/// `discordAvatarLink`: a member's picture as Discord can load it, or none without a public https address.
 pub(crate) fn avatar_link(state: &State, bot_token: &str, server_user_id: &str, file_id: Option<&str>) -> Option<String> {
     let raw = crate::js::trim(state.cfg.external_host.as_deref()?);
     let file_id = file_id.filter(|f| !f.is_empty() && !raw.is_empty() && !bot_token.is_empty())?;
@@ -191,7 +176,6 @@ fn spawn<F: std::future::Future<Output = Result<(), String>> + Send + 'static>(w
     });
 }
 
-/// `messageCreated`, from `chat:send` once the message is out.
 pub(crate) fn created(state: &State, db: &Connection, m: &Message, nickname: Option<&str>, avatar_file_id: Option<&str>) {
     let thread = text(m, "thread_id");
     let sender = text(m, "sender_server_id").unwrap_or_default();
@@ -217,7 +201,6 @@ pub(crate) fn created(state: &State, db: &Connection, m: &Message, nickname: Opt
         if crate::js::trim(&content).is_empty() && files.is_empty() {
             return Ok(());
         }
-        // GRYT-2329: undici 8 in the TS server stalls discord.js's multipart upload, so a message with files never reaches Discord.
         if !files.is_empty() {
             return Ok(());
         }
@@ -240,7 +223,6 @@ pub(crate) fn created(state: &State, db: &Connection, m: &Message, nickname: Opt
     });
 }
 
-/// `messageEdited`, from `chat:edit`.
 pub(crate) fn edited(state: &State, db: &Connection, m: &Message) {
     let link = link_for(db, &text(m, "message_id").unwrap_or_default()).ok().flatten();
     let Some(link) = link.filter(|l| sending(db) && l.from_gryt && super::db::syncs(db, "edits")) else { return };
@@ -255,7 +237,6 @@ pub(crate) fn edited(state: &State, db: &Connection, m: &Message) {
     });
 }
 
-/// `messageDeleted`: ours through the webhook, a Discord person's by the bot.
 pub(crate) fn deleted(state: &State, db: &Connection, gryt_message_id: &str) {
     let link = link_for(db, gryt_message_id).ok().flatten();
     let Some(b) = bot(state) else { return };
@@ -271,7 +252,6 @@ pub(crate) fn deleted(state: &State, db: &Connection, gryt_message_id: &str) {
     });
 }
 
-/// `messagePinned`, from `chat:pin`.
 pub(crate) fn pinned(state: &State, db: &Connection, gryt_message_id: &str, pinned: bool) {
     let link = link_for(db, gryt_message_id).ok().flatten();
     let Some(b) = bot(state) else { return };
@@ -301,8 +281,6 @@ fn decode_component(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// `resolvePartialEmoji` then the route's identifier, as `messages.react` builds it, with the
-/// emoji discord.js caches. None where discord.js throws.
 fn emoji_of(src: &str) -> Option<(String, Value)> {
     if !src.is_empty() && src.bytes().all(|b| b.is_ascii_digit()) {
         return Some((format!("undefined:{src}"), json!({ "id": src })));
@@ -320,7 +298,6 @@ fn emoji_of(src: &str) -> Option<(String, Value)> {
     })
 }
 
-/// `reactionsChanged`: Discord counts one reaction per account, so the bot holds an emoji while any Gryt member does.
 pub(crate) fn reactions(state: &State, db: &Connection, m: &Message) {
     let link = link_for(db, &text(m, "message_id").unwrap_or_default()).ok().flatten();
     let Some(b) = bot(state) else { return };
@@ -351,7 +328,6 @@ pub(crate) fn reactions(state: &State, db: &Connection, m: &Message) {
             }
         }
         for (_, e) in gone {
-            // `emoji.identifier`, which names a custom emoji by id.
             let id = match e["id"].as_str() {
                 Some(id) => format!("{}{}:{id}", if e["animated"] == true { "a:" } else { "" }, e["name"].as_str().unwrap_or_default()),
                 None => crate::emoji_imports::encode_component(e["name"].as_str().unwrap_or_default()),

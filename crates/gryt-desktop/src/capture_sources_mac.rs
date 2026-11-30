@@ -1,12 +1,8 @@
-//! What can be shared on macOS: every display, and each titled window on screen. ScreenCaptureKit
-//! lists them, and a one-frame capture takes each one's picture. The same names as Windows' module.
-
 use std::time::{Duration, Instant};
 
 use gpui_macos::{CaptureSettings, CaptureTarget};
 use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress};
 
-/// A window's size is in points, a display's in pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Monitor { id: u32, width: u32, height: u32 },
@@ -21,7 +17,6 @@ impl Source {
         }
     }
 
-    /// The same window or display, whatever its title or size is now.
     pub fn same(&self, other: &Source) -> bool {
         match (self, other) {
             (Source::Monitor { id: a, .. }, Source::Monitor { id: b, .. }) | (Source::Window { id: a, .. }, Source::Window { id: b, .. }) => a == b,
@@ -36,7 +31,6 @@ impl Source {
         }
     }
 
-    /// The most pixels worth asking for: a window's points twice over, for a Retina screen.
     pub(crate) fn pixels(&self) -> (u32, u32) {
         match self {
             Source::Monitor { width, height, .. } => (*width, *height),
@@ -44,13 +38,11 @@ impl Source {
         }
     }
 
-    /// The tallest a share of this goes, and the most frames a display here refreshes.
     pub(crate) fn limits(&self) -> (u32, u32) {
         (self.pixels().1, display_hz())
     }
 }
 
-/// The fastest screen's rate, since a window can sit on any of them.
 fn display_hz() -> u32 {
     use objc2::{class, msg_send, runtime::AnyObject};
     // SAFETY: plain NSScreen reads; `screens` is an NSArray, and the objects in it live as long as it does.
@@ -67,8 +59,6 @@ fn display_hz() -> u32 {
     fastest.filter(|f: &isize| *f > 0).map_or(60, |f| f as u32)
 }
 
-/// Waits for a ScreenCaptureKit answer, which comes on its own queue. `poll` is a oneshot's
-/// `try_recv().ok()`: None once dropped, Some(None) while pending.
 pub(crate) fn wait<T>(mut poll: impl FnMut() -> Option<Option<T>>, timeout: Duration) -> Option<T> {
     let until = Instant::now() + timeout;
     while Instant::now() < until {
@@ -80,7 +70,6 @@ pub(crate) fn wait<T>(mut poll: impl FnMut() -> Option<Option<T>>, timeout: Dura
     None
 }
 
-/// Displays first, then windows front to back. Empty without the Screen Recording permission.
 pub fn list() -> Vec<Source> {
     let mut rx = gpui_macos::shareable();
     let items = match wait(|| rx.try_recv().ok(), Duration::from_secs(3)) {
@@ -100,7 +89,6 @@ pub fn list() -> Vec<Source> {
         .collect()
 }
 
-/// The picker's pictures.
 pub struct Thumbnailer;
 
 impl Thumbnailer {
@@ -108,7 +96,6 @@ impl Thumbnailer {
         Some(Thumbnailer)
     }
 
-    /// One frame of `source`, scaled to fit `max` wide, as BGRA.
     pub fn of(&self, source: &Source, max: u32) -> Option<(u32, u32, Vec<u8>)> {
         let (sw, sh) = source.pixels();
         let width = max.min(sw).max(2) & !1;

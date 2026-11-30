@@ -1,6 +1,3 @@
-//! The primary monitor through Windows Graphics Capture: each new frame arrives as a D3D11 texture on our
-//! own device, so it can go to the GPU encoder without a copy to CPU memory.
-
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -17,7 +14,6 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::core::{IInspectable, Interface, Result};
 
-/// A D3D11 device that both video and capture work on, safe to use from more than one thread.
 pub fn video_device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let (mut device, mut context) = (None, None);
     unsafe {
@@ -47,13 +43,11 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// The primary monitor at up to `fps`.
     pub fn primary(device: &ID3D11Device, fps: u32) -> Result<Capture> {
         let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
         Self::of(device, &crate::capture_sources::Source::Monitor { handle: monitor.0 as isize, primary: true, width: 0, height: 0 }, fps)
     }
 
-    /// A monitor or a window at up to `fps`. Windows only honours the rate on builds that have MinUpdateInterval.
     pub fn of(device: &ID3D11Device, source: &crate::capture_sources::Source, fps: u32) -> Result<Capture> {
         use crate::capture_sources::Source;
         unsafe {
@@ -80,7 +74,6 @@ impl Capture {
         }
     }
 
-    /// The newest frame, waiting up to `wait` for one. Older frames still queued are skipped.
     pub fn next(&self, wait: Duration) -> Option<ID3D11Texture2D> {
         self.arrived.recv_timeout(wait).ok()?;
         let mut newest = None;

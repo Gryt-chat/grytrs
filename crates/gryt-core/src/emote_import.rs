@@ -1,13 +1,3 @@
-//! `emoteImportSources.ts` and `emoteImportUtils.ts`: which site a pasted
-//! link belongs to, what to ask our own server for, and the naming rules the
-//! rows are checked against.
-//!
-//! Every listing goes through the Gryt server rather than straight to the
-//! source, and so does every file. Its own comment says why for the file:
-//! that is what enforces the size limit.
-
-/// Where an import can come from. Adding a third means an entry here and
-/// nothing else in the import path changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Bttv,
@@ -15,7 +5,6 @@ pub enum Source {
 }
 
 impl Source {
-    /// Used in the error messages and the placeholder.
     pub fn label(self) -> &'static str {
         match self {
             Source::Bttv => "BetterTTV",
@@ -24,20 +13,13 @@ impl Source {
     }
 }
 
-/// What a link resolves to: the source, and the path on our own server that
-/// lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listing {
     pub source: Source,
-    /// Relative to the server's http base.
     pub path: String,
-    /// `title` where the source does not send one. Only BetterTTV's single
-    /// emote has a fixed one.
     pub title: Option<&'static str>,
 }
 
-/// The id in `betterttv.com/users/<id>` and `/emotes/<id>`: 20 to 30 hex
-/// digits.
 fn bttv_id(url: &str, kind: &str) -> Option<String> {
     let marker = format!("betterttv.com/{kind}/");
     let at = url.find(&marker)? + marker.len();
@@ -48,8 +30,6 @@ fn bttv_id(url: &str, kind: &str) -> Option<String> {
     (20..=30).contains(&id.len()).then_some(id)
 }
 
-/// The slug in an emoji.gg path. `[A-Za-z0-9_-]+` for a pack and an emoji;
-/// a username is anything up to the next `/`, `?` or `#`.
 fn emojigg_slug(url: &str, kind: &str, strict: bool) -> Option<String> {
     let marker = format!("emoji.gg/{kind}/");
     let at = url.find(&marker)? + marker.len();
@@ -66,9 +46,6 @@ fn emojigg_slug(url: &str, kind: &str, strict: bool) -> Option<String> {
     (!slug.is_empty()).then_some(slug)
 }
 
-/// `sourceForUrl` and the branch inside each source's `fetchListing`, in one
-/// answer. BetterTTV comes first, and within emoji.gg the narrow patterns go
-/// before `/user/`, because a username can contain anything.
 pub fn listing_for(url: &str) -> Option<Listing> {
     if let Some(id) = bttv_id(url, "emotes") {
         return Some(Listing {
@@ -108,8 +85,6 @@ pub fn listing_for(url: &str) -> Option<Listing> {
     None
 }
 
-/// `encodeURIComponent` over a username, which is the only part of a path
-/// here that is not already restricted.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for byte in s.bytes() {
@@ -122,25 +97,18 @@ fn escape(s: &str) -> String {
     out
 }
 
-/// One emote as a listing describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Emote {
-    /// Unique within a batch: the source's own id or slug.
     pub id: String,
-    /// What the source calls it, before Gryt's naming rules.
     pub code: String,
     pub image_type: String,
     pub animated: bool,
-    /// Shown in the row, straight from the source's own CDN.
     pub preview_url: String,
-    /// Downloaded through our server, which is what holds it to the size
-    /// limit.
     pub file_url: String,
 }
 
 const BTTV_CDN: &str = "https://cdn.betterttv.net/emote";
 
-/// `bttvEmote`.
 pub fn bttv_emote(raw: &serde_json::Value, base: &str) -> Option<Emote> {
     let id = raw.get("id")?.as_str()?.to_string();
     let code = raw.get("code")?.as_str()?.to_string();
@@ -163,8 +131,6 @@ pub fn bttv_emote(raw: &serde_json::Value, base: &str) -> Option<Emote> {
     })
 }
 
-/// `emojiGgEmote`. A missing `url` is what drops a row here, since the
-/// preview and the download both hang off it.
 pub fn emojigg_emote(raw: &serde_json::Value, base: &str) -> Option<Emote> {
     let id = raw.get("id")?.as_str()?.to_string();
     let code = raw.get("code")?.as_str()?.to_string();
@@ -188,8 +154,6 @@ pub fn emojigg_emote(raw: &serde_json::Value, base: &str) -> Option<Emote> {
     })
 }
 
-/// `sanitizeName`: `deriveEmojiName` without the extension and leading-number
-/// steps, since a code is not a filename.
 pub fn sanitize_name(code: &str) -> String {
     let folded: String = code
         .chars()
@@ -217,20 +181,15 @@ pub fn sanitize_name(code: &str) -> String {
     out.chars().take(32).collect()
 }
 
-/// `preferredOfDuplicates`. Its own comment carries the reason: you can
-/// always look at a GIF's first frame, and you cannot animate a PNG.
 pub fn prefer_animated<'a>(current: Option<&'a Emote>, candidate: &'a Emote) -> &'a Emote {
     match current {
         None => candidate,
         Some(current) if current.animated && !candidate.animated => current,
         Some(current) if !current.animated && candidate.animated => candidate,
-        // Same kind: first wins, which for a listing is the source's order.
         Some(current) => current,
     }
 }
 
-/// `validateName`. Same shape as `emoji_files::check_name` and one different
-/// sentence, because a duplicate here is resolved rather than overwritten.
 pub fn check_name(
     name: &str,
     existing: &[String],
@@ -264,7 +223,6 @@ pub fn check_name(
     NameCheck::default()
 }
 
-/// The line the box shows when nothing recognises the link.
 pub const UNRECOGNISED: &str =
     "Link not recognised. Paste a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
 
@@ -331,7 +289,6 @@ mod tests {
         assert_eq!(prefer_animated(None, &still).id, "a");
         assert_eq!(prefer_animated(Some(&still), &moving).id, "b");
         assert_eq!(prefer_animated(Some(&moving), &still).id, "b");
-        // Two of a kind: the one already there.
         let other = Emote { id: "c".into(), ..still.clone() };
         assert_eq!(prefer_animated(Some(&still), &other).id, "a");
     }

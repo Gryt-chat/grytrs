@@ -1,23 +1,8 @@
-//! `ServerLoadingStates.tsx` and `UnreachableServer.tsx`: what the pane shows
-//! while a server has not answered, or has answered and said no.
-//!
-//! The card is 380px wide at `--gryt-radius-xl` on `--gryt-neutral-2` behind
-//! a `--gryt-neutral-5` border, `40px 32px`, with a 56px icon well at
-//! `--gryt-radius-lg` on 7% of its own colour.
-//!
-//! What is not here. `ServerDoctor`, which "Check the connection" opens, is
-//! its own page of network checks and has its own row. The reconnecting card
-//! has a spinner, and a GPUI window that is not drawing has no animation
-//! clock, so it is a still mark. And `ServerDetailsSkeleton` is the row
-//! below.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-/// `REFUSALS`: the server answered and said no. Retry asks the same question
-/// and gets the same answer; signing in or a moderator is what changes it.
 const REFUSALS: [&str; 4] = [
     "identity_tier_refused",
     "join_refused",
@@ -25,9 +10,6 @@ const REFUSALS: [&str; 4] = [
     "membership_required",
 ];
 
-/// `SIGN_IN_AGAIN`: signing in again is the whole fix. They differ in the
-/// heading only — "expired" is the wrong word for a session ended on
-/// purpose.
 fn sign_in_heading(error: &str) -> Option<&'static str> {
     match error {
         "session_expired" => Some("Your session has expired"),
@@ -36,7 +18,6 @@ fn sign_in_heading(error: &str) -> Option<&'static str> {
     }
 }
 
-/// `cardStyle`.
 fn card() -> gpui::Div {
     div()
         .flex()
@@ -53,8 +34,6 @@ fn card() -> gpui::Div {
         .shadow_sm()
 }
 
-/// `iconWrapStyle`: 56px at `--gryt-radius-lg` on 7% of the colour the mark
-/// is drawn in. GPUI has no colour mixing, so the tint is written as alpha.
 fn well(glyph: &'static str, size: f32, colour: u32, tint: u32) -> AnyElement {
     div()
         .flex()
@@ -86,8 +65,6 @@ fn body(text: String) -> AnyElement {
         .into_any_element()
 }
 
-/// The whole pane, centred, which is what each of these replaces the channel
-/// view with.
 fn centred(inner: gpui::Div) -> AnyElement {
     div()
         .flex()
@@ -99,7 +76,6 @@ fn centred(inner: gpui::Div) -> AnyElement {
         .into_any_element()
 }
 
-/// A retry button, which every card that can usefully have one shows.
 fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
         .mt_1()
@@ -114,16 +90,11 @@ fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
         )
 }
 
-/// What the pane shows instead of the channel, or nothing when the server is
-/// answering.
 pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    // The DM space stays up while its server is down, as on the web: sends wait for the reconnect.
     if view.panel == crate::Panel::Messages {
         return None;
     }
     if !view.failed {
-        // `!hasTimedOut`: nothing has gone wrong and nothing has arrived, so
-        // the sidebar's shape stands in for the sidebar.
         if view.server.is_empty() {
             return Some(
                 div()
@@ -145,8 +116,6 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let error = view.failure.clone().unwrap_or_default();
     let message = view.failure_message.clone();
 
-    // The session ending is not a loading failure and Retry is the wrong
-    // verb. Signing in is the only thing that changes the answer.
     if let Some(title) = sign_in_heading(&error) {
         let mut inner = card()
             .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
@@ -161,8 +130,6 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         "Sign in again to reconnect to this server.".into()
                     }))),
             );
-        // Still signed in to Gryt and still a member: this machine only has to
-        // say it's allowed back. Gryt's other button is an account sign-in, which the port lacks.
         if error == "session_ended" {
             inner = inner.child(
                 ui::button("state-resume", ui::Tone::Primary, ui::Size::Small)
@@ -180,8 +147,6 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return Some(centred(inner));
     }
 
-    // A server that never answered at all is `UnreachableServer`, not a
-    // refusal: it said nothing rather than no.
     if error.is_empty() {
         return Some(unreachable(view, cx));
     }
@@ -221,11 +186,6 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(centred(body_card))
 }
 
-/// `UnreachableServer.tsx`: a server that is not answering. Its name with the
-/// reason under it on the left, and the two things worth doing in the middle.
-///
-/// The 200px column is the sidebar's width, so the pane reads as the sidebar
-/// and the channel view it replaces.
 fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let name = if view.server.is_empty() {
         view.host.clone()

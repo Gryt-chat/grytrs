@@ -1,6 +1,3 @@
-//! `ThemeEditorPanel` and `ThemeEditor`: the theme being edited, floating over the running
-//! app and drawn on it as it changes.
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -15,11 +12,8 @@ use crate::{icons, ui, Client};
 
 const POSITION_KEY: &str = "theme.editor.position";
 const WIDTH: f32 = 380.0;
-/// Enough of the header to grab after a window resize leaves it half off.
 const KEEP_VISIBLE: f32 = 96.0;
 
-/// The fields, in the order `Client::theme_fields` holds them.
-/// The first 19 follow the draft; the rest are Load one back and the three typed families.
 pub const FIELDS: [&str; 23] = [
     "name", "bg", "surface", "surfaceRaised", "surfaceHover", "border", "text", "muted", "accent", "accentLight", "onAccent", "secondary", "secondaryLight", "onSecondary",
     "success", "danger", "dangerLight", "onDanger", "warning", "load", "font:body", "font:display", "font:mono",
@@ -29,26 +23,20 @@ const DRAFT_FIELDS: usize = 19;
 struct Editor {
     draft: GrytTheme,
     opened_with: GrytTheme,
-    /// What each field was last filled with, so a value from outside replaces the text.
     seen: BTreeMap<&'static str, String>,
     auto_labels: bool,
     copied_until: i64,
     at: (f32, f32),
-    /// Where in the header it was grabbed, while it's being dragged.
     grab: Option<(f32, f32)>,
     load_error: Option<&'static str>,
-    /// A typed family per role, kept while the select shows a listed one.
     families: BTreeMap<&'static str, String>,
     fresh: bool,
-    /// The bezier Draw one goes back to, and the handle being dragged.
     last_bezier: [f64; 4],
     handle: Option<usize>,
 }
 
 static GRAPH: Mutex<Option<gpui::Bounds<gpui::Pixels>>> = Mutex::new(None);
 
-/// The swatch's open picker: which field, the colour as HSV so the hue survives a grey, and
-/// which part is being dragged.
 struct Pick {
     key: &'static str,
     hsv: Hsv,
@@ -64,7 +52,6 @@ enum Part {
 static PICK: Mutex<Option<Pick>> = Mutex::new(None);
 static PICK_AREAS: Mutex<[Option<gpui::Bounds<gpui::Pixels>>; 2]> = Mutex::new([None, None]);
 const SQUARE_W: f32 = 224.0;
-/// The strip shares its row with the eyedropper, as Chromium's chooser has it.
 const STRIP_W: f32 = SQUARE_W - 36.0;
 const SQUARE_H: f32 = 160.0;
 const GRAPH_H: f32 = 132.0;
@@ -100,7 +87,6 @@ fn read_position() -> (f32, f32) {
     }
 }
 
-/// `openEditor`: on whatever is being worn, or Gryt's own.
 pub fn open() {
     let from = crate::theme_library::saved().active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
     *EDITOR.lock().expect("theme editor") =
@@ -135,7 +121,6 @@ pub fn close() {
     crate::appearance::set_draft(None);
 }
 
-/// Every edit goes through here, so the automatic labels can't be bypassed.
 fn commit(change: impl FnOnce(&mut GrytTheme)) {
     let draft = with(|e| {
         change(&mut e.draft);
@@ -148,7 +133,6 @@ fn commit(change: impl FnOnce(&mut GrytTheme)) {
     crate::appearance::set_draft(draft);
 }
 
-/// A whole theme from elsewhere: a preset, Generate, Revert.
 fn adopt(next: GrytTheme) {
     with(|e| {
         e.auto_labels = auto(&next);
@@ -180,8 +164,6 @@ fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
     }
 }
 
-/// The fields and the draft, kept in step: typed hex goes into the draft once it parses, and
-/// a value that changed from outside replaces what's in the box.
 fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let a = appearance();
     if let Some(hex) = crate::eyedropper::take() {
@@ -255,14 +237,12 @@ fn role_index(role: &str) -> usize {
     FONT_KEY.iter().position(|r| *r == role).unwrap_or(0)
 }
 
-/// Fonts aren't per appearance, so this writes one block for both halves.
 fn set_font(role: &str, stack: String) {
     commit(|d| {
         d.fonts.get_or_insert_with(gryt_core::theme::document::default_fonts).insert(role.into(), stack);
     });
 }
 
-/// `load`: a whole theme from JSON or a link, and the appearance it was made in.
 fn load(c: &Client, cx: &mut Context<Client>) {
     let text = c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].read(cx).text().to_string();
     match gryt_core::theme::share::import_theme(&text) {
@@ -281,8 +261,6 @@ fn load(c: &Client, cx: &mut Context<Client>) {
     }
 }
 
-/// `FontField`: the listed faces and Something else, a box for the family once it's that,
-/// the face's note, and a line set in it.
 fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'static str, draft: &GrytTheme, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::theme::fonts::{choice_for, font_for, primary_family, FONT_CHOICES};
     let stack = font_for(draft.fonts.as_ref(), role);
@@ -330,8 +308,6 @@ fn set_motion(m: gryt_core::theme::create::Motion) {
     commit(move |d| d.motion = Some(m));
 }
 
-/// `CurveEditor` as an SVG: the unit box, the faint reference, and the curve with its handles
-/// or the samples of a named one.
 fn curve_svg(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, handle: Option<usize>, w: u32, h: u32) -> String {
     let (border, muted, accent) = (t::hex(t::BORDER), t::hex(t::MUTED), t::hex(t::ACCENT));
     let points = |s: &[f64]| s.iter().enumerate().map(|(i, v)| format!("{},{}", i as f64 / (s.len() - 1) as f64, 1.0 - v)).collect::<Vec<_>>().join(" ");
@@ -353,7 +329,6 @@ fn curve_svg(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='{m} {m} {s} {s}' preserveAspectRatio='none'>{body}</svg>", m = -PAD, s = 1.0 + 2.0 * PAD)
 }
 
-/// The graph's units at a window point, y up.
 fn graph_units(p: gpui::Point<gpui::Pixels>) -> Option<(f64, f64)> {
     let b = (*GRAPH.lock().expect("curve graph"))?;
     let (w, h) = (f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
@@ -409,7 +384,6 @@ fn graph(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, h
     .into_any_element()
 }
 
-/// `MotionField`: Speed, Curve, the graph, and a square that moves on the draft's own curve.
 fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::theme::create::{Curve, Motion};
     use gryt_core::theme::motion::{SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
@@ -466,7 +440,6 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
         Curve::Linear => graph(None, &[0.0, 1.0], None, None, cx),
         Curve::Spring => graph(None, &SPRING_SAMPLES, None, None, cx),
     };
-    // `springSoft` scaled, there and back, as the keyframes' `infinite alternate` runs it.
     let length = 700.0 * m.scale;
     let at = if stopped {
         0.0
@@ -493,7 +466,6 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
     vec![speed, curve, shown, preview]
 }
 
-/// `ContrastReport`: every check's ratio against its minimum, and the repair when any fail.
 fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> AnyElement {
     let (count, failing) = ed::contrast_count(checks);
     let rows = checks.iter().map(|c| {
@@ -558,7 +530,6 @@ fn open_pick(key: &'static str, value: &str) {
     *held = Some(Pick { key, hsv, drag: None });
 }
 
-/// A point in the square or strip, as fractions of it, into the picker and the draft.
 fn pick_at(part: Part, x: f64, y: f64) {
     let hex = {
         let mut held = PICK.lock().expect("colour picker");
@@ -588,8 +559,6 @@ fn colour_of(hex: &str) -> gpui::Rgba {
     crate::member_card::css_colour(hex).unwrap_or_else(|| gpui::rgb(0x000000))
 }
 
-/// Chromium's chooser, which Electron opens for `<input type="color">`: saturation and value
-/// across a square, hue along a strip. The hex box beside the swatch stays the way to type one.
 fn picker_popup(value: &str) -> Option<AnyElement> {
     let mut held = PICK.lock().expect("colour picker");
     let p = held.as_mut()?;
@@ -711,7 +680,6 @@ fn with_pick<R>(f: impl FnOnce(&mut Pick) -> R) -> Option<R> {
     PICK.lock().expect("colour picker").as_mut().map(f)
 }
 
-/// `ColorField`: the label, a warning when a check blames this colour, the swatch and the hex.
 fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning: Option<&String>, disabled: bool) -> AnyElement {
     let field = FIELDS.iter().position(|k| *k == key).map(|i| c.theme_fields[i].clone());
     div()
@@ -763,7 +731,6 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
         .into_any_element()
 }
 
-/// `ScaleStrip`: the twelve steps a family generated.
 fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
     div()
         .min_w(px(0.0))
@@ -964,7 +931,6 @@ fn copy_link(cx: &mut Context<Client>) {
     });
 }
 
-/// `saveTheme(draft.name ?? "Custom theme")`, then closed.
 pub fn save(cx: &mut Context<Client>) {
     let Some(draft) = with(|e| e.draft.clone()) else { return };
     let now = crate::now_ms() as u64;
@@ -1077,7 +1043,6 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .child(header)
         .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, window, cx)))
         .child(footer);
-    // While dragging, the whole window follows the pointer so a fast drag doesn't drop it.
     let catcher = dragging.then(|| {
         div()
             .id("theme-editor-drag")
@@ -1107,7 +1072,6 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
     Some(div().absolute().inset_0().child(panel).children(catcher).into_any_element())
 }
 
-/// Debug: move it, or set one colour as if typed.
 pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Client>) {
     let mut words = verb.split_whitespace();
     match (words.next(), words.next(), words.next()) {

@@ -1,6 +1,3 @@
-//! `chat:react`, `chat:delete` and `chat:edit` from `socket/handlers/chat.ts`, and
-//! `deleteMessageEverywhere` from `moderation/deleteMessage.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -13,13 +10,10 @@ use crate::socket::Conn;
 
 const MESSAGE_MAX_LEN: usize = 4000;
 
-/// Who hears about a change here: `recipientClientIds`, with no block filter.
 pub(crate) fn recipients(state: &State, db: &Connection, conversation_id: &str, is_dm: bool) -> rusqlite::Result<Vec<Conn>> {
     if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, None) } else { channel_recipients(state, db, conversation_id, None) }
 }
 
-/// The checks every one of these makes after its own payload check: the token, then access.
-/// Some((sid, gryt, is_dm)) when both passed; each refusal is already sent.
 fn authorise(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<(String, String, bool)>> {
     let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(None) };
     let conversation_id = crate::js::string(&payload["conversationId"]);
@@ -40,7 +34,6 @@ fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> 
     }
 }
 
-/// `applyReactionToggle`: the same src again takes your reaction back.
 pub(crate) fn toggle(reactions: &[Value], src: &Value, sid: &str) -> Vec<Value> {
     let mut next: Vec<Value> = reactions.to_vec();
     match next.iter_mut().find(|r| r.get("src") == Some(src)) {
@@ -93,7 +86,6 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
         let shared = crate::chat::enrich_attachments(db, shared)?.pop().unwrap_or_default();
         let clients = state.clients.lock().unwrap().clone();
         for r in recipients(state, db, &conversation_id, is_dm)? {
-            // A poll is per viewer, so each gets their own picks back.
             let viewer = clients.get(&r.id).and_then(|c| c.server_user_id.clone());
             let mut out = shared.clone();
             if let Some(poll) = &poll
@@ -114,7 +106,6 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// `deleteMessageEverywhere`: the row and the files only it carried, then `chat:deleted`, then the thread counters.
 pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
     if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
         return Ok(false);
@@ -143,7 +134,6 @@ pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id:
         }
         return Ok(true);
     }
-    // A root takes its thread and every reply in it. GRYT-981.
     let root: Option<(String, String, String)> = rusqlite::OptionalExtension::optional(db.query_row(
         "SELECT thread_id, conversation_id, root_message_id FROM threads WHERE root_message_id = ?",
         [message_id],
@@ -206,7 +196,6 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         let now = crate::time::now_ms();
         let Some(auth) = require_auth(db, state, conn, p, now)? else { return Ok(()) };
         let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
-        // The same mute as sending: an edit is how a muted member says something new.
         if let Some(user) = members::user_by_server_id(db, sid)?
             && user.moderation(now).0
         {
@@ -227,7 +216,6 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", "Message not found".into());
             return Ok(());
         };
-        // Own messages only: editing somebody else's puts different words under their name.
         if message["sender_server_id"] != sid {
             conn.emit("chat:error", "You can only edit your own messages".into());
             return Ok(());
@@ -240,7 +228,6 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to edit messages here.", "permission": "edit_own_messages" }));
             return Ok(());
         }
-        // An edit can't add a ping the sender couldn't have sent, and it notifies nobody.
         let rights = crate::send::mention_rights(db, &conversation_id, sid, gryt, is_dm, text)?;
         let edited = crate::mentions::canonicalize(text, &rights).text;
         let changed = db.execute(
@@ -288,7 +275,6 @@ mod tests {
     }
 }
 
-/// `applyVote`: the voter's new picks replace their old ones; an empty list takes the vote back.
 fn apply_vote(poll: &Value, voter: &str, picks: &[Value], now_ms: i64, voter_roles: &[String]) -> Result<Value, &'static str> {
     let closed = poll["ends_at"].as_str().filter(|s| !s.is_empty()).and_then(crate::time::parse_iso).is_some_and(|t| t <= now_ms);
     if closed {
@@ -335,7 +321,6 @@ pub(crate) fn vote(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         }
         let roles = permissions::effective_standing(db, &sid, Some(&gryt)).role_ids;
-        // The handler holds the database lock, so two votes on one poll can't interleave.
         let message = msgs::message_by_id(db, &conversation_id, &message_id)?;
         let stored = message.as_ref().and_then(|m| m.get("poll")).filter(|p| p.get("votes").is_some() && p["options"].is_array());
         let result = match stored {
@@ -372,7 +357,6 @@ pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "Failed to pin message", |db| {
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
-        // In a DM either side may, since there's nobody else to ask.
         if !is_dm && !permissions::may_in_channel(db, &conversation_id, Some(&sid), "manage_messages", Some(&gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to pin messages here.", "permission": "manage_messages" }));
             return Ok(());
@@ -382,7 +366,6 @@ pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         };
         let pinned = p["pinned"] == true;
-        // Already as asked: answer with the state anyway, so a second click isn't an error.
         let already = message.contains_key("pinned_at") == pinned;
         if !already && pinned {
             let count: i64 = db.query_row("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL", [&conversation_id], |r| r.get(0))?;
@@ -416,7 +399,6 @@ pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// `chat:pins`: the pinned messages, newest pin first, without anyone the reader blocked.
 pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(db) = &state.db else { return conn.emit("chat:error", "Failed to fetch pins".into()) };

@@ -1,7 +1,3 @@
-//! Messages sealed here, one JSON line per recipient, for `scripts/crypto-fixtures.ts`
-//! to open with `@gryt/crypto`:
-//!   cargo run -q -p gryt-core --example sealed_messages > /tmp/rust.jsonl
-
 use std::collections::BTreeMap;
 
 use gryt_core::sealed_message::{self, Recipient};

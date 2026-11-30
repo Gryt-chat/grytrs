@@ -1,7 +1,3 @@
-//! `DiscordLinkDialog.tsx` and `DiscordOffer.tsx`. A member enters the code
-//! `/link` gave them on Discord, from the server menu while the bridge is live.
-//! An empty channel offers the owner the bridge until "Not now".
-
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -83,7 +79,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(crate::confirm_dialog::backdrop("discord-link-dialog", div().occlude().child(popup)))
 }
 
-/// In an empty channel, for the owner, until "Not now".
 pub fn offer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.role == "owner" && view.discord_offer && crate::local_store::get_item(&db::offer_key(&view.host)).as_deref() != Some("1");
     if !shown {
@@ -167,7 +162,6 @@ impl Client {
         });
     }
 
-    /// `settings discordlink open|code <c>|go|close`.
     pub fn discord_link_debug(&mut self, args: &[&str], cx: &mut Context<Client>) {
         match args {
             ["open"] => self.open_discord_link(cx),

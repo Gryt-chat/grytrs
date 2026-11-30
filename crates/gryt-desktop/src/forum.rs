@@ -1,7 +1,3 @@
-//! `ForumView`: the topic index a forum channel draws instead of a stream,
-//! with its filter bar, its tag row, the rows themselves, and the New topic
-//! dialog.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -12,25 +8,18 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-/// What the view is holding between frames.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
     pub topics: Vec<Topic>,
     pub loading: bool,
     pub filter: Filter,
-    /// The tags the row of chips has picked, which narrow whatever the
-    /// filter left.
     pub picked: Vec<String>,
-    /// The New topic dialog.
     pub composing: bool,
     pub creating: bool,
     pub error: Option<String>,
-    /// The tags picked for the topic being written, which are not the ones
-    /// filtering the list.
     pub new_tags: Vec<String>,
 }
 
-/// `Toggle` in a `ToggleGroup`: a pill with the count beside the word at 70%.
 fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(("forum-filter", n as u64))
@@ -61,8 +50,6 @@ fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Conte
         .into_any_element()
 }
 
-/// One row: the title, its tags, who and when on the left, and its state on
-/// the right.
 fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<Client>) -> AnyElement {
     let id = topic.thread_id.clone();
     let when = topic
@@ -172,7 +159,6 @@ fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<C
         .into_any_element()
 }
 
-/// The whole view, in place of the message stream.
 pub fn view(
     view: &Shared,
     palette: &[Tag],
@@ -214,7 +200,6 @@ pub fn view(
                     }),
                 )
         }))
-        // Said in place of New topic, for somebody who may not post here.
         .children((!may_post).then(|| {
             div()
                 .text_size(px(t::TEXT_SM))
@@ -302,8 +287,6 @@ pub fn view(
         .into_any_element()
 }
 
-/// The New topic dialog. A real one: what it replaced was a scrim div with a
-/// click-outside check, so it had no focus trap and nothing on Escape.
 pub fn composer(
     view: &Shared,
     palette: &[Tag],
@@ -393,7 +376,6 @@ pub fn composer(
     }
 
     if let Some(said) = said {
-        // `Alert severity="error"`: danger-3 behind danger-6, danger-11 ink.
         card = card.child(
             div()
                 .px_3()

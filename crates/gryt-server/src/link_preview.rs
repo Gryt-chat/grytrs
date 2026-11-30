@@ -1,8 +1,3 @@
-//! `routes/linkPreview.ts` with `utils/linkResolvers.ts` and `utils/previewImages.ts`: a card for
-//! a pasted link, its picture and icon served from here so a client never contacts the site.
-//! shortcut: a page is read to 1 MB and cut at its first `</head>`, where TS stops at the chunk
-//! that holds it, so a tag just past the head can show in TS and not here.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -41,7 +36,6 @@ fn empty(url: &str, status: Option<u16>) -> Map<String, Value> {
     m
 }
 
-/// `summaryToText`: tags out, a few entities in, collapsed and cut to 300 with an ellipsis.
 fn summary_to_text(v: &Value) -> Option<String> {
     let html = v.as_str()?;
     let r = |p: &str| regex::Regex::new(p).expect("fixed");
@@ -66,7 +60,6 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().map(crate::js::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
-/// `makerWorldModelId`: the number in front of the slug after `models`.
 fn maker_world_id(url: &url::Url) -> Option<String> {
     let parts: Vec<&str> = url.path().split('/').filter(|p| !p.is_empty()).collect();
     let slug = parts.get(parts.iter().position(|p| *p == "models")? + 1)?;
@@ -75,7 +68,6 @@ fn maker_world_id(url: &url::Url) -> Option<String> {
     (!digits.is_empty() && (rest.is_empty() || rest.starts_with('-'))).then_some(digits)
 }
 
-/// `fetchJson` for a resolver: the guarded fetch, one retry past a Cloudflare challenge.
 async fn fetch_json(target: &str) -> Option<Value> {
     let mut reply = crate::safe_fetch::get(target, "application/json", Limit::Refuse(JSON_MAX * 4)).await.ok()?;
     if reply.status == 403 && reply.header("cf-mitigated") == Some("challenge") {
@@ -94,7 +86,6 @@ async fn fetch_json(target: &str) -> Option<Value> {
     serde_json::from_str(&body).ok()
 }
 
-/// The MakerWorld resolver, for pages that answer us with a challenge.
 async fn maker_world(url: &url::Url) -> Option<Map<String, Value>> {
     let host = url.host_str()?.to_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host);
@@ -109,7 +100,6 @@ async fn maker_world(url: &url::Url) -> Option<Map<String, Value>> {
         return None;
     }
     let image = cover.and_then(|c| {
-        // `searchParams.set`: the first one replaced in place, any others dropped, else appended.
         let mut u = url::Url::parse(&c).ok()?;
         let value = "image/resize,w_640/format,webp";
         let mut seen = false;
@@ -141,7 +131,6 @@ async fn maker_world(url: &url::Url) -> Option<Map<String, Value>> {
     Some(m)
 }
 
-/// `measureIfUnsized`: the card reserves the picture's shape, so a picture with no size is measured.
 async fn measure(card: &mut Map<String, Value>) {
     let Some(image) = card["image"].as_str().map(String::from) else { return };
     if !card["imageWidth"].is_null() || !card["imageHeight"].is_null() || crate::safe_fetch::check(&image).await.is_err() {
@@ -152,7 +141,6 @@ async fn measure(card: &mut Map<String, Value>) {
     card.insert("imageHeight".into(), meta["height"].clone());
 }
 
-/// `fetchPreview`. Err is a fetch that threw, which the route answers with a 502.
 async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
     let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
     let maker = parsed.host_str().is_some_and(|h| {
@@ -214,7 +202,6 @@ struct Images {
 static PREVIEWS: Mutex<Option<Previews>> = Mutex::new(None);
 static IMAGES: Mutex<Option<Images>> = Mutex::new(None);
 
-/// `previewImageId`: a short hash of the URL, so a client can only ask for what a preview named.
 fn image_id(url: &str) -> String {
     format!("lp-{}", &base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(url.as_bytes()))[..32])
 }
@@ -232,8 +219,6 @@ fn remember(url: &Value) -> Value {
     id.into()
 }
 
-/// The route: token, `use_link_previews`, the URL check, then the cache. Only a fetch that
-/// starts upstream is charged to `http:outbound`; a hit or joining one in flight is free.
 pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
     {
         let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
@@ -316,7 +301,6 @@ pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Op
     }
 }
 
-/// The card plus ids for its picture and icon; `image` and `favicon` stay for older clients.
 fn reply(mut card: Map<String, Value>) -> Res {
     let image = remember(&card["image"]);
     let favicon = remember(&card["favicon"]);
@@ -332,7 +316,6 @@ async fn fetch_image(url: &str) -> Option<(Bytes, String)> {
     ((200..300).contains(&reply.status) && SERVABLE.contains(&ty.as_str())).then(|| (Bytes::from(reply.body), ty))
 }
 
-/// `GET /api/link-preview/image/:id`: an `<img>` can't send the token, so this takes a signed link.
 pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Option<&str>) -> Res {
     let q = crate::uploads::query(query);
     let reader = state.db.as_ref().and_then(|db| crate::uploads::signed_reader(state, &db.lock().unwrap(), &q, id, false, host)).flatten();
@@ -398,7 +381,6 @@ fn serve(body: Bytes, ty: &str) -> Res {
     res
 }
 
-/// `sweep`, every five minutes: answered cards kept a day, the rest five minutes.
 pub(crate) fn start() {
     tokio::spawn(async {
         let mut tick = tokio::time::interval(Duration::from_secs(300));

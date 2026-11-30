@@ -1,7 +1,3 @@
-//! The server's control connection to the SFU: `sfu/client.ts`, `clientRooms.ts` and
-//! `clientToken.ts`. Media never passes through here, apart from the Discord bridge's virtual
-//! voice members; rooms, audio state and join tokens do.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -28,7 +24,6 @@ fn sealed(secret: &str, payload: &str) -> String {
     format!("{}.{}", crate::auth::jws::b64url(payload.as_bytes()), crate::auth::jws::b64url(&mac.finalize().into_bytes()))
 }
 
-/// `signClientTokenV2`. Fixed by `internal/auth/clienttoken.go` in the SFU, which pins the same vectors.
 pub fn sign_client_token(secret: &str, user_id: &str, room_id: &str, expires_at_ms: i64, nonce: &str, capabilities: &[&str]) -> String {
     format!("v2.{}", sealed(secret, &format!("{user_id}|{room_id}|{expires_at_ms}|{nonce}|{}", capabilities.join(","))))
 }
@@ -46,19 +41,14 @@ pub struct Sfu {
     registered: Mutex<HashSet<String>>,
     to_reregister: Mutex<HashSet<String>>,
     active: Mutex<HashMap<String, Tracked>>,
-    /// `getConnectionStatus` reads these: healthy until a connection fails, attempts since the last open.
     healthy: std::sync::atomic::AtomicBool,
     reconnect_attempts: std::sync::atomic::AtomicU64,
-    /// Voice members this server speaks for, as (user, room, listen) in the order added; the SFU
-    /// drops them with the connection, so they're added again on reconnect.
     virtual_peers: Mutex<Vec<(String, String, bool)>>,
     on_virtual_audio: Mutex<Option<VirtualAudio>>,
 }
 
-/// The room's audio for a member that joined with `listen`: the listener, whose voice by user id, then the datagram.
 pub type VirtualAudio = Arc<dyn Fn(&str, &str, &[u8]) + Send + Sync>;
 
-/// `buildWebSocketUrl`: wss unless told otherwise, and always the `/server` path.
 fn ws_url(host: &str) -> String {
     let mut url = if let Some(rest) = host.strip_prefix("https://") {
         format!("wss://{rest}")
@@ -92,7 +82,6 @@ impl Sfu {
         self.reconnect_attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// `getConnectionStatus`.
     pub fn status(&self) -> serde_json::Value {
         json!({
             "connected": self.connected(), "healthy": self.healthy.load(std::sync::atomic::Ordering::Relaxed),
@@ -120,13 +109,11 @@ impl Sfu {
         Ok(())
     }
 
-    /// Kept for the next reconnect too, since the SFU forgets rooms with the connection.
     pub fn register_room(&self, room_id: &str) -> Result<(), String> {
         self.to_reregister.lock().unwrap().insert(room_id.into());
         self.register_now(room_id)
     }
 
-    /// The capabilities go inside the signed payload, so adding one to a token breaks it.
     pub fn join_token(&self, room_id: &str, user_id: &str, capabilities: &[&str]) -> Value {
         let mut nonce = [0u8; 12];
         rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut nonce);
@@ -146,7 +133,6 @@ impl Sfu {
         }).unwrap());
     }
 
-    /// Replaces the last list, so an empty one undoes it.
     pub fn hidden_peers(&self, room_id: &str, user_id: &str, hidden: &[String]) {
         let mut data = self.with_password(json!({ "room_id": room_id, "user_id": user_id }));
         data["hidden"] = json!(hidden);
@@ -161,7 +147,6 @@ impl Sfu {
         self.send("sync_request", json!({ "server_id": self.server_id, "server_password": self.secret }));
     }
 
-    /// One seat per member: false when they're already in a room.
     pub fn track(&self, room_id: &str, user_id: &str) -> bool {
         let mut active = self.active.lock().unwrap();
         if active.contains_key(user_id) {
@@ -183,8 +168,6 @@ impl Sfu {
         self.active.lock().unwrap().clone()
     }
 
-    /// A refusal on the published port names the control port. Only the port moves, so
-    /// the password is never sent anywhere the operator didn't point at.
     fn adopt_control_port(&self, hinted: Option<&str>) -> bool {
         let Some(port) = hinted.and_then(|h| h.parse::<u16>().ok()).filter(|p| *p >= 1) else { return false };
         let Ok(mut url) = url::Url::parse(&ws_url(&self.host.lock().unwrap())) else { return false };
@@ -196,7 +179,6 @@ impl Sfu {
         true
     }
 
-    /// Adds a voice member whose audio this server sends, such as someone in a Discord voice channel.
     pub fn virtual_voice_join(&self, room_id: &str, user_id: &str, listen: bool) {
         {
             let mut peers = self.virtual_peers.lock().unwrap();
@@ -212,7 +194,6 @@ impl Sfu {
         *self.on_virtual_audio.lock().unwrap() = f;
     }
 
-    /// Op 2: peer id length, peer id, the speaker's user id length and id, then the datagram.
     fn virtual_frame(&self, b: &[u8]) {
         if b.len() < 2 || b[0] != 2 || b.len() < 3 + b[1] as usize {
             return;
@@ -236,7 +217,6 @@ impl Sfu {
         self.send_virtual("virtual_voice_leave", &room, user_id, false);
     }
 
-    /// One own-transport datagram from a virtual member: op 1, peer id length, peer id, datagram.
     pub fn send_virtual_audio(&self, user_id: &str, datagram: &[u8]) {
         let peer = format!("virtual:{user_id}");
         if peer.len() > 255 || !self.virtual_peers.lock().unwrap().iter().any(|p| p.0 == user_id) {
@@ -275,7 +255,6 @@ impl Sfu {
     }
 }
 
-/// `startSfuClient`: the signing key is `SERVER_PASSWORD`, or one generated into `server_config`.
 pub(crate) fn start(state: &Arc<State>) {
     let Some(host) = state.cfg.sfu_ws_host.clone() else {
         return eprintln!("No SFU host defined! Server will not send or retrieve streams.");
@@ -294,7 +273,6 @@ pub(crate) fn start(state: &Arc<State>) {
     }
 }
 
-/// `getOrCreateSfuSecret`: 32 random bytes, kept in `server_config`.
 fn stored_secret(db: &rusqlite::Connection) -> rusqlite::Result<String> {
     let read = || db.query_row("SELECT sfu_secret FROM server_config WHERE id = 'config'", [], |r| r.get::<_, Option<String>>(0)).map(|s| s.unwrap_or_default().trim().to_string());
     let existing = read()?;
@@ -405,7 +383,6 @@ mod tests {
         );
     }
 
-    /// The frames `SFUClient` sends against the same calls, read off a fake SFU.
     #[tokio::test]
     async fn virtual_voice_frames_match_the_ts_client() {
         use futures_util::{SinkExt, StreamExt};

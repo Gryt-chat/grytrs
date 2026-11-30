@@ -1,6 +1,3 @@
-//! `PushToTalkModal`: push to talk turned on with nothing bound asks for a key or mouse button
-//! before anything else. Cancel goes back to voice activity.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -18,7 +15,6 @@ pub fn open() -> bool {
     OPEN.load(Ordering::Relaxed)
 }
 
-/// A key or mouse button pressed while it's open.
 pub fn capture(combo: String) {
     *CAPTURED.lock().expect("ptt") = combo;
     crate::wake();

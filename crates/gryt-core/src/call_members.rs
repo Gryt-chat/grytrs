@@ -1,18 +1,10 @@
-//! `lib/callMembers.ts`: the conversation id written back onto the clients the
-//! server wouldn't name. `voice:call:members` only goes to the call's room, so
-//! hearing it is proof of who's in that call.
-
 use serde_json::Value;
 
 use crate::held_presence::Roster;
 
-/// Who is in each conversation call, as last heard, by conversation id in arrival order.
 pub type CallMemberships = Vec<(String, Vec<String>)>;
 
-/// `applyCallMemberships`: each known call's id on the clients in it. Only on
-/// somebody the server still has in a channel, or a client who left stays in the call view.
 pub fn apply_call_memberships(clients: &Roster, memberships: &CallMemberships) -> Roster {
-    // A member named by two calls is in the later one, as a `Map` set twice is.
     let conversation_of = |user: &str| memberships.iter().rev().find(|(_, ids)| ids.iter().any(|id| id == user)).map(|(c, _)| c.as_str());
     clients
         .iter()
@@ -37,8 +29,6 @@ pub fn apply_call_memberships(clients: &Roster, memberships: &CallMemberships) -
         .collect()
 }
 
-/// `rememberCallMembers`: the memberships after one `voice:call:members`. An
-/// empty list drops the conversation, so its id isn't written onto whoever connects next.
 pub fn remember_call_members(memberships: &CallMemberships, conversation_id: &str, server_user_ids: &[String]) -> CallMemberships {
     let mut next = memberships.clone();
     if server_user_ids.is_empty() {

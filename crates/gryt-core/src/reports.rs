@@ -1,13 +1,7 @@
-//! `ReportsPanel.tsx`: the Reports page of server settings (GRYT-1768). One
-//! card per reported person and one per reported message, with every open
-//! report about it folded in.
-
 use serde::Deserialize;
 
 use crate::protocol::Attachment;
 
-/// Why one person reported somebody. The name is snapshotted on the server,
-/// so it survives the reporter leaving.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Reason {
     #[serde(rename = "reporterServerUserId", default)]
@@ -20,7 +14,6 @@ pub struct Reason {
     pub created_at: String,
 }
 
-/// A person somebody reported, with every open report about them.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct UserReport {
     #[serde(rename = "reportedServerUserId", default)]
@@ -39,8 +32,6 @@ pub struct UserReport {
     pub report_ids: Vec<String>,
 }
 
-/// A reported message. Reporters come as ids only, with no snapshot of
-/// their names.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct MessageReport {
     #[serde(rename = "messageId", default)]
@@ -65,20 +56,15 @@ pub struct MessageReport {
     pub first_reported_at: String,
     #[serde(rename = "reportIds", default)]
     pub report_ids: Vec<String>,
-    /// From an encrypted DM: the reporter's own copy, which the server never
-    /// had and can't check.
     #[serde(default)]
     pub unverified: bool,
 }
 
-/// `getNickname`'s fallback when the member list doesn't hold them: the
-/// first eight characters of the id and three full stops.
 pub fn short_id(server_user_id: &str) -> String {
     let head: String = server_user_id.chars().take(8).collect();
     format!("{head}...")
 }
 
-/// A name for an id, from the live member list or the short id.
 pub fn live_name(server_user_id: &str, members: &[(String, String)]) -> String {
     members
         .iter()
@@ -88,8 +74,6 @@ pub fn live_name(server_user_id: &str, members: &[(String, String)]) -> String {
         .unwrap_or_else(|| short_id(server_user_id))
 }
 
-/// The snapshot first, then the live list. Reporters leaving is the
-/// ordinary case, and the live list no longer holds them.
 pub fn reporter_name(snapshot: Option<&str>, server_user_id: &str, members: &[(String, String)]) -> String {
     match snapshot.filter(|s| !s.is_empty()) {
         Some(name) => name.to_string(),
@@ -97,8 +81,6 @@ pub fn reporter_name(snapshot: Option<&str>, server_user_id: &str, members: &[(S
     }
 }
 
-/// "Reported by: …" on a message card. It only has ids, so somebody who
-/// has left reads as a short id.
 pub fn reported_by(reporters: &[String], members: &[(String, String)]) -> String {
     let names: Vec<String> = reporters.iter().map(|r| live_name(r, members)).collect();
     format!("Reported by: {}", names.join(", "))
@@ -108,12 +90,10 @@ pub fn count_chip(n: i64) -> String {
     format!("{n} {}", if n == 1 { "report" } else { "reports" })
 }
 
-/// "People — 2", "Messages — 5".
 pub fn section_label(people: bool, n: usize) -> String {
     format!("{} \u{2014} {n}", if people { "People" } else { "Messages" })
 }
 
-/// What a message card's quote shows when there is nothing in it.
 pub fn is_empty_message(report: &MessageReport) -> bool {
     report.message_text.as_deref().unwrap_or_default().is_empty()
         && report.attachments.as_ref().is_none_or(|a| a.is_empty())
@@ -179,8 +159,6 @@ impl UserAction {
     }
 }
 
-/// What `reports:resolve` is sent. A ban sends the sender too, so the
-/// server can delete every message of theirs.
 pub fn resolve_payload(report: &MessageReport, action: MessageAction) -> serde_json::Value {
     let mut out = serde_json::json!({
         "messageId": report.message_id,
@@ -199,8 +177,6 @@ pub fn resolve_user_payload(reported: &str, action: UserAction) -> serde_json::V
     serde_json::json!({ "reportedServerUserId": reported, "action": action.as_str() })
 }
 
-/// `reports:resolved`, applied to the list. A ban takes every card from
-/// that sender. Anything else takes the one card.
 pub fn apply_resolved(list: &mut Vec<MessageReport>, message_id: &str, action: Option<MessageAction>) {
     if action == Some(MessageAction::DeleteAllAndBan)
         && let Some(sender) = list
@@ -214,8 +190,6 @@ pub fn apply_resolved(list: &mut Vec<MessageReport>, message_id: &str, action: O
     list.retain(|r| r.message_id != message_id);
 }
 
-/// The toast for a resolved message. An unverified one can't be deleted
-/// from anywhere the server can reach, so it reads as closed.
 pub fn resolved_toast(action: Option<MessageAction>, was_unverified: bool, deleted: i64) -> Option<String> {
     match action? {
         MessageAction::DeleteAllAndBan => Some(format!("User banned & {deleted} messages deleted")),
@@ -224,7 +198,6 @@ pub fn resolved_toast(action: Option<MessageAction>, was_unverified: bool, delet
     }
 }
 
-/// Which confirmation a message action opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confirm {
     Ban,
@@ -257,7 +230,6 @@ impl Confirm {
         }
     }
 
-    /// The ban's sentence is built around two bold stretches instead.
     pub fn description(self) -> &'static str {
         match self {
             Confirm::Ban => "",
@@ -267,8 +239,6 @@ impl Confirm {
     }
 }
 
-/// The ban confirmation's sentence, as four runs: plain, bold, plain, bold
-/// name, and the tail.
 pub fn ban_description(sender: Option<&str>) -> [String; 5] {
     [
         "This will permanently delete ".to_string(),
@@ -356,7 +326,6 @@ mod tests {
     fn a_person_card_prefers_the_snapshot() {
         assert_eq!(reporter_name(Some("Old name"), "u-kari", &members()), "Old name");
         assert_eq!(reporter_name(None, "u-kari", &members()), "Kari");
-        // Somebody who has left, with no snapshot, is a short id.
         assert_eq!(reporter_name(None, "u-gone-forever", &members()), "u-gone-f...");
     }
 
@@ -404,7 +373,6 @@ mod tests {
         let mut list = vec![message("m1", "u-spam"), message("m2", "u-spam")];
         apply_resolved(&mut list, "m1", Some(MessageAction::Delete));
         assert_eq!(list.len(), 1);
-        // A ban for a card that isn't here still drops that id, and only it.
         apply_resolved(&mut list, "m9", Some(MessageAction::DeleteAllAndBan));
         assert_eq!(list.len(), 1);
     }

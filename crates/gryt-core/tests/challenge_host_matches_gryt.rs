@@ -1,6 +1,3 @@
-//! `challenge_host_fixtures.jsonl` is what the client's own `challengeHost.ts`
-//! gives for 36 hosts, normalised alone and matched in every pair.
-
 use gryt_core::challenge_host::{challenge_host_matches, normalize_host_for_comparison};
 use serde_json::Value;
 

@@ -1,5 +1,3 @@
-//! `SmileySettings` and the two settings behind it, for the whole app.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::smileys as sm;
@@ -8,17 +6,13 @@ use std::sync::Mutex;
 
 use crate::{theme as t, ui, Client};
 
-/// `smileyConversion`, on by default.
 static ON: AtomicBool = AtomicBool::new(true);
-/// `disabledSmileys`, by shortcode.
 static DISABLED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 const ACCENT_A3: u32 = 0x968aff24;
 const NEUTRAL_A2: u32 = 0xbed4ff0d;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;
 
-/// What `MarkdownRenderer` hands the parser: the smileys turned into
-/// shortcodes, unless conversion is off.
 pub fn convert(text: &str) -> String {
     if !ON.load(Ordering::Relaxed) {
         return text.to_string();
@@ -48,7 +42,6 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
             .cursor_pointer()
             .text_size(px(13.0))
             .line_height(px(13.0 * 1.4))
-            // `line-height: 1.4` is a ratio, so the 16px emoji gets 22.4px and the chip is 30.4 tall.
             .child(div().text_size(px(16.0)).line_height(gpui::relative(1.4)).child(glyph))
             .child(div().font_family(t::font_mono()).text_color(rgb(t::NEUTRAL_11)).child(sm::primary(code)))
             .on_mouse_down(
@@ -68,8 +61,6 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
     )
 }
 
-/// `SmileySettings`: the switch, then Enable All, Disable All and a chip for
-/// each smiley by category while it's on.
 pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let on = ON.load(Ordering::Relaxed);
     let off: Vec<String> = DISABLED.lock().expect("smileys").clone();

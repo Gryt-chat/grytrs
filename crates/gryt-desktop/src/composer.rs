@@ -1,14 +1,3 @@
-//! A text field, in Gryt's palette: one line, or the chat composer's box that wraps and grows.
-//!
-//! GPUI has no text input: a field is a custom `Element` that shapes the line
-//! itself, paints its own cursor, and implements `EntityInputHandler` so the
-//! platform can deliver keystrokes, IME composition, and the clipboard. Zed's
-//! `examples/input.rs` is 920 lines for the general case. This is the subset a
-//! chat composer needs, and it is still the largest file in this crate.
-//!
-//! Submitting sends straight down the command channel rather than raising an
-//! event, because the field already knows which channel is open.
-
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -50,8 +39,6 @@ actions!(
     ]
 );
 
-/// Registered once, at startup. Windows and Linux use ctrl for the clipboard;
-/// macOS uses cmd, and binding both is simpler than asking which platform.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Submit, None),
@@ -83,23 +70,15 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// What this field is. The text handling is the same either way; what
-/// differs is the chrome around it and what Enter and Escape mean.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
-    /// `ChatEditor`: the plus button, the send button, the shortcode list.
     Composer,
-    /// `@gryt/ui`'s `TextField`, which is what the emoji picker searches
-    /// with. No buttons, no suggestions, and Enter does nothing.
     Field,
 }
 
-/// `MESSAGE_MAX_LENGTH`, in UTF-16 units as JS counts it.
 const MESSAGE_MAX_LENGTH: usize = 4000;
-/// A paste that can't fit in one message becomes an ordinary text attachment.
 const LARGE_PASTE_FILE_NAME: &str = "pasted-text.txt";
 
-/// A pasted file under its own name, in a folder of its own so two pastes don't collide.
 fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!("gryt-paste-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -109,73 +88,38 @@ fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
     Ok(path)
 }
 
-/// The round attach button left of the box, and the gap after it.
 pub const PLUS_SIZE: f32 = 44.0;
 pub const PLUS_GAP: f32 = 10.0;
 
 pub struct Composer {
     role: Role,
-    /// The thread panel's own box: it posts to the open thread, and the channel's never does.
     thread: bool,
     pub focus_handle: FocusHandle,
     content: SharedString,
-    /// `MentionNode`s: a mention or channel drawn as `@Name` and sent as its link. Gryt's node
-    /// is a Lexical token, so the caret steps over one and a delete takes it whole.
     pills: Vec<(Range<usize>, gryt_core::edit_mentions::EditorPill)>,
     placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
     last_layout: Option<Laid>,
-    /// How far a box taller than 66vh is scrolled, to keep the caret in it.
     scroll_y: Pixels,
-    /// `.chat-editor-textarea`'s `transition: height`, as a spring, and when it last stepped.
     grow: Option<(gryt_core::spring::Spring, std::time::Instant)>,
     last_bounds: Option<Bounds<Pixels>>,
-    /// Read through on every use rather than captured, so switching servers
-    /// re-points the composer without rebuilding it and losing a half-typed
-    /// line.
     target: Arc<Mutex<crate::ActiveTarget>>,
-    /// The server rate-limits chat:typing, so this is announced at most once
-    /// every two seconds rather than per keystroke.
     typing_sent: Option<std::time::Instant>,
-    /// Which suggestion is highlighted, and the query it belongs to. Keeping
-    /// the query means a new one starts at the top without hooking every
-    /// keystroke.
     suggestion: (String, usize),
-    /// A query Escape has closed. Typing more reopens it, because the query
-    /// is then a different one.
     dismissed: Option<String>,
-    /// A `Role::Field`'s leading glyph. The picker's search box has the
-    /// magnifier; a poll's question field has none.
     icon: Option<&'static str>,
-    /// The settings dialog's search: `TextField` at its medium size with the icon inside, not the picker's
-    /// 40px box. 44px tall, a 15px glyph 14px in, the text at 40px and 14px.
     roomy: bool,
-    /// Its own chrome, or none at all. A field inside a row that already
-    /// draws a border draws no second one.
     bare: bool,
-    /// `type="password"`: drawn as `*`, one per byte so every index still lines up, and no copy or cut.
     masked: bool,
-    /// What Enter and Escape do in a `Role::Field` that wants them. The rename
-    /// box in `EmojiList` binds both; the picker's search box binds neither,
-    /// and a field with none falls back to doing nothing and to clearing.
     pub keys: Option<(Keyed, Keyed)>,
-    /// Enter, Escape and an empty field's Backspace go to the owner, as the search box's drive its panel.
     pub keys_pass: bool,
-    /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
-    /// pasting past it is cut off.
     pub max_utf16: Option<usize>,
-    /// `TextField multiline minRows`: a textarea that many 20px rows tall, wrapping and scrolling.
-    /// Its `leading-6` loses to `text-sm` in `cn`, so the rows are 20px, not 24.
     pub min_rows: usize,
-    /// A one-line field's own height where its chrome is somebody else's, as the search box's input.
     pub height: Option<f32>,
-    /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
     disabled: bool,
-    /// The composer's own buttons, by name ("emoji", "plus"), for the owner to act on. Same rules as `Keyed`.
     pub on_button: Option<Keyed>,
-    /// `pendingFiles`: picked, shown above the text, uploaded when the message goes.
     pub staged: Vec<Staged>,
 }
 
@@ -186,18 +130,9 @@ pub struct Staged {
     pub mime: &'static str,
 }
 
-/// A key a field's owner handles, given what is in the field.
-///
-/// It gets the text rather than the field, because the field is leased out
-/// while this runs and reading it back through its entity panics. For the
-/// same reason it must not update another entity synchronously — the owner
-/// is usually in the middle of its own update. Post a request and let the
-/// next frame act on it.
 pub type Keyed = std::rc::Rc<dyn Fn(&str)>;
 
 impl Composer {
-    /// A plain field. `target` is still wanted, because the text handling
-    /// shares one struct and the composer's half reads it.
     pub fn field(
         cx: &mut Context<Self>,
         target: Arc<Mutex<crate::ActiveTarget>>,
@@ -209,7 +144,6 @@ impl Composer {
         it
     }
 
-    /// The picker's search box: the same field with the magnifier in front.
     pub fn search(
         cx: &mut Context<Self>,
         target: Arc<Mutex<crate::ActiveTarget>>,
@@ -220,7 +154,6 @@ impl Composer {
         it
     }
 
-    /// The settings dialog's search box: `.gryt-settings-search`'s filled magnifier and roomier field.
     pub fn settings_search(
         cx: &mut Context<Self>,
         target: Arc<Mutex<crate::ActiveTarget>>,
@@ -232,15 +165,12 @@ impl Composer {
         it
     }
 
-    /// A field that hides what is typed, as `TextField type="password"` does.
     pub fn masked(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>, placeholder: impl Into<SharedString>) -> Self {
         let mut it = Self::field(cx, target, placeholder);
         it.masked = true;
         it
     }
 
-    /// A field with no chrome of its own, for a row that already has a
-    /// border: `.poll-dialog-input` inside `.poll-dialog-option`.
     pub fn bare(
         cx: &mut Context<Self>,
         target: Arc<Mutex<crate::ActiveTarget>>,
@@ -267,8 +197,6 @@ impl Composer {
         self.placeholder = placeholder.into();
     }
 
-    /// Empties it, which is what opening and closing the picker does to its
-    /// search box.
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.content.is_empty() {
             return;
@@ -282,8 +210,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Puts a selection in, for the debug socket: a format bar over a
-    /// selection cannot be shown without one.
     pub fn select(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         let end = self.content.len();
         self.selected_range = from.min(end)..to.min(end);
@@ -291,14 +217,10 @@ impl Composer {
         cx.notify();
     }
 
-    /// What is selected, as byte offsets into `text()`. Empty when it is
-    /// just a caret, which is what decides whether the format bar shows.
     pub fn selection(&self) -> std::ops::Range<usize> {
         self.selected_range.clone()
     }
 
-    /// `ComposerFormatBar`'s own effect: the markers go in and the selection
-    /// stays on the same words, so styles stack.
     pub fn format(
         &mut self,
         format: crate::format_bar::Format,
@@ -334,12 +256,10 @@ impl Composer {
         cx.notify();
     }
 
-    /// What is in the field, for whoever owns it.
     pub fn text(&self) -> &str {
         &self.content
     }
 
-    /// `renderThreadComposer`: the reply box under a thread.
     pub fn thread(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         let mut it = Self::new(cx, target);
         it.thread = true;
@@ -381,7 +301,6 @@ impl Composer {
         }
     }
 
-    /// `emojiQueryAt` over the field, unless Escape has closed this one.
     pub fn emoji_query(&self) -> Option<gryt_core::emoji_query::Query> {
         if self.role != Role::Composer {
             return None;
@@ -393,15 +312,11 @@ impl Composer {
         Some(q)
     }
 
-    /// `QUERY["@"]` and `QUERY["#"]` over the field, unless Escape has closed
-    /// this one. A `#` beats an `@`, which is the order `updateQueries` asks
-    /// in.
     pub fn mention_query(&self) -> Option<(char, String, usize)> {
         if self.role != Role::Composer {
             return None;
         }
         let q = crate::mention_bar::query_at(&self.content, self.cursor())?;
-        // The query allows spaces, so a fresh `@Name ` pill would reopen the list.
         if self.pills.iter().any(|(r, _)| r.start <= q.2 && q.2 < r.end) {
             return None;
         }
@@ -411,11 +326,6 @@ impl Composer {
         Some(q)
     }
 
-    /// Who and what the `@` and `#` lists offer: the members of this server
-    /// with their name tags, then @everyone and @here, then the channels.
-    ///
-    /// Read off the window state rather than passed in, because a GPUI entity
-    /// outlives any one frame's view of it.
     fn candidates(&self, sigil: char) -> Vec<crate::mention_bar::Candidate> {
         use crate::mention_bar::{Candidate, Kind};
         let target = self.target.lock().expect("active target");
@@ -461,7 +371,6 @@ impl Composer {
         out
     }
 
-    /// `filterMembers` over whichever list the sigil asked for.
     pub fn mentions(&self) -> Vec<crate::mention_bar::Candidate> {
         let Some((sigil, query, _)) = self.mention_query() else {
             return Vec::new();
@@ -473,8 +382,6 @@ impl Composer {
             .collect()
     }
 
-    /// `handleMentionSelect`: the query and its sigil go, what the pick writes
-    /// takes their place, and the caret lands after it.
     pub fn pick_mention(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, _, start)) = self.mention_query() else {
             return;
@@ -486,7 +393,6 @@ impl Composer {
         let name = hit.name.clone();
         let segments = gryt_core::edit_mentions::parse_edit_segments(insert.trim_end(), &|_| Some(name.clone()));
         let to = match segments.as_slice() {
-            // `pillFor`: shown with the name tag, sent with the plain name.
             [gryt_core::edit_mentions::Segment::Pill(pill)] => {
                 let shown = match &hit.tag {
                     Some(tag) if pill.dataset.contains_key("mentionId") => format!("{} {tag}", pill.text),
@@ -511,8 +417,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// This server's own emoji, which come before the standard ones: that is
-    /// what `isCustom` sorts on in `searchEmojis`.
     pub fn custom_suggestions(&self) -> Vec<crate::custom_emoji::Custom> {
         let Some(q) = self.emoji_query() else {
             return Vec::new();
@@ -530,7 +434,6 @@ impl Composer {
             .collect()
     }
 
-    /// `EmojiAutocomplete`'s list. Eight in all, the server's own first.
     pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
         match self.emoji_query() {
             Some(q) => {
@@ -541,7 +444,6 @@ impl Composer {
         }
     }
 
-    /// Which row is highlighted. Zero whenever the query has changed.
     pub fn highlighted(&self) -> usize {
         match self.open_query() {
             Some(q) if self.suggestion.0 == q => self.suggestion.1,
@@ -549,9 +451,6 @@ impl Composer {
         }
     }
 
-    /// The query whichever list is open belongs to, so the highlighted row
-    /// resets when it changes. A mention beats a shortcode: a name can carry
-    /// a colon, and `updateQueries` asks in that order too.
     fn open_query(&self) -> Option<String> {
         if let Some((sigil, query, _)) = self.mention_query() {
             return Some(format!("{sigil}{query}"));
@@ -559,7 +458,6 @@ impl Composer {
         self.emoji_query().map(|q| q.name)
     }
 
-    /// How many rows the open list has, whichever it is.
     fn open_len(&self) -> usize {
         let mentions = self.mentions().len();
         if mentions > 0 {
@@ -568,8 +466,6 @@ impl Composer {
         self.custom_suggestions().len() + self.suggestions().len()
     }
 
-    /// The debug socket's way in, so the list can be driven without the
-    /// keyboard.
     pub fn step_suggestion_by(&mut self, by: i32, cx: &mut Context<Self>) {
         self.step_suggestion(by, cx);
     }
@@ -586,13 +482,9 @@ impl Composer {
         true
     }
 
-    /// Replaces `:name` with the glyph, the way `$replaceQuery` does. A space
-    /// after it, because the next thing typed is a new word.
     pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = self.emoji_query() else { return };
         let customs = self.custom_suggestions();
-        // A custom emoji goes in as its shortcode: that is what it is on the
-        // wire, and what the renderer turns back into a picture.
         let insert: String = if at < customs.len() {
             format!(":{}:", customs[at].name)
         } else {
@@ -635,7 +527,6 @@ impl Composer {
         }
     }
 
-    /// Whether text wraps and Shift+Enter starts a line: `.chat-editor-textarea`.
     fn multiline(&self) -> bool {
         self.role == Role::Composer || self.min_rows > 0
     }
@@ -648,7 +539,6 @@ impl Composer {
         self.replace_text_in_range(None, "\n", window, cx);
     }
 
-    /// The caret a row up or down, as a textarea moves it. False at the first or last row.
     fn step_row(&mut self, rows: f32, cx: &mut Context<Self>) -> bool {
         let Some(laid) = self.last_layout.as_ref().filter(|l| l.text == self.content) else { return false };
         let at = laid.point_for(self.cursor());
@@ -661,7 +551,6 @@ impl Composer {
         true
     }
 
-    /// The start or end of the caret's row, as Home and End take it in a textarea.
     fn row_edge(&self, end: bool) -> Option<usize> {
         let laid = self.last_layout.as_ref().filter(|l| l.text == self.content && self.multiline())?;
         let at = laid.point_for(self.cursor());
@@ -684,15 +573,12 @@ impl Composer {
 
     fn stop_typing(&mut self) {
         self.typing_sent = None;
-        // An `if let` would hold the target's lock through its block, and the send locks it again.
         let open = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone();
         if let Some(conversation_id) = open {
             let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: false });
         }
     }
 
-    /// Enter and Escape as the keymap would deliver them, so the debug socket
-    /// can exercise a field's own handlers rather than only its buttons.
     pub fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.submit(&Submit, window, cx);
     }
@@ -713,7 +599,6 @@ impl Composer {
         crate::wake();
     }
 
-    /// `addFiles`, for the picker, a paste and a drop alike, so the size check is the same for all.
     pub fn stage(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         let limit = self.target.lock().expect("active target").shared.lock().expect("ui state").upload_max_bytes.filter(|l| *l > 0.0);
         for path in paths {
@@ -732,15 +617,10 @@ impl Composer {
         cx.notify();
     }
 
-    /// Enter means four different things depending on what is open: a search
-    /// while the search panel is up, an edit while a message is being
-    /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
             return;
         }
-        // A plain field submits nothing: whoever owns it reads the text,
-        // unless it has asked for Enter.
         if self.role == Role::Field {
             if self.min_rows > 0 {
                 self.replace_text_in_range(None, "\n", window, cx);
@@ -748,15 +628,12 @@ impl Composer {
             }
             if let Some((enter, _)) = self.keys.clone() {
                 enter(&self.content);
-                // The handler posted a request, and a frame is what drains it.
                 cx.notify();
             } else if self.keys_pass {
                 cx.propagate();
             }
             return;
         }
-        // Whichever list is up takes Enter, which is what both of them do
-        // there by stopping the event before the editor sees it.
         if !self.mentions().is_empty() {
             let at = self.highlighted();
             self.pick_mention(at, window, cx);
@@ -772,7 +649,6 @@ impl Composer {
         if text_empty && self.staged.is_empty() {
             return;
         }
-        // An open DM goes to its server's MLS task, its files sealed and uploaded first.
         let dm = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
@@ -840,12 +716,10 @@ impl Composer {
         let Some(command) = command else {
             return;
         };
-        // Files only go with a new message; an edit still needs its text.
         let with_files = matches!(command, Command::Send { .. }) && !self.staged.is_empty();
         if text_empty && !with_files {
             return;
         }
-        // `termsGate.postAfterAgreeing`: the draft stays in the box while it asks.
         if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
             self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
             crate::wake();
@@ -854,7 +728,6 @@ impl Composer {
         }
         let target = self.target.lock().expect("active target");
         if matches!(command, Command::Send { thread_id: None, .. }) {
-            // Sending from an old window returns to the present, where the message will appear.
             crate::leave_window(&mut target.shared.lock().expect("ui state"));
         }
         if with_files {
@@ -873,8 +746,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Escape drops whatever is being composed. With nothing being composed it
-    /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.role == Role::Field {
             if self.keys_pass {
@@ -895,8 +766,6 @@ impl Composer {
             cx.notify();
             return;
         }
-        // Same order as there: the open list closes first and nothing else
-        // sees the key.
         if let Some((_, query, _)) = self.mention_query() {
             if !self.mentions().is_empty() {
                 self.dismissed = Some(query);
@@ -931,8 +800,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Adds text at the cursor, with a space in front when there is already a
-    /// word there. What a mention from the member card does.
     pub fn append(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.cursor();
         let needs_space = at > 0
@@ -952,10 +819,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Loads text into the field and puts the cursor at the end, which is what
-    /// starting an edit does.
-    /// The same without a window, for a field whose text the owner is
-    /// keeping in step with a list rather than typing into.
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
         self.pills.clear();
@@ -966,7 +829,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Replaces `range`. A pill the edit touches turns back into plain text; one after it moves.
     fn splice(&mut self, range: Range<usize>, text: &str) {
         let delta = text.len() as isize - range.len() as isize;
         self.pills.retain_mut(|(r, _)| {
@@ -982,7 +844,6 @@ impl Composer {
         self.content = (self.content[..range.start].to_owned() + text + &self.content[range.end..]).into();
     }
 
-    /// For the debug socket: the field, what it would send, and where its pills are.
     pub fn dump(&self) -> String {
         let pills: Vec<Range<usize>> = self.pills.iter().map(|(r, _)| r.clone()).collect();
         format!("{:?} wire {:?} pills {pills:?} caret {} query {:?} hits {}", self.content.as_ref(), self.wire_text(), self.cursor(), self.mention_query(), self.mentions().len()) + &format!(" disabled {} terms {} emoji {}", self.disabled, crate::terms::agreed(), self.suggestions().len())
@@ -1009,7 +870,6 @@ impl Composer {
         }
     }
 
-    /// `reserializeEditSegments`: what goes to the server, each pill as its link.
     pub fn wire_text(&self) -> String {
         use gryt_core::edit_mentions::{reserialize_edit_segments, Segment};
         let mut segments = Vec::new();
@@ -1025,7 +885,6 @@ impl Composer {
         reserialize_edit_segments(&segments)
     }
 
-    /// `parseEditSegments`: an edit loads its mentions as pills. `channel_name` names a channel pill.
     pub fn set_text_with_mentions(&mut self, text: &str, channel_name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         use gryt_core::edit_mentions::{parse_edit_segments, Segment};
         let mut content = String::new();
@@ -1153,7 +1012,6 @@ impl Composer {
             }
         }
         if let Some(text) = item.and_then(|i| i.text()) {
-            // `handlePaste`: text too long for one message goes in as a file of exactly what was copied.
             if self.role == Role::Composer && text.encode_utf16().count() > MESSAGE_MAX_LENGTH {
                 let editing = self.target.lock().expect("active target").shared.lock().expect("ui state").editing.is_some();
                 if editing {
@@ -1165,13 +1023,11 @@ impl Composer {
                 }
                 return;
             }
-            // A one-line field flattens a pasted newline; the composer keeps it, as a textarea does.
             let text = if self.multiline() { text } else { text.replace('\n', " ") };
             self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
-    /// Copied files and pictures are staged, as `handlePaste` takes the clipboard's files first.
     fn paste_files(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
         let mut paths = Vec::new();
         for entry in item.entries() {
@@ -1255,8 +1111,6 @@ impl Composer {
         self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
     }
 
-    /// Grapheme boundaries, not chars. One arrow press should step over a
-    /// combining mark or a flag emoji, not land inside it.
     fn previous_boundary(&self, offset: usize) -> usize {
         if let Some((r, _)) = self.pills.iter().find(|(r, _)| r.start < offset && offset <= r.end) {
             return r.start;
@@ -1349,8 +1203,7 @@ impl EntityInputHandler for Composer {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-        // Windows hands an unhandled Enter or Backspace back as text, a one-line field takes no
-        // newline, and the composer takes Windows' "\r" or "\r\n" as one "\n".
+        // Windows hands back an unhandled Enter or Backspace as text, and its "\r" or "\r\n" counts as one "\n".
         let flat: String;
         let new_text = if new_text.chars().any(char::is_control) {
             let keep = self.multiline();
@@ -1478,7 +1331,6 @@ impl Focusable for Composer {
     }
 }
 
-/// What the last paint laid out: each line's first byte, its wrapped rows and its top.
 struct Laid {
     text: SharedString,
     rows: Vec<(usize, WrappedLine, Pixels)>,
@@ -1490,14 +1342,12 @@ impl Laid {
         self.rows.iter().rev().find(|(start, _, _)| *start <= ix).or(self.rows.first())
     }
 
-    /// Where byte `ix` sits, from the top left of the text, unscrolled.
     fn point_for(&self, ix: usize) -> gpui::Point<Pixels> {
         let Some((start, line, y)) = self.row_of(ix) else { return point(px(0.0), px(0.0)) };
         let at = line.position_for_index(ix.saturating_sub(*start).min(line.len()), self.line_height).unwrap_or_default();
         point(at.x, at.y + *y)
     }
 
-    /// The byte nearest `at`, from the top left of the text, unscrolled.
     fn index_at(&self, at: gpui::Point<Pixels>) -> usize {
         let Some((start, line, y)) = self.rows.iter().rev().find(|(_, _, y)| *y <= at.y).or(self.rows.first()) else { return 0 };
         let local = point(at.x, (at.y - *y).max(px(0.0)).min(line.size(self.line_height).height - px(1.0)));
@@ -1527,7 +1377,6 @@ fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<P
     Laid { text, rows, line_height }
 }
 
-/// The box's height this frame, springing towards `natural` (0.36s `cubic-bezier(0.4, 0, 0.2, 1)` in Gryt).
 fn grow(state: &mut Option<(gryt_core::spring::Spring, std::time::Instant)>, natural: f32) -> f32 {
     let now = std::time::Instant::now();
     let (spring, at) = state.get_or_insert_with(|| (gryt_core::spring::Spring::new(natural as f64, gryt_core::spring::PANEL), now));
@@ -1537,8 +1386,6 @@ fn grow(state: &mut Option<(gryt_core::spring::Spring, std::time::Instant)>, nat
     spring.value as f32
 }
 
-/// The text. A `div` cannot paint a cursor, so this shapes the text and draws
-/// the caret and selection by hand. The composer's wraps to its width and grows to 66vh.
 struct Line {
     composer: Entity<Composer>,
 }
@@ -1584,10 +1431,8 @@ impl Element for Line {
             style.size.height = line_height.into();
             return (window.request_layout(style, [], cx), ());
         }
-        // Measured later, outside this element's text style, so it takes the style along.
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
-        // `max-height: 66vh` on the box, less its 10px padding top and bottom; a textarea keeps its rows.
         let rows = self.composer.read(cx).min_rows;
         let (least, most) = if rows > 0 {
             (line_height * rows as f32, line_height * rows as f32)
@@ -1623,7 +1468,6 @@ impl Element for Line {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let composer = self.composer.read(cx);
-        // Not from the measure, which runs outside any view.
         if composer.grow.is_some_and(|(s, _)| !s.is_settled()) {
             window.request_animation_frame();
         }
@@ -1649,8 +1493,6 @@ impl Element for Line {
             color: colour,
             ..Default::default()
         };
-        // Composition underlining tells somebody mid-IME the text isn't committed yet.
-        // `.chat-editor-mention`: accent-11 on accent-a3 at 600. GPUI can't round or pad a run.
         let pills = if composer.content.is_empty() { Vec::new() } else { composer.pills.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>() };
         let mut cuts: Vec<usize> = vec![0, display.len()];
         for r in pills.iter().chain(marked.iter()) {
@@ -1685,7 +1527,6 @@ impl Element for Line {
             laid.text = real;
         }
 
-        // Scrolled just enough to keep the caret's row in the box.
         let caret = laid.point_for(cursor);
         let room = bounds.size.height;
         let mut scroll = composer.scroll_y;
@@ -1697,7 +1538,6 @@ impl Element for Line {
         let scroll = scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0));
         let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
 
-        // Gryt styles no `::selection`, so this is Chromium's own highlight, measured on Windows.
         let highlight = rgb(0x05379b);
         let (selection, cursor) = if selected.is_empty() {
             (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), line_height)), rgb(t::ACCENT))))
@@ -1707,7 +1547,6 @@ impl Element for Line {
             let mut y = a.y;
             while y <= b.y {
                 let x0 = if y == a.y { a.x } else { px(0.0) };
-                // A row the selection runs past ends at its text and a space's width, as Chromium draws it.
                 let x1 = if y == b.y { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), y + line_height * 0.5))).x + px(4.0) };
                 quads.push(fill(Bounds::from_corners(at(point(x0, y)), at(point(x1, y + line_height))), highlight));
                 y += line_height;
@@ -1736,7 +1575,6 @@ impl Element for Line {
         );
         let line_height = window.line_height();
         let scroll = prepaint.scroll;
-        // `ui::lift`'s correction, done here because this element paints its own line.
         let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
         let multiline = self.composer.read(cx).multiline();
         let laid = std::mem::replace(&mut prepaint.laid, Laid { text: SharedString::default(), rows: Vec::new(), line_height });
@@ -1744,8 +1582,6 @@ impl Element for Line {
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
         let draw = |window: &mut Window, cx: &mut App| {
-            // `.chat-editor-mention`: accent-a3 under the selection, the line's full height since it's
-            // inline-flex, `--gryt-radius-sm` and 2px of padding a run's own background can't have.
             for p in &pills {
                 let (a, b) = (laid.point_for(p.start), laid.point_for(p.end));
                 if a.y != b.y {
@@ -1782,10 +1618,6 @@ impl Element for Line {
 }
 
 impl Render for Composer {
-    /// `ChatEditor.tsx` and its CSS: a 44px round plus button, then a
-    /// `--gryt-neutral-2` field at 22px radius with a 1px `--gryt-neutral-6`
-    /// border that turns `--gryt-accent-8` on focus, and a 34px round send
-    /// button inside it at the end.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.focus_handle.clone();
         let has_focus = self.focus_handle.is_focused(window);
@@ -1793,9 +1625,6 @@ impl Render for Composer {
         if self.role == Role::Field {
             let focused = focused.clone();
             let plain = self.icon.is_none() && !self.bare;
-            // `TextField` at `h-10 pl-9 pr-3 text-[15px]` on
-            // `--gryt-surface-raised` at `--gryt-radius-field`, with the
-            // magnifier where the left padding leaves room for it.
             return div()
                 .key_context("GrytComposer")
                 .track_focus(&self.focus_handle)
@@ -1821,8 +1650,6 @@ impl Render for Composer {
                 )
                 .flex()
                 .gap(px(if self.roomy { 11.0 } else { 8.0 }))
-                // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`; a
-                // multiline one is its textarea, `py-2.5` round its rows.
                 .when(self.min_rows == 0, |d| d.items_center().h(px(self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 }))))
                 .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)))
                 .w_full()
@@ -1846,7 +1673,6 @@ impl Render for Composer {
                 .into_any_element();
         }
         let live = !self.disabled;
-        // `.gryt-composer-add[data-popup-open]`.
         let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
         div()
             .flex()
@@ -1947,7 +1773,6 @@ impl Render for Composer {
                             .justify_center()
                             .size(px(34.0))
                             .my(px(4.0))
-                            // Last in the row when there's no send button: 4px in from the border.
                             .when(empty, |d| d.mr(px(4.0)))
                             .rounded(px(t::radius_full()))
                             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
@@ -1964,7 +1789,6 @@ impl Render for Composer {
                                 t::NEUTRAL_9,
                             )),
                     )
-                    // `canSend`: only once there's something to send. Enter still sends.
                     .children((!empty).then(|| {
                         div()
                             .id("composer-send")
@@ -1997,8 +1821,6 @@ impl Render for Composer {
 }
 
 impl Composer {
-    /// `.chat-editor-file-preview-bar`: a 100px tile per staged file, the picture or an icon
-    /// over its name and size, folding to 36px on `PANEL` while the field is elsewhere.
     fn staged_bar(&self, has_focus: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.staged.is_empty() {
             return None;
@@ -2008,12 +1830,10 @@ impl Composer {
         let tiles: Vec<AnyElement> = self.staged.iter().enumerate().map(|(ix, f)| {
             let top = if f.mime.starts_with("image/") {
                 // GPUI doesn't clip to the tile's corners, so the picture rounds its own.
-                // `chat-editor-file-preview-open`: the staged pictures in the lightbox, at this one.
                 div()
                     .id(("staged-open", ix))
                     .w_full()
                     .cursor_pointer()
-                    // A click, not a press, so the press that starts a drag doesn't open it.
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
                         let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
@@ -2094,7 +1914,6 @@ impl Composer {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        // `--color-overlay` in the dark theme.
                         .bg(gpui::rgba(0x0000_0080))
                         .cursor_pointer()
                         .invisible()
@@ -2112,7 +1931,6 @@ impl Composer {
             crate::drag_list::row("staged", crate::drag_list::Axis::X, ix, n, &key, n > 1, tile.into_any_element(), |d| d.shadow_md(), cx)
         }).collect();
         Some(
-            // `moveFile`: staged files are dragged into the order they'll be sent in, when there are two or more.
             crate::drag_list::list("staged", div().id("staged-files"), |this: &mut Self, from, to, cx| {
                 if from < this.staged.len() && to < this.staged.len() {
                     let moved = this.staged.remove(from);

@@ -1,6 +1,3 @@
-//! `mdns.ts`: announces `_gryt._tcp` on the LAN and follows `discoverable`. Records, TTLs and the
-//! probe/announce timing are what bonjour-service sends; the avahi service file is tried first.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -66,7 +63,6 @@ fn ptr_data(target: &str) -> Vec<u8> {
     d
 }
 
-/// `Service.records()`, with the host's addresses passed in.
 fn records(p: &Params, host: &str, addrs: &[IpAddr]) -> Vec<Rr> {
     let instance = p.name.replace('.', "-");
     let fqdn = format!("{instance}.{SERVICE}");
@@ -113,7 +109,6 @@ fn packet(flags: u16, questions: &[(&str, u16)], answers: &[Rr], extra: &[Rr]) -
     b
 }
 
-/// `recordsFor`: a name with no dot matches the record's first label only.
 fn records_for<'a>(all: &'a [Rr], name: &str, kind: u16) -> Vec<&'a Rr> {
     let mut out: Vec<&Rr> = Vec::new();
     for r in all.iter().filter(|r| (kind == ANY || r.kind == kind) && {
@@ -131,7 +126,6 @@ fn target_of(r: &Rr) -> String {
     gryt_core::lan_discovery::read_name(&r.data, if r.kind == SRV { 6 } else { 0 }).0
 }
 
-/// `respondToQuery`: one response per question, with the SRV, TXT and addresses a PTR points at.
 fn answer(all: &[Rr], query: &[u8]) -> Vec<Vec<u8>> {
     let u = |at: usize| query.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
     if query.len() < 12 || u(2).unwrap_or(0) & 0x8000 != 0 {
@@ -173,7 +167,6 @@ fn answer(all: &[Rr], query: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Whether a response carries a record owned by `fqdn`, which is what makes the probe give up.
 fn names_owner(p: &[u8], fqdn: &str) -> bool {
     let u = |at: usize| p.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
     if p.len() < 12 || u(2).unwrap_or(0) & 0x8000 == 0 {
@@ -194,8 +187,6 @@ fn names_owner(p: &[u8], fqdn: &str) -> bool {
     false
 }
 
-/// The first IPv4 of each interface, and the addresses worth announcing: not loopback, and on an
-/// interface with a hardware address (as Node's `networkInterfaces()` does).
 struct Ifaces {
     first_v4: Vec<(String, Ipv4Addr, bool)>,
     addrs: Vec<IpAddr>,
@@ -251,7 +242,6 @@ fn ifaces() -> Ifaces {
     out
 }
 
-/// Whether a link-layer entry has a non-zero address; None for any other kind of entry.
 #[cfg(unix)]
 unsafe fn mac(a: *const libc::sockaddr) -> Option<bool> {
     unsafe {
@@ -307,7 +297,6 @@ fn socket() -> std::io::Result<UdpSocket> {
     UdpSocket::from_std(s.into())
 }
 
-/// `update()` in multicast-dns: join on every interface, and send out of the default one.
 fn join(s: &UdpSocket, p: &Params, joined: &mut Vec<Ipv4Addr>) {
     let ifs = ifaces();
     let all: Vec<Ipv4Addr> = match p.interface {
@@ -346,7 +335,6 @@ async fn run(p: Params, mut stop: oneshot::Receiver<()>) {
     let all = records(&p, &host, &ifaces().addrs);
     let fqdn = format!("{}.{SERVICE}", p.name.replace('.', "-"));
 
-    // Probe: three ANY queries 250 ms apart, and a response naming us means the name is taken.
     let query = packet(0, &[(&fqdn, ANY)], &[], &[]);
     let mut buf = vec![0u8; 9000];
     let mut tries = 0;
@@ -434,7 +422,6 @@ fn advertise(p: &Params) {
     *running = Some(Running::Own(tx, tokio::spawn(run(p.clone(), rx))));
 }
 
-/// `stopMdns`: the goodbye goes out before this returns, for up to two seconds.
 pub async fn stop() {
     let running = RUNNING.lock().unwrap().take();
     match running {
@@ -449,7 +436,6 @@ pub async fn stop() {
     }
 }
 
-/// `syncMdnsAdvertising`: a missing config row still advertises, so first-run setup works over the LAN.
 pub fn sync(db: &Connection) {
     let Some(p) = PARAMS.get() else { return };
     match crate::db::members::server_config(db) {
@@ -464,7 +450,6 @@ pub fn sync(db: &Connection) {
     }
 }
 
-/// Once at startup, after the config row exists.
 pub fn start(cfg: &Config, db: &Connection) {
     let interface = std::env::var("MDNS_INTERFACE").ok().and_then(|v| v.parse().ok());
     let _ = PARAMS.set(Params {

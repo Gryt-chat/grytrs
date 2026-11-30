@@ -1,14 +1,7 @@
-//! `react-motion-lightbox`'s `track.ts` and `crop.ts`, with time passed in: the strip of
-//! pictures that is dragged, flicked and glided, and the sums around it.
-
-/// The space between two pictures on the track.
 pub const GAP: f64 = 48.0;
-/// `EASE_GLIDE`: `cubic-bezier(0.65, 0, 0.35, 1)`.
 const GLIDE: [f64; 4] = [0.65, 0.0, 0.35, 1.0];
 const GLIDE_MS: f64 = 560.0;
 
-/// `cropOf`: the part of a `width`×`height` picture a box of `aspect` shows, zoomed in `zoom` times
-/// on `focus` and kept inside it, as `[left, top, width, height]` fractions.
 pub fn crop_of(width: f64, height: f64, focus: (f64, f64), zoom: f64, aspect: f64) -> [f64; 4] {
     let (width, height, zoom) = (width.max(1e-9), height.max(1e-9), zoom.max(1e-9));
     let wide = width / height > aspect;
@@ -18,14 +11,12 @@ pub fn crop_of(width: f64, height: f64, focus: (f64, f64), zoom: f64, aspect: f6
     [clamp(focus.0, w), clamp(focus.1, h), w, h]
 }
 
-/// `sizeOf`: as big as the box allows at the picture's shape, and never past its own size once known.
 pub fn fit(box_w: f64, box_h: f64, width: f64, height: f64, known: bool) -> (f64, f64) {
     let ratio = width / height.max(1e-9);
     let w = box_w.min(box_h * ratio).min(if known { width } else { f64::INFINITY }).round();
     (w, (w / ratio).round())
 }
 
-/// The track's two stops from slide `i`: how far left the next one is, and right the previous.
 pub fn offsets(widths: &[f64], i: usize) -> (f64, f64) {
     let n = widths.len().max(1);
     let w = |j: usize| widths.get(j % n).copied().unwrap_or(0.0);
@@ -43,8 +34,6 @@ fn bezier(b: [f64; 4], t: f64) -> f64 {
     at(b[1], b[3], (lo + hi) / 2.0)
 }
 
-/// motion's spring with mass 1, `d0` from its target and moving at `v0`: where it is `t` seconds
-/// in, how fast it moves, and whether it has settled.
 pub fn spring(d0: f64, v0: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f64, bool) {
     let w = stiffness.sqrt();
     let zeta = damping / (2.0 * w);
@@ -55,7 +44,6 @@ pub fn spring(d0: f64, v0: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f
         let (c, s) = ((wd * t).cos(), (wd * t).sin());
         (e * (a * c + b * s), e * ((b * wd - a * zeta * w) * c - (a * wd + b * zeta * w) * s))
     } else {
-        // Critical: the two springs used here sit at or just past it.
         let b = v0 + w * d0;
         let e = (-w * t).exp();
         (e * (d0 + b * t), e * (b - w * (d0 + b * t)))
@@ -65,29 +53,22 @@ pub fn spring(d0: f64, v0: f64, stiffness: f64, damping: f64, t: f64) -> (f64, f
 
 #[derive(Debug, Clone, Copy)]
 enum Anim {
-    /// One eased glide to `to`.
     Glide { from: f64, to: f64, start: f64, ms: f64 },
-    /// A flick or a let-go: a spring to `to` that starts at `v0`.
     Spring { from: f64, to: f64, v0: f64, start: f64, stiffness: f64, damping: f64 },
-    /// `strip`: past several slides on one glide, `steps` long.
     Strip { dir: i8, steps: usize, passed: usize, start: f64, ms: f64 },
 }
 
-/// `useTrack`: which slide is in the middle and where the strip sits. `x` is the strip's offset
-/// from that slide's own place; each move ends by renumbering so `x` comes back to 0.
 #[derive(Debug, Clone)]
 pub struct Track {
     pub n: usize,
     pub index: usize,
     pub x: f64,
     anim: Option<Anim>,
-    /// The move's direction while a glide or flick is under way, or 0 for a spring back.
     dir: i8,
     heading: Option<usize>,
     queued: Option<usize>,
     base: f64,
     rebased: bool,
-    /// Reduced motion: moves switch straight away.
     pub still: bool,
 }
 
@@ -108,8 +89,6 @@ impl Track {
         if dir > 0 { (i + 1) % self.n } else { (i + self.n - 1) % self.n }
     }
 
-    /// `moveOn`: the next or previous slide becomes the middle one, and `x` shifts by the stop so
-    /// nothing moves on screen.
     fn move_on(&mut self, dir: i8, offsets: &dyn Fn(usize) -> (f64, f64)) {
         let (next, prev) = offsets(self.index);
         self.x += if dir > 0 { next } else { -prev };
@@ -128,7 +107,6 @@ impl Track {
         });
     }
 
-    /// `show`: to slide `to` the short way round, queued if a move is under way.
     pub fn show(&mut self, to: usize, now: f64, offsets: &dyn Fn(usize) -> (f64, f64)) {
         if !self.many() {
             return;
@@ -156,7 +134,6 @@ impl Track {
         }
     }
 
-    /// `go`: one on from wherever it's already going.
     pub fn go(&mut self, step: i8, now: f64, offsets: &dyn Fn(usize) -> (f64, f64)) {
         let from = self.queued.or(self.heading).unwrap_or(self.index);
         self.show(self.step(from, step), now, offsets);
@@ -171,7 +148,6 @@ impl Track {
         self.index = to % self.n;
     }
 
-    /// `panStart`: a press stops whatever was moving, where it was.
     pub fn pan_start(&mut self) {
         if !self.many() {
             return;
@@ -184,7 +160,6 @@ impl Track {
         self.rebased = false;
     }
 
-    /// `pan`: dragged `offset_x` from the press. Past a neighbour's stop it becomes the middle.
     pub fn pan(&mut self, offset_x: f64, offsets: &dyn Fn(usize) -> (f64, f64)) {
         if !self.many() {
             return;
@@ -201,8 +176,6 @@ impl Track {
         }
     }
 
-    /// `panEnd`: let go at `velocity_x` px/s. It coasts a quarter second and settles on the stop
-    /// nearest where that would land.
     pub fn pan_end(&mut self, velocity_x: f64, now: f64, offsets: &dyn Fn(usize) -> (f64, f64)) {
         if !self.many() {
             return;
@@ -227,7 +200,6 @@ impl Track {
         }
     }
 
-    /// Moves `x` on to `now`, finishing a move when it lands. True while it's still moving.
     pub fn tick(&mut self, now: f64, offsets: &dyn Fn(usize) -> (f64, f64)) -> bool {
         let Some(anim) = self.anim else { return false };
         let done = match anim {
@@ -270,36 +242,27 @@ impl Track {
     }
 }
 
-/// `maxZoom`'s default, and how far a click zooms.
 pub const MAX_ZOOM: f64 = 8.0;
 pub const CLICK_ZOOM: f64 = 2.5;
-/// Pull this far, or let go this fast, and it closes.
 pub const DISMISS: f64 = 120.0;
 pub const DISMISS_SPEED: f64 = 800.0;
-/// The arrow keys' pan while zoomed in.
 pub const KEY_PAN: f64 = 80.0;
 
-/// `clampPan`: a `w`×`h` picture at `s` inside a `bw`×`bh` box can't be panned past its edges.
 pub fn clamp_pan(s: f64, x: f64, y: f64, (w, h): (f64, f64), (bw, bh): (f64, f64)) -> (f64, f64) {
     let mx = ((w * s - bw) / 2.0).max(0.0);
     let my = ((h * s - bh) / 2.0).max(0.0);
     (x.clamp(-mx, mx), y.clamp(-my, my))
 }
 
-/// `zoomAround`: the pan that keeps the point `(px, py)` from the box's centre still while the
-/// zoom goes from `s0` (panned `x`, `y`) to `s`. Clamp it after.
 pub fn zoom_around(s0: f64, (x, y): (f64, f64), s: f64, (px, py): (f64, f64)) -> (f64, f64) {
     let (qx, qy) = ((px - x) / s0, (py - y) / s0);
     (px - qx * s, py - qy * s)
 }
 
-/// The Ctrl+wheel zoom for a browser-style `delta_y`.
 pub fn wheel_zoom(s: f64, delta_y: f64) -> f64 {
     (s * (-delta_y * 0.0025).exp()).clamp(1.0, MAX_ZOOM)
 }
 
-/// `wheelSwipe`: sideways scrolling, or Shift and the wheel, drags the track, and it's let go
-/// 120ms after the last event. Deltas are the browser's: positive is right and down.
 #[derive(Debug, Default, Clone)]
 pub struct WheelSwipe {
     offset: f64,
@@ -309,7 +272,6 @@ pub struct WheelSwipe {
 }
 
 impl WheelSwipe {
-    /// Takes the event when it's sideways, and says so.
     pub fn wheel(&mut self, dx: f64, dy: f64, shift: bool, now: f64, track: &mut Track, offsets: &dyn Fn(usize) -> (f64, f64)) -> bool {
         let dx = if dx != 0.0 { dx } else if shift { dy } else { 0.0 };
         if !track.many() || dx == 0.0 || dx.abs() <= if shift { 0.0 } else { dy.abs() } {
@@ -327,7 +289,6 @@ impl WheelSwipe {
         true
     }
 
-    /// Lets go once the events stop. True while it's still holding the track.
     pub fn tick(&mut self, now: f64, track: &mut Track, offsets: &dyn Fn(usize) -> (f64, f64)) -> bool {
         if self.active && now - self.last >= 120.0 {
             self.active = false;
@@ -407,7 +368,6 @@ mod tests {
     fn zooms_around_a_point_and_stays_inside() {
         assert_eq!(clamp_pan(1.0, 50.0, 0.0, (400.0, 300.0), (800.0, 600.0)), (0.0, 0.0));
         assert_eq!(clamp_pan(2.0, 500.0, -500.0, (400.0, 300.0), (400.0, 300.0)), (200.0, -150.0));
-        // The point 100px right of centre stays put going from 1x to 2.5x.
         let (x, _) = zoom_around(1.0, (0.0, 0.0), 2.5, (100.0, 0.0));
         assert!((x - (100.0 - 100.0 * 2.5)).abs() < 1e-9);
         assert_eq!(wheel_zoom(1.0, 1000.0), 1.0);

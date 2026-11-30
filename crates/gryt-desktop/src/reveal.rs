@@ -1,6 +1,3 @@
-//! `AnimatePresence` round a block that opens with `height: 0 → "auto"` and opacity: the block is
-//! measured on a probe, drawn in a clip that springs to that height, and kept while it shuts.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -11,7 +8,6 @@ thread_local! {
     static OPEN: RefCell<HashMap<String, (Spring, i64)>> = RefCell::new(HashMap::new());
 }
 
-/// How far open `key` is, 0 to 1. Without `animate_mount` (motion's `initial={false}`), open on first sight is just open.
 fn amount(key: &str, open: bool, preset: Preset, animate_mount: bool) -> f32 {
     let now = crate::now_ms();
     OPEN.with(|all| {
@@ -28,8 +24,6 @@ fn amount(key: &str, open: bool, preset: Preset, animate_mount: bool) -> f32 {
     })
 }
 
-/// `content` opening or shutting under `key`, or `None` once it's shut. `gap` is the parent's gap,
-/// taken back as it shuts so the blocks round it close up with no jump at the end.
 pub fn reveal(key: &str, open: bool, preset: Preset, animate_mount: bool, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
     let a = amount(key, open, preset, animate_mount);
     if !open && a <= 0.0 {

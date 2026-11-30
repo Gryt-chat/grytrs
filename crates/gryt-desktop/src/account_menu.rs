@@ -1,10 +1,3 @@
-//! The settings-and-account menu behind your avatar at the foot of the rail,
-//! from `sidebar.tsx`. Base UI's default placement: centred over the avatar,
-//! 8px off, and kept 8px inside the window.
-//!
-//! Signed out, as the Account page is: the port has no Keycloak sign-in, so
-//! Sign in says so in a toast (GRYT-2163).
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -53,7 +46,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
                 gpui::anchored()
-                    // Half the 176px minimum: the window edge takes over long before width matters.
                     .position(gpui::point(centre - px(88.0), anchor.origin.y - px(8.0)))
                     .anchor(gpui::Anchor::BottomLeft)
                     .snap_to_window_with_margin(px(8.0))

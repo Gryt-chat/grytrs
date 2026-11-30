@@ -1,5 +1,3 @@
-//! `share_ui` where there's no screen capture yet: no button, no picker, only which shares are watched.
-
 use std::sync::Mutex;
 
 use gpui::{AnyElement, Context};

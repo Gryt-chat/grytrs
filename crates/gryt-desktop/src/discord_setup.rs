@@ -1,8 +1,3 @@
-//! `ServerDiscordTab.tsx`'s `Setup`, and `DiscordBridgeSections.tsx`: step 3's
-//! pages (which way, channels, people, start), the channel matches, the
-//! Discord people with who each is here, and which members go to Discord.
-//! Live uses the last three as well.
-
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -24,9 +19,7 @@ pub struct Setup {
     pub channels: Option<Channels>,
     pub picks: BTreeMap<String, String>,
     pub people: Option<Vec<Person>>,
-    /// The person whose switch was turned off, waiting for how.
     pub confirm_off: Option<String>,
-    /// Live's Edit matches.
     pub editing: bool,
     pub loaded: bool,
 }
@@ -72,7 +65,6 @@ fn radio_row(id: String, on: bool, label: &str, hint: Option<&str>, pick: impl F
         .into_any_element()
 }
 
-/// `select` keys its open state by a static id, so each row's is made once and kept.
 fn key(id: String) -> &'static str {
     thread_local!(static KEYS: std::cell::RefCell<std::collections::HashMap<String, &'static str>> = Default::default());
     KEYS.with(|k| *k.borrow_mut().entry(id.clone()).or_insert_with(|| Box::leak(id.into_boxed_str())))
@@ -82,7 +74,6 @@ fn members(view: &Shared) -> Vec<(String, String)> {
     view.members.iter().filter(|m| !gryt_core::fake_participants::is_participant_id(&m.id)).map(|m| (m.id.clone(), m.name.clone())).collect()
 }
 
-/// `ChannelMatches`: every Discord channel and where it goes here, text then voice.
 pub fn channel_matches(s: &Setup, cx: &mut Context<Client>) -> Option<AnyElement> {
     let c = s.channels.as_ref()?;
     let mut col = div().flex().flex_col().gap_2();
@@ -136,7 +127,6 @@ pub fn channel_matches(s: &Setup, cx: &mut Context<Client>) -> Option<AnyElement
     Some(col.children(db::only_here(c, &s.picks).map(muted)).child(muted(db::VOICE_NOTE)).into_any_element())
 }
 
-/// `DiscordPeople`: each with a sync switch and the member they are here.
 pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyElement> {
     let people = s.people.as_ref()?;
     if people.is_empty() {
@@ -212,7 +202,6 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
     Some(ui::surface(false).p_1().flex().flex_col().children(rows).into_any_element())
 }
 
-/// `MembersToDiscord`: everyone's on until the owner switches them off.
 pub fn members_to_discord(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> Option<AnyElement> {
     let all = members(view);
     if all.is_empty() {
@@ -267,7 +256,6 @@ fn sync_new(b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Step 3. An empty server just becomes a copy, so it skips matching channels and choosing a name.
 pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.discord.setup;
     let Some(preview) = s.preview.clone() else { return ui::spinner("discord-setup-loading", 18.0) };
@@ -353,7 +341,6 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
     col.into_any_element()
 }
 
-/// Live's channel and people sections.
 pub fn live_sections(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.discord.setup;
     let (linked, total) = s.channels.as_ref().map_or((0, 0), |c| (db::linked(&c.discord, &s.picks), c.discord.len()));
@@ -396,7 +383,6 @@ fn failed(c: &Client, status: u16, body: &[u8], fallback: Option<&str>) -> bool 
 }
 
 impl Client {
-    /// Step 3 and Live read the channel matches and the people; step 3 also the preview.
     pub fn discord_load(&mut self, preview: bool, cx: &mut Context<Client>) {
         self.shared.lock().expect("ui state").discord.setup.loaded = true;
         if preview {
@@ -429,7 +415,6 @@ impl Client {
         self.shared.lock().expect("ui state").discord.setup.picks.insert(discord_id.into(), target.into());
     }
 
-    /// `save`. Then either the copy starts, or Live says it's saved.
     fn discord_save_matches(&mut self, then_start: bool, cx: &mut Context<Client>) {
         let body = {
             let st = self.shared.lock().expect("ui state");
@@ -476,7 +461,6 @@ impl Client {
         crate::wake();
     }
 
-    /// `link`, run from the next frame since a select's pick has no `cx`.
     pub fn discord_take_link(&mut self, cx: &mut Context<Client>) {
         let Some((id, member)) = self.shared.lock().expect("ui state").discord.pending_link.take() else { return };
         let (method, body) = match &member {
@@ -506,7 +490,6 @@ impl Client {
         });
     }
 
-    /// `settings discord page <p>|way <d>|identity mine|theirs|match <discord id> <target>|link <discord id> <member|none>|sync <discord id> on|off|keep|remove|member <id> on|off|start|save|edit`.
     pub fn discord_setup_debug(&mut self, args: &[&str], cx: &mut Context<Client>) -> bool {
         let mut st = self.shared.lock().expect("ui state");
         let s = &mut st.discord.setup;

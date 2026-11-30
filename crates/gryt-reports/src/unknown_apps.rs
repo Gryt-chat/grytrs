@@ -1,5 +1,3 @@
-//! `unknownApps.ts`: app ids the desktop app couldn't name, for the game list's daily job.
-
 use std::collections::HashMap;
 
 use crate::http::HttpError;
@@ -10,7 +8,6 @@ pub const MAX_LISTED: i64 = 500;
 pub const LISTED_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 pub const PER_HOUR: usize = 12;
 
-/// `cleanIds`: 17 to 20 ASCII digits, deduplicated; anything else in the list is dropped.
 pub fn clean_ids(value: &Value) -> Result<Vec<String>, HttpError> {
     let list = match value {
         Value::Obj(o) => o.get("ids"),
@@ -32,7 +29,6 @@ pub fn clean_ids(value: &Value) -> Result<Vec<String>, HttpError> {
     Ok(ids)
 }
 
-/// In memory on purpose: the address decides the limit and is never written down.
 #[derive(Default)]
 pub struct Recent(HashMap<String, Vec<i64>>);
 
@@ -53,7 +49,6 @@ impl Recent {
     }
 }
 
-/// `mayReadUnknownApps`: a bearer token, compared whole.
 pub fn may_read(authorization: Option<&str>, token: Option<&str>) -> bool {
     let (Some(token), Some(given)) = (token, authorization.and_then(|a| a.strip_prefix("Bearer "))) else { return false };
     given.len() == token.len() && given.bytes().zip(token.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0

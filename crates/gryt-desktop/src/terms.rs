@@ -1,6 +1,3 @@
-//! `TermsPrompt` and `termsGate`. The agreement is kept in the same folder
-//! as the bug report's install id, which is this device's `localStorage`.
-
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -26,8 +23,6 @@ pub fn agreed() -> bool {
     AGREED.load(Ordering::Relaxed)
 }
 
-/// Holds until the app restarts even when the file can't be written, and
-/// then it asks again.
 pub fn agree() {
     AGREED.store(true, Ordering::Relaxed);
     let iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -47,7 +42,6 @@ fn link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Conte
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
-/// `ConfirmDialog` with the terms in it, while a send waits on the answer.
 pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     view.terms_queued.as_ref()?;
     let [before, between, after] = tm::AGREE_PARTS;

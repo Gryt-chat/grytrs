@@ -1,7 +1,3 @@
-//! `@gryt/crypto`'s `mls-group.ts` on OpenMLS: KeyPackages, create, add, join, encrypt and
-//! process. Every leaf that arrives is checked with `credential_trusted`, as ts-mls's
-//! authentication service does, since OpenMLS leaves that to the app.
-
 use ed25519_dalek::{Signer as _, SigningKey};
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
 use openmls::prelude::*;
@@ -15,12 +11,9 @@ use crate::identity::b64url;
 use crate::person_key;
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
-/// In seconds. The same 30 days a server keeps MLS ciphertext for.
 pub const KEY_PACKAGE_LIFETIME: u64 = 30 * 24 * 60 * 60;
-/// `notBefore` starts this far back, so a peer whose clock is up to an hour behind can use it.
 pub const KEY_PACKAGE_BACKDATE: u64 = 60 * 60;
 
-/// This device on one server: its leaf signature key and the certificate for it.
 pub struct MlsDevice {
     key: SigningKey,
     pub certificate: Vec<u8>,
@@ -37,7 +30,6 @@ impl Signer for MlsDevice {
 }
 
 impl MlsDevice {
-    /// A new device: a random leaf key, certified by the person key from the seed.
     pub fn create(seed: &[u8], scope: &str, device_name: &str, now: u64) -> Result<Self, String> {
         let mut id = [0u8; 16];
         OsRng.fill_bytes(&mut id);
@@ -52,7 +44,6 @@ impl MlsDevice {
         Ok(Self { key, certificate: certificate?, device_id: device_id.into() })
     }
 
-    /// A device read back from storage. The certificate is kept as it was, since the leaves carry it.
     pub fn restore(key: SigningKey, certificate: Vec<u8>, device_id: String, scope: &str) -> Result<Self, String> {
         let c = device_certificate::read(&certificate, scope)?;
         if c.leaf_signature_key != key.verifying_key().to_bytes() || c.device_id != device_id {
@@ -77,7 +68,6 @@ impl MlsDevice {
     }
 }
 
-/// One device's MLS on one server: its keys, its groups, and who it trusts there.
 pub struct Mls {
     pub provider: OpenMlsRustCrypto,
     pub device: MlsDevice,
@@ -88,7 +78,6 @@ pub struct Mls {
 pub enum Processed {
     Application(Vec<u8>),
     Handshake { removed: bool },
-    /// This device's own message, back from the server. Nothing to do.
     Own,
 }
 
@@ -114,7 +103,6 @@ fn key_package_of(bytes: &[u8]) -> Result<KeyPackageIn, String> {
     }
 }
 
-/// A verified KeyPackage of suite 1. Suite and signature first, so the lifetime read is signed.
 fn verified_key_package(bytes: &[u8], crypto: &impl OpenMlsCrypto) -> Result<KeyPackage, String> {
     let kp = key_package_of(bytes)?;
     // MLSMessage is version, wire format, then the KeyPackage's own version and suite.
@@ -123,7 +111,6 @@ fn verified_key_package(bytes: &[u8], crypto: &impl OpenMlsCrypto) -> Result<Key
     }
     kp.validate(crypto, ProtocolVersion::Mls10)
         .map_err(|e| match e {
-            // OpenMLS checks the lifetime by the system clock as well.
             KeyPackageVerifyError::LifetimeError(LifetimeError::Expired { .. }) => "That KeyPackage has expired.".to_string(),
             KeyPackageVerifyError::LifetimeError(LifetimeError::NotValidYet { .. }) => {
                 "That KeyPackage isn't valid yet, so one of the two clocks is off.".to_string()
@@ -132,7 +119,6 @@ fn verified_key_package(bytes: &[u8], crypto: &impl OpenMlsCrypto) -> Result<Key
         })
 }
 
-/// Errors unless `now` is inside the lifetime and the lifetime is 30 days or less.
 fn check_lifetime(kp: &KeyPackage, now: u64) -> Result<u64, String> {
     let lifetime = kp.life_time();
     let (not_before, not_after) = (lifetime.not_before(), lifetime.not_after());
@@ -150,7 +136,6 @@ fn check_lifetime(kp: &KeyPackage, now: u64) -> Result<u64, String> {
 
 const NOT_IN_A_DM: &str = "That commit or proposal isn't allowed in a DM.";
 
-/// DMs take adds, removes and updates from members, and nothing else.
 fn dm_proposal(p: &QueuedProposal) -> bool {
     matches!(p.sender(), Sender::Member(_)) && matches!(p.proposal(), Proposal::Add(_) | Proposal::Remove(_) | Proposal::Update(_))
 }
@@ -159,8 +144,6 @@ fn capabilities() -> Capabilities {
     Capabilities::new(None, Some(&[CIPHERSUITE]), None, None, None)
 }
 
-/// A last-resort KeyPackage carries that extension, and RFC 9420 wants it in the leaf's
-/// capabilities too, or the package doesn't validate (OpenMLS: `UnsupportedExtension`).
 fn last_resort_capabilities() -> Capabilities {
     Capabilities::new(None, Some(&[CIPHERSUITE]), Some(&[ExtensionType::LastResort]), None, None)
 }
@@ -217,13 +200,10 @@ impl Mls {
             .build()
     }
 
-    /// One KeyPackage, good for 30 days from an hour before `now`. Its private half stays in
-    /// the provider's storage until a Welcome uses it.
     pub fn key_package(&self, now: u64) -> Result<(Vec<u8>, u64), String> {
         self.new_key_package(now, false).map(|k| (k.bytes, k.expires_at))
     }
 
-    /// A last-resort one stays in storage after a Welcome uses it, since the server hands it out again.
     pub fn new_key_package(&self, now: u64, last_resort: bool) -> Result<NewKeyPackage, String> {
         let not_before = now.checked_sub(KEY_PACKAGE_BACKDATE).ok_or("`now` is whole seconds since the epoch.")?;
         let mut builder = KeyPackage::builder()
@@ -240,7 +220,6 @@ impl Mls {
         Ok(NewKeyPackage { bytes: wire(&out)?, reference: b64url(reference.as_slice()), expires_at: not_before + KEY_PACKAGE_LIFETIME })
     }
 
-    /// The KeyPackage refs a Welcome is for, so the app can tell whether one of them is this device's.
     pub fn welcome_refs(&self, welcome: &[u8]) -> Result<Vec<String>, String> {
         match unwire(welcome)? {
             MlsMessageBodyIn::Welcome(w) => Ok(w.secrets().iter().map(|s| b64url(s.new_member().as_slice())).collect()),
@@ -248,13 +227,10 @@ impl Mls {
         }
     }
 
-    /// Who this device trusts from now on. The driver sets it per conversation.
     pub fn set_trust(&mut self, trust: impl Fn(&DeviceCertificate) -> bool + Send + Sync + 'static) {
         self.trust = Box::new(trust);
     }
 
-    /// What the server checks on upload, and a client before adding: suite 1, in date, signed
-    /// by its leaf, and carrying a certificate for this server for that leaf.
     pub fn read_key_package(&self, bytes: &[u8], now: u64) -> Result<KeyPackageInfo, String> {
         let kp = verified_key_package(bytes, self.provider.crypto())?;
         let expires_at = check_lifetime(&kp, now)?;
@@ -270,7 +246,6 @@ impl Mls {
         Ok(KeyPackageInfo { certificate, reference: b64url(reference.as_slice()), expires_at })
     }
 
-    /// A new group with only this device in it.
     pub fn create_group(&self, group_id: Option<&[u8]>) -> Result<MlsGroup, String> {
         let id = match group_id {
             Some(id) => id.to_vec(),
@@ -284,7 +259,6 @@ impl Mls {
             .map_err(|e| e.to_string())
     }
 
-    /// Adds devices. The commit stays pending until `merge`, once the server has taken it.
     pub fn add(&self, group: &mut MlsGroup, key_packages: &[Vec<u8>], now: u64) -> Result<Commit, String> {
         if key_packages.is_empty() {
             return Err("Nobody to add.".into());
@@ -304,13 +278,10 @@ impl Mls {
         group.merge_pending_commit(&self.provider).map_err(|e| e.to_string())
     }
 
-    /// The server refused the commit, so the group stays where it was.
     pub fn clear_pending(&self, group: &mut MlsGroup) -> Result<(), String> {
         group.clear_pending_commit(self.provider.storage()).map_err(|e| format!("{e:?}"))
     }
 
-    /// The device ids with a leaf in a GroupInfo's tree. Nothing is verified: it's for telling
-    /// whether anybody is left to add this device, never for trusting anyone.
     pub fn group_info_device_ids(&self, group_info: &[u8]) -> Result<Vec<String>, String> {
         let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
             return Err("That isn't a GroupInfo.".into());
@@ -344,8 +315,6 @@ impl Mls {
         wire(&m)
     }
 
-    /// A commit, a proposal or a message. Errors on anything it can't or won't accept, and a
-    /// refused commit leaves the group as it was.
     pub fn process(&self, group: &mut MlsGroup, bytes: &[u8]) -> Result<Processed, String> {
         let message: ProtocolMessage = match unwire(bytes)? {
             MlsMessageBodyIn::PrivateMessage(m) => m.into(),
@@ -402,8 +371,6 @@ impl Mls {
             .map_err(|_| "A leaf in this group has no certificate, which the checks should have refused.".to_string())
     }
 
-    /// An external commit: one external_init, at most its own person's old leaves removed, and
-    /// the joiner a person already in the group. A valid certificate can't add a person.
     fn check_external_join(&self, group: &MlsGroup, staged: &StagedCommit) -> Result<(), String> {
         let kinds: Vec<_> = staged.queued_proposals().map(|p| p.proposal().proposal_type()).collect();
         let inits = kinds.iter().filter(|k| **k == ProposalType::ExternalInit).count();
@@ -424,7 +391,6 @@ impl Mls {
         Ok(())
     }
 
-    /// Removes every leaf whose certificate carries one of these device ids.
     pub fn remove(&self, group: &mut MlsGroup, device_ids: &[String]) -> Result<Commit, String> {
         let leaves: Vec<_> = self
             .members(group)?
@@ -439,25 +405,19 @@ impl Mls {
         Ok(Commit { commit: wire(&commit)?, welcome: None })
     }
 
-    /// A commit with only this leaf's path, which gives it fresh keys. The design has one a week.
     pub fn update(&self, group: &mut MlsGroup) -> Result<Commit, String> {
         let bundle = group.self_update(&self.provider, &self.device, LeafNodeParameters::default()).map_err(|e| e.to_string())?;
         Ok(Commit { commit: wire(bundle.commit())?, welcome: None })
     }
 
-    /// What a device outside the group needs to join it by itself: the GroupInfo with the
-    /// external public key and the tree, signed by this member. Public, so the server may hold it.
     pub fn group_info_for_joining(&self, group: &MlsGroup) -> Result<Vec<u8>, String> {
         wire(&group.export_group_info(self.provider.crypto(), &self.device, true).map_err(|e| e.to_string())?)
     }
 
-    /// Joins from a GroupInfo with an external commit. A leaf this device left behind is
-    /// replaced. The group is already in the new epoch; drop it if the server refuses the commit.
     pub fn join_external(&self, group_info: &[u8]) -> Result<(MlsGroup, Vec<u8>), String> {
         let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
             return Err("That isn't a GroupInfo.".into());
         };
-        // Members refuse a join by a person with no leaf left, so don't send one.
         let me = self.person_of(&self.device.credential().credential)?;
         let tree = info.extensions().ratchet_tree().ok_or("That GroupInfo has no tree.")?;
         if !tree.ratchet_tree().leaves().any(|l| self.person_of(l.credential()).is_ok_and(|p| p == me)) {
@@ -481,7 +441,6 @@ impl Mls {
         Ok((group, wire(bundle.commit())?))
     }
 
-    /// Who's in the group, one entry per device, with the certificate each leaf carries.
     pub fn members(&self, group: &MlsGroup) -> Result<Vec<(u32, DeviceCertificate)>, String> {
         group
             .members()
@@ -549,7 +508,6 @@ mod tests {
         a.merge(&mut ga).unwrap();
         let mut gb = b.join(&welcome).unwrap();
 
-        // Built by hand, past join_external's own check, as a hostile client would.
         let stranger = member(9, true);
         let MlsMessageBodyIn::GroupInfo(info) = unwire(&a.group_info_for_joining(&ga).unwrap()).unwrap() else { panic!() };
         let (_, bundle) = ExternalCommitBuilder::new()

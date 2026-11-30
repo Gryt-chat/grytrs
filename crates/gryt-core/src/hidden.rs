@@ -1,24 +1,11 @@
-//! `hiddenConversations.tsx`: conversations taken out of this device's
-//! Messages list.
-//!
-//! Per device and per account, and never sent anywhere — the server let go of
-//! this in GRYT-1379. Kept under `gryt:hiddenConversations:<host>:<serverUserId>`,
-//! in `localStorage` on the web and in `hidden-dms.json` on the desktop.
-
 use std::collections::BTreeMap;
 
-/// Conversation id to the moment it was hidden, in epoch milliseconds.
 pub type HiddenAt = BTreeMap<String, i64>;
 
-/// The key the web client stores under. Kept so the two agree on what one
-/// account's list is, and because host and account together are the key:
-/// two people sharing a device do not share a list, and the same nickname on
-/// two servers is still two rows.
 pub fn storage_key(host: &str, server_user_id: &str) -> String {
     format!("gryt:hiddenConversations:{host}:{server_user_id}")
 }
 
-/// Takes a conversation out of the list. Returns whether anything moved.
 pub fn hide(held: &mut HiddenAt, conversation_id: &str, at: i64) -> bool {
     if held.get(conversation_id) == Some(&at) {
         return false;
@@ -27,22 +14,16 @@ pub fn hide(held: &mut HiddenAt, conversation_id: &str, at: i64) -> bool {
     true
 }
 
-/// Puts it back, by hand or because a message brought it back.
 pub fn show(held: &mut HiddenAt, conversation_id: &str) -> bool {
     held.remove(conversation_id).is_some()
 }
 
-/// Whether a message landed after it was hidden, read off the list the server
-/// already sends.
-///
-/// Clamped to now, or a clock that went back hides it for good.
 pub fn is_back_from_hiding(hidden_at: i64, last_message_at: Option<&str>, now: i64) -> bool {
     let Some(stamp) = last_message_at else { return false };
     let Some(wrote) = crate::protocol::iso_to_ms(stamp) else { return false };
     wrote > hidden_at.min(now)
 }
 
-/// Whether this device is holding this conversation back at the moment.
 pub fn is_hidden(
     held: &HiddenAt,
     conversation_id: &str,
@@ -53,7 +34,6 @@ pub fn is_hidden(
     !is_back_from_hiding(at, last_message_at, now)
 }
 
-/// One row the Messages list is deciding about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub host: String,
@@ -61,22 +41,13 @@ pub struct Entry {
     pub last_message_at: Option<String>,
 }
 
-/// The two lists, and the ones to forget about.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Split {
-    /// The rows the list draws, in the order they came in.
     pub listed: Vec<Entry>,
-    /// The rows under the Hidden toggle, same order.
     pub hidden: Vec<Entry>,
-    /// Hidden ones a message brought back. Their stored entries can go.
     pub returned: Vec<Entry>,
 }
 
-/// Splits what the directory holds into the two lists.
-///
-/// Pure, so the ones that came back are forgotten after the draw rather than
-/// during it: the web client does that in an effect, and a render that writes
-/// to the store there loops.
 pub fn split<'a, F>(entries: &[Entry], hidden_at_for: F, now: i64) -> Split
 where
     F: Fn(&str) -> &'a HiddenAt,
@@ -100,8 +71,6 @@ where
     out
 }
 
-/// `ConfirmDialog`'s words, as `useConfirmHide` writes them. The title takes
-/// the conversation's name, or stands in for it when there is none.
 pub fn confirm_title(name: Option<&str>) -> String {
     format!("Hide {}?", name.unwrap_or("this conversation"))
 }
@@ -110,11 +79,8 @@ pub const CONFIRM_BODY: &str = "It moves to Hidden at the bottom of your list, o
 
 pub const CONFIRM_LABEL: &str = "Hide";
 
-/// Long enough to notice what happened and reach for Undo, short enough that
-/// it is gone before the next thing you do.
 pub const UNDO_MS: u64 = 5_000;
 
-/// The toast's line.
 pub fn hid_line(name: &str) -> String {
     format!("Hid {name}")
 }
@@ -123,8 +89,6 @@ pub fn hid_line(name: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Noon on a Monday, and the stamps around it, so a test reads as dates
-    /// rather than as epoch arithmetic.
     const NOON: &str = "2026-11-09T12:00:00.000Z";
     const BEFORE: &str = "2026-11-09T11:00:00.000Z";
     const AFTER: &str = "2026-11-09T13:00:00.000Z";
@@ -172,8 +136,6 @@ mod tests {
 
     #[test]
     fn a_clock_that_went_back_does_not_hide_it_for_good() {
-        // Hidden with a stamp a day ahead, then the clock is corrected. The
-        // clamp to `now` means a message written since still brings it back.
         assert!(is_back_from_hiding(ms(TOMORROW), Some(AFTER), ms(NOON)));
     }
 

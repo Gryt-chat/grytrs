@@ -1,6 +1,3 @@
-//! The admin commands from `server/src/admin/`, as `gryt-server <command> [flags]`.
-//! Same flags, output and exit codes as `yarn admin:<command>`.
-
 mod archive;
 mod consola;
 mod set_icon;
@@ -13,7 +10,6 @@ use serde_json::json;
 use crate::db::members::{self, SERVER_CONFIG_ID};
 use consola::Val;
 
-/// `None` when `args[0]` isn't an admin command, so the server starts as usual.
 pub fn run(args: &[String]) -> Option<i32> {
     let rest = args.get(1..).unwrap_or_default();
     Some(match args.first()?.as_str() {
@@ -88,8 +84,6 @@ fn set_owner(args: &[String]) -> i32 {
     0
 }
 
-/// `setServerOwner`, `demoteAllOwnerRoles` then `ensureOwnerRoleForGrytUser`. Demoting replaces
-/// the whole set, so an owner who also held other roles keeps only `member`: a TS bug, GRYT-2402.
 fn set_owner_rows(db: &Connection, next: &str, now: i64) -> rusqlite::Result<(i64, Option<String>)> {
     members::create_server_config_if_not_exists(db, now)?;
     db.execute("UPDATE server_config SET owner_gryt_user_id = ?, updated_at = ? WHERE id = ?", params![next, crate::time::iso(now), SERVER_CONFIG_ID])?;
@@ -155,7 +149,6 @@ fn reset_dm_key(args: &[String]) -> i32 {
     0
 }
 
-/// `resetDmKey`: the DM key binding and the person key binding, nothing else on the row.
 fn wipe_dm_key(db: &Connection, server_user_id: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET dm_key_binding = NULL WHERE server_user_id = ?", [server_user_id])?;
     db.execute("UPDATE users SET person_key_binding = NULL WHERE server_user_id = ?", [server_user_id])?;

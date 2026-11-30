@@ -1,5 +1,3 @@
-//! `admin/archive.ts`: a whole DATA_DIR in one `tar.gz`, identity key included, made with the system `tar` as TS does.
-
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -21,7 +19,6 @@ with the server stopped. The identity key comes along, so members keep
 trusting the server at its new address. That also means whoever holds
 the file can be this server, so keep it as safe as DATA_DIR itself.";
 
-/// `path.resolve`: absolute, with `.`, `..` and trailing slashes worked out on the text.
 fn resolve(p: &Path) -> PathBuf {
     let mut out = std::env::current_dir().unwrap_or_default();
     for c in p.components() {
@@ -44,14 +41,12 @@ fn tar(args: &[&std::ffi::OsStr]) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("Command failed: tar {}", shown.join(" "))) }
 }
 
-/// `exportServer`: `VACUUM INTO` takes the database as one snapshot, so it works while the server writes.
 pub fn export(dir: &Path, out: &Path, server_version: &str) -> Result<(), String> {
     let db = dir.join("gryt.db");
     if !db.exists() {
         return Err(format!("No database at {}", db.display()));
     }
     let stage = std::env::temp_dir().join(format!("gryt-export-{}", crate::db::members::random_uuid()));
-    // 0700 like mkdtemp: the staged copy holds every secret the server has.
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
@@ -62,7 +57,6 @@ pub fn export(dir: &Path, out: &Path, server_version: &str) -> Result<(), String
         drop(live);
         let manifest = json!({ "format": 1, "createdAt": crate::time::iso_now(), "serverVersion": server_version, "uploadsFolder": crate::storage::folder() });
         std::fs::write(stage.join(MANIFEST), serde_json::to_string_pretty(&manifest).unwrap() + "\n").map_err(|e| e.to_string())?;
-        // Sorted by bytes, as libuv's scandir hands readdirSync its names.
         let mut rest: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.file_name())).filter(|n| !DB_FILES.iter().any(|f| n == f)).collect();
         rest.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
         let out = resolve(out);
@@ -77,7 +71,6 @@ pub fn export(dir: &Path, out: &Path, server_version: &str) -> Result<(), String
     done
 }
 
-/// `importServer`: only into an empty DATA_DIR, renaming the uploads folder to the one this server reads.
 pub fn import(dir: &Path, archive: &str) -> Result<Value, String> {
     if !Path::new(archive).exists() {
         return Err(format!("No file at {archive}"));
@@ -101,7 +94,6 @@ pub fn import(dir: &Path, archive: &str) -> Result<Value, String> {
     Ok(manifest)
 }
 
-/// A JSON value inside a JS template string.
 fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -170,7 +162,6 @@ mod tests {
 
         let mut m: Value = serde_json::from_str(&String::from_utf8(Command::new("tar").arg("-xzOf").arg(&out).arg(MANIFEST).output().unwrap().stdout).unwrap()).unwrap();
         assert_eq!((m["format"].clone(), m["serverVersion"].clone()), (json!(1), json!("1.2.3")));
-        // Pretend it came from a server whose uploads lived under another name.
         m["uploadsFolder"] = "old-bucket".into();
         std::fs::create_dir_all(root.join("re")).unwrap();
         Command::new("tar").arg("-xzf").arg(&out).arg("-C").arg(root.join("re")).status().unwrap();

@@ -1,8 +1,3 @@
-//! `emoji_zip_fixtures.json` is what the client's own `extractImagesFromZip`
-//! gives in Gryt's dev Electron over CDP: 80 zips from fflate with pictures,
-//! SVGs, text, folders, `__MACOSX` copies, empty and oversized files, some cut
-//! short or with a flipped bit in an entry.
-
 use base64::Engine;
 use gryt_core::emoji_files::images_from_zip;
 use gryt_core::zip::Zip;

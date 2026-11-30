@@ -1,6 +1,3 @@
-//! `index.ts`: polls `image_jobs`, runs each job, writes the result back to `files`, and answers
-//! `/health` with the capabilities the server reads before it quarantines anything.
-
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -29,7 +26,6 @@ pub struct Config {
     pub image_jail: Option<String>,
 }
 
-/// What the Node worker reports unstamped: its package.json, which release.yml never bumps.
 const PACKAGE_VERSION: &str = "1.0.6";
 const MAX_HEALTH_CONNECTIONS: usize = 16;
 
@@ -48,7 +44,6 @@ impl Config {
             concurrency: clamp_int(env("IMAGE_WORKER_CONCURRENCY"), 2, 1, 8) as usize,
             poll_ms: clamp_int(env("IMAGE_WORKER_POLL_MS"), 1000, 250, 10_000) as u64,
             health_port: clamp_int(env("HEALTH_PORT"), 8080, 1, 65535) as u16,
-            // Loopback by default: the payload carries the version and counters. Empty is every interface.
             health_host: match env("HEALTH_HOST").map(|h| h.trim().to_string()) {
                 None => Some("127.0.0.1".into()),
                 Some(h) if h.is_empty() => None,
@@ -78,7 +73,6 @@ pub struct Worker {
     image_jail_works: AtomicBool,
     ffmpeg_jail_works: AtomicBool,
     tools: Tools,
-    /// The backfills select on what's missing, so a file whose object is gone would match forever.
     unreadable: Mutex<HashSet<String>>,
 }
 
@@ -159,7 +153,6 @@ impl Worker {
         }
     }
 
-    /// Written out again or not at all. The original goes only once the row points elsewhere.
     fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
         if raw_bytes > MAX_QUARANTINE_BYTES as i64 {
             return Err("File is too large to process".into());
@@ -192,14 +185,11 @@ impl Worker {
         Ok(())
     }
 
-    /// A banner, avatar or chat video is written out again or not at all, and the original goes
-    /// once the row has moved. Anything else gets a poster, or finishes without one.
     fn video_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
         let (file_id, raw_key) = (job.file_id.as_str(), job.raw_s3_key.as_str());
         let (folder, cap, mode) = match use_of_key(raw_key) {
             Some(Use::Banner) => ("banners", MAX_QUARANTINE_BYTES, None),
             Some(Use::Avatar) => ("avatars", MAX_QUARANTINE_BYTES, None),
-            // A remux comes out about the size it went in, so both caps follow the server's upload limit.
             Some(Use::Upload) => ("uploads", MAX_QUARANTINE_BYTES.max(usize::try_from(self.db(db::upload_max_bytes)?).unwrap_or(0).saturating_add(16 * 1024 * 1024)), Some(self.db(|d| Ok(db::chat_video_mode(d)))?)),
             _ => return self.poster_job(job_id, job),
         };
@@ -228,8 +218,6 @@ impl Worker {
         Ok(())
     }
 
-    /// A refused file is an error on the job. A worker without ffmpeg finishes it with no poster,
-    /// which is what a video had before.
     fn poster_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
         let poster = self.poster(&job.file_id, &job.raw_s3_key)?;
         let (thumb, reason) = match poster {
@@ -255,9 +243,7 @@ impl Worker {
         }
     }
 
-    /// `processUploadedVideo`: Err is a storage or temp-file failure, Ok(Err) a missing tool or a refusal.
     fn poster(&self, file_id: &str, raw_key: &str) -> Result<Result<String, Fail>, String> {
-        // Checked before the copy: without the tools there is nothing to fetch it for.
         if let Err(reason) = video::frame_command(&self.tools, &[], 1 << 30, 15_000) {
             return Ok(Err(Fail { refused: false, reason }));
         }
@@ -306,7 +292,6 @@ impl Worker {
         }
     }
 
-    /// Writes only the colour: re-deriving the object or thumbnail is the job path's business.
     pub fn backfill_colours(&self) {
         let Ok(pending) = self.db(|d| db::files_missing_colour(d, self.cfg.backfill_batch)) else { return };
         for (file_id, key, _) in pending {
@@ -332,7 +317,6 @@ impl Worker {
         }
     }
 
-    /// From the stored avatar, not by upscaling the old thumbnail. The size comes from the server.
     pub fn upgrade_avatar_thumbnails(&self) {
         let Ok(Some(px)) = self.db(|d| Ok(db::avatar_thumb_px(d))) else {
             eprintln!("[ImageWorker] Server publishes no avatar thumbnail size — skipping thumbnail upgrade");
@@ -374,7 +358,6 @@ impl Worker {
         }
     }
 
-    /// Set only once the jail has re-encoded a test picture: a socket that exists says nothing.
     fn check_image_jail(&self) {
         let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
         let mut sample = Vec::new();
@@ -388,7 +371,6 @@ impl Worker {
         }
     }
 
-    /// The server quarantines uploads only once this says the worker clears them.
     pub fn health(&self, path: &str) -> String {
         if path == "/version" {
             return serde_json::json!({ "name": "image-worker", "version": self.cfg.version }).to_string();
@@ -413,7 +395,6 @@ impl Worker {
 
     pub fn serve_health(self: &Arc<Self>) -> std::io::Result<()> {
         let port = self.cfg.health_port;
-        // Node's empty host is every interface: IPv6 with IPv4 mapped, or IPv4 where there's no IPv6.
         let listener = match self.cfg.health_host.as_deref() {
             Some(h) => std::net::TcpListener::bind((h, port))?,
             None => std::net::TcpListener::bind(("::", port)).or_else(|_| std::net::TcpListener::bind(("0.0.0.0", port)))?,

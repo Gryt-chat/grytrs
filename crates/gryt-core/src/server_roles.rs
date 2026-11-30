@@ -1,21 +1,11 @@
-//! `ServerRolesTab.tsx`: who holds which role.
-//!
-//! Somebody can hold several and the roles add up, so what they may do is
-//! the union. Rank decides who may be acted on; permissions decide what the
-//! action is, and the server enforces both again.
-
 use crate::member_facts::{rank_of, RoleSummary};
 
-/// Ownership is the server's, not a role to hand out, so it is never
-/// offered and its chip has no remove.
 pub const OWNER_ROLE: &str = "owner";
 
 pub const HEADING: &str = "Who holds which role. Somebody can hold several, and the roles add up. They can do anything any of their roles allows. What each role can do is on the Role editor tab. You can only give a role to somebody you outrank. And only roles below your own rank.";
 
 pub const REFRESH: &str = "Refresh";
 pub const GIVE_A_ROLE: &str = "Give a role";
-/// Not an error. Somebody with no role falls back to what the server gives a
-/// new arrival, so "none" would be wrong.
 pub const NO_ROLE: &str = "Same as a new member";
 pub const NO_MEMBERS: &str = "No members found.";
 
@@ -27,7 +17,6 @@ pub fn no_match(query: &str) -> String {
     format!("Nobody here matches \"{}\".", query.trim())
 }
 
-/// "Member and Moderator", the way somebody would read a list out loud.
 pub fn list_names(names: &[String]) -> String {
     match names.len() {
         0 => String::new(),
@@ -36,8 +25,6 @@ pub fn list_names(names: &[String]) -> String {
     }
 }
 
-/// By nickname, and by id for somebody working from a log line. Searching is
-/// what stops the mistake of acting on the row above the right person.
 pub fn matches(nickname: &str, server_user_id: &str, query: &str) -> bool {
     let q = query.trim().to_lowercase();
     q.is_empty()
@@ -45,8 +32,6 @@ pub fn matches(nickname: &str, server_user_id: &str, query: &str) -> bool {
         || server_user_id.to_lowercase().contains(&q)
 }
 
-/// The highest role they hold, not the first. Ranking by whichever the
-/// server listed first would let a moderator ban an admin.
 pub fn their_rank(roles: &[RoleSummary], held: &[String]) -> i64 {
     held.iter()
         .map(|r| rank_of(roles, Some(r)))
@@ -54,13 +39,10 @@ pub fn their_rank(roles: &[RoleSummary], held: &[String]) -> i64 {
         .unwrap_or(-1)
 }
 
-/// Rank decides who may be acted on.
 pub fn outranked(roles: &[RoleSummary], my_role: Option<&str>, held: &[String]) -> bool {
     rank_of(roles, my_role) > their_rank(roles, held)
 }
 
-/// Only what they do not already hold. Offering a role somebody has is
-/// offering a click that changes nothing.
 pub fn available(roles: &[RoleSummary], held: &[String]) -> Vec<RoleSummary> {
     roles
         .iter()
@@ -69,14 +51,10 @@ pub fn available(roles: &[RoleSummary], held: &[String]) -> Vec<RoleSummary> {
         .collect()
 }
 
-/// The owner's chip has no remove: ownership lives in the server's
-/// configuration rather than in this list.
 pub fn can_remove(role_id: &str, submitting: bool) -> bool {
     role_id != OWNER_ROLE && !submitting
 }
 
-/// The role picker is absent for an owner and where there is nothing left
-/// to give.
 pub fn shows_picker(held: &[String], available: &[RoleSummary]) -> bool {
     !held.iter().any(|r| r == OWNER_ROLE) && !available.is_empty()
 }
@@ -84,7 +62,6 @@ pub fn shows_picker(held: &[String], available: &[RoleSummary]) -> bool {
 pub const NOT_CONNECTED: &str = "Not connected to the server yet.";
 pub const JOIN_FIRST: &str = "Join the server first.";
 
-/// The toast once `server:role:updated` lands, with the role names rather than ids.
 pub fn updated(names: &[String]) -> String {
     if names.is_empty() {
         "No roles now.".to_string()
@@ -93,8 +70,6 @@ pub fn updated(names: &[String]) -> String {
     }
 }
 
-/// `has` rather than `can`, which is optimistic about a permission the
-/// server has not mentioned: a refused request is worse than not asking.
 pub const KICK: &str = "kick_members";
 pub const BAN: &str = "ban_members";
 pub const INVITES: &str = "manage_invites";
@@ -130,8 +105,6 @@ mod tests {
     #[test]
     fn somebodys_rank_is_the_highest_role_they_hold() {
         let r = roles();
-        // The server listed member first, and ranking by that would let a
-        // moderator act on this person.
         assert_eq!(their_rank(&r, &held(&["member", "admin"])), 80);
         assert_eq!(their_rank(&r, &held(&["admin", "member"])), 80);
         assert_eq!(their_rank(&r, &held(&[])), -1);
@@ -141,9 +114,7 @@ mod tests {
     fn a_moderator_cannot_act_on_somebody_who_also_holds_admin() {
         let r = roles();
         assert!(!outranked(&r, Some("mod"), &held(&["member", "admin"])));
-        // Nor on another moderator.
         assert!(!outranked(&r, Some("mod"), &held(&["mod"])));
-        // But on a plain member, yes.
         assert!(outranked(&r, Some("mod"), &held(&["member"])));
     }
 
@@ -151,7 +122,6 @@ mod tests {
     fn somebody_with_no_role_at_all_is_outranked_by_anybody_with_one() {
         let r = roles();
         assert!(outranked(&r, Some("member"), &held(&[])));
-        // And nobody acts without a role of their own.
         assert!(!outranked(&r, None, &held(&["member"])));
     }
 
@@ -177,7 +147,6 @@ mod tests {
         let offered = available(&r, &held(&["owner"]));
         assert_eq!(offered.len(), 3);
         assert!(!shows_picker(&held(&["owner"]), &offered));
-        // And nobody gets one with nothing left.
         assert!(!shows_picker(&held(&["admin", "mod", "member"]), &[]));
         assert!(shows_picker(&held(&["member"]), &offered));
     }
@@ -186,7 +155,6 @@ mod tests {
     fn the_owners_chip_has_no_remove() {
         assert!(!can_remove(OWNER_ROLE, false));
         assert!(can_remove("mod", false));
-        // Nor has anything while a change is out.
         assert!(!can_remove("mod", true));
     }
 

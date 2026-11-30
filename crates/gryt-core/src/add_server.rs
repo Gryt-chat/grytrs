@@ -1,6 +1,3 @@
-//! `AddNewServer`'s join step: what it says, and what the Join button does.
-//! `parseServerInput` is `@gryt/core`'s `servers/address.ts`.
-
 use crate::invite_dialog::Lookup;
 use crate::invites::{normalize_code, normalize_host};
 
@@ -18,8 +15,6 @@ pub const NOTE_PLACEHOLDER: &str = "Optional";
 pub const JOINED: &str = "Joined";
 pub const NO_ACCOUNT: &str = "No account needed";
 pub const JOINING: &str = "Joining\u{2026}";
-/// How often a waiting server asks again. A minute, because approval is a
-/// human action.
 pub const REJOIN_EVERY_MS: u64 = 60_000;
 
 pub fn let_in(name: &str) -> String {
@@ -30,7 +25,6 @@ pub const ACCOUNT_REQUIRED: &str = "Account required";
 
 const DEFAULT_LEGACY_HOST: &str = "app.gryt.chat";
 
-/// `OFFICIAL_SERVER_HOST`, the one Gryt runs. The Terms name it too.
 pub const OFFICIAL_SERVER_HOST: &str = "community.gryt.chat";
 pub const OFFICIAL_FALLBACK_NAME: &str = "The Gryt server";
 pub const HIDE_FOREVER: &str = "Hide forever";
@@ -39,8 +33,6 @@ pub const PREFS_GROUP: &str = "The server we run";
 pub const PREFS_TEXT: &str = "Gryt runs one server itself, and the dialog for adding a server offers it when you have nothing to paste. Turning this off hides that row for good on this device.";
 pub const PREFS_SWITCH: &str = "Offer it when adding a server";
 
-/// `OfficialServerCard`'s second line: the member count when the server gave
-/// one, its address when it keeps public info off.
 pub fn official_line(host: &str, members: Option<&str>, answered_with_info: bool) -> String {
     match (answered_with_info, members) {
         (true, Some(m)) => format!("Run by us. {}.", members_line(m)),
@@ -54,8 +46,6 @@ pub struct ServerInput {
     pub code: String,
 }
 
-/// `parseServerInput`: an invite link gives its host and code, anything else
-/// is read as an address.
 pub fn parse_server_input(input: &str) -> ServerInput {
     let raw = input.trim();
     if raw.is_empty() {
@@ -80,7 +70,6 @@ fn parse_link(raw: &str) -> Option<ServerInput> {
         None => (before_query, "/"),
     };
     let hostname = authority.rsplit('@').next().unwrap_or_default().split(':').next().unwrap_or_default().to_ascii_lowercase();
-    // gryt://invite?… puts "invite" where the hostname goes.
     if !path.starts_with("/invite") && hostname != "invite" {
         return None;
     }
@@ -104,7 +93,6 @@ fn parse_link(raw: &str) -> Option<ServerInput> {
     (!host.is_empty()).then_some(ServerInput { host, code: String::new() })
 }
 
-/// `URLSearchParams`' decoding: `+` is a space, `%XX` a byte.
 fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -126,18 +114,14 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `JoinOutcome`'s kinds for a join that didn't get in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
-    /// Somebody has to let you in by hand. Not worth retrying.
     ApprovalPending,
-    /// The server wants a code, or the one given was wrong.
     InviteRequired,
     AccountRequired,
     Error,
 }
 
-/// `describeJoinError`. `connect_error` and `timeout` are this side's own.
 pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, String) {
     let or = |fallback: &str| message.filter(|m| !m.is_empty()).unwrap_or(fallback).to_string();
     match error {
@@ -152,7 +136,6 @@ pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, Stri
     }
 }
 
-/// `joinServerOnce` refusing a challenge for another host. `None` is JS's `undefined`.
 pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
     let claimed = claimed.unwrap_or("undefined");
     format!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.")
@@ -160,7 +143,6 @@ pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
-    /// Greyed, on the secondary tone.
     AlreadyJoined,
     SignIn,
     Join { label: &'static str, disabled: bool },
@@ -174,7 +156,6 @@ pub fn join_label(j: Join) -> &'static str {
     }
 }
 
-/// `joinAction`. `signed_in` is `Some(false)` here: the port has no accounts.
 pub fn join_action(host: &str, lookup: Option<&Lookup>, already_member: bool, invite_required: bool, code: &str, signed_in: Option<bool>) -> Join {
     if already_member {
         return Join::AlreadyJoined;
@@ -196,7 +177,6 @@ pub fn join_action(host: &str, lookup: Option<&Lookup>, already_member: bool, in
     Join::Join { label, disabled: !can_join }
 }
 
-/// The account chip: only claimed when the server said which tiers it takes.
 pub fn account_chip(lookup: Option<&Lookup>) -> Option<(&'static str, bool)> {
     let Some(Lookup::Info(i)) = lookup else { return None };
     let tiers = i.identity_tiers.as_ref()?;
@@ -227,7 +207,6 @@ mod tests {
         assert_eq!(p("gryt://invite?host=localhost:5001&code=abc"), ("localhost:5001".into(), "abc".into()));
         assert_eq!(p("https://gryt.chat/invite?host=chat.example.com"), ("chat.example.com".into(), "".into()));
         assert_eq!(p("https://app.gryt.chat/invite/OLD"), ("app.gryt.chat".into(), "old".into()));
-        // No scheme, so not a link, and the address is what's before the slash.
         assert_eq!(p("gryt.chat/invite?host=x"), ("gryt.chat".into(), "".into()));
         assert_eq!(p("192.168.1.42:5001"), ("192.168.1.42:5001".into(), "".into()));
     }

@@ -1,5 +1,3 @@
-//! sharp's resizes for a server with no image worker, with the worker crate's own resize and encoders.
-
 use std::sync::Arc;
 
 use gryt_image_worker::{decode, pixels, reencode, webp_anim};
@@ -8,7 +6,6 @@ use rusqlite::Connection;
 
 use crate::http::State;
 
-/// `saveRasterServerIcon`: a 256px square, every frame of an animation as WebP, a still as AVIF.
 pub(crate) fn server_icon(bytes: &[u8], animated: bool) -> Result<Vec<u8>, String> {
     let fmt = decode::format(bytes)?;
     let cut = |img| pixels::fit(img, 256, Some(256), true, false);
@@ -28,7 +25,6 @@ pub(crate) fn server_icon(bytes: &[u8], animated: bool) -> Result<Vec<u8>, Strin
 }
 
 
-/// `PictureBox`: the box a picture is cut to and its thumbnail's. Not `cover` keeps its shape, shrink only.
 #[derive(Clone, Copy)]
 pub(crate) struct PictureBox {
     width: u32,
@@ -58,7 +54,6 @@ fn first_page(bytes: &[u8]) -> Result<RgbaImage, String> {
     Ok(s.img)
 }
 
-/// What `storeAvatarPicture` writes, before it writes it.
 pub(crate) struct Cut {
     pub id: String,
     pub key: String,
@@ -68,18 +63,14 @@ pub(crate) struct Cut {
     pub height: u64,
     pub thumb: Option<Vec<u8>>,
     pub colour: Option<String>,
-    /// An animation over the box, by the extension it gets: a still stands in until `animate` writes it.
     pub processing: Option<&'static str>,
 }
 
-/// `storeAvatarPicture` up to its writes: an animation within the box kept as sent, anything else
-/// cut to the box as AVIF, a thumbnail, and the colour of the upload. Err is the 400 message.
 pub(crate) fn cut_avatar(bytes: &[u8], mime: &str, bx: PictureBox, prefix: &str, max_bytes: i64) -> Result<Cut, String> {
     let id = crate::db::members::random_uuid();
     let mime = mime.to_lowercase();
     let animated = mime == "image/gif" || mime == "image/webp";
     let checked = crate::image_check::validate(bytes, animated)?;
-    // The stacked height of an animation is held to the box, so most animations are cut. GRYT-2369.
     let within = bytes.len() as i64 <= max_bytes && checked.width <= bx.width.into() && checked.height <= bx.height.into();
     let colour = gryt_image_worker::legacy::colour_of(bytes);
     if animated && within {
@@ -95,8 +86,6 @@ pub(crate) fn cut_avatar(bytes: &[u8], mime: &str, bx: PictureBox, prefix: &str,
     Ok(Cut { key: format!("{prefix}/{id}.avif"), id, body, mime: "image/avif".into(), width: width.into(), height: height.into(), thumb, colour, processing: animated.then_some(if mime == "image/gif" { "gif" } else { "webp" }) })
 }
 
-/// The background half for an animation over the box: every frame cut, as GIF or WebP like the
-/// upload, with a thumbnail of the first.
 pub(crate) fn animate(bytes: &[u8], gif: bool, bx: PictureBox) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
     let fmt = decode::format(bytes)?;
     let mut frames = Vec::new();
@@ -122,7 +111,6 @@ pub(crate) fn animate(bytes: &[u8], gif: bool, bx: PictureBox) -> Result<(Vec<u8
     Ok((body, thumb))
 }
 
-/// `storageErrorMessage`.
 fn storage_error(raw: &str, what: &str) -> String {
     let lower = raw.to_lowercase();
     if ["invalidbucketname", "nosuchbucket", "bucket"].iter().any(|w| lower.contains(w)) {
@@ -134,8 +122,6 @@ fn storage_error(raw: &str, what: &str) -> String {
     if raw.trim().is_empty() { format!("{what} upload failed due to a storage error.") } else { format!("{what} upload failed: {raw}") }
 }
 
-/// The writes of `storeAvatarPicture`: thumbnail, picture, row, and the background cut when one is due.
-/// Err is the 502 message.
 pub(crate) fn save_avatar(state: &State, db: &Connection, cut: Cut, bx: PictureBox, prefix: &str, name: Option<&str>, by: &str, what: &str, original: &[u8]) -> Result<String, String> {
     let dir = &state.cfg.data_dir;
     let thumb_key = cut.thumb.as_ref().map(|_| format!("{prefix}/thumb_{}.avif", cut.id)).filter(|k| {

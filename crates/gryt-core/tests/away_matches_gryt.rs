@@ -1,7 +1,3 @@
-//! `away_fixtures.json` is what the client's own `watchAway` reports in Gryt's
-//! dev Electron, over CDP with its clock, focus, input and tick faked: 300 runs
-//! of focus, blur, input and ticks at gaps either side of the one and five minutes.
-
 use gryt_core::desktop_away::{AwayWatch, TICK_MS};
 use serde_json::Value;
 

@@ -1,5 +1,3 @@
-//! Routes each socket event to its handler, as `server/src/socket/index.ts` does.
-
 use serde_json::{Value, json};
 
 use crate::http::State;
@@ -18,7 +16,6 @@ impl Handler for State {
 
     async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
-        // Every domain handler in TS sits behind this; the three base events don't.
         if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name) {
             return;
         }
@@ -185,7 +182,6 @@ impl Handler for State {
                     session::restore(self, conn, token);
                 }
             }
-            // socket.io drops an event nobody listens for, and so do we.
             _ => {}
         }
     }
@@ -199,7 +195,6 @@ impl Handler for State {
             return;
         };
         let sid = c.server_user_id.clone().filter(|s| !s.is_empty() && !s.starts_with("temp_"));
-        // Only on their last socket: closing the laptop with the phone open isn't giving up on a call.
         if let Some(sid) = &sid
             && !self.clients.lock().unwrap().iter().any(|(id, o)| *id != conn.id && o.server_user_id.as_deref() == Some(sid.as_str()))
         {
@@ -222,7 +217,6 @@ impl Handler for State {
 
 const MAX_CLIENT_NONCE_LEN: usize = 256;
 
-/// No plugins run here, so the bus never listens: only the auth that comes first answers.
 fn plugin_message(state: &State, conn: &Conn, p: &Value) {
     if let Some(db) = &state.db
         && let Err(e) = crate::send::require_auth(&db.lock().unwrap(), state, conn, p, crate::time::now_ms())
@@ -231,7 +225,6 @@ fn plugin_message(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Not part of the join: a client reconnecting on a saved token never joins.
 fn identify(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("clientNonce").and_then(Value::as_str).unwrap_or("");
     if nonce.is_empty() || crate::js::len(nonce) > MAX_CLIENT_NONCE_LEN {

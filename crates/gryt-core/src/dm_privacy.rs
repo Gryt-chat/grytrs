@@ -1,20 +1,9 @@
-//! `DirectMessagePrivacyNotice.tsx` and `dmKeyWarningToast.tsx`: what a
-//! direct message does and does not protect you from, and what to do when a
-//! server holds a key this device never published.
-//!
-//! The notice is quiet and not dismissible, because it is a standing
-//! property of the conversation rather than an alert.
-
-/// The plaintext anchor names a section that contradicts the sealed
-/// sentence, so that case links to the guide root instead.
 pub const SECURITY_DOC_PLAINTEXT: &str =
     "https://docs.gryt.chat/docs/about/security#direct-messages-are-not-private-from-the-server";
 pub const SECURITY_DOC_SEALED: &str = "https://docs.gryt.chat/docs/about/security";
 
 pub const READ_MORE: &str = "Read more";
 
-/// What the keys came out as. `Unknown` is the state while they are being
-/// fetched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Decision {
     Seal,
@@ -23,7 +12,6 @@ pub enum Decision {
     Unknown,
 }
 
-/// Why sealing was refused, as the blockers name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocked {
     Changed,
@@ -31,11 +19,6 @@ pub enum Blocked {
     NoKey,
 }
 
-/// Why it fell back, in the words somebody would use about a person. What
-/// matters to the reader is whether this will sort itself out.
-///
-/// First match wins, in this order: a changed key is the one worth naming
-/// even when somebody else also has none.
 pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'static str> {
     if decision != Decision::Plaintext {
         return None;
@@ -52,18 +35,13 @@ pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'
     None
 }
 
-/// Which of the three the notice says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// You are encrypting and they are not.
     OneWay,
     Sealed,
     Plaintext,
 }
 
-/// `peer_in_clear` is who sent the newest message without encrypting it
-/// while we can. Their app has decided it cannot seal to us, and nothing
-/// else here would say so.
 pub fn shape(decision: Decision, peer_in_clear: Option<&str>) -> Shape {
     let sealed = decision == Decision::Seal;
     match (sealed, peer_in_clear.map(str::trim).filter(|p| !p.is_empty())) {
@@ -73,7 +51,6 @@ pub fn shape(decision: Decision, peer_in_clear: Option<&str>) -> Shape {
     }
 }
 
-/// The whole sentence, reason folded in.
 pub fn notice(shape: Shape, peer_in_clear: Option<&str>, reason: Option<&str>) -> String {
     match shape {
         Shape::OneWay => format!(
@@ -93,8 +70,6 @@ pub fn notice(shape: Shape, peer_in_clear: Option<&str>, reason: Option<&str>) -
     }
 }
 
-/// Unknown reads as unencrypted on purpose. Of the two ways to be wrong
-/// while the keys are fetched, understating the protection costs nothing.
 pub fn shield_is_checked(shape: Shape) -> bool {
     shape == Shape::Sealed
 }
@@ -107,21 +82,12 @@ pub fn doc_link(shape: Shape) -> &'static str {
     }
 }
 
-// ── The key warning ─────────────────────────────────────────────────────────
-
-/// What this device can do about the mismatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fix {
-    /// Signed in with no sealed copy: the fix is approving this device from
-    /// one that has the key.
     SetUp,
-    /// A guest, or the account could not be read. Nothing to offer, so the
-    /// warning is only a warning.
     None,
 }
 
-/// "Gryt Chat has", "Gryt Chat and Home have", "Gryt Chat, Home and 2 more
-/// servers have".
 pub fn servers_have(names: &[String]) -> String {
     match names.len() {
         0 => "This server has".into(),
@@ -137,7 +103,6 @@ pub fn servers_have(names: &[String]) -> String {
     }
 }
 
-/// Every server with the mismatch, in one toast rather than one each.
 pub fn warning_body(fix: Fix, server_names: &[String]) -> String {
     let who = servers_have(server_names);
     match fix {
@@ -151,9 +116,6 @@ pub fn warning_body(fix: Fix, server_names: &[String]) -> String {
 }
 
 pub const DISMISS: &str = "Dismiss";
-/// "I don't care", for people whose direct messages don't need to be private
-/// from the server. Per device, like the key the warning is about; Security
-/// settings turns it back on.
 pub const NEVER_AGAIN: &str = "Don\u{2019}t warn me again";
 
 #[cfg(test)]
@@ -166,8 +128,6 @@ mod tests {
 
     #[test]
     fn keys_still_being_fetched_read_as_unencrypted() {
-        // Of the two ways to be wrong, understating the protection costs
-        // nothing.
         assert_eq!(shape(Decision::Unknown, None), Shape::Plaintext);
         assert!(!shield_is_checked(shape(Decision::Unknown, None)));
         assert_eq!(doc_link(shape(Decision::Unknown, None)), SECURITY_DOC_PLAINTEXT);
@@ -178,7 +138,6 @@ mod tests {
         assert_eq!(shape(Decision::Seal, Some("Kari")), Shape::OneWay);
         assert_eq!(shape(Decision::Seal, None), Shape::Sealed);
         assert_eq!(shape(Decision::Seal, Some("")), Shape::Sealed);
-        // Plaintext stays plaintext whoever is in the clear.
         assert_eq!(shape(Decision::Plaintext, Some("Kari")), Shape::Plaintext);
     }
 
@@ -191,8 +150,6 @@ mod tests {
 
     #[test]
     fn one_way_links_to_the_plaintext_anchor_despite_being_sealed() {
-        // The anchor names a section that contradicts the sealed sentence,
-        // and a one-way conversation is not the sealed case.
         assert_eq!(doc_link(Shape::OneWay), SECURITY_DOC_PLAINTEXT);
         assert_eq!(doc_link(Shape::Sealed), SECURITY_DOC_SEALED);
     }
@@ -209,7 +166,6 @@ mod tests {
     fn a_reason_is_appended_only_to_the_plaintext_sentence() {
         let reason = Some("Somebody here changed their key.");
         assert!(notice(Shape::Plaintext, None, reason).ends_with("changed their key."));
-        // Sealed has no reason to carry.
         assert_eq!(notice(Shape::Sealed, None, reason), notice(Shape::Sealed, None, None));
     }
 
@@ -234,7 +190,6 @@ mod tests {
     fn a_sealed_conversation_has_no_reason_to_give() {
         assert_eq!(plaintext_reason(Decision::Seal, &[Blocked::Changed]), None);
         assert_eq!(plaintext_reason(Decision::Unknown, &[Blocked::Changed]), None);
-        // Plaintext with nothing named has none either.
         assert_eq!(plaintext_reason(Decision::Plaintext, &[]), None);
     }
 
@@ -246,7 +201,6 @@ mod tests {
             servers_have(&names(&["Gryt Chat", "Home"])),
             "Gryt Chat and Home have"
         );
-        // Three is "1 more server", singular.
         assert_eq!(
             servers_have(&names(&["Gryt Chat", "Home", "Work"])),
             "Gryt Chat, Home and 1 more server have"
@@ -262,7 +216,6 @@ mod tests {
         let one = names(&["Gryt Chat"]);
         assert!(warning_body(Fix::SetUp, &one).contains("Approve this device"));
         assert!(warning_body(Fix::None, &one).contains("treat direct messages there as readable"));
-        // Both open on the same counted phrase.
         assert!(warning_body(Fix::SetUp, &one).starts_with("Gryt Chat has"));
         assert!(warning_body(Fix::None, &one).starts_with("Gryt Chat has"));
     }

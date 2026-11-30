@@ -1,7 +1,3 @@
-//! `reactions_fixtures.json` is what the client's own `recentReactions.ts` does
-//! in Gryt's dev Electron, over CDP with `Date.now` pinned: 120 runs of records
-//! and reads, starting from nothing, the older string list, or broken storage.
-
 use gryt_core::recent_reactions::{frequent_reactions, record_reaction, recent_reactions, storage_key};
 use serde_json::Value;
 

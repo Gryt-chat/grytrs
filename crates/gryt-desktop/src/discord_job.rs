@@ -1,6 +1,3 @@
-//! `utils/discordImport.ts` on the desktop: reading a package, planning one DM and running the
-//! import on threads of its own. Its state goes into `Shared` for the card to draw.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -17,13 +14,11 @@ use crate::{now_ms, Client, Shared};
 
 const DOWNLOAD_CAP: usize = 512 * 1024 * 1024;
 
-/// What this run holds: the package and the last plan. Neither is kept past a restart.
 #[derive(Default)]
 struct Held {
     package: Option<Box<dyn PackageFiles + Send>>,
     plan: Option<(di::Dm, Option<i64>, Vec<Message>)>,
     control: Option<Arc<Control>>,
-    /// Files left out by an earlier run and not picked for this retry, for the receipt.
     carried: Vec<LeftOut>,
 }
 
@@ -40,7 +35,6 @@ fn dialog(shared: &Mutex<Shared>, f: impl FnOnce(&mut crate::discord_import::Dia
     crate::wake();
 }
 
-/// "Choose a file": `readPackage`, off the UI thread, into step 2.
 pub fn choose_package(shared: Arc<Mutex<Shared>>, cx: &mut gpui::Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |_, _| {
@@ -51,7 +45,6 @@ pub fn choose_package(shared: Arc<Mutex<Shared>>, cx: &mut gpui::Context<Client>
     .detach();
 }
 
-/// `readPackage`: the DMs in it, or the sentence the dialog shows.
 pub fn read_package(shared: &Mutex<Shared>, path: &std::path::Path) {
     let read = (|| -> Result<(Box<dyn PackageFiles + Send>, Vec<di::Dm>), String> {
         let file = std::fs::File::open(path).map_err(|_| "That file couldn\u{2019}t be opened.".to_string())?;
@@ -83,7 +76,6 @@ pub fn read_package(shared: &Mutex<Shared>, path: &std::path::Path) {
     }
 }
 
-/// "Next": `planImport`, the picked DM's messages and when their links stop working.
 pub fn plan(shared: Arc<Mutex<Shared>>) {
     let picked = {
         let st = shared.lock().expect("ui state");
@@ -113,14 +105,12 @@ pub fn can_retry() -> bool {
     held().plan.is_some()
 }
 
-/// "Start import": the plan as it stands, into the open DM.
 pub fn start(shared: Arc<Mutex<Shared>>) {
     let Some((dm, links_until, messages)) = held().plan.clone() else { return };
     held().carried.clear();
     run(shared, dm, links_until, messages);
 }
 
-/// "Try again" on the receipt, for the files picked.
 pub fn retry(shared: Arc<Mutex<Shared>>, urls: Vec<String>) {
     let Some((dm, links_until, messages)) = held().plan.clone() else { return };
     let chosen: HashSet<String> = urls.into_iter().collect();
@@ -154,8 +144,6 @@ pub fn dismiss(shared: &Mutex<Shared>) {
     st.discord_owner = None;
 }
 
-/// The card's state for the open DM: this run's job, or how far a stopped one got, or the
-/// offer to add your side once theirs is arriving and none of yours is.
 pub fn shown(view: &Shared) -> Option<State> {
     let open = view.dm_open.as_ref()?;
     let rows = view.dm_messages.get(open).map(Vec::as_slice).unwrap_or_default();
@@ -246,7 +234,6 @@ struct Desktop {
     conversation_id: String,
     have: HashSet<String>,
     limited_until: AtomicI64,
-    /// A bundle's entries by upload id: sending one files nothing here, so they're filed after.
     bundles: Mutex<HashMap<String, Vec<gryt_core::dm_archive::ImportEntry>>>,
 }
 
@@ -254,13 +241,11 @@ thread_local! {
     static RT: tokio::runtime::Runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
 }
 
-/// Each transfer thread drives its own small runtime.
 fn block_on<F: std::future::Future>(f: F) -> F::Output {
     RT.with(|rt| rt.block_on(f))
 }
 
 fn store_path(url: &str) -> std::path::PathBuf {
-    // FNV-1a: a name that stays the same between runs, so a download survives a restart.
     let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     std::env::temp_dir().join("gryt-discord-import").join(format!("{hash:016x}"))
 }
@@ -370,7 +355,6 @@ impl Deps for Desktop {
     }
 }
 
-/// How far each DM's import got, so a restart can say so. The package itself isn't kept.
 static SAVED: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(|| Mutex::new(saved_file().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()));
 
 fn saved_file() -> Option<std::path::PathBuf> {

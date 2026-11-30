@@ -1,6 +1,3 @@
-//! `CameraControl` on the call bar, with `CameraPreview` while the camera is off and `CameraMenu`
-//! while it's on, and `cameraFields`' rows in both.
-
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,11 +12,8 @@ use crate::select::Pick;
 use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client, Shared};
 
-/// Why the preview has no picture, when it failed to start.
 static PREVIEW_ERROR: Mutex<Option<&'static str>> = Mutex::new(None);
-/// The preview's own camera, quality and rate, kept only once it's turned on.
 static DRAFT: Mutex<Option<(String, String, f64)>> = Mutex::new(None);
-/// Custom picked in the Quality select, which opens Resolution and Frame rate.
 static CUSTOM: AtomicBool = AtomicBool::new(false);
 
 fn stored_text(key: &str, fallback: &str) -> String {
@@ -42,12 +36,10 @@ pub fn camera_fps() -> u32 {
     crate::user_store_file::read().get("cameraFps", json!(30)).as_f64().unwrap_or(30.0) as u32
 }
 
-/// The camera, quality and rate the open popup is showing: the preview's draft, or what's stored.
 fn shown() -> (String, String, f64) {
     DRAFT.lock().unwrap().clone().unwrap_or_else(|| (camera_id(), camera_quality(), f64::from(camera_fps())))
 }
 
-/// The preview, for the popup that just opened.
 pub fn open_preview() {
     CUSTOM.store(false, Ordering::Relaxed);
     *DRAFT.lock().unwrap() = Some((camera_id(), camera_quality(), f64::from(camera_fps())));
@@ -58,13 +50,11 @@ pub fn preview_error() -> Option<&'static str> {
     *PREVIEW_ERROR.lock().unwrap()
 }
 
-/// The Camera page's preview, at what's stored.
 pub fn start_page_preview() {
     *DRAFT.lock().unwrap() = None;
     restart_preview();
 }
 
-/// After the Camera page changed a stored choice: the live camera or the preview picks it up.
 pub fn restart() {
     if crate::camera::running() {
         let _ = crate::camera::start(&camera_id(), &camera_quality(), camera_fps(), 0, true);
@@ -78,7 +68,6 @@ fn restart_preview() {
     *PREVIEW_ERROR.lock().unwrap() = crate::camera::start(&device, &quality, fps as u32, 0, false).err();
 }
 
-/// A change from either popup: the preview's draft and its capture, or the running camera and the store.
 fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: Option<f64>) {
     if !crate::camera::running() {
         if let Some(draft) = DRAFT.lock().unwrap().as_mut() {
@@ -107,8 +96,6 @@ fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: 
     let _ = crate::camera::start(&camera_id(), &camera_quality(), camera_fps(), 0, true);
 }
 
-/// Each frame: a preview whose popup has closed is stopped, as unmounting `CameraPreview` does, and
-/// your own view is mirrored as `cameraMirrored` says.
 pub fn sync(menu_open: bool) {
     if !menu_open && !crate::camera_settings::showing() {
         if crate::camera::previewing() {
@@ -117,14 +104,12 @@ pub fn sync(menu_open: bool) {
         *DRAFT.lock().unwrap() = None;
         *PREVIEW_ERROR.lock().unwrap() = None;
     }
-    // The captured frames already carry `cameraFlipped`, so only the mirror is left to do here.
     let mirrored = stored_flag("cameraMirrored", true);
     crate::video_presenter::set_mirrored(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, crate::camera::CAMERA_TRACK), mirrored);
 }
 
 type Click = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App)>;
 
-/// Off, it opens the preview, or turns straight on. On, pressing it turns it off and the arrow opens the menu.
 pub fn button(view: &Shared, allowed: bool, bar: impl Fn(&'static str, &'static str, State, Click) -> AnyElement, cx: &mut Context<Client>) -> Option<AnyElement> {
     let on = crate::camera::running();
     if !allowed && !on {
@@ -139,7 +124,6 @@ pub fn button(view: &Shared, allowed: bool, bar: impl Fn(&'static str, &'static 
     Some(crate::call_devices::split(view, Menu::Camera, state, button, cx))
 }
 
-/// Off, the preview opens or the camera turns straight on; on, it turns off.
 fn press(this: &mut Client, on: bool) {
     if on {
         this.set_camera(false);
@@ -151,7 +135,6 @@ fn press(this: &mut Client, on: bool) {
     }
 }
 
-/// `MiniControls`' camera: off, it brings the call back and presses the call bar's button there; on, it turns off.
 pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let on = crate::camera::running();
     if !allowed && !on {
@@ -169,7 +152,6 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
     Some(button.into_any_element())
 }
 
-/// `FieldRow`: the label on the left, a 190px control on the right.
 fn field_row(label: &'static str, control: AnyElement) -> AnyElement {
     div()
         .flex()
@@ -183,7 +165,6 @@ fn field_row(label: &'static str, control: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// `SwitchRow`, on a stored flag.
 fn switch_row(id: &'static str, label: &'static str, key: &'static str, fallback: bool, cx: &mut Context<Client>) -> AnyElement {
     let on = stored_flag(key, fallback);
     div()
@@ -208,7 +189,6 @@ fn pick(f: impl Fn(&mut Client) + 'static) -> Pick {
     Rc::new(f)
 }
 
-/// `CameraSelect`, then `QualityFields`: Native, the presets, then Custom with its two selects.
 fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     let (device, quality, fps) = shown();
     let devices = crate::camera::devices();
@@ -229,7 +209,6 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
         }
     }
     quality_rows.push((sq::CUSTOM_KEY.to_string(), "Custom".to_string(), None));
-    // A pair no row covers is what Custom is for, so it lands there.
     let custom = CUSTOM.load(Ordering::Relaxed) || !quality_rows.iter().any(|(k, _, _)| *k == current);
     let chosen = if custom { sq::CUSTOM_KEY.to_string() } else { current.clone() };
     let quality_label = quality_rows.iter().find(|(k, _, _)| *k == chosen).map_or(String::new(), |(_, l, _)| l.clone());
@@ -274,7 +253,6 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     rows
 }
 
-/// The popup's width and contents: `CameraPreview` while off, `CameraMenu` while on.
 pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
     if crate::camera::running() {
         let off = div()
@@ -294,7 +272,6 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         let mut rows = fields(cx);
         let mirror = rows.len() - 1;
         rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
-        // With following on the crop is already on your face, so a one-off look would move nothing.
         let centre = (!crate::face::enabled()).then(|| {
             div()
                 .id("camera-centre")
@@ -361,7 +338,6 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
     let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on");
     let start = if has_picture {
         start.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            // The preview's choices are kept now, as `start` sets them in Gryt.
             if let Some((device, quality, fps)) = DRAFT.lock().unwrap().take() {
                 crate::user_store_file::set("cameraID", json!(device));
                 crate::user_store_file::set("cameraQuality", json!(quality));

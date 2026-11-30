@@ -1,5 +1,3 @@
-//! Server plugins: Rust built to wasm, run sandboxed in wasmtime. PLUGINS.md has the design.
-
 mod actions;
 mod guard;
 mod host;
@@ -14,17 +12,14 @@ use serde_json::{Value, json};
 
 static ANNOUNCED: OnceLock<Vec<Value>> = OnceLock::new();
 static QUEUE: OnceLock<std::sync::mpsc::Sender<Job>> = OnceLock::new();
-/// Plugins with a topic subscription, so a message for any other id is dropped before it's parsed.
 static LISTENING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// `pluginEvents().emit`: queued for the plugin thread, so it never waits and never fails the caller.
 pub(crate) fn emit(event: &'static str, payload: Value) {
     if let Some(q) = QUEUE.get() {
         let _ = q.send(Job::Event(event, payload));
     }
 }
 
-/// `pluginMessages().deliver`, queued the same way.
 fn deliver(plugin_id: &str, message: Value) {
     if let Some(q) = QUEUE.get() {
         let _ = q.send(Job::Message(plugin_id.into(), message));
@@ -35,12 +30,10 @@ fn is_listening(plugin_id: &str) -> bool {
     LISTENING.lock().unwrap().contains(plugin_id)
 }
 
-/// `announcedPlugins`: what joining members are told this server runs.
 pub(crate) fn announced() -> Value {
     Value::Array(ANNOUNCED.get().cloned().unwrap_or_default())
 }
 
-/// `pluginsDir`: off unless `GRYT_PLUGINS_DIR` is set, relative to the working directory.
 fn dir() -> Option<PathBuf> {
     let raw = std::env::var("GRYT_PLUGINS_DIR").ok()?;
     let raw = crate::js::trim(&raw);
@@ -49,11 +42,9 @@ fn dir() -> Option<PathBuf> {
 
 enum Job {
     Event(&'static str, Value),
-    /// From a member's client, for one plugin's topic subscriptions.
     Message(String, Value),
 }
 
-/// The bus: subscriptions in the order they were made, across plugins, as `createPluginBus` keeps them.
 fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
     let mut bus: Vec<(usize, usize)> = vec![];
     let mut seen = vec![0; plugins.len()];
@@ -94,7 +85,6 @@ fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
             };
             if let Err(e) = p.deliver(&delivery) {
                 let id = p.store.data().manifest.id.clone();
-                // Dropped rather than skipped, so a dead plugin's subscriptions don't pile up.
                 if guard.failed(i, &id, &what, &e) {
                     bus.retain(|(j, _)| *j != i);
                     LISTENING.lock().unwrap().remove(&id);
@@ -105,7 +95,6 @@ fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
     }
 }
 
-/// `initPlugins`. Never fails the server: everything refused is logged with its folder.
 pub(crate) fn start(state: std::sync::Weak<crate::http::State>) {
     let Some(dir) = dir() else { return };
     println!("Loading plugins from {}", dir.display());

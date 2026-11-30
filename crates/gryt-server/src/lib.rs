@@ -1,5 +1,3 @@
-//! Gryt's server in Rust. See SERVER.md for the plan and what has to match the TS one.
-
 mod address;
 mod admin;
 mod api;

@@ -1,7 +1,3 @@
-//! `@gryt/crypto`'s `peer-keys.ts`: each member's identity and DM key, pinned on first
-//! sight per server, so a key that changes later is noticed. Their MLS person key is
-//! added to the same pin once the pinned identity has signed it.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -11,7 +7,6 @@ use crate::dm_binding::{self, Verified};
 use crate::person_key;
 use crate::identity::b64url;
 
-/// What Gryt keeps under `peerDmKeyPins`, keyed `"<scope> <member id>"`.
 pub type Pins = BTreeMap<String, PeerPin>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,7 +39,6 @@ pub fn get<'a>(pins: &'a Pins, scope: &str, member: &str) -> Option<&'a PeerPin>
     pins.get(&key(scope, member))
 }
 
-/// A comparison only survives while both keys stay the same.
 pub fn pin_peer_key(pins: &mut Pins, scope: &str, member: &str, verified: &Verified, now: i64) -> PeerPin {
     let existing = pins.get(&key(scope, member));
     let dm = b64url(&verified.dm_public_key);
@@ -100,7 +94,6 @@ pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -
 pub enum PersonDecision {
     None,
     Unusable(String),
-    /// No pin for this member yet, so nothing to check the signer against. Pin the DM key first.
     Unpinned(person_key::Verified),
     First { verified: person_key::Verified, pin: PeerPin },
     Known { verified: person_key::Verified, pin: PeerPin },
@@ -125,8 +118,6 @@ pub fn evaluate_person(pins: &Pins, scope: &str, member: &str, binding: Option<&
     }
 }
 
-/// Records a person key on an existing pin, only if the pinned identity signed it and no other
-/// person key is there. Accepting a change is `forget` and pinning from scratch.
 pub fn pin_person_key(pins: &mut Pins, scope: &str, member: &str, verified: &person_key::Verified, now: i64) -> Option<PeerPin> {
     let person = b64url(&verified.person_public_key);
     let existing = pins.get_mut(&key(scope, member))?;
@@ -141,8 +132,6 @@ pub fn pin_person_key(pins: &mut Pins, scope: &str, member: &str, verified: &per
     Some(existing.clone())
 }
 
-/// `trustPinnedPersonKeys` for one conversation: your own person key, or one pinned for one of
-/// `members`. Pass the pins as they are now, so a key pinned later counts from then.
 pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8; 32], certificate: &DeviceCertificate) -> bool {
     if certificate.scope != scope {
         return false;

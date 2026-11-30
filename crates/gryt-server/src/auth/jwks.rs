@@ -1,6 +1,3 @@
-//! jose's `createRemoteJWKSet` for a CA the bundled keys don't cover: `<issuer>/.well-known/jwks.json`,
-//! cached 10 minutes, one fetch at a time per issuer, and again at most every 30 seconds.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -15,14 +12,12 @@ const COOLDOWN: Duration = Duration::from_secs(30);
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BODY: usize = 1 << 20;
 
-/// A member `isUsableJWK` keeps for ES256, whatever the token's `kid`.
 #[derive(Debug, Clone)]
 pub struct RemoteKey {
     pub kid: Option<String>,
     pub jwk: Claims,
 }
 
-/// The last fetch per issuer, failed ones too, so a CA that's down is asked every 30 s at most.
 type Fetched = (Instant, Result<Vec<RemoteKey>, String>);
 
 fn cache() -> &'static Mutex<HashMap<String, Fetched>> {
@@ -30,13 +25,11 @@ fn cache() -> &'static Mutex<HashMap<String, Fetched>> {
     C.get_or_init(Mutex::default)
 }
 
-/// Held across a fetch, so a burst of joins shares one, as jose's pending fetch does.
 fn in_flight(issuer: &str) -> Arc<tokio::sync::Mutex<()>> {
     static L: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
     L.get_or_init(Mutex::default).lock().unwrap().entry(issuer.into()).or_default().clone()
 }
 
-/// `isJwkSet`, then `isUsableJWK` without the `kid` half.
 fn usable(body: &str) -> Result<Vec<RemoteKey>, String> {
     let parsed: Value = serde_json::from_str(body).map_err(|_| "Failed to parse the JSON Web Key Set HTTP response as JSON")?;
     let keys = parsed.get("keys").and_then(Value::as_array).filter(|k| parsed.is_object() && k.iter().all(Value::is_object));
@@ -62,7 +55,6 @@ fn usable(body: &str) -> Result<Vec<RemoteKey>, String> {
         .collect())
 }
 
-/// Which keys a token with this `kid` could be checked against.
 pub fn matching<'a>(keys: &'a [RemoteKey], kid: Option<&Value>) -> Vec<&'a RemoteKey> {
     keys.iter().filter(|k| kid.is_none_or(|v| v.as_str().is_some_and(|s| k.kid.as_deref() == Some(s)))).collect()
 }
@@ -78,8 +70,6 @@ async fn fetch(issuer: &str) -> Result<Vec<RemoteKey>, String> {
     got
 }
 
-/// Run before `server:verify`: the fetched set when the bundled keys can't check this certificate,
-/// None when they can or it isn't a CA's. Err is the fetch failing, which rejects the certificate.
 pub async fn prepare(trusted: &[String], cert: &str) -> Option<Result<Vec<RemoteKey>, String>> {
     let claims = jws::decode(cert).ok()?;
     let iss = claims.get("iss")?.as_str()?.trim_end_matches('/').trim();

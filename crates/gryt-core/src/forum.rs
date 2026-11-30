@@ -1,13 +1,7 @@
-//! `useForum` and the pure half of `ForumView`: a forum channel's topic
-//! index, what each filter means, and the words beside a row.
-
 use serde::Deserialize;
 
-/// Mirrors the server's cap, so an over-long post is caught before a round
-/// trip.
 pub const BODY_MAX: usize = 4000;
 
-/// A title is cut at two hundred, which is what the field allows.
 pub const TITLE_MAX: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -16,8 +10,6 @@ pub enum Filter {
     All,
     Unanswered,
     Solved,
-    /// All leaves closed topics out, so without this one there is no way back
-    /// to them.
     Closed,
     Mine,
 }
@@ -34,7 +26,6 @@ impl Filter {
     }
 }
 
-/// `FILTERS`, in its order.
 pub const FILTERS: [Filter; 5] = [
     Filter::All,
     Filter::Unanswered,
@@ -62,9 +53,6 @@ pub struct Topic {
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_message_at: Option<String>,
-    /// A server older than 1.10.22 sends only `creator_server_id`. Two
-    /// fields rather than a serde alias: a current server sends **both**, and
-    /// an alias makes that a duplicate-field error rather than a fallback.
     #[serde(default)]
     pub created_by: String,
     #[serde(default)]
@@ -80,7 +68,6 @@ pub struct Topic {
 }
 
 impl Topic {
-    /// `fromWire`: `created_by ?? creator_server_id ?? ""`.
     pub fn author(&self) -> &str {
         if self.created_by.is_empty() {
             &self.creator_server_id
@@ -90,8 +77,6 @@ impl Topic {
     }
 }
 
-/// `matchesFilter`. A solved topic is answered even with no replies: the
-/// author settled it.
 pub fn matches(topic: &Topic, filter: Filter, me: &str) -> bool {
     match filter {
         Filter::Unanswered => topic.reply_count == 0 && topic.status == "open",
@@ -102,14 +87,10 @@ pub fn matches(topic: &Topic, filter: Filter, me: &str) -> bool {
     }
 }
 
-/// The number beside each filter, counted over every topic rather than over
-/// what is shown.
 pub fn count(topics: &[Topic], filter: Filter, me: &str) -> usize {
     topics.iter().filter(|t| matches(t, filter, me)).count()
 }
 
-/// The rows a filter and a set of picked tags leave. A topic matches the
-/// tags when it carries any of them; none picked is everything.
 pub fn shown<'a>(topics: &'a [Topic], filter: Filter, me: &str, tags: &[String]) -> Vec<&'a Topic> {
     topics
         .iter()
@@ -120,8 +101,6 @@ pub fn shown<'a>(topics: &'a [Topic], filter: Filter, me: &str, tags: &[String])
         .collect()
 }
 
-/// The title a row draws: its own, then the first line of the post, then a
-/// stand-in.
 pub fn row_title(topic: &Topic) -> String {
     let title = topic.title.clone().unwrap_or_default();
     if !title.is_empty() {
@@ -134,8 +113,6 @@ pub fn row_title(topic: &Topic) -> String {
     "Untitled topic".to_string()
 }
 
-/// `relativeTime`. Under a minute is "just now"; a week or more is a date,
-/// which this answers as None so the caller formats it.
 pub fn relative_time(then_ms: i64, now_ms: i64) -> Option<String> {
     let secs = ((now_ms - then_ms) / 1000).max(0);
     if secs < 60 {
@@ -159,7 +136,6 @@ pub fn relative_time(then_ms: i64, now_ms: i64) -> Option<String> {
     None
 }
 
-/// The line under a row's title: who, how many replies, how many people.
 pub fn row_line(topic: &Topic) -> String {
     let who = topic
         .creator_nickname
@@ -175,7 +151,6 @@ pub fn row_line(topic: &Topic) -> String {
     )
 }
 
-/// `canSubmit`, and the sentence for a body over the cap.
 pub fn too_long(body: &str) -> Option<String> {
     let over = body.chars().count().saturating_sub(BODY_MAX);
     (over > 0).then(|| {
@@ -224,7 +199,6 @@ mod tests {
 
     #[test]
     fn a_solved_topic_with_no_replies_is_answered() {
-        // c has no replies and is solved: the author settled it.
         let topics = sample();
         let ids: Vec<&str> = shown(&topics, Filter::Unanswered, "me", &[])
             .iter()
@@ -240,7 +214,6 @@ mod tests {
         });
         let t: Topic = serde_json::from_value(raw).expect("a topic");
         assert_eq!(t.author(), "me");
-        // A current one sends both, which an alias would refuse.
         let raw = serde_json::json!({
             "thread_id": "a", "created_by": "me", "creator_server_id": "me"
         });
@@ -300,7 +273,6 @@ mod tests {
         assert_eq!(relative_time(now - 86_400_000, now).as_deref(), Some("yesterday"));
         assert_eq!(relative_time(now - 3 * 86_400_000, now).as_deref(), Some("3d"));
         assert_eq!(relative_time(now - 7 * 86_400_000, now), None, "a date by then");
-        // A clock behind the server does not read as the future.
         assert_eq!(relative_time(now + 5_000, now).as_deref(), Some("just now"));
     }
 

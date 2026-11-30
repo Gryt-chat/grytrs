@@ -1,7 +1,3 @@
-//! `history-chunks.ts` from `@gryt/crypto`: the format a device link sends old messages in.
-//! Records are planned into chunks, each compressed, sealed under its own key and listed in a
-//! manifest that travels separately, so nothing can be swapped in. pairing-design.md section 5.
-
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use base64::Engine as _;
@@ -12,18 +8,14 @@ use sha2::{Digest, Sha256};
 
 pub const KEY_BYTES: usize = 32;
 pub const MAX_RECORDS: usize = 1000;
-/// Sealed, which is the relay's limit on one chunk.
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
-/// Before compression, leaving room for DEFLATE's worst case so a sealed chunk always fits.
 pub const MAX_RAW_BYTES: usize = MAX_BYTES - 64 * 1024;
 const LABEL: &str = "gryt-history-chunk-v1";
 const ID_BYTES: usize = 16;
 const NONCE_BYTES: usize = 12;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-/// `Number.MAX_SAFE_INTEGER`: times past it aren't the same number on the other side.
 const MAX_SAFE: i64 = (1 << 53) - 1;
 
-/// One archived message. `message` is the decrypted message as the archive keeps it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Record {
@@ -64,7 +56,6 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(text).ok()
 }
 
-/// One spelling per value, so two entries can't name the same chunk differently.
 fn canonical(text: &str, len: usize) -> bool {
     unb64(text).is_some_and(|b| b.len() == len && b64(&b) == text)
 }
@@ -73,7 +64,6 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `Number.isSafeInteger(v) && v >= 0`.
 fn time(v: &Value) -> Option<i64> {
     let f = v.as_f64()?;
     (f.fract() == 0.0 && (0.0..=MAX_SAFE as f64).contains(&f)).then_some(f as i64)
@@ -97,8 +87,6 @@ fn size_of(r: &Record) -> usize {
     serde_json::to_vec(r).map_or(usize::MAX, |b| b.len()) + 1
 }
 
-/// Records into chunks, newest UTC day first across all servers, then by scope. A chunk ends at
-/// 1,000 records, a new day, a new scope, or the raw size limit, whichever comes first.
 pub fn plan(records: &[Record]) -> Result<Vec<Vec<Record>>, String> {
     let mut sorted = records.to_vec();
     sorted.sort_by(|a, b| {
@@ -143,14 +131,12 @@ fn aad(id: &[u8], scope: &str) -> Vec<u8> {
     out
 }
 
-/// A fresh key for one transfer.
 pub fn new_key() -> [u8; KEY_BYTES] {
     let mut key = [0u8; KEY_BYTES];
     OsRng.fill_bytes(&mut key);
     key
 }
 
-/// Compresses and seals one chunk under a fresh id and nonce.
 pub fn seal(history_key: &[u8], records: &[Record]) -> Result<(Entry, Vec<u8>), String> {
     let Some(head) = records.first() else { return Err("A history chunk holds 1 to 1000 records.".into()) };
     if records.len() > MAX_RECORDS {
@@ -182,8 +168,6 @@ pub fn seal(history_key: &[u8], records: &[Record]) -> Result<(Entry, Vec<u8>), 
     Ok((entry, sealed))
 }
 
-/// The records back, or an error. The hash, seal, size, scope, count and times all have to
-/// match the manifest entry.
 pub fn open(history_key: &[u8], entry: &Entry, sealed: &[u8]) -> Result<Vec<Record>, String> {
     if sealed.len() != entry.bytes || b64(&Sha256::digest(sealed)) != entry.sha256 {
         return Err("That history chunk isn't the one the manifest lists.".into());
@@ -193,7 +177,6 @@ pub fn open(history_key: &[u8], entry: &Entry, sealed: &[u8]) -> Result<Vec<Reco
     let (nonce, body) = sealed.split_at(NONCE_BYTES.min(sealed.len()));
     let nonce: [u8; NONCE_BYTES] = nonce.try_into().map_err(|_| didnt())?;
     let compressed = chunk_cipher(history_key, &id)?.decrypt(&nonce.into(), Payload { msg: body, aad: &aad(&id, &entry.scope) }).map_err(|_| didnt())?;
-    // One byte of room past the limit: filling it means the chunk was too big, not truncated.
     let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&compressed, MAX_RAW_BYTES + 1).map_err(|e| {
         if matches!(e.status, miniz_oxide::inflate::TINFLStatus::HasMoreOutput) { "That history chunk is too big.".to_string() } else { didnt() }
     })?;
@@ -222,7 +205,6 @@ pub fn parse_entry(v: &Value) -> Result<Entry, String> {
     Ok(Entry { id, scope, first, last, count, bytes, sha256 })
 }
 
-/// The manifest from the pairing envelope's `history.manifest`. Ids have to be unique.
 pub fn parse_manifest(v: &Value) -> Result<Manifest, String> {
     let chunks = match (v.get("v").and_then(Value::as_f64), v.get("chunks").and_then(Value::as_array)) {
         (Some(1.0), Some(chunks)) => chunks.iter().map(parse_entry).collect::<Result<Vec<_>, _>>()?,
@@ -247,7 +229,6 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// The records `hist.ts` planned, made the same way.
     fn records() -> Vec<Record> {
         let mut out: Vec<Record> = (0..2300i64)
             .map(|i| Record {

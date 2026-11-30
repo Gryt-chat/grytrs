@@ -1,7 +1,3 @@
-//! `newDevice.ts` from `@gryt/core`: the new device's side of a link. It shows the QR and code,
-//! checks the emoji, opens the envelope, signs in with the device grant, stores everything, then
-//! says ready once the app has joined its servers. History chunks are left to a later change.
-
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{oneshot, watch};
@@ -14,7 +10,6 @@ pub const APPROVAL_MS: i64 = 60_000;
 const OIDC_SCOPE: &str = "openid profile email offline_access";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
-/// What N says about itself on the approval screen. A treats it as a claim.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceInfo {
     pub name: String,
@@ -25,11 +20,9 @@ pub struct DeviceInfo {
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
     Opening,
-    /// `renewed` says why this is a fresh QR: "expired" or "timed_out".
     Showing { qr: String, code: String, expires_at: String, renewed: Option<&'static str> },
     Comparing { emoji: [(&'static str, &'static str); 4], deadline_ms: i64 },
     SigningIn { username: String, from: String },
-    /// Everything is stored. The app joins `servers`, publishes KeyPackages, then sends `ready`.
     Joining { servers: Vec<Server>, from: String },
     Linked { from: String },
     Done { from: String },
@@ -44,18 +37,14 @@ pub struct Tokens {
     pub expires_in: Option<f64>,
 }
 
-/// N's MLS device on one server, sent to A once its KeyPackages are up.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerDevice {
     pub host: String,
     pub device_id: String,
 }
 
-/// Where a linked device keeps the history it's handed.
 pub struct HistoryNeeds {
-    /// The store the envelope names: its host and transfer id.
     pub store_for: Box<dyn Fn(&str, &str) -> crate::pairing_history::ServerStore + Send + Sync>,
-    /// Files records into the archive. An error ends the link as history_failed.
     pub sink: Box<dyn FnMut(Vec<crate::history_chunks::Record>) -> Result<(), String> + Send>,
     pub on_progress: Box<dyn Fn(&crate::pairing::HistoryProgress) + Send + Sync>,
 }
@@ -63,17 +52,12 @@ pub struct HistoryNeeds {
 pub struct Options {
     pub relay: Relay,
     pub device: DeviceInfo,
-    /// Only for a server with its own auth server: goes in the QR for A to check.
     pub relay_origin: Option<String>,
     pub approval_ms: i64,
-    /// Called once, only after every check has passed, with everything to keep.
     pub commit: Box<dyn FnOnce(&Envelope, Option<&Tokens>) -> Result<(), String> + Send>,
     pub on_state: Box<dyn Fn(&State) + Send + Sync>,
-    /// Set to a reason ("cancelled", "mismatch") to stop.
     pub stop: watch::Receiver<Option<&'static str>>,
-    /// The devices on each server, sent once the app has joined them.
     pub ready: oneshot::Receiver<Vec<ServerDevice>>,
-    /// Without it, history A sends is left where A put it.
     pub history: Option<HistoryNeeds>,
 }
 
@@ -87,7 +71,6 @@ enum Attempt {
     Opened(Box<Envelope>),
 }
 
-/// Waits on `f`, or stops with the reason the app set.
 async fn or_stop<T>(stop: &mut watch::Receiver<Option<&'static str>>, f: impl std::future::Future<Output = Result<T, Stop>>) -> Result<T, Stop> {
     if let Some(r) = *stop.borrow() {
         return Err(ended(r));
@@ -108,7 +91,6 @@ async fn attempt(o: &mut Options, current: &mut Option<Current>, renewed: Option
     let code = pc::format_code(&created.code).unwrap_or(created.code.clone());
     (o.on_state)(&State::Showing { qr, code, expires_at: created.expires_at.clone(), renewed });
 
-    // No local deadline: the relay's clock decides, and its 410 is what renews the QR.
     let claim = match or_stop(&mut o.stop, async { Ok(cur.mailbox.next(&o.relay, None).await?) }).await {
         Err(e) if reason_for(&e) == "expired" => return Ok(Attempt::Renew("expired")),
         other => other?,
@@ -156,7 +138,6 @@ fn endpoint(issuer: &str, path: &str) -> String {
     format!("{}/protocol/openid-connect/{path}", issuer.trim_end_matches('/'))
 }
 
-/// The device grant (RFC 8628) bound to the session's Keycloak nonce, polled until A approves.
 async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &str) -> Result<Tokens, Stop> {
     let session = cur.session.as_mut().ok_or_else(|| ended("tampered"))?;
     (o.on_state)(&State::SigningIn { username: account.username.clone(), from: from.into() });
@@ -180,7 +161,6 @@ async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &s
     let mut interval = secs("interval").unwrap_or(5.0) * 1000.0;
     let until = now_ms() + (secs("expires_in").unwrap_or(300.0) * 1000.0) as i64;
     while now_ms() < until {
-        // A sends nothing more here, so anything from the relay (a close, most likely) stops it.
         let wait = std::time::Duration::from_millis(interval as u64);
         let mailbox = &mut cur.mailbox;
         let relay = &o.relay;
@@ -196,7 +176,6 @@ async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &s
         let polled = post_form(&endpoint(&account.issuer, "token"), &[
             ("grant_type", DEVICE_GRANT), ("client_id", &account.client_id), ("device_code", &device_code), ("code_verifier", &verifier),
         ]).await;
-        // A dropped request is asked again on the next interval, the same as "not yet".
         let Ok((status, reply)) = polled else { continue };
         let t = |k: &str| reply.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
         if status == 200 {
@@ -215,7 +194,6 @@ async fn sign_in(o: &mut Options, cur: &mut Current, account: &Account, from: &s
     Err(ended("sign_in_failed"))
 }
 
-/// Straight from the token endpoint over TLS, so the claims are read, not the signature.
 fn check_id_token(tokens: Tokens, account: &Account, nonce: &str) -> Result<Tokens, Stop> {
     let claims = crate::oidc::claims(&tokens.id_token).ok_or_else(|| ended("sign_in_failed"))?;
     let aud_has = match &claims["aud"] {
@@ -231,7 +209,6 @@ fn check_id_token(tokens: Tokens, account: &Account, nonce: &str) -> Result<Toke
     Ok(tokens)
 }
 
-/// Runs a link from the new device's side until it's done or ends. The last state says which.
 pub async fn run(mut o: Options) -> State {
     let mut current: Option<Current> = None;
     let outcome = run_inner(&mut o, &mut current).await;
@@ -264,7 +241,6 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
     };
     let commit = std::mem::replace(&mut o.commit, Box::new(|_, _| Ok(())));
     commit(&envelope, tokens.as_ref()).map_err(|_| ended("tampered"))?;
-    // History only ever comes from a server the envelope names.
     let mut needs = o.history.take();
     let mut receiver = match (&needs, &envelope.history) {
         (Some(n), Some(pe::History { key, manifest, host: Some(host), transfer: Some(transfer) })) => {
@@ -285,7 +261,6 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
     o.relay.post(&cur.mailbox.id, &cur.mailbox.token, json!({ "type": "sealed", "body": body })).await?;
     (o.on_state)(&State::Linked { from: envelope.from.clone() });
 
-    // Chunks listed so far are fetched before the next message is read; A's last, or A closing, is the finish.
     loop {
         if let (Some(r), Some(n)) = (receiver.as_mut(), needs.as_mut()) {
             if !r.idle() {
@@ -330,7 +305,6 @@ mod tests {
         format!("h.{}.s", b64(claims.to_string().as_bytes()))
     }
 
-    /// Against a running relay and approver: `RELAY=http://… CODE_FILE=… cargo test -- --ignored`.
     #[tokio::test(flavor = "current_thread")]
     #[ignore]
     async fn links_through_a_relay() {

@@ -1,6 +1,3 @@
-//! `JSON.parse` and `JSON.stringify` as V8 runs them, over JS values: UTF-16 strings (lone
-//! surrogates and all), doubles, and objects in JS property order. No recursion, at any depth.
-
 pub type JsStr = Vec<u16>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -13,7 +10,6 @@ pub enum Value {
     Obj(Obj),
 }
 
-/// Integer-like keys first and ascending, then the rest in insertion order, as V8 keeps them.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Obj(pub Vec<(JsStr, Value)>);
 
@@ -37,7 +33,6 @@ impl Obj {
         self.0.iter().find(|(n, _)| *n == k).map(|(_, v)| v)
     }
 
-    /// `obj[key] = value`: an existing key keeps its place.
     pub fn set(&mut self, key: JsStr, value: Value) {
         if let Some(slot) = self.0.iter_mut().find(|(n, _)| *n == key) {
             slot.1 = value;
@@ -76,7 +71,6 @@ impl Drop for Value {
     }
 }
 
-/// The object inside, taken out (Value's Drop rules out moving it).
 pub fn into_obj(mut v: Value) -> Option<Obj> {
     match &mut v {
         Value::Obj(o) => Some(std::mem::take(o)),
@@ -189,7 +183,6 @@ impl Parser<'_> {
         String::from_utf16(&self.src[start..self.i]).ok()?.parse().ok()
     }
 
-    /// A scalar, or None with `open` pushed for a container.
     fn value(&mut self, stack: &mut Vec<Open>) -> Option<Option<Value>> {
         self.ws();
         Some(Some(match self.peek()? {
@@ -212,14 +205,12 @@ impl Parser<'_> {
     }
 }
 
-/// `JSON.parse(text)`, or None where it throws.
 pub fn parse(text: &[u16]) -> Option<Value> {
     let mut p = Parser { src: text, i: 0 };
     let mut stack: Vec<Open> = Vec::new();
     let mut done = p.value(&mut stack)?;
     loop {
         let Some(v) = done.take() else {
-            // Just opened: empty, or its first member.
             p.ws();
             let arr = matches!(stack.last()?, Open::Arr(_));
             done = if p.eat(if arr { b']' } else { b'}' }) { Some(close(&mut stack)) } else { member(&mut p, &mut stack, arr)? };
@@ -266,7 +257,6 @@ fn close(stack: &mut Vec<Open>) -> Value {
     }
 }
 
-/// `Number.prototype.toString()`.
 pub fn number(x: f64) -> String {
     if x.is_nan() {
         return "NaN".into();
@@ -314,7 +304,6 @@ fn quote(out: &mut String, units: &[u16]) {
     out.push('"');
 }
 
-/// `JSON.stringify(v)`, or None once it passes `max` UTF-16 units.
 pub fn stringify_max(v: &Value, max: usize) -> Option<String> {
     enum Step<'a> {
         Val(&'a Value),
@@ -369,7 +358,6 @@ pub fn stringify(v: &Value) -> String {
     stringify_max(v, usize::MAX).unwrap_or_default()
 }
 
-/// `JSON.stringify(v, null, indent)`.
 pub fn stringify_pretty(v: &Value, indent: usize) -> String {
     enum Step<'a> {
         Val(&'a Value, usize),
@@ -426,7 +414,6 @@ pub fn stringify_pretty(v: &Value, indent: usize) -> String {
     out
 }
 
-/// `StringToNumber`: what `Number(text)` gives, NaN included.
 pub fn to_number(text: &[u16]) -> f64 {
     let t = trim(text);
     let Ok(t) = String::from_utf16(t) else { return f64::NAN };
@@ -438,7 +425,6 @@ pub fn to_number(text: &[u16]) -> f64 {
             if d.is_empty() || !d.chars().all(|c| c.is_digit(radix)) {
                 return f64::NAN;
             }
-            // shortcut: past 128 bits the digits are summed in floats, which can round differently.
             return u128::from_str_radix(d, radix).map_or_else(|_| d.chars().fold(0.0, |a, c| a * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))), |n| n as f64);
         }
     }
@@ -462,7 +448,6 @@ pub fn to_number(text: &[u16]) -> f64 {
     t.parse().unwrap_or(f64::NAN)
 }
 
-/// JS's WhiteSpace and LineTerminator, which `trim` and `Number` both strip.
 pub fn is_space(u: u16) -> bool {
     matches!(u, 0x09..=0x0d | 0x20 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000 | 0xfeff)
 }
@@ -473,7 +458,6 @@ pub fn trim(s: &[u16]) -> &[u16] {
     &s[start..end]
 }
 
-/// `toLowerCase`, leaving lone surrogates where they are.
 pub fn lower(s: &[u16]) -> JsStr {
     let mut out = Vec::with_capacity(s.len());
     let mut run = String::new();
@@ -491,7 +475,6 @@ pub fn lower(s: &[u16]) -> JsStr {
     out
 }
 
-/// What node:sqlite and a log line make of a JS string: lone surrogates become U+FFFD.
 pub fn utf8(s: &[u16]) -> String {
     String::from_utf16_lossy(s)
 }

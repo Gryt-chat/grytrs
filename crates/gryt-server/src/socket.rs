@@ -1,6 +1,3 @@
-//! The server half of Engine.IO v4 and Socket.IO v5, WebSocket transport only.
-//! The TS server runs socket.io 4.8 with pingInterval 15 s and pingTimeout 10 s.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,9 +12,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub const PING_INTERVAL: Duration = Duration::from_millis(15_000);
 pub const PING_TIMEOUT: Duration = Duration::from_millis(10_000);
-/// socket.io's `maxHttpBufferSize` default, which is also the WebSocket frame cap.
 pub const MAX_PAYLOAD: usize = 1_000_000;
-/// socket.io's `connectTimeout` default: an engine session that never sends `40` is dropped.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(45_000);
 
 #[derive(Debug, PartialEq)]
@@ -28,29 +23,22 @@ pub enum Inbound {
     Connect(Option<Value>),
     Disconnect,
     Event { name: String, args: Vec<Value>, ack: Option<u64> },
-    /// `45<n>-`: an event whose `n` binary parts follow as their own frames.
     BinaryEvent { name: String, args: Vec<Value>, ack: Option<u64>, attachments: usize },
 }
 
-/// socket.io-parser's `maxAttachments`: more, and it closes the connection.
 const MAX_ATTACHMENTS: usize = 10;
 
-/// What a binary part becomes in a handler's `Value`. The nonce is this process's, so JSON a
-/// client sends can't pass for bytes, as `asBytes` takes only a real Buffer.
 static NONCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(random_id);
 
-/// Bytes for `emit`, sent as a binary part.
 pub fn binary(bytes: &[u8]) -> Value {
     json!({ "$binary": base64::engine::general_purpose::STANDARD.encode(bytes), "$nonce": *NONCE })
 }
 
-/// `asBytes`: the bytes a client sent as a binary part, or None for anything else.
 pub fn bytes(v: &Value) -> Option<Vec<u8>> {
     let o = v.as_object().filter(|o| o.len() == 2 && o.get("$nonce").and_then(Value::as_str) == Some(NONCE.as_str()))?;
     base64::engine::general_purpose::STANDARD.decode(o.get("$binary")?.as_str()?).ok()
 }
 
-/// `_reconstructPacket`: a placeholder outside the parts received is "illegal attachments".
 fn reconstruct(v: Value, parts: &[Vec<u8>]) -> Option<Value> {
     match v {
         Value::Object(o) if o.get("_placeholder") == Some(&Value::Bool(true)) => {
@@ -63,7 +51,6 @@ fn reconstruct(v: Value, parts: &[Vec<u8>]) -> Option<Value> {
     }
 }
 
-/// `_deconstructPacket`: binary markers out to placeholders, in the order they're met.
 fn deconstruct(v: Value, parts: &mut Vec<Vec<u8>>) -> Value {
     if let Some(b) = bytes(&v) {
         parts.push(b);
@@ -76,7 +63,6 @@ fn deconstruct(v: Value, parts: &mut Vec<Vec<u8>>) -> Value {
     }
 }
 
-/// A packet out: its text frame, then any binary parts. `kind` is `2` for an event, `3` for an ack.
 fn encode(kind: u8, id: Option<u64>, data: Value) -> Vec<Frame> {
     let mut parts = Vec::new();
     let data = deconstruct(data, &mut parts);
@@ -90,7 +76,6 @@ enum Frame {
     Binary(Vec<u8>),
 }
 
-/// What a client may send. A binary event's parts arrive as the frames after it.
 pub fn decode(frame: &str) -> Option<Inbound> {
     let (engine, rest) = frame.split_at_checked(1)?;
     match engine {
@@ -155,18 +140,13 @@ pub fn open_packet(sid: &str) -> String {
 
 static NEXT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// One connected socket, as a handler sees it. A clone writes to the same socket.
 #[derive(Clone)]
 pub struct Conn {
     pub id: String,
-    /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.
     pub host: Option<String>,
     pub user_agent: Option<String>,
-    /// Connection order, which is the order TS lists clients in.
     pub seq: u64,
-    /// `socket.handshake.issued`, in ms: a socket that came after a drop may be the same app back.
     pub connected_at: i64,
-    /// `getClientIp()` and `clientAddressIsOwn()`, settled at the upgrade.
     pub ip: String,
     pub own_address: bool,
     out: mpsc::UnboundedSender<Option<Frame>>,
@@ -177,7 +157,6 @@ impl Conn {
         self.emit_args(event, vec![data]);
     }
 
-    /// `socket.emit(event, a, b)`: each argument its own array element.
     pub fn emit_args(&self, event: &str, args: Vec<Value>) {
         let mut frame = vec![Value::from(event)];
         frame.extend(args);
@@ -186,14 +165,12 @@ impl Conn {
         }
     }
 
-    /// The client's callback for event `id`, called with `data`.
     pub fn ack(&self, id: u64, data: Value) {
         for f in encode(3, Some(id), Value::Array(vec![data])) {
             let _ = self.out.send(Some(f));
         }
     }
 
-    /// `socket.disconnect(true)`: tells the client, then closes the connection.
     pub fn disconnect(&self) {
         let _ = self.out.send(Some(Frame::Text("41".into())));
         let _ = self.out.send(None);
@@ -201,14 +178,11 @@ impl Conn {
 }
 
 pub trait Handler: Send + Sync + 'static {
-    /// After `40`, with the `auth` the client sent in it.
     fn connected(&self, conn: &Conn, auth: Option<Value>) -> impl Future<Output = ()> + Send;
-    /// Awaited before the next frame is read, so one socket's events run in order.
     fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) -> impl Future<Output = ()> + Send;
     fn disconnected(&self, conn: &Conn);
 }
 
-/// One engine session, from the open packet until either side goes away.
 pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocketStream<S>, (host, user_agent): (Option<String>, Option<String>), from: (String, bool), handler: Arc<H>) {
     let engine_sid = random_id();
     if ws.send(Message::text(open_packet(&engine_sid))).await.is_err() {
@@ -249,7 +223,6 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                 let text = match msg {
                     Some(Ok(Message::Text(t))) => t,
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                    // A part for the binary event waiting on it; one with none waiting is a parse error.
                     Some(Ok(Message::Binary(b))) => {
                         let Some((_, _, _, want, parts)) = pending.as_mut() else { break };
                         parts.push(b.to_vec());
@@ -266,7 +239,6 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     _ => break,
                 };
                 let decoded = decode(text.as_str());
-                // socket.io-parser refuses any other packet while it's waiting for parts.
                 if pending.is_some() && !matches!(decoded, Some(Inbound::Pong)) {
                     break;
                 }
@@ -305,7 +277,6 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
 mod tests {
     use super::*;
 
-    /// `{ "hex": "..." }` in the corpus is a Buffer; here it's the binary marker.
     fn from_corpus(v: &Value) -> Value {
         match v {
             Value::Object(o) if o.len() == 1 && o.contains_key("hex") => {

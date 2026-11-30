@@ -1,6 +1,3 @@
-//! `CallPopout` and `popoutCall.ts`: the call in a frameless 480×300 window of its own, with a
-//! title bar to drag it by and the mini controls on hover. The main window hides its panel meanwhile.
-
 use gpui::{div, prelude::*, px, size, AnyWindowHandle, Bounds, Context, Entity, MouseButton, Window, WindowBounds, WindowControlArea, WindowOptions};
 use std::sync::Mutex;
 
@@ -11,10 +8,8 @@ const WIDTH: f32 = 480.0;
 const HEIGHT: f32 = 300.0;
 const BAR: f32 = 34.0;
 
-/// The open window, and the panel width to give back when the call comes home.
 static OPEN: Mutex<Option<(AnyWindowHandle, gryt_core::voice_grip::Stop)>> = Mutex::new(None);
 
-/// `popOut`: titled `<channel> · <server>`, as the window's own title.
 pub fn open(c: &mut Client, cx: &mut Context<Client>) {
     if let Some((handle, _)) = *OPEN.lock().expect("popout") {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -29,11 +24,9 @@ pub fn open(c: &mut Client, cx: &mut Context<Client>) {
         (format!("{name} \u{b7} {server}"), st.voice_stop)
     };
     let client = cx.entity();
-    // After this update ends: the window's first draw reads the client.
     cx.defer(move |cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx))),
-            // `frame: false` with `minWidth: 320, minHeight: 180`: the bar below is the only chrome.
             titlebar: None,
             window_min_size: Some(size(px(320.0), px(180.0))),
             focus: true,
@@ -42,7 +35,6 @@ pub fn open(c: &mut Client, cx: &mut Context<Client>) {
         let home = client.clone();
         let opened = cx.open_window(options, move |window, cx| {
             window.set_window_title(&title);
-            // GPUI makes a window with no titlebar fixed-size, and `window.open` asks for `resizable=yes`.
             #[cfg(target_os = "macos")]
             with_native_window(&title, |w| unsafe {
                 let mask: usize = objc2::msg_send![w, styleMask];
@@ -71,7 +63,6 @@ pub fn open(c: &mut Client, cx: &mut Context<Client>) {
     });
 }
 
-/// `popIn`: the panel comes back at the width it had. The window itself is closed by its caller.
 fn close(c: &mut Client, cx: &mut Context<Client>) {
     if let Some((_, stop)) = OPEN.lock().expect("popout").take() {
         c.set_voice_stop(stop);
@@ -86,7 +77,6 @@ pub struct Popout {
     pinned: bool,
 }
 
-/// The window titled `title`, found the way Electron's `toggle-always-on-top` finds it.
 #[cfg(target_os = "macos")]
 pub(crate) fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::AnyObject)) {
     use objc2::msg_send;
@@ -94,8 +84,7 @@ pub(crate) fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::An
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_foundation::NSString;
     let Some(class) = AnyClass::get(c"NSApplication") else { return };
-    // SAFETY: NSApplication's `sharedApplication` and `windows`, NSArray's `count` and
-    // `objectAtIndex:`, and NSWindow's `title`, as AppKit declares them.
+    // SAFETY: NSApplication, NSArray and NSWindow reads, as AppKit declares them.
     unsafe {
         let app: Retained<AnyObject> = msg_send![class, sharedApplication];
         let windows: Retained<AnyObject> = msg_send![&*app, windows];
@@ -110,7 +99,6 @@ pub(crate) fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::An
     }
 }
 
-/// `toggleAlwaysOnTop`: NSFloatingWindowLevel, or back to NSNormalWindowLevel.
 #[cfg(target_os = "macos")]
 pub(crate) fn keep_on_top(title: &str, on: bool) {
     // SAFETY: NSWindow's `setLevel:`.
@@ -131,7 +119,6 @@ impl Render for Popout {
             let controls = crate::call_capsule::capsule_row(view.call_since.is_some(), crate::voice_rail_controls(true, view.muted, view.deafened, (view.may_in_call("share_video"), view.may_in_call("share_screen")), cx));
             (body, controls)
         });
-        // The call ended: it goes home with it.
         let Some(body) = body else {
             let client = self.client.clone();
             cx.defer_in(window, move |_, window, cx| {
@@ -220,7 +207,6 @@ impl Render for Popout {
     }
 }
 
-/// `shot popout:<path>` on the debug socket: the popout window, drawn the way `shot` draws the main one.
 #[cfg(feature = "shot")]
 pub fn shot(path: String, cx: &mut gpui::App) {
     let Some((handle, _)) = *OPEN.lock().expect("popout") else {

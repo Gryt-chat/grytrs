@@ -16,7 +16,6 @@ struct Health {
     detail: String,
 }
 
-/// doctor.Unhealthy: a Gryt server's own 503, so a broken server isn't read as a squatter.
 pub fn unhealthy(res: &http::Response) -> Option<String> {
     if res.status != 503 {
         return None;

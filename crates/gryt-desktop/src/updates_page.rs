@@ -1,7 +1,3 @@
-//! `UpdatesSettings` and `UpdateControls` from `aboutSettings.tsx`: the running version, the
-//! automatic updates and beta switches, what the updater last said, and the one button.
-//! Gryt's Built-in server switch is left out, since GrytRS has no slim build.
-
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -10,7 +6,6 @@ use crate::theme::{rgb, rgba};
 use crate::updater::{self, State};
 use crate::{icons, theme as t, ui, Client};
 
-/// The beta switch asks first: `Some(true)` while asking to turn it on.
 static PENDING: Mutex<Option<bool>> = Mutex::new(None);
 
 fn chip(text: impl Into<gpui::SharedString>, warning: bool) -> gpui::Div {
@@ -42,7 +37,6 @@ fn switch_row(id: &'static str, title: &'static str, line: &'static str, on: boo
         ))
 }
 
-/// The line under the switches and its glyph.
 fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
     match state {
         State::Checking => ("Checking for updates\u{2026}".into(), None),
@@ -54,7 +48,6 @@ fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
     }
 }
 
-/// `Button` with Gryt's `bg-gryt-success text-gryt-bg` over it, which `ui::button`'s hover can't take.
 fn success_button(id: &'static str) -> gpui::Stateful<gpui::Div> {
     let size = ui::Size::Small;
     div()
@@ -158,20 +151,17 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The switch, and the debug socket's `update beta on|off`: asks before switching.
 pub fn ask_beta(on: bool) {
     *PENDING.lock().expect("pending") = Some(on);
     crate::wake();
 }
 
-/// The debug socket's `update confirm`, the same as pressing the dialog's button.
 pub fn confirm_beta() {
     if let Some(on) = PENDING.lock().expect("pending").take() {
         updater::switch_channel(on);
     }
 }
 
-/// `ConfirmDialog` for the beta switch, over the settings dialog.
 pub fn switch_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
     let on = (*PENDING.lock().expect("pending"))?;
     let yes = cx.listener(|_, _, _, cx| {

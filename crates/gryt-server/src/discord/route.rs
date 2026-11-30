@@ -1,5 +1,3 @@
-//! `routes/discordBridge.ts`: `/api/discord/bridge`, the owner's, and the two any member uses.
-
 use std::sync::Arc;
 
 use hyper::body::Incoming;
@@ -9,11 +7,9 @@ use serde_json::{Value, json};
 use super::bridge;
 use crate::http::{Res, State, json};
 
-/// Text, announcement and forum; voice and stage. Counted on the server card.
 const TEXT_TYPES: [i64; 3] = [0, 5, 15];
 const VOICE_TYPES: [i64; 2] = [2, 13];
 
-/// The token never leaves the server once it's pasted.
 fn view(db: &rusqlite::Connection) -> rusqlite::Result<Value> {
     let Some(b) = super::db::get(db)? else { return Ok(json!({ "configured": false })) };
     let guild = b.guild_id.as_deref().map(|id| match bridge::cached_guild(id) {
@@ -57,7 +53,6 @@ fn bad(code: &str, message: Option<&str>) -> Res {
     json(StatusCode::BAD_REQUEST, &body)
 }
 
-/// `POST /api/discord/link`, for any member: a code from `/link` proves the Discord account is theirs.
 pub(crate) async fn link(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
     let (parts, body) = req.into_parts();
     let payload = if matches!(parts.method, Method::GET | Method::HEAD) {
@@ -98,13 +93,11 @@ fn not_linked() -> Res {
     json(StatusCode::CONFLICT, &json!({ "error": "not_linked", "message": "Add the bot to your Discord server first." }))
 }
 
-/// The linked guild from the running bot, with the token to ask Discord about it.
 fn linked(db: &rusqlite::Connection) -> Option<(super::cache::Guild, super::rest::Rest)> {
     let b = super::db::get(db).ok().flatten()?;
     Some((bridge::cached_guild(b.guild_id.as_deref()?)?, super::rest::Rest::new(&b.bot_token)))
 }
 
-/// What "Before you start" asks about: a name here already, messages, and emoji that clash.
 async fn preview(db: &std::sync::Mutex<rusqlite::Connection>) -> Res {
     let Some((guild, rest)) = linked(&db.lock().unwrap()) else { return not_linked() };
     let (emojis, roles) = (rest.get(&format!("/guilds/{}/emojis", guild.id())).await, rest.get(&format!("/guilds/{}/roles", guild.id())).await);
@@ -123,7 +116,6 @@ async fn preview(db: &std::sync::Mutex<rusqlite::Connection>) -> Res {
     }))
 }
 
-/// Everyone on the Discord server and everyone whose messages came from it, and who they're linked to.
 async fn people(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result<Value> {
     let gid = linked(&db.lock().unwrap()).map(|(g, _)| g.id().to_string());
     if let Some(g) = &gid {
@@ -151,7 +143,6 @@ async fn people(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result
     }).collect::<Vec<_>>() }))
 }
 
-/// The Discord server's channels, what each copies into now, and suggested matches for the ones with none.
 async fn channels(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result<Res> {
     let Some((guild, rest)) = linked(&db.lock().unwrap()) else { return Ok(not_linked()) };
     let Ok(fetched) = rest.get(&format!("/guilds/{}/channels", guild.id())).await else { return Err(rusqlite::Error::InvalidQuery) };
@@ -172,7 +163,6 @@ async fn channels(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Resu
         let derived = crate::discord_import::imported_id("channel", &d.id);
         let current = super::db::gryt_channel_for(&db, &d.id, &derived)?;
         let mut target = current.clone().unwrap_or_else(|| "skip".into());
-        // Already copied into its own channel: that channel is the match now.
         if current.as_deref() == Some(derived.as_str()) && !gryt.iter().any(|g| g.id == derived) {
             target = "new".into();
         }
@@ -182,7 +172,6 @@ async fn channels(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Resu
     Ok(json(StatusCode::OK, &json!({ "gryt": gryt.iter().map(|g| json!({ "id": g.id, "name": g.name, "kind": g.kind })).collect::<Vec<_>>(), "discord": out })))
 }
 
-/// `GET /api/discord/people`, for any member: the synced Discord people for the member list.
 pub(crate) async fn people_route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
     let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
     let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };

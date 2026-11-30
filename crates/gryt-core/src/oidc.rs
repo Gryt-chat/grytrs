@@ -1,6 +1,3 @@
-//! `electron-auth.ts`: signing in to Gryt's Keycloak with PKCE, and keeping the tokens fresh. The
-//! HTTP and the browser are the caller's; this is the URLs, the bodies and what the answers mean.
-
 use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -8,14 +5,11 @@ use sha2::{Digest, Sha256};
 use crate::identity::b64url;
 use crate::js::{form_decode, form_encode};
 
-/// `config.ts`'s defaults.
 pub const DEFAULT_ISSUER: &str = "https://auth.gryt.chat/realms/gryt";
 pub const CLIENT_ID: &str = "gryt-web";
 pub const IDENTITY_SERVICE: &str = "https://id.gryt.chat";
 const SCOPE: &str = "openid profile email offline_access";
 
-/// Keycloak takes `http://127.0.0.1` on any port for this client (RFC 8252), so the callback comes
-/// back to a listener of our own rather than through `gryt://`, which the Electron app holds.
 pub const CALLBACK_PATH: &str = "/auth/callback";
 
 fn hex(bytes: &[u8]) -> String {
@@ -28,7 +22,6 @@ fn random_hex(n: usize) -> String {
     hex(&b)
 }
 
-/// One sign-in's secrets: the verifier stays here, the challenge and state go in the URL.
 #[derive(Debug, Clone)]
 pub struct Pkce {
     pub verifier: String,
@@ -37,7 +30,6 @@ pub struct Pkce {
 }
 
 impl Pkce {
-    /// `generateCodeVerifier` (64 random bytes as hex), `S256` of it, and 32 bytes of state.
     pub fn new() -> Pkce {
         let verifier = random_hex(64);
         Pkce { challenge: challenge_of(&verifier), verifier, state: random_hex(32) }
@@ -58,8 +50,6 @@ fn query(pairs: &[(&str, &str)]) -> String {
     pairs.iter().map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v))).collect::<Vec<_>>().join("&")
 }
 
-/// The authorize URL, or Keycloak's registration page with `register`. `another_account` asks
-/// for the login form even when the browser is still signed in; `action` is a `kc_action`.
 pub fn authorize_url(issuer: &str, redirect_uri: &str, pkce: &Pkce, register: bool, another_account: bool, action: Option<&str>) -> String {
     let endpoint = if register { "registrations" } else { "auth" };
     let mut pairs = vec![
@@ -88,7 +78,6 @@ pub fn logout_url(issuer: &str) -> String {
     format!("{}/protocol/openid-connect/logout", issuer.trim_end_matches('/'))
 }
 
-/// The code exchange. `redirect_uri` must be the one the authorize URL carried.
 pub fn code_body(code: &str, redirect_uri: &str, verifier: &str) -> String {
     query(&[("grant_type", "authorization_code"), ("client_id", CLIENT_ID), ("code", code), ("redirect_uri", redirect_uri), ("code_verifier", verifier)])
 }
@@ -101,7 +90,6 @@ pub fn logout_body(refresh_token: &str) -> String {
     query(&[("client_id", CLIENT_ID), ("refresh_token", refresh_token)])
 }
 
-/// What the browser came back with: the code, once the state matches the one we sent.
 pub fn callback_code(query_string: &str, expected_state: &str) -> Result<String, String> {
     let mut code = None;
     let mut state = None;
@@ -125,19 +113,16 @@ pub fn callback_code(query_string: &str, expected_state: &str) -> Result<String,
     code.filter(|c| !c.is_empty()).ok_or_else(|| "The sign-in came back without a code. Try again.".into())
 }
 
-/// `kc_action_status` from the callback: `success`, `cancelled` or `error` once a required action ran.
 pub fn action_status(query_string: &str) -> Option<String> {
     query_string.trim_start_matches('?').split('&').find_map(|pair| pair.strip_prefix("kc_action_status=").map(form_decode))
 }
 
-/// `formatDate`: Keycloak's `created_at`, as the account page shows it, in UTC.
 pub fn registered(created_at_secs: i64) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let (y, m, d) = crate::discord_import::ymd(created_at_secs * 1000);
     format!("{} {d}, {y}", MONTHS[m - 1])
 }
 
-/// `ElectronTokens`, with when the access token runs out.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tokens {
     pub access_token: String,
@@ -147,7 +132,6 @@ pub struct Tokens {
     pub expires_at_ms: i64,
 }
 
-/// A token response. A refresh that leaves the refresh token out keeps the old one.
 pub fn tokens_from(body: &Value, now_ms: i64, old_refresh: Option<&str>) -> Result<Tokens, String> {
     let s = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
     let access_token = s("access_token").ok_or("The sign-in answer had no access token.")?;
@@ -156,12 +140,9 @@ pub fn tokens_from(body: &Value, now_ms: i64, old_refresh: Option<&str>) -> Resu
     Ok(Tokens { access_token, refresh_token, id_token: s("id_token").unwrap_or_default(), expires_at_ms: now_ms + (expires_in * 1000.0) as i64 })
 }
 
-/// Why a refresh didn't work, which decides whether the session is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshFailure {
-    /// `invalid_grant` or a 401: revoked, expired or used. Sign in again.
     Rejected,
-    /// Nobody answered usefully. Keep the tokens and try later.
     Unavailable,
 }
 
@@ -170,17 +151,14 @@ pub fn refresh_failure(status: u16, body: &Value) -> RefreshFailure {
     if status == 401 || (status == 400 && invalid_grant) { RefreshFailure::Rejected } else { RefreshFailure::Unavailable }
 }
 
-/// `scheduleRefresh`: three quarters of the way through, at least 30 s early and never under 10 s.
 pub fn refresh_in_secs(ttl_secs: f64) -> f64 {
     (ttl_secs * 0.75).min(ttl_secs - 30.0).max(10.0)
 }
 
-/// `getValidAccessToken`'s test: refresh first when under 30 s are left.
 pub fn needs_refresh(tokens: &Tokens, now_ms: i64) -> bool {
     tokens.expires_at_ms - now_ms < 30_000
 }
 
-/// The token's own claims, unverified: the caller only reads its own token's `sub`.
 pub fn claims(token: &str) -> Option<Value> {
     use base64::Engine as _;
     let payload = token.split('.').nth(1)?;
@@ -198,7 +176,6 @@ mod tests {
         let p = Pkce::new();
         assert_eq!(p.verifier.len(), 128);
         assert_eq!(p.state.len(), 64);
-        // RFC 7636 appendix B's example.
         assert_eq!(challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
     }
 

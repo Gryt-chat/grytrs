@@ -1,5 +1,3 @@
-//! internal/app/wizard.go: the new-server and edit-server questions, one step at a time.
-
 use std::collections::BTreeSet;
 
 use crate::config::{self, Profile};
@@ -9,8 +7,6 @@ use crate::lip::{ACCENT, BOLD, MUTED};
 const INPUT_WIDTH: usize = 48;
 const DOMAIN_CHOICE: &str = "ask";
 
-/// bubbles' textinput with the manager's styles, an empty prompt and a width of 48.
-// shortcut: no blink, no horizontal scroll past 48 cells and no word-wise keys; add them if wanted.
 #[derive(Clone, Default)]
 pub struct Input {
     pub value: Vec<char>,
@@ -56,7 +52,6 @@ impl Input {
         }
     }
 
-    /// View() of a focused input.
     pub fn view(&self) -> String {
         let prompt = "\x1b[37m\x1b[m";
         let cursor = |c: &str| format!("\x1b[7;34m{c}\x1b[m");
@@ -323,8 +318,6 @@ impl Wizard {
         Err(err.into())
     }
 
-    /// The profile the answers describe. Editing starts from a fresh profile too, so the
-    /// secrets and admin port are new ones, as in Go (GRYT-2424).
     pub fn profile(&self) -> Result<Profile, String> {
         let value = |key: &str| self.fields.iter().find(|f| f.key == key).map(Field::value).unwrap_or_default();
         let mut p = Profile::new(&value("name"));
@@ -357,7 +350,6 @@ impl Wizard {
     }
 }
 
-/// The step's control, as view.go's control draws it.
 pub fn control(f: &Field) -> String {
     if !f.options.is_empty() {
         let lines: Vec<String> = f
@@ -395,7 +387,6 @@ pub fn control(f: &Field) -> String {
     f.input.view()
 }
 
-/// progressDots: filled for done, hollow for what's left, nothing past twenty steps.
 pub fn progress_dots(step: usize, total: usize) -> String {
     if total > 20 {
         return String::new();

@@ -1,5 +1,3 @@
-//! `fcm.ts`: the service-account assertion, the OAuth token it buys, and the HTTP v1 send.
-
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -40,7 +38,6 @@ pub fn message(device_token: &str, alert: &Alert, opens: bool) -> Value {
     } })
 }
 
-/// `String(v)`, for the regex and the log line.
 fn js_string(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -50,7 +47,6 @@ fn js_string(v: &Value) -> String {
     }
 }
 
-/// `fcmTokenIsDead`, with TS's TypeErrors as Err: those land in its catch, so not gone.
 pub fn token_is_dead(status: u16, body: &Value) -> Result<bool, String> {
     if body.is_null() {
         return Err("Cannot read properties of null (reading 'error')".into());
@@ -77,7 +73,6 @@ pub struct FcmSender {
 }
 
 impl FcmSender {
-    /// The error says the key is unreadable and nothing about what's in it.
     pub fn new(cfg: FcmConfig, token_url: String, send_origin: String) -> Result<FcmSender, String> {
         let key = crate::pem::pkcs8(&cfg.private_key_pem).and_then(|der| RsaKeyPair::from_pkcs8(&der).ok()).ok_or("FCM private_key is not an RSA PKCS#8 key")?;
         Ok(FcmSender { cfg, key, token_url, send_origin, access: Mutex::new(None) })
@@ -87,7 +82,6 @@ impl FcmSender {
         self.access.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Not single-flight: pushes in flight each refresh, as TS does (GRYT-2354).
     async fn access_token(&self, now: i64) -> Result<String, String> {
         if let Some((value, expires_at)) = self.cached().as_ref()
             && (now as f64) < expires_at - 60_000.0
@@ -101,7 +95,6 @@ impl FcmSender {
             return Err(format!("google token {}", res.status));
         }
         let body: Value = serde_json::from_str(&res.body).map_err(|_| "google token response was not JSON".to_string())?;
-        // shortcut: a non-string access_token is refused, where TS would send whatever it is.
         let value = body.get("access_token").and_then(Value::as_str).filter(|t| !t.is_empty()).ok_or("google token response had no access_token")?;
         let expires_in = match body.get("expires_in") {
             None | Some(Value::Null) => 3600.0,
@@ -128,7 +121,6 @@ impl FcmSender {
         if res.ok() {
             return Ok(SendResult::Ok);
         }
-        // A rejected access token is dropped so the next send fetches a fresh one.
         if res.status == 401 {
             *self.cached() = None;
         }

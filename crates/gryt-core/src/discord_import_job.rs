@@ -1,6 +1,3 @@
-//! `import/discordImportJob.ts` from `@gryt/core`: one Discord DM sent into an MLS DM. Text
-//! first, then 20 messages at a time, each batch once its files are up.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -13,12 +10,10 @@ use crate::dm_archive::{self, Content, ImportEntry};
 use crate::sealed_attachment::SealedAttachmentKey;
 
 const TRANSFERS_AT_ONCE: usize = 16;
-/// `mls:send` allows about one send every two seconds sustained (RL_SEND in the server).
 const SEND_GAP_MS: i64 = 2_000;
 const FILE_BATCH: usize = 20;
 const BUNDLE_ABOVE: usize = 200;
 const DOWNLOAD_RETRIES: u32 = 5;
-/// A server allows 30 uploads a minute with a ban after, so a big import waits many times over.
 const UPLOAD_RETRIES: u32 = 200;
 const MAX_RATE_LIMIT_WAIT_MS: i64 = 60_000;
 const DEFAULT_RATE_LIMIT_WAIT_MS: i64 = 5_000;
@@ -30,9 +25,7 @@ pub struct File {
 
 pub enum Download {
     Got(File),
-    /// A 429, and how long it said to wait.
     RetryAfter(i64),
-    /// Discord won't hand it over: expired, gone or refused.
     Gone,
 }
 
@@ -42,7 +35,6 @@ pub enum Upload {
     TooLarge,
 }
 
-/// What the job needs from the app. Downloads that can't go up yet wait in the store.
 pub trait Deps: Sync {
     fn send(&self, content: Content) -> Result<(), String>;
     fn download(&self, url: &str) -> Download;
@@ -57,9 +49,7 @@ pub trait Deps: Sync {
 }
 
 pub struct Options {
-    /// Send a big import's text as one sealed upload.
     pub bundles: bool,
-    /// The server's file size limit, so a file over it is never sent to be refused.
     pub max_file_bytes: Option<u64>,
     pub transfers_at_once: usize,
 }
@@ -88,7 +78,6 @@ pub struct Progress {
     pub started_at: i64,
 }
 
-/// For a 429's Retry-After. Only the seconds form: anything else gets the default wait.
 pub fn retry_after_ms(header: Option<&str>) -> i64 {
     match header.filter(|h| !h.is_empty()).and_then(|h| h.trim().parse::<f64>().ok()) {
         Some(s) if s >= 0.0 => (s * 1000.0) as i64,
@@ -100,7 +89,6 @@ pub fn import_id(discord_id: &str) -> String {
     format!("discord-{discord_id}")
 }
 
-/// The last part of the link's path, decoded, or "file".
 pub fn name_of(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or("");
     let last = path.rsplit('/').next().unwrap_or("");
@@ -124,7 +112,6 @@ pub fn name_of(url: &str) -> String {
     String::from_utf8(out).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "file".into())
 }
 
-/// Another go at files left out: new entries beside the originals, holding only those files.
 pub fn retry_left_out(messages: &[Message], urls: &HashSet<String>) -> Vec<Message> {
     messages
         .iter()
@@ -139,7 +126,6 @@ fn files_note(n: usize, what: &str) -> String {
     if n == 1 { format!("A file from Discord {what}") } else { format!("{n} files from Discord {what}") }
 }
 
-/// `runDiscordImport`. Errors stop it, with a sentence; a stop returns what got done.
 pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Control, report: &(dyn Fn(&Progress) + Sync)) -> Result<Progress, String> {
     let stopped = || control.stopped.load(Ordering::SeqCst);
     let hold = || {
@@ -197,7 +183,6 @@ pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Cont
         }
         Ok(())
     };
-    // False when the bundle can't go up, so the batches carry it.
     let send_bundle = |entries: &[ImportEntry]| -> Result<bool, String> {
         hold();
         let file = File { mime: "application/json".into(), bytes: dm_archive::encode_import_bundle(entries) };
@@ -228,7 +213,6 @@ pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Cont
             match deps.download(url) {
                 Download::Got(f) => return Some(f),
                 Download::Gone => return None,
-                // Every worker waits, or the others spend the wait getting 429s too.
                 Download::RetryAfter(ms) => {
                     clear_at.fetch_max(deps.now_ms() + ms.min(MAX_RATE_LIMIT_WAIT_MS), Ordering::SeqCst);
                 }
@@ -240,7 +224,6 @@ pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Cont
     let too_large: Mutex<HashSet<String>> = Default::default();
     let finished: Mutex<HashSet<String>> = Default::default();
     let missing: Mutex<HashSet<String>> = Default::default();
-    // The file is only kept if it can't go up now, so a stop or a failure never downloads it twice.
     let transfer = |url: &str| -> Result<(), String> {
         if !finished.lock().expect("finished").insert(url.to_string()) {
             return Ok(());
@@ -360,7 +343,6 @@ mod tests {
         stored: Mutex<HashMap<String, Vec<u8>>>,
         ids: AtomicUsize,
         uploads: AtomicUsize,
-        /// The first upload answers 429 this many times.
         limited: AtomicUsize,
     }
 

@@ -1,6 +1,3 @@
-//! `useApproveDevice`: Core's approver on a thread of its own, its states drawn by `linking.rs`.
-//! The envelope comes from this app's seed, account, servers and pins.
-
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,7 +17,6 @@ struct Running {
 
 static APPROVING: Mutex<Option<Running>> = Mutex::new(None);
 
-/// What this computer calls itself on the other device, as `describeThisDevice` does for the desktop.
 pub fn this_device() -> gryt_core::pairing_new_device::DeviceInfo {
     let (name, platform) = match std::env::consts::OS {
         "macos" => ("Mac", "macOS"),
@@ -31,7 +27,6 @@ pub fn this_device() -> gryt_core::pairing_new_device::DeviceInfo {
     gryt_core::pairing_new_device::DeviceInfo { name: name.into(), app: "Gryt desktop".into(), platform: platform.into() }
 }
 
-/// The relay is the identity service's; `GRYT_RS_PAIRING_RELAY` points a test at a stand-in.
 pub fn relay_origin() -> String {
     std::env::var("GRYT_RS_PAIRING_RELAY").unwrap_or_else(|_| crate::account::identity_service())
 }
@@ -70,7 +65,6 @@ fn open_in_browser(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
-/// Claims the code or QR and runs until done or ended.
 pub fn start(c: &Client, claim: Claim) {
     stop("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
@@ -110,7 +104,6 @@ pub fn start(c: &Client, claim: Claim) {
                     }
                     let on = shared.now();
                     let mut st = on.lock().expect("ui state");
-                    // The adds report their own progress once they start.
                     if !(matches!(s, State::Adding { .. }) && matches!(st.linking.approve, Some(Approver::Adding { total, .. }) if total > 0)) {
                         st.linking.approve = Some(shown);
                     }
@@ -138,7 +131,6 @@ pub fn start(c: &Client, claim: Claim) {
 
 type Driver = tokio::sync::mpsc::UnboundedSender<crate::mls_desktop::Job>;
 
-/// `createTailRecorder`: every MLS message archived while a link runs, from its snapshot cut on.
 static NOTED: Mutex<Option<Vec<gryt_core::pairing_history::Noted>>> = Mutex::new(None);
 
 pub fn noting() -> bool {
@@ -151,7 +143,6 @@ pub fn note(m: gryt_core::pairing_history::Noted) {
     }
 }
 
-/// Whichever server the window is on, which joining a link's servers changes under the dialog.
 #[derive(Clone)]
 struct Window(Arc<Mutex<crate::ActiveTarget>>);
 
@@ -161,8 +152,6 @@ impl Window {
     }
 }
 
-/// `addEverywhere`: the new device into every DM on each server it's on, with progress. The server
-/// lists it once its KeyPackages are in, which can trail its "ready", so that's asked again.
 fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<gryt_core::pairing_history::Added> + Send> {
     Box::new(move |devices| {
         Box::pin(async move {
@@ -205,8 +194,6 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
     })
 }
 
-/// `historyArchive` and `chooseHistoryServer`: every DM here, and the first server both devices are
-/// on that's signed in and holds linked devices' history.
 fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mutex<crate::Shared>>)>, window: Window) -> pa::HistorySource {
     use gryt_core::pairing_history as ph;
     let at = drivers.clone();
@@ -263,14 +250,12 @@ fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mute
     pa::HistorySource { records, choose, on_progress, positions, noted }
 }
 
-/// Deny, "They don't match" and Cancel.
 pub fn stop(reason: &'static str) {
     if let Some(r) = APPROVING.lock().unwrap().take() {
         let _ = r.stop.send(Some(reason));
     }
 }
 
-/// Approve: the envelope goes to the new device, with a fresh token for an account.
 pub fn approve(c: &Client) {
     let Some(tx) = APPROVING.lock().unwrap().as_mut().and_then(|r| r.approve.take()) else { return };
     let envelope = match envelope(c) {
@@ -285,7 +270,6 @@ pub fn approve(c: &Client) {
     let _ = tx.send(Approval { envelope, access_token });
 }
 
-/// `buildEnvelope`: the seed, the account, every server with the scope its keys are under, and the pins.
 fn envelope(c: &Client) -> Result<Envelope, String> {
     let seed = crate::seed_store::seed()?;
     let account = crate::account::stored().and_then(|s| {
@@ -317,26 +301,18 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
     Ok(Envelope { seed, keys: Vec::new(), account, servers, pins, history: None, from: this_device().name })
 }
 
-/* ── This device, being linked ──────────────────────────────────────── */
-
 use gryt_core::pairing_new_device::{self as pn, ServerDevice};
 
 static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
-/// Servers a link hands a device that had none, for the window to join.
 static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// The servers a link joined here, for its history's tokens and archive.
 static JOINED: Mutex<BTreeMap<String, Arc<Mutex<crate::Shared>>>> = Mutex::new(BTreeMap::new());
-/// The envelope's scopes, to file each record under the server it came from.
 static SCOPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
-/// This device's MLS device id on each server, once its driver is up.
 static DEVICES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
-/// Each server's MLS device id as its driver starts, for a link's "ready".
 pub fn note_device(host: &str, device_id: &str) {
     DEVICES.lock().unwrap().insert(host.into(), device_id.into());
 }
 
-/// Each frame: joins what a link handed over, so the new device can say where it is.
 pub fn join_pending(c: &mut Client) {
     let hosts = std::mem::take(&mut *TO_JOIN.lock().unwrap());
     if hosts.is_empty() {
@@ -347,7 +323,6 @@ pub fn join_pending(c: &mut Client) {
         let ix = c.add_server_quietly(&host, None);
         JOINED.lock().unwrap().insert(host, c.servers[ix].shared.clone());
     }
-    // Off the stand-in for no servers, with the link's dialog carried over.
     if was_empty && !c.servers.is_empty() {
         let linking = std::mem::take(&mut c.shared.lock().expect("ui state").linking);
         c.switch_to(0);
@@ -369,7 +344,6 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     }
 }
 
-/// `commit`: the seed, the account, the servers and the pins, all before anything is said back.
 fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
     crate::seed_store::replace(&envelope.seed)?;
     *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
@@ -391,7 +365,6 @@ fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> 
     }
     crate::mls_desktop::merge_peer_pins(pins);
     if let (Some(account), Some(tokens)) = (&envelope.account, tokens) {
-        // An account on its own auth server signs in there from now on, as Advanced sets it.
         if account.issuer != gryt_core::oidc::DEFAULT_ISSUER {
             crate::local_store::set_item(crate::account::CUSTOM_AUTH_KEY, account.issuer.clone());
             crate::local_store::set_item(crate::account::CUSTOM_IDENTITY_KEY, account.identity_url.clone());
@@ -401,15 +374,12 @@ fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> 
     Ok(())
 }
 
-/// Link this device: shows the code, and on approval stores everything and says ready. The
-/// servers are joined on the restart, so no MLS device goes back yet.
 pub fn start_link(c: &Client) {
     stop_link("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
     *LINKING.lock().unwrap() = Some(stop_tx);
     let window = Window(c.target.clone());
     let window2 = window.clone();
-    // A device with servers restarts on the new identity; one with none joins them now, as Gryt does.
     let fresh = c.servers.is_empty();
     let mut st = c.shared.lock().expect("ui state");
     st.linking.replaces = usize::from(!fresh);
@@ -444,7 +414,6 @@ pub fn start_link(c: &Client) {
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
-                // A device that restarts can't reach the store before it has; it gets no history.
                 history: fresh.then(|| history_needs(window2)),
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
@@ -453,7 +422,6 @@ pub fn start_link(c: &Client) {
         .ok();
 }
 
-/// Joins each server and waits up to 30 s for its MLS device, so the approver can add it to every DM.
 fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
     TO_JOIN.lock().unwrap().extend(hosts.iter().cloned());
     crate::wake();
@@ -470,7 +438,6 @@ fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
     }
 }
 
-/// `historySink` and `openServerHistory` for a device that joins its servers in place.
 fn history_needs(window: Window) -> pn::HistoryNeeds {
     use gryt_core::pairing_history as ph;
     let store_for = Box::new(|host: &str, transfer: &str| {
@@ -492,7 +459,6 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
             }
         }
         for (host, records) in by_host {
-            // The archive opens once the server's MLS session has started; that's waited for here.
             let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
             let tx = loop {
                 let tx = JOINED.lock().unwrap().get(&host).and_then(|s| s.lock().expect("ui state").mls.clone());
@@ -516,7 +482,6 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
     pn::HistoryNeeds { store_for, sink, on_progress }
 }
 
-/// "They don't match", Cancel and closing the dialog.
 pub fn stop_link(reason: &'static str) {
     if let Some(tx) = LINKING.lock().unwrap().take() {
         let _ = tx.send(Some(reason));

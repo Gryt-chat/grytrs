@@ -1,7 +1,3 @@
-//! `jobs/emojiQueueWorker.ts` and the queue state in `socket/utils/server.ts`: staged emoji are
-//! processed one at a time by default, and whoever manages emoji sees the queue move.
-//! shortcut: processing goes through the image worker only, as uploads do.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -13,7 +9,6 @@ use crate::socket::Conn;
 
 static PENDING: AtomicBool = AtomicBool::new(false);
 
-/// `listEmojiJobs`: newest first, between 1 and 500 of them.
 pub(crate) fn jobs(db: &Connection, limit: f64) -> rusqlite::Result<Vec<Value>> {
     let limit = limit.floor().clamp(1.0, 500.0) as i64;
     let mut st = db.prepare("SELECT job_id, name, status, error_message, created_at, updated_at FROM emoji_jobs ORDER BY created_at DESC LIMIT ?")?;
@@ -32,7 +27,6 @@ fn state_of(db: &Connection) -> rusqlite::Result<Value> {
     Ok(json!({ "pendingCount": pending, "jobs": jobs }))
 }
 
-/// `broadcastEmojiQueueUpdate`: one state to every verified socket, 250 ms after the first change.
 pub(crate) fn announce(state: &State) {
     if PENDING.swap(true, Ordering::SeqCst) {
         return;
@@ -57,7 +51,6 @@ pub(crate) fn announce(state: &State) {
     });
 }
 
-/// `server:emojiQueue:get`, for `manage_emojis`.
 pub(crate) fn get(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
@@ -95,7 +88,6 @@ struct Job {
     by: String,
 }
 
-/// `runOne`: superseded if a newer job for the name has moved on, else processed and stored.
 async fn run(state: &State, id: &str) -> Result<(), String> {
     let db_of = || state.db.as_ref().expect("checked at start").lock().unwrap();
     let job = {
@@ -159,7 +151,6 @@ fn env_clamped(key: &str, fallback: f64, min: f64, max: f64) -> u64 {
     (if n.is_finite() { n.floor().clamp(min, max) } else { fallback }) as u64
 }
 
-/// `startEmojiQueueWorker`: polls for queued jobs, up to `EMOJI_QUEUE_CONCURRENCY` at a time.
 pub(crate) fn start(state: &std::sync::Arc<State>) {
     if state.db.is_none() {
         return;

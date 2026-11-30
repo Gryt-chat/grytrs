@@ -1,7 +1,3 @@
-//! `GET /api/discord/avatar/:user/:file/:sig.png` from `avatarLink.ts`: a member's picture as a
-//! 128x128 PNG, for the webhook pictures Discord fetches itself.
-//! shortcut: the PNG bytes come from the `image` crate, so only size, type and headers match sharp.
-
 use std::io::Cursor;
 use std::sync::Arc;
 
@@ -32,7 +28,6 @@ fn png(raw: &[u8]) -> Result<Vec<u8>, image::ImageError> {
     Ok(out.into_inner())
 }
 
-/// `rest` is what follows the mount: `/:user/:file/:sig.png`.
 pub(crate) async fn route(state: &Arc<State>, rest: &str, head: bool) -> Res {
     let parts: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
     let [user, file, sig] = parts[..] else { return not_found() };
@@ -47,7 +42,6 @@ pub(crate) async fn route(state: &Arc<State>, rest: &str, head: bool) -> Res {
         if !same || super::db::excluded(&db, "gryt", &user) {
             return not_found();
         }
-        // Never a file the image worker hasn't passed yet.
         let row = db.query_row("SELECT s3_key, thumbnail_key FROM files WHERE file_id = ?", [&file], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)));
         match row {
             Ok((s3, thumb)) if !s3.starts_with("quarantine/") => thumb.filter(|t| !t.is_empty()).unwrap_or(s3),

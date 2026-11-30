@@ -1,6 +1,3 @@
-//! `POST /api/uploads`: `routes/uploads.ts`, `services/storeUploadedFile.ts`,
-//! `routes/uploadStorage.ts`, `utils/sniffMedia.ts` and the chat half of quarantine.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +23,6 @@ pub(crate) fn worker_clears() -> bool {
     CLEARS.load(Ordering::Relaxed)
 }
 
-/// `refreshWorkerCapabilities`: what the image worker's `/health` says it can do. Any doubt is no.
 async fn refresh_worker() {
     let caps: Vec<Value> = match std::env::var("IMAGE_WORKER_URL").ok().filter(|u| !u.is_empty()) {
         None => Vec::new(),
@@ -44,7 +40,6 @@ async fn refresh_worker() {
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
 }
 
-/// `startWorkerCapabilityPolling`: once now, then every minute.
 pub(crate) fn start() {
     tokio::spawn(async {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -55,7 +50,6 @@ pub(crate) fn start() {
     });
 }
 
-/// `sniffMedia`: what the first bytes say, for the formats the worker reads.
 pub(crate) fn sniff(b: &[u8]) -> Option<&'static str> {
     let at = |i: usize, s: &[u8]| b.get(i..i + s.len()) == Some(s);
     if at(0, &[0xff, 0xd8, 0xff]) {
@@ -81,13 +75,11 @@ pub(crate) fn sniff(b: &[u8]) -> Option<&'static str> {
     at(0, &[0x1a, 0x45, 0xdf, 0xa3]).then_some("video/webm")
 }
 
-/// `mime.extension`: the type's first extension in mime-db, parameters ignored.
 pub(crate) fn extension(mime: &str) -> Option<&'static str> {
     let t = crate::js::trim(mime).split([';', ' ', '\t']).next()?.to_ascii_lowercase();
     include_str!("mime_ext.txt").lines().filter(|l| !l.starts_with('#')).find_map(|l| l.split_once(' ').filter(|(k, _)| *k == t).map(|(_, e)| e))
 }
 
-/// `storageForUpload`. A sealed upload can't be checked, so its type and name aren't kept.
 struct Storage {
     key: String,
     mime: String,
@@ -123,7 +115,6 @@ pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-/// `refusedForStorage`: a lapsed plan refuses, and so does a server at its plan's storage.
 pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
     if mode != "active" {
         return Ok(Some(error(StatusCode::FORBIDDEN, mode, crate::details::plan_message(mode))));
@@ -143,7 +134,6 @@ pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Resu
     }))))
 }
 
-/// One file multer kept: its field, the temp file, its size, its type and its name.
 pub(crate) struct Upload {
     pub field: String,
     pub path: PathBuf,
@@ -152,7 +142,6 @@ pub(crate) struct Upload {
     pub name: String,
 }
 
-/// What multer leaves on `req.files` and `req.body`.
 #[derive(Default)]
 pub(crate) struct Form {
     pub files: Vec<Upload>,
@@ -160,7 +149,6 @@ pub(crate) struct Form {
 }
 
 impl Form {
-    /// `req.file` under `single("file")`.
     pub(crate) fn file(&self) -> Option<&Upload> {
         self.files.first()
     }
@@ -171,7 +159,6 @@ impl Form {
         }
     }
 
-    /// The field as a plain string, or None where `append-field` would make it anything else.
     pub(crate) fn text(&self, key: &str) -> Option<&str> {
         let under = |n: &str| n == key || n.strip_prefix(key).is_some_and(brackets);
         let mut hits = self.fields.iter().filter(|(n, _)| under(n));
@@ -182,7 +169,6 @@ impl Form {
     }
 }
 
-/// Whether `append-field` reads this as a path under the key: `[a]`, `[0]`, and `[]` at the end.
 fn brackets(mut s: &str) -> bool {
     if !s.starts_with('[') {
         return false;
@@ -200,7 +186,6 @@ fn brackets(mut s: &str) -> bool {
     true
 }
 
-/// A refusal multer hands to `next(err)`, as `apiErrorHandler` answers it.
 fn multer_error(code: &str) -> Res {
     if code == "LIMIT_FILE_SIZE" {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", "File too large.");
@@ -213,7 +198,6 @@ fn multer_error(code: &str) -> Res {
     error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
 }
 
-/// multer's `decodeFormDataName`: the three escapes a browser puts in a filename.
 fn form_name(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -241,13 +225,10 @@ fn temp_path() -> PathBuf {
     std::env::temp_dir().join(b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-/// multer's `single("file")` to disk.
 pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
     read_fields(req, max, &[("file", Some(1))]).await
 }
 
-/// multer's `fields(...)`: each field with its `maxCount`, None for no cap. The whole body is
-/// read, even after a refusal, so the client isn't cut off mid-send. `max` of zero or less is no limit.
 pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&str, Option<usize>)]) -> Result<Form, Res> {
     let raw_type = req.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
     let has_body = req.headers().contains_key("transfer-encoding") || req.headers().get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| crate::polls::js_number(&Value::String(v.into())).is_finite());
@@ -337,7 +318,6 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     }
 }
 
-/// `positiveInt` over `parseDimField`: a string that reads as a number over zero, rounded.
 fn dimension(v: Option<&str>) -> Option<i64> {
     let n = crate::polls::js_number(&Value::String(v?.into()));
     (n.is_finite() && n > 0.0).then(|| (n + 0.5).floor() as i64)
@@ -357,7 +337,6 @@ const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
-/// `storeUploadedFile`: the key, and whether the worker has it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
@@ -420,7 +399,6 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     Ok(Ok((key, quarantined)))
 }
 
-/// Stored as the sanitised vector and never queued: the worker would render it.
 fn store_svg(state: &State, db: &Connection, path: &Path, name: Option<&str>, uploader: &str, id: &str) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let internal = |m: String| Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m)));
     let bytes = match std::fs::read(path) {
@@ -443,7 +421,6 @@ fn store_svg(state: &State, db: &Connection, path: &Path, name: Option<&str>, up
     Ok(Ok((key, false)))
 }
 
-/// `putObject` with the bytes in hand.
 pub(crate) fn put_bytes(data_dir: &Path, key: &str, body: &[u8], mime: &str) -> std::io::Result<()> {
     let to = crate::storage::path(data_dir, key);
     if let Some(dir) = to.parent() {
@@ -462,7 +439,6 @@ fn head(path: &Path) -> Option<Vec<u8>> {
     Some(b)
 }
 
-/// `putObject` from a temp file: a copy, since the temp folder is often another filesystem.
 fn put(data_dir: &Path, key: &str, from: &Path, mime: &str) -> std::io::Result<()> {
     let to = crate::storage::path(data_dir, key);
     if let Some(dir) = to.parent() {
@@ -481,8 +457,6 @@ pub(crate) enum Verdict {
     Timeout,
 }
 
-/// `settleQuarantine`: the worker's answer on a quarantined file, checked each second for ten
-/// minutes. A file that's gone counts as refused.
 pub(crate) async fn settle_quarantine(state: &State, id: &str) -> Verdict {
     settle_within(state, id, 600_000).await
 }
@@ -506,8 +480,6 @@ async fn settle_within(state: &State, id: &str, wait_ms: i64) -> Verdict {
     }
 }
 
-/// `reencodeThroughWorker`: a picture the server needs back, decoded in the worker's jail. The
-/// worker's copy comes back as its bytes, type and extension; the temporary file is dropped.
 pub(crate) async fn reencode(state: &State, bytes: &[u8], mime: &str, use_: &str) -> Result<(Vec<u8>, String, String), String> {
     let id = crate::db::members::random_uuid();
     let key = format!("quarantine/{use_}/{id}");
@@ -544,15 +516,12 @@ pub(crate) async fn reencode(state: &State, bytes: &[u8], mime: &str, use_: &str
         let ext = key.rsplit('.').next().filter(|e| !e.is_empty()).unwrap_or("bin").to_string();
         Ok((body, done_mime.unwrap_or_else(|| mime.to_string()), ext))
     })();
-    // The caller stores its own copy, under its own key.
     if let Some(db) = &state.db {
         let _ = crate::media::delete_now(&db.lock().unwrap(), &state.cfg.data_dir, std::slice::from_ref(&id));
     }
     result
 }
 
-/// `settleChatAttachment`: once the worker has written it out or refused it, each message
-/// carrying it goes out again.
 pub(crate) async fn settle(state: Arc<State>, id: String) {
     if settle_quarantine(&state, &id).await == Verdict::Timeout {
         return;
@@ -563,7 +532,6 @@ pub(crate) async fn settle(state: Arc<State>, id: String) {
     }
 }
 
-/// The route: token, `attach_files`, the storage check, then the form.
 pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
     let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
     let checked = {

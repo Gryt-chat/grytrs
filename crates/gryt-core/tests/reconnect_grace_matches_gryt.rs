@@ -1,7 +1,3 @@
-//! `reconnect_grace_fixtures.json` is what the client's own `watchReconnects` reports
-//! in Gryt's dev Electron over CDP, with a fake socket and `setTimeout` faked: 300 runs
-//! of drops, closes, connects, reconnects and waits either side of the 3 seconds.
-
 use gryt_core::reconnect_grace::{ReconnectWatch, Shown, RECONNECT_GRACE_MS};
 use serde_json::Value;
 

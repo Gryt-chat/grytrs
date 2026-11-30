@@ -1,12 +1,3 @@
-//! `MessagesHome.tsx`: what the messages space shows with no conversation
-//! open.
-//!
-//! Your friends, where they are, and the two ways to start something. Only
-//! friends this device added, which is `friend_list.rs`'s book rather than
-//! what the server lists.
-
-/// Where a friend goes. In voice beats online, and somebody the member list
-/// is not carrying at all reads as offline rather than as missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Where {
     InVoice,
@@ -14,20 +5,14 @@ pub enum Where {
     Offline,
 }
 
-/// A friend in a voice channel is only `InVoice` if the member list says
-/// which channel: without one there is nowhere for the tile to send you.
 pub fn placement(status: Option<&str>, voice_channel_id: Option<&str>) -> Where {
     match status {
         Some("in_voice") if voice_channel_id.is_some_and(|c| !c.is_empty()) => Where::InVoice,
         Some("offline") | None => Where::Offline,
-        // In voice with no channel named falls back to online rather than
-        // to a tile that goes nowhere.
         Some(_) => Where::Online,
     }
 }
 
-/// The line under a name on a mini card. A game wins over the status, and
-/// offline keeps its own label whatever else is on the row.
 pub enum Line {
     Offline,
     Playing(String),
@@ -51,12 +36,9 @@ pub const SEARCH_MESSAGES: &str = "Search messages";
 pub const IN_VOICE: &str = "In voice";
 pub const ONLINE: &str = "Online";
 pub const OFFLINE: &str = "Offline";
-/// `channelName(...) ?? "Voice"`: a tile for a channel this device has not
-/// been told the name of still says what it is.
 pub const VOICE_FALLBACK: &str = "Voice";
 pub const JOIN: &str = "Join";
 
-/// The first half of the summary: how many of your friends are about.
 pub fn friends_line(friends: usize, in_voice: usize, online: usize) -> String {
     if friends == 0 {
         return NO_FRIENDS.into();
@@ -71,7 +53,6 @@ pub fn friends_line(friends: usize, in_voice: usize, online: usize) -> String {
     format!("{about} of your friends {verb} online{voice}.")
 }
 
-/// The second half: who has unread. Two are named, and the rest counted.
 pub fn waiting_line(names: &[String]) -> String {
     if names.is_empty() {
         return String::new();
@@ -85,7 +66,6 @@ pub fn waiting_line(names: &[String]) -> String {
     format!("{who} {verb} new messages.")
 }
 
-/// Both halves, with the separator only where both are there.
 pub fn summary(friends: usize, in_voice: usize, online: usize, waiting: &[String]) -> String {
     [friends_line(friends, in_voice, online), waiting_line(waiting)]
         .into_iter()
@@ -94,9 +74,6 @@ pub fn summary(friends: usize, in_voice: usize, online: usize, waiting: &[String
         .join(" ")
 }
 
-/// How a conversation is named in the waiting line. A group is named by what
-/// it is rather than by its title alone, so "Saturday raid has new messages"
-/// does not read as a person.
 pub fn waiting_name(is_group: bool, title: &str) -> String {
     if is_group {
         format!("your group with {title}")
@@ -105,7 +82,6 @@ pub fn waiting_name(is_group: bool, title: &str) -> String {
     }
 }
 
-/// `⌘K` on a Mac, `Ctrl K` anywhere else.
 pub fn search_shortcut(mac: bool) -> &'static str {
     if mac { "\u{2318}K" } else { "Ctrl K" }
 }
@@ -121,7 +97,6 @@ mod tests {
     #[test]
     fn in_voice_needs_a_channel_to_send_you_to() {
         assert_eq!(placement(Some("in_voice"), Some("c1")), Where::InVoice);
-        // In voice with no channel named is a tile that goes nowhere.
         assert_eq!(placement(Some("in_voice"), None), Where::Online);
         assert_eq!(placement(Some("in_voice"), Some("")), Where::Online);
     }
@@ -138,7 +113,6 @@ mod tests {
     fn one_friend_online_reads_as_is_rather_than_are() {
         assert_eq!(friends_line(3, 0, 1), "1 of your friends is online.");
         assert_eq!(friends_line(3, 0, 2), "2 of your friends are online.");
-        // None about is still "are", since zero is plural.
         assert_eq!(friends_line(3, 0, 0), "0 of your friends are online.");
     }
 
@@ -146,15 +120,12 @@ mod tests {
     fn the_voice_clause_only_shows_when_somebody_is_in_one() {
         assert_eq!(friends_line(5, 2, 1), "3 of your friends are online, 2 in voice.");
         assert_eq!(friends_line(5, 0, 1), "1 of your friends is online.");
-        // One person, in voice, still counts once.
         assert_eq!(friends_line(5, 1, 0), "1 of your friends is online, 1 in voice.");
     }
 
     #[test]
     fn no_friends_at_all_says_where_to_get_some() {
         assert_eq!(friends_line(0, 0, 0), NO_FRIENDS);
-        // Nothing can be online without a friend to be online, so the count
-        // never contradicts this.
         assert_eq!(friends_line(0, 0, 0), friends_line(0, 9, 9));
     }
 
@@ -198,12 +169,10 @@ mod tests {
             status_line(Some("online"), Some("Online"), None),
             Line::Status(s) if s == "Online"
         ));
-        // An empty game name is no game.
         assert!(matches!(
             status_line(Some("afk"), Some("AFK"), Some("  ")),
             Line::Status(s) if s == "AFK"
         ));
-        // Offline keeps its own label whatever is on the row.
         assert!(matches!(
             status_line(Some("offline"), Some("Offline"), Some("Factorio")),
             Line::Offline

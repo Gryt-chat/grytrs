@@ -1,13 +1,5 @@
-//! `emojiFileUtils.ts`: what a file has to be to become an emoji, and what
-//! its shortcode is called before anybody edits it.
-
-/// `DEFAULT_MAX_EMOJI_BYTES`. The server sends its own in `server:settings`,
-/// and this is what stands in until it does.
 pub const DEFAULT_MAX_EMOJI_BYTES: u64 = 5 * 1024 * 1024;
 
-/// `IMAGE_EXT_RE`. SVG is deliberately absent, and the file's own comment says
-/// why: the server refuses it, because an SVG is a document and can carry a
-/// script.
 pub const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "avif"];
 
 fn extension(name: &str) -> String {
@@ -25,8 +17,6 @@ pub fn is_zip(name: &str) -> bool {
     extension(name) == "zip"
 }
 
-/// `extToMime`, which is what a zip entry's bytes are labelled with. A picked
-/// file carries the same labelling here, since nothing on disk tells us more.
 pub fn mime_of(name: &str) -> &'static str {
     match extension(name).as_str() {
         "jpg" | "jpeg" => "image/jpeg",
@@ -38,23 +28,17 @@ pub fn mime_of(name: &str) -> &'static str {
     }
 }
 
-/// `deriveEmojiName`: the filename without its extension and without a leading
-/// `12-` or `12_`, anything else folded to `_`, the runs squeezed, the ends
-/// trimmed, padded to two and cut at thirty-two.
 pub fn derive_name(filename: &str) -> String {
     let base = match filename.rsplit_once('.') {
         Some((stem, _)) => stem,
         None => filename,
     };
-    // `^\d+[-_]`.
     let digits = base.bytes().take_while(u8::is_ascii_digit).count();
     let base = match base.as_bytes().get(digits) {
         Some(b'-') | Some(b'_') if digits > 0 => &base[digits + 1..],
         _ => base,
     };
 
-    // Anything else to `_`, then the ends trimmed and the runs squeezed,
-    // which is the same three steps in the same order.
     let folded: String = base
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' })
@@ -74,7 +58,6 @@ pub fn derive_name(filename: &str) -> String {
     }
 
     if out.chars().count() < 2 {
-        // `padEnd(2, "_")`.
         while out.chars().count() < 2 {
             out.push('_');
         }
@@ -83,21 +66,17 @@ pub fn derive_name(filename: &str) -> String {
     out.chars().take(32).collect()
 }
 
-/// `validateName`'s answer: what stops the upload, and what only warns.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NameCheck {
     pub error: Option<String>,
     pub warning: Option<String>,
 }
 
-/// `EMOJI_NAME_RE`.
 pub fn valid_name(name: &str) -> bool {
     (2..=32).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// `validateName`, in its order: required, the shape, a twin in this batch,
-/// then a name the server already has.
 pub fn check_name(name: &str, existing: &[String], batch: &[String], self_at: usize) -> NameCheck {
     if name.is_empty() {
         return NameCheck { error: Some("Name is required.".into()), warning: None };
@@ -125,7 +104,6 @@ pub fn check_name(name: &str, existing: &[String], batch: &[String], self_at: us
     NameCheck::default()
 }
 
-/// What a selection left behind, which the tab shows in one line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Skipped {
     pub too_large: usize,
@@ -139,7 +117,6 @@ impl Skipped {
         self.too_large + self.unsupported
     }
 
-    /// The sentence under the button. `skippedTotal === 0` draws nothing.
     pub fn line(&self) -> Option<String> {
         let total = self.total();
         if total == 0 {
@@ -166,8 +143,6 @@ impl Skipped {
     }
 }
 
-/// `handleFileSelect`'s sort, without the zip half. Three examples at most of
-/// each, which is what the summary keeps.
 pub fn sort_selection(files: &[(String, u64)], max_bytes: u64) -> (Vec<String>, Skipped) {
     let mut taken = Vec::new();
     let mut skipped = Skipped::default();
@@ -191,7 +166,6 @@ pub fn sort_selection(files: &[(String, u64)], max_bytes: u64) -> (Vec<String>, 
     (taken, skipped)
 }
 
-/// One picture out of a zip: its own filename, the type its extension gives, and its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZipImage {
     pub name: String,
@@ -207,8 +181,6 @@ pub struct ZipImages {
     pub skipped_empty: usize,
 }
 
-/// `extractImagesFromZip`. fflate unpacks every entry first, so one broken entry refuses
-/// the zip. macOS's `__MACOSX/` copies and folders are passed over uncounted.
 pub fn images_from_zip<S: crate::zip::Source + ?Sized>(zip: &crate::zip::Zip<S>, max_bytes: u64) -> Result<ZipImages, crate::zip::ZipError> {
     let entries = zip.names().into_iter().map(|path| zip.read_bytes(path).map(|b| (path, b))).collect::<Result<Vec<_>, _>>()?;
     let mut out = ZipImages::default();
@@ -273,7 +245,6 @@ mod tests {
         );
         assert!(check_name("!!", &existing, &batch, 0).error.is_some());
         assert!(check_name("a", &existing, &batch, 0).error.is_some(), "one letter");
-        // A twin in the batch warns rather than stopping it.
         let twin = check_name("aa", &existing, &batch, 0);
         assert!(twin.error.is_none());
         assert!(twin.warning.unwrap().starts_with("Duplicate in selection"));

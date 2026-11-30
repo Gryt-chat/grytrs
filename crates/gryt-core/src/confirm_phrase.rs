@@ -1,7 +1,3 @@
-//! `lib/confirmPhrase.ts`: the typed half of a confirmation.
-
-/// Whether what somebody typed unlocks the button. An empty phrase means the
-/// dialog wasn't asking, which is not an empty answer satisfying one.
 pub fn phrase_matches(typed: &str, phrase: Option<&str>) -> bool {
     match phrase.map(str::trim) {
         None | Some("") => true,
@@ -9,7 +5,6 @@ pub fn phrase_matches(typed: &str, phrase: Option<&str>) -> bool {
     }
 }
 
-/// `Type ${confirmPhrase} to confirm`, when the caller gives no label.
 pub fn default_label(phrase: &str) -> String {
     format!("Type {phrase} to confirm")
 }

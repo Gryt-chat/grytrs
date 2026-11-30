@@ -1,9 +1,5 @@
-//! `MemberIdentityCard`'s chips: every role a member holds, then "No account" when that's what they are.
-
 use crate::protocol::Role;
 
-/// `rolePills`: each role but the two joiner defaults, by the name the server gives it, or its id.
-/// `roles` absent is an older server, which sends only `role`.
 pub fn role_pills(roles: Option<&[String]>, role: &str, summaries: &[Role]) -> Vec<(String, String)> {
     let held: Vec<&str> = match roles {
         Some(list) => list.iter().map(String::as_str).collect(),

@@ -1,6 +1,3 @@
-//! `useAddonLoader` and the app's side of `pluginHost.ts`: enabled plugin addons run on the addon thread,
-//! and what they ask for is applied here, once a frame.
-
 use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -21,7 +18,6 @@ struct Host {
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 
-/// `setPluginHostTheme`'s `{ appearance, accentColor }`.
 fn theme() -> Value {
     let accent = crate::local_store::get_item("theme.accentColor").filter(|a| !a.is_empty()).unwrap_or_else(|| "violet".into());
     json!({ "appearance": if crate::appearance::is_dark() { "dark" } else { "light" }, "accentColor": accent })
@@ -37,7 +33,6 @@ pub fn start() {
     reconcile();
 }
 
-/// Start what's switched on and stop what isn't, as the loader's effect does when `enabledIds` changes.
 pub fn reconcile() {
     let mut guard = HOST.lock().expect("addons");
     let Some(h) = guard.as_mut() else { return };
@@ -58,35 +53,30 @@ pub fn reconcile() {
     }
 }
 
-/// Called when the theme is applied again.
 pub fn theme_changed() {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         let _ = h.commands.send(Command::Theme(theme()));
     }
 }
 
-/// `setAnnouncedPlugins`: what a server's `server:details` says it runs, replaced each time.
 pub fn announce(server: &str, plugins: &[gryt_core::server_plugins::Announced]) {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         h.world.lock().expect("addon world").servers.insert(server.to_string(), plugins.iter().map(|p| p.id.clone()).collect());
     }
 }
 
-/// A server that's gone, so `messaging.servers` stops naming it.
 pub fn forget(server: &str) {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         h.world.lock().expect("addon world").servers.remove(server);
     }
 }
 
-/// `deliverPluginMessage`: one message in from a server, for the addon with the id the server stamped.
 pub fn deliver(server: &str, id: String, topic: String, data: Value) {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         let _ = h.commands.send(Command::Message { id, host: server.to_string(), topic, data });
     }
 }
 
-/// Once a frame: what addons asked for, and the programs list if it moved.
 pub fn sync(c: &mut Client) {
     // Taken out first, so the host lock is never held with the UI state's.
     let effects: Vec<_> = {
@@ -104,7 +94,6 @@ pub fn sync(c: &mut Client) {
             Effect::Panel(name, panel) => c.shared.lock().expect("ui state").panels.show(&id, &name, panel),
             Effect::ClearPanel => c.shared.lock().expect("ui state").panels.hide(&id),
             Effect::Status(line) => crate::profile::set_activity(c, line),
-            // `setPluginApiMessageSender`: the one host, or every server. One running no plugin with this id drops it.
             Effect::Send { topic, data, host } => {
                 for s in c.servers.iter().filter(|s| host.as_ref().is_none_or(|h| *h == s.host)) {
                     if s.shared.lock().expect("ui state").link == gryt_core::server_ring::Link::Up {
@@ -112,13 +101,11 @@ pub fn sync(c: &mut Client) {
                     }
                 }
             }
-            // shortcut: the Rust client draws no addon card yet; GRYT-2453 adds it.
             Effect::Card(card) => println!("addons  {id} card {}", card.map_or("cleared".into(), |c| c.to_string())),
         }
     }
 }
 
-/// `addons [on|off <id>]`: the switch as the Addons page flips it, then what was started.
 pub fn debug(rest: &str) -> Value {
     if let Some((verb @ ("on" | "off"), id)) = rest.trim().split_once(' ') {
         crate::local_store::set_item(&format!("addons.enabled.{id}"), (verb == "on").to_string());

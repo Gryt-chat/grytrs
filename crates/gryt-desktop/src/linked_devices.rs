@@ -1,6 +1,3 @@
-//! "New device linked" (`linkedDevices.ts`): when one of your devices turns up on a server,
-//! this one says so, once per device id. Both lists are kept in `gryt-rs`.
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -21,7 +18,6 @@ fn save(name: &str, bytes: serde_json::Result<Vec<u8>>) {
     }
 }
 
-/// Device ids already known, per server scope.
 static KNOWN: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(|| Mutex::new(read("known-own-devices.json").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()));
 static NOTICES: LazyLock<Mutex<Vec<LinkedDeviceNotice>>> = LazyLock::new(|| Mutex::new(read("linked-device-notices.json").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()));
 
@@ -36,12 +32,8 @@ pub fn dismiss(ids: &[String]) {
     crate::wake();
 }
 
-/// `holdLinkedDeviceNotices`: while this device approves a link, its new device shows up before
-/// it's known here, so the checks wait and run again once it's over.
 pub static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// `expectOwnDevice`: a device this one linked itself is known already. With no baseline yet,
-/// the next look takes one, and that includes it.
 pub fn expect(scope: &str, device_id: &str) {
     let mut known = KNOWN.lock().expect("known");
     let Some(ids) = known.get_mut(scope) else { return };
@@ -51,7 +43,6 @@ pub fn expect(scope: &str, device_id: &str) {
     }
 }
 
-/// `noteOwnDevices`: compares a server's list with what was known and returns the new ones.
 pub fn note(host: &str, scope: &str, devices: &[OwnDevice]) -> Vec<LinkedDeviceNotice> {
     let fresh = {
         let mut known = KNOWN.lock().expect("known");
@@ -75,7 +66,6 @@ pub fn note(host: &str, scope: &str, devices: &[OwnDevice]) -> Vec<LinkedDeviceN
     added
 }
 
-/// How many servers the install a notice belongs to turned up on, for its toast.
 pub fn servers_for(device_id: &str) -> usize {
     gryt_core::pairing::group_linked_device_notices(&all()).into_iter().find(|g| g.notices.iter().any(|n| n.device_id == device_id)).map_or(1, |g| g.notices.len())
 }

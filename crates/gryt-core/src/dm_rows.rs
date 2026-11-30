@@ -1,31 +1,15 @@
-//! `DmSpaceList.tsx`'s own arithmetic, plus `dmPins.ts` and the pure half of
-//! `useConversationPreviews.ts`.
-//!
-//! One row per conversation, never grouped by person: the client is not told
-//! whether the same nickname on another server is the same person
-//! (GRYT-1134). That one fact is behind the clash rule, the pin's shape and
-//! the directory never merging hosts.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dm::{conversation_title, Entry};
 
-/// Which of the three forms the stamp beside a name takes. Short enough to
-/// sit there: a time today, a weekday, then a date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stamp {
-    /// Under a day old: `14:07`.
     Time,
-    /// Under a week: `Tue`.
     Weekday,
-    /// Older: `5 Nov`.
     Date,
-    /// Never written.
     None,
 }
 
-/// `when`. The shape only — the formatting is the client's, because a locale
-/// is not Core's business.
 pub fn stamp_kind(last_message_at: Option<&str>, now_ms: i64) -> Stamp {
     let Some(at) = last_message_at else { return Stamp::None };
     let Some(ms) = crate::protocol::iso_to_ms(at) else {
@@ -41,10 +25,6 @@ pub fn stamp_kind(last_message_at: Option<&str>, now_ms: i64) -> Stamp {
     }
 }
 
-/// One pin: the server, your account on it, and the conversation.
-///
-/// The account is in the key because two people sharing a device do not share
-/// a list, the same reason `hidden`'s storage key carries it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pin {
     pub host: String,
@@ -52,9 +32,6 @@ pub struct Pin {
     pub conversation_id: String,
 }
 
-/// Conversations pinned to the top of this device's Messages list, in the
-/// order they were dragged into. Per device and per account; the server never
-/// hears of it.
 #[derive(Debug, Clone, Default)]
 pub struct Pins {
     order: Vec<Pin>,
@@ -65,8 +42,6 @@ impl Pins {
         self.order.contains(pin)
     }
 
-    /// Pinned goes to the bottom of the pinned group, where a drag can move
-    /// it.
     pub fn set(&mut self, pin: &Pin, pinned: bool) {
         self.order.retain(|p| p != pin);
         if pinned {
@@ -74,8 +49,6 @@ impl Pins {
         }
     }
 
-    /// The new order of one account's pins, as the drag left them. Other
-    /// accounts keep theirs.
     pub fn reorder(&mut self, order: Vec<Pin>) {
         let rest: Vec<Pin> = self
             .order
@@ -91,7 +64,6 @@ impl Pins {
     }
 }
 
-/// The pin a row stands for.
 pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
     Pin {
         host: entry.host.clone(),
@@ -100,8 +72,6 @@ pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
     }
 }
 
-/// `key(host, conversationId)` from `useConversationPreviews`.
-/// `previewLine` for a one-to-one DM, which an MLS DM always is.
 pub fn one_to_one_preview(sender_id: &str, text: &str, has_attachments: bool, own_id: Option<&str>) -> String {
     let body: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = if body.is_empty() && has_attachments { "Sent a file".to_string() } else { body };
@@ -118,11 +88,6 @@ pub fn preview_key(host: &str, conversation_id: &str) -> String {
     format!("{host}/{conversation_id}")
 }
 
-/// `previewLine`: "You: …" for yours, "Name: …" in a group, the bare text
-/// from the other person in a 1:1.
-///
-/// `added` is the parsed "X added Y" line a group posts, which reads as words
-/// rather than mention markup (board 7: "Al added you").
 pub fn preview_line(
     entry: &Entry,
     sender_id: &str,
@@ -145,22 +110,14 @@ pub fn preview_line(
     }
 }
 
-/// What a row with no preview says instead: a group counts its people, a 1:1
-/// says nothing.
 pub fn no_preview_line(entry: &Entry) -> String {
     if entry.conversation.is_group() {
-        // `+ 1` is you, who are not in `members`.
         format!("{} people", entry.conversation.members.len() + 1)
     } else {
         String::new()
     }
 }
 
-/// `clashes`: the 1:1 names that appear on more than one row.
-///
-/// A 1:1 whose name is on another row names its server, because the client
-/// cannot tell whether two people with one name are one person (GRYT-1134).
-/// Groups are left out: two groups may share a name and neither is a person.
 pub fn clashes(entries: &[Entry]) -> BTreeSet<String> {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for e in entries.iter().filter(|e| !e.conversation.is_group()) {
@@ -172,20 +129,14 @@ pub fn clashes(entries: &[Entry]) -> BTreeSet<String> {
         .collect()
 }
 
-/// `sidebarPanel`: which of the four the column shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    /// The friends tab, whatever the list holds.
     Friends,
-    /// Nothing to list at all.
     Empty,
-    /// Rows exist, but the search turned none up.
     NoMatch,
     List,
 }
 
-/// The friends tab wins over everything, because it is a tab rather than a
-/// state of the list.
 pub fn sidebar_panel(friends_tab: bool, listed: usize, matched: usize) -> Panel {
     if friends_tab {
         return Panel::Friends;
@@ -196,8 +147,6 @@ pub fn sidebar_panel(friends_tab: bool, listed: usize, matched: usize) -> Panel 
     if matched == 0 { Panel::NoMatch } else { Panel::List }
 }
 
-/// Matched on the name *and* on the server, since the server is what tells
-/// two rows carrying one name apart.
 pub fn matches(entry: &Entry, server_name: &str, query: &str) -> bool {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
@@ -209,8 +158,6 @@ pub fn matches(entry: &Entry, server_name: &str, query: &str) -> bool {
         || server_name.to_lowercase().contains(&needle)
 }
 
-/// Pinned rows on top in the order they were dragged into, the rest by
-/// recent activity — which is the order they arrive in.
 pub fn split_pinned(
     entries: &[Entry],
     pins: &Pins,
@@ -234,14 +181,10 @@ pub fn split_pinned(
     (pinned.into_iter().map(|(_, e)| e).collect(), unpinned)
 }
 
-/// The Hidden group's own label. No row at all when nothing is hidden: an
-/// empty group would be a permanent reminder of a feature most people never
-/// use.
 pub fn hidden_label(n: usize) -> String {
     format!("Hidden, {n} {}", if n == 1 { "conversation" } else { "conversations" })
 }
 
-/// The column's footer, on the chats tab with rows in it.
 pub const PREVIEW_NOTE: &str = "Previews come from this device\u{2019}s history";
 pub const EMPTY_NOTE: &str = "No conversations yet.";
 
@@ -249,9 +192,6 @@ pub fn no_match_note(query: &str) -> String {
     format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())
 }
 
-/// `Hide this conversation`'s two lines. The second says the two things
-/// people assume it does and it does not: leave, and follow you to your other
-/// devices.
 pub const HIDE_LABEL: &str = "Hide this conversation";
 pub const HIDE_NOTE: &str = "Only on this device. Comes back if they write.";
 
@@ -311,7 +251,6 @@ mod tests {
         let b = entry("h", "b", "dm", &[]);
         let c = entry("h", "c", "dm", &[]);
         let mut pins = Pins::default();
-        // Pinned b first, then a: that is the order they hold.
         pins.set(&pin_for(&b, "me"), true);
         pins.set(&pin_for(&a, "me"), true);
         let rows = vec![a.clone(), b.clone(), c.clone()];
@@ -360,7 +299,6 @@ mod tests {
         let mut pins = Pins::default();
         pins.set(&mine, true);
         assert!(pins.is_pinned(&mine));
-        // Two people sharing a device do not share a list.
         assert!(!pins.is_pinned(&theirs));
     }
 
@@ -372,8 +310,6 @@ mod tests {
         pins.set(&a, true);
         pins.set(&b, true);
         assert_eq!(pins.all(), &[a.clone(), b.clone()]);
-        // Pinning one that is already pinned moves it to the end rather than
-        // adding a second.
         pins.set(&a, true);
         assert_eq!(pins.all(), &[b.clone(), a.clone()]);
         pins.set(&a, false);
@@ -400,7 +336,6 @@ mod tests {
         assert_eq!(preview_line(&dm, "u1", "hei", false, Some("me")), "hei");
         assert_eq!(preview_line(&dm, "me", "hei", false, Some("me")), "You: hei");
         assert_eq!(preview_line(&group, "u2", "hei", false, Some("me")), "Jon: hei");
-        // Somebody who has since left the group.
         assert_eq!(preview_line(&group, "gone", "hei", false, Some("me")), "hei");
     }
 
@@ -430,7 +365,6 @@ mod tests {
         assert!(out.contains("Kari"));
         assert!(!out.contains("Jon"));
 
-        // Two groups may share a name and neither is a person.
         let mut groups = vec![
             entry("a.chat", "g1", "group", &[("u1", "Kari")]),
             entry("b.chat", "g2", "group", &[("u9", "Kari")]),

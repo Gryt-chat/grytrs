@@ -1,17 +1,9 @@
-//! What `MarkdownRenderer`'s `img` does with `![alt](src)`: `imageIsLocal`,
-//! `isGrytEmojiUrl` and the custom-emoji test on the alt text.
-//!
-//! Both helpers lean on `new URL(...)`, so this reads a URL the way the WHATWG
-//! parser does for what they look at: the host with its default port dropped,
-//! IPv4 shorthand spelled out, and the path with dot segments resolved.
-
 const SPECIAL: [(&str, Option<u16>); 6] =
     [("http", Some(80)), ("https", Some(443)), ("ws", Some(80)), ("wss", Some(443)), ("ftp", Some(21)), ("file", None)];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed {
     pub scheme: String,
-    /// `URL.host`: the host, then `:port` unless it's the scheme's default.
     pub host: String,
     pub path: String,
 }
@@ -31,7 +23,6 @@ fn ipv4_part(s: &str) -> Option<u64> {
         return Some(0);
     }
     u64::from_str_radix(digits, radix).ok().or_else(|| {
-        // Too big for u64 but all valid digits still fails the range check below.
         digits.chars().all(|c| c.is_digit(radix)).then_some(u64::MAX)
     })
 }
@@ -45,7 +36,6 @@ fn ends_in_number(host: &str) -> bool {
     !last.is_empty() && (last.chars().all(|c| c.is_ascii_digit()) || ipv4_part(last).is_some())
 }
 
-/// The IPv4 parser: `127.1` is `127.0.0.1`, `0x7f.1` too. `None` when it fails.
 fn ipv4(host: &str) -> Option<String> {
     let mut parts: Vec<&str> = host.split('.').collect();
     if parts.last() == Some(&"") && parts.len() > 1 {
@@ -66,7 +56,6 @@ fn ipv4(host: &str) -> Option<String> {
     Some(format!("{}.{}.{}.{}", value >> 24, (value >> 16) & 255, (value >> 8) & 255, value & 255))
 }
 
-/// A special host is percent-decoded before anything else looks at it.
 fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -110,7 +99,6 @@ fn resolve_path(path: &str) -> String {
     format!("/{}", out.join("/"))
 }
 
-/// Enough of `new URL(s)` to read `host` and `pathname`. `None` where it throws.
 pub fn parse(s: &str) -> Option<Parsed> {
     let s = s.trim_matches(|c: char| c <= ' ');
     let s: String = s.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
@@ -181,8 +169,6 @@ pub fn parse(s: &str) -> Option<Parsed> {
     Some(Parsed { scheme, host, path })
 }
 
-/// `imageIsLocal`: on the same host as the server the message came from.
-/// By host, since the scheme a server answers on is learned later.
 pub fn is_local(src: &str, server_base: &str) -> bool {
     match (parse(src), parse(server_base)) {
         (Some(a), Some(b)) => a.host == b.host,
@@ -190,7 +176,6 @@ pub fn is_local(src: &str, server_base: &str) -> bool {
     }
 }
 
-/// `isGrytEmojiUrl`: another Gryt server's custom emoji.
 pub fn is_gryt_emoji_url(src: &str) -> bool {
     parse(src).is_some_and(|u| {
         matches!(u.scheme.as_str(), "http" | "https")
@@ -198,7 +183,6 @@ pub fn is_gryt_emoji_url(src: &str) -> bool {
     })
 }
 
-/// The alt text `remarkEmoji` and the composer give a custom emoji: `:name:`.
 pub fn is_emoji_alt(alt: &str) -> bool {
     alt.len() > 2
         && alt.starts_with(':')

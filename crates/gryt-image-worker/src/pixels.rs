@@ -1,9 +1,5 @@
-//! Resizing the way sharp sizes it: libvips' shrink maths, a box shrink, then Lanczos3 on
-//! premultiplied alpha. Every buffer here is RGBA8.
-
 use image::RgbaImage;
 
-/// `ResolveShrink` and `vips_resize`: the size before any crop. No box height means auto height.
 pub fn fit_dims(w: u32, h: u32, bw: u32, bh: Option<u32>, cover: bool, without_enlargement: bool) -> (u32, u32) {
     let (wf, hf) = (f64::from(w), f64::from(h));
     let mut hs = wf / f64::from(bw.max(1));
@@ -22,8 +18,6 @@ pub fn fit_dims(w: u32, h: u32, bw: u32, bh: Option<u32>, cover: bool, without_e
     (((wf / hs).round() as u32).max(1), ((hf / vs).round() as u32).max(1))
 }
 
-/// Sized to fit the box, and cut to it from the centre when `cover`. Only the kept window is
-/// computed, so a 10000x1 avatar never becomes a 2560000x256 picture on the way.
 pub fn fit(img: RgbaImage, bw: u32, bh: Option<u32>, cover: bool, without_enlargement: bool) -> RgbaImage {
     let (rw, rh) = fit_dims(img.width(), img.height(), bw, bh, cover, without_enlargement);
     match bh {
@@ -39,7 +33,6 @@ pub fn resize(img: RgbaImage, w: u32, h: u32) -> RgbaImage {
     window(img, (w, h), (0, 0), (w, h))
 }
 
-/// The `size` window at `at` of the picture resized to `full`.
 fn window(img: RgbaImage, full: (u32, u32), at: (u32, u32), size: (u32, u32)) -> RgbaImage {
     if img.dimensions() == full && at == (0, 0) && size == full {
         return img;
@@ -56,13 +49,10 @@ fn window(img: RgbaImage, full: (u32, u32), at: (u32, u32), size: (u32, u32)) ->
     out
 }
 
-/// Whole steps of box averaging first, so Lanczos only covers the last factor below two and
-/// its buffers stay near the output size.
 fn shrink_factor(from: u32, to: u32) -> u32 {
     (from / to.max(1)).max(1)
 }
 
-/// Alpha-weighted box average, so a transparent pixel's colour doesn't bleed into its neighbours.
 fn box_shrink(img: &RgbaImage, kx: u32, ky: u32) -> RgbaImage {
     let (w, h) = img.dimensions();
     let (ow, oh) = (w.div_ceil(kx), h.div_ceil(ky));
@@ -106,7 +96,6 @@ fn lanczos3(x: f64) -> f64 {
     3.0 * px.sin() * (px / 3.0).sin() / (px * px)
 }
 
-/// Taps for outputs `start..start + count` of a resize from `n_src` to `n_full`.
 fn weights(n_src: usize, (n_full, start, count): (usize, usize, usize)) -> Vec<(usize, Vec<f32>)> {
     let scale = n_src as f64 / n_full as f64;
     let fscale = scale.max(1.0);
@@ -129,7 +118,6 @@ fn weights(n_src: usize, (n_full, start, count): (usize, usize, usize)) -> Vec<(
         .collect()
 }
 
-/// One pass of the separable filter: across makes `count x sh`, down makes `sw x count`.
 fn resample(src: &[u8], sw: usize, sh: usize, dst: (usize, usize, usize), across: bool) -> Vec<u8> {
     let (n_src, lines) = if across { (sw, sh) } else { (sh, sw) };
     let n_dst = dst.2;

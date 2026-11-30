@@ -1,6 +1,3 @@
-//! `uploadChatFile` for each staged file, then the message with their ids. Off the UI thread,
-//! like the avatar upload, and the first refusal stops the send with the server's reason.
-
 use std::sync::{Arc, Mutex};
 
 use gryt_core::session::Command;
@@ -38,9 +35,6 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
     });
 }
 
-/// `uploadChatFile` with a seal: the file is encrypted here and goes up as `sealed.bin`, so
-/// its name, type and size in pixels only travel inside the message.
-/// Called with the state already locked, so the server's address and token come in.
 pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String), mls: UnboundedSender<crate::mls_desktop::Job>, conversation_id: String, files: Vec<Staged>, text: String, reply_to: Option<String>) {
     let shared = shared.clone();
     std::thread::spawn(move || {

@@ -1,6 +1,3 @@
-//! `@gryt/crypto`'s `comparison-code.ts`: sixty digits two people read to each other to
-//! check nobody swapped their keys. Either side computes the same code.
-
 use sha2::{Digest, Sha256};
 
 const GROUPS: usize = 12;

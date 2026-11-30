@@ -1,6 +1,3 @@
-//! Sharing the screen: capture, conversion and encoding all stay on the GPU, and only the encoded frame
-//! comes back to the CPU, to go out through the call's video session. Driven by `share` on the debug socket.
-
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -13,9 +10,7 @@ use windows::core::{Interface, Result};
 use crate::h264::Encoder;
 use crate::screen_capture::{Capture, video_device};
 
-/// A screen share goes out on track 1; 0 is left for a camera.
 pub const SCREEN_TRACK: u8 = 1;
-/// One window at a time here, on track 1.
 pub const MULTI: bool = false;
 
 pub fn start_on(track: u8, source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32, _sound: bool) {
@@ -24,7 +19,6 @@ pub fn start_on(track: u8, source: &crate::capture_sources::Source, fps: u32, he
     }
 }
 
-/// Viewers' demands; this encoder keeps the bitrate it started with for now.
 pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
 
 pub fn stop_track(track: u8) {
@@ -49,7 +43,6 @@ pub fn sound_off() {
     crate::voice::command("share off".into());
 }
 
-/// The source list leaves our own windows out here.
 pub fn is_own(_: &crate::capture_sources::Source) -> bool {
     false
 }
@@ -61,11 +54,9 @@ static BYTES: AtomicU64 = AtomicU64::new(0);
 static WORK_US: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static CONVERT_US: AtomicU64 = AtomicU64::new(0);
-/// Frames captured while the encoder was still busy with two others, skipped rather than queued.
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static CAPTURED: AtomicU64 = AtomicU64::new(0);
 static PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
-/// Kept across shares: a viewer drops frame numbers at or behind the last it showed.
 static FRAME_NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static KEYS: AtomicU64 = AtomicU64::new(0);
 static KEY_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -74,7 +65,6 @@ static KEY_ASKS: AtomicU64 = AtomicU64::new(0);
 static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Starts sharing `source`, replacing any share already running.
 pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32) {
     PATTERN.store(false, Ordering::Relaxed);
     let source = source.clone();
@@ -103,8 +93,6 @@ pub fn stop() {
     crate::voice::command("share off".into());
 }
 
-/// `screenAudio`: everything but Gryt for a screen, the window's own app for a window, and nothing for one of
-/// ours or the test pattern. Our process tree takes in the voice helper, so nobody's voice goes out again.
 fn sound(source: Option<&crate::capture_sources::Source>) {
     use crate::capture_sources::Source;
     let own = std::process::id();
@@ -120,7 +108,6 @@ fn sound(source: Option<&crate::capture_sources::Source>) {
     crate::voice::command(line.unwrap_or_else(|| "share off".into()));
 }
 
-/// A frame of the share's sound from the voice helper, on the screen track's audio twin.
 pub fn share_audio(seq: u16, opus: &[u8]) {
     if !SHARING.load(Ordering::Relaxed) || opus.len() > gryt_core::video_wire::MAX_PIECE {
         return;
@@ -138,13 +125,11 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
     crate::video_receive::send(head, opus.to_vec());
 }
 
-/// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
 pub fn keyframe_wanted() {
     KEY_ASKS.fetch_add(1, Ordering::Relaxed);
     KEYFRAME.store(true, Ordering::Relaxed);
 }
 
-/// `share <fps> [height] [kbps] [source]`, `share stop`, `share stats`; source is an index into `capture_sources::list`.
 pub fn verb(line: &str) -> serde_json::Value {
     let mut words = line.split_whitespace();
     match words.next() {
@@ -218,11 +203,9 @@ fn stats() -> serde_json::Value {
     })
 }
 
-/// RGB in, BT.709 limited-range NV12 out, the same colours the receiving side expects.
 const RGB_FULL: u32 = 0;
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
-/// `share <fps> <height> <kbps> pattern`: a test card drawn on the GPU at `fps`, for measuring without a game.
 static PATTERN: AtomicBool = AtomicBool::new(false);
 
 enum Frames {
@@ -247,13 +230,10 @@ impl Frames {
 }
 
 const PATTERN_W: u32 = 1920;
-/// The pattern's clock, along the top edge in 40 px cells: white, then the low 32 bits of the PC's Unix time
-/// in microseconds, most significant first, then black.
 const STAMP_CELLS: i32 = 34;
 const STAMP_CELL: i32 = 40;
 const PATTERN_H: u32 = 1080;
 
-/// Blocks of colour that move every frame, so each frame has something for the encoder to code.
 struct Pattern {
     context: ID3D11DeviceContext1,
     ring: Vec<(ID3D11Texture2D, ID3D11RenderTargetView)>,
@@ -326,13 +306,10 @@ impl Pattern {
     }
 }
 
-/// NV12 textures between capture and the encoder: up to MAX_IN_FLIGHT in AMF, one queued, one being written.
 const RING: usize = 6;
 
-/// Frames AMF may hold at once. With one queued and one being written, that's five of the ring's six.
 const MAX_IN_FLIGHT: usize = 3;
 
-/// D3D11 objects handed to the encoder thread; the device is multithread-protected.
 struct Gpu<T>(T);
 unsafe impl<T> Send for Gpu<T> {}
 
@@ -390,7 +367,6 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         }
         (enumerator, processor, ring)
     };
-    // The encoder works on one texture while the next is captured and converted into another.
     let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant, u32)>(1);
     let job = Gpu((device.clone(), ring.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>()));
     let captured = (cw, ch);

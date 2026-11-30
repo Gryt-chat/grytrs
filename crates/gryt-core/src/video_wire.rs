@@ -1,11 +1,7 @@
-//! The video hub's datagrams (sfu `internal/audiotransport`, limits.go and video.go): a 16-byte clear
-//! header on each piece of an encoded frame, and the viewer's requests back to the SFU.
-
 pub const VERSION: u8 = 2;
 pub const HEADER: usize = 16;
 pub const MAX_PIECE: usize = 1100;
 pub const MAX_PIECES: usize = 4096;
-/// What the SFU puts in front of everything it forwards. Zero means the SFU itself asked.
 pub const SENDER_BYTES: usize = 4;
 
 pub const CONTROL_VERSION: u8 = 3;
@@ -26,7 +22,6 @@ pub enum Codec {
     Av1 = 2,
     Vp9 = 3,
     Vp8 = 4,
-    /// A share's sound: one 2.5 ms CELT frame per datagram, `frame` its sequence number, always a keyframe.
     Opus = 5,
 }
 
@@ -43,17 +38,12 @@ impl Codec {
     }
 }
 
-/// A share's sound rides on its screen track with this bit set, so watching one asks for both.
 pub const AUDIO_TRACK: u8 = 0x80;
 
-/// The id a share's sound plays under in the voice engine: the hub's sender id with the top bit set,
-/// clear of the engine's own voice senders.
 pub fn share_audio_id(sender: u32) -> u32 {
     sender | 0x8000_0000
 }
 
-/// One frame of a share's sound as the voice engine takes a forwarded packet: the id, then its own
-/// 8-byte header (version 1, flags, seq, 48 kHz timestamp) and the Opus frame.
 pub fn share_audio_for_engine(sender: u32, seq: u16, opus: &[u8]) -> Vec<u8> {
     let mut b = Vec::with_capacity(12 + opus.len());
     b.extend_from_slice(&share_audio_id(sender).to_be_bytes());
@@ -73,12 +63,10 @@ pub struct Header {
     pub piece: u16,
     pub pieces: u16,
     pub layer: u8,
-    /// 90 kHz, as RTP has it.
     pub timestamp: u32,
 }
 
 impl Header {
-    /// The same checks the SFU makes, so a piece it would drop is dropped here too.
     pub fn parse(b: &[u8]) -> Option<Header> {
         if b.len() <= HEADER || b.len() > HEADER + MAX_PIECE || b[0] != VERSION {
             return None;
@@ -110,7 +98,6 @@ impl Header {
     }
 }
 
-/// One encoded frame cut into pieces, each with its header. None for an empty frame or one past MAX_PIECES pieces.
 pub fn split(head: Header, data: &[u8]) -> Option<Vec<Vec<u8>>> {
     let count = data.len().div_ceil(MAX_PIECE);
     if count == 0 || count > MAX_PIECES {
@@ -140,7 +127,6 @@ pub fn keyframe_request(sender: u32, track: u8) -> Vec<u8> {
     control(CONTROL_KEYFRAME, sender, track, 0)
 }
 
-/// Up to 32 (frame, piece) pairs; the rest are left off.
 pub fn resend_request(sender: u32, track: u8, pieces: &[(u16, u16)]) -> Vec<u8> {
     let pieces = &pieces[..pieces.len().min(MAX_RESEND)];
     let mut b = control(CONTROL_RESEND, sender, track, pieces.len() as u8);
@@ -157,17 +143,12 @@ pub fn layers_request(sender: u32, track: u8, top: u8) -> Vec<u8> {
     b
 }
 
-/// What a viewer draws and how the stream reaches it (SFU.md, "Video control datagrams"). From the SFU,
-/// the largest over the viewers that draw it, with the worst loss and delay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Demand {
-    /// All three 0: not drawn. `0xffff`: no limit.
     pub width: u16,
     pub height: u16,
     pub fps: u16,
-    /// Share of pieces asked for again, out of 255.
     pub loss: u8,
-    /// Queueing delay in 4 ms steps.
     pub delay: u8,
 }
 
@@ -180,7 +161,6 @@ pub fn demand_request(sender: u32, track: u8, d: &Demand) -> Vec<u8> {
     b
 }
 
-/// The SFU's sum of our viewers' demands: (track, how many draw it, the sum) when it is one.
 pub fn demanded(forwarded: &[u8]) -> Option<(u8, u8, Demand)> {
     let b = forwarded.get(SENDER_BYTES..)?;
     if forwarded[..SENDER_BYTES] != [0; 4] || b.len() != HEADER || b[0] != CONTROL_VERSION || b[1] != CONTROL_DEMAND {
@@ -190,14 +170,12 @@ pub fn demanded(forwarded: &[u8]) -> Option<(u8, u8, Demand)> {
     Some((b[2], b[3], Demand { width: u(8), height: u(10), fps: u(12), loss: b[14], delay: b[15] }))
 }
 
-/// A keyframe request the SFU passed on to us as a sender: (track) when it is one.
 pub fn asked_for_keyframe(forwarded: &[u8]) -> Option<u8> {
     let b = forwarded.get(SENDER_BYTES..)?;
     (forwarded[..SENDER_BYTES] == [0; 4] && b.len() == HEADER && b[0] == CONTROL_VERSION && b[1] == CONTROL_KEYFRAME)
         .then_some(b[2])
 }
 
-/// Whether frame a comes after b, across the u16 wrap.
 pub fn after(a: u16, b: u16) -> bool {
     (a.wrapping_sub(b) as i16) > 0
 }
@@ -218,7 +196,6 @@ mod tests {
         assert_eq!(1 | AUDIO_TRACK, 0x81);
     }
 
-    /// Byte for byte what the SFU's video_test.go builds with videoPacket(2, 5, 3).
     #[test]
     fn a_piece_is_laid_out_as_the_sfu_reads_it() {
         let mut b = vec![0; HEADER + 3];
@@ -260,7 +237,6 @@ mod tests {
         assert!(split(head(), &vec![0; MAX_PIECE * MAX_PIECES + 1]).is_none());
     }
 
-    /// The same bytes as keyframeRequest, resendRequest and layersRequest in the SFU's control_test.go.
     #[test]
     fn requests_match_the_sfu() {
         assert_eq!(keyframe_request(5, 1), vec![3, 1, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -271,7 +247,6 @@ mod tests {
         assert_eq!(layers_request(5, 1, LAYERS_NONE)[..9], [3, 3, 1, 0, 0, 0, 0, 5, 0xfe]);
     }
 
-    /// The bytes gryt-sfu's video tests send and get back, and demandRequest in @gryt/voice makes.
     #[test]
     fn demands_match_the_sfu() {
         let d = Demand { width: 1280, height: 720, fps: 30, loss: 10, delay: 3 };

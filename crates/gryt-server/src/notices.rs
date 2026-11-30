@@ -1,5 +1,3 @@
-//! `server:notice`: `socket/utils/{clientNotices,outdatedClient}.ts`. A kind and values, never a sentence.
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -7,14 +5,11 @@ use serde_json::json;
 
 use crate::http::State;
 
-/// 1.6.6 through 1.6.24 shipped a Windows updater that can't install anything.
 const FIRST_WORKING_WINDOWS_UPDATER: [u64; 3] = [1, 6, 25];
 const REMINDER_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// A restart forgets who was told, as the TS map does.
 static REMINDED_AT: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
 
-/// `parseDesktopClient`: Electron's default user agent, Windows or not, and `gryt-chat/x.y.z`.
 fn desktop_client(user_agent: Option<&str>) -> Option<(bool, &str)> {
     let ua = user_agent.filter(|u| u.contains("Electron/"))?;
     let version = ua.match_indices("gryt-chat/").find_map(|(i, m)| {
@@ -31,13 +26,11 @@ fn numbers(v: &str) -> Vec<u64> {
     v.split('.').map(|n| n.parse().unwrap_or(u64::MAX)).collect()
 }
 
-/// `isPlainVersion`: a notice failing it is dropped, not sent without the field.
 fn plain_version(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| (1..=4).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// `remindOutdatedWindowsClient`: their sockets only, at most once a day per person.
 pub(crate) fn remind_outdated_windows_client(state: &State, user_agent: Option<&str>, server_user_id: &str) {
     let Some((true, version)) = desktop_client(user_agent) else { return };
     if numbers(version).as_slice() >= &FIRST_WORKING_WINDOWS_UPDATER[..] {

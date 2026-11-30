@@ -1,6 +1,3 @@
-//! The join queue for a server on the `request` policy: `db/sqlite/joinRequests.ts` and its
-//! handlers in `admin.ts`. Readable whatever the policy, so switching away hides nobody owed a decision.
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -17,7 +14,6 @@ pub(crate) struct Request {
     pub created_at: String,
 }
 
-/// Anything unrecognised reads as pending, so an odd row leaves somebody outside.
 fn row(r: &Row) -> rusqlite::Result<Request> {
     let status = r.get::<_, Option<String>>("status")?.unwrap_or_default().to_lowercase();
     Ok(Request {
@@ -37,7 +33,6 @@ fn get(db: &Connection, gryt: &str) -> rusqlite::Result<Option<Request>> {
     db.query_row("SELECT * FROM join_requests WHERE gryt_user_id = ?", [gryt], row).optional()
 }
 
-/// `createOrRefreshJoinRequest`: a decided row is left alone, and a pending one keeps its place.
 pub(crate) fn ask(db: &Connection, gryt: &str, nickname: &str, note: Option<&str>, now: i64) -> rusqlite::Result<Request> {
     let existing = get(db, gryt)?;
     if let Some(r) = existing.as_ref().filter(|r| r.status != "pending") {
@@ -53,7 +48,6 @@ pub(crate) fn ask(db: &Connection, gryt: &str, nickname: &str, note: Option<&str
     Ok(get(db, gryt)?.expect("just written"))
 }
 
-/// The row goes, so leaving later puts them back at the door rather than readmitting them.
 pub(crate) fn clear(db: &Connection, gryt: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM join_requests WHERE gryt_user_id = ?", [gryt]).map(drop)
 }
@@ -83,7 +77,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Everyone who can act on the queue sees it change, so two moderators don't both decide one person.
 pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
     let decision = p.get("decision").and_then(Value::as_str).filter(|d| ["approved", "denied"].contains(d));
     let (Some(gryt), Some(decision)) = (p.get("grytUserId").and_then(Value::as_str), decision) else {
@@ -105,7 +98,6 @@ pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
         let decided = get(&db, gryt)?.expect("just written");
         let action = if decision == "approved" { "join_request_approve" } else { "join_request_deny" };
         audit(&db, Some(&auth.server_user_id), action, Some(&decided.gryt_user_id), Some(json!({ "nickname": decided.nickname })));
-        // Before the broadcast, which TS sends after its awaits.
         conn.emit("server:joinRequest:decided", json!({ "serverId": state.cfg.server_id, "grytUserId": decided.gryt_user_id, "decision": decision }));
         Ok(true)
     })();

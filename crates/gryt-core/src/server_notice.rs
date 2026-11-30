@@ -1,14 +1,8 @@
-//! `useServerNotice.ts` and the copy in `ServerNoticePanel.tsx`: something a
-//! server needs one person to see. The server sends a kind and a version.
-//! Every word on screen is here, so nothing it sends can put a sentence or a
-//! link in front of somebody.
-
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
-    /// A Windows build that downloads updates and installs none of them.
     OutdatedClient { version: String },
 }
 
@@ -20,16 +14,12 @@ impl Notice {
     }
 }
 
-/// `x.y.z`, each part up to four digits. Checked again here rather than
-/// trusted: the server's check guards against a bug, this one against the
-/// server.
 pub fn is_plain_version(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 3
         && parts.iter().all(|p| (1..=4).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// `parseServerNotice`. Anything this build won't render is dropped in silence.
 pub fn parse(payload: &Value) -> Option<Notice> {
     let obj = payload.as_object()?;
     match obj.get("kind")?.as_str()? {
@@ -52,7 +42,6 @@ pub struct Copy {
     pub more: (&'static str, &'static str),
 }
 
-/// `copyFor`.
 pub fn copy(notice: &Notice) -> Copy {
     match notice {
         Notice::OutdatedClient { version } => Copy {
@@ -67,12 +56,10 @@ pub fn copy(notice: &Notice) -> Copy {
     }
 }
 
-/// "From **name**, only to you": the parts either side of the bold name.
 pub fn from_line(server_name: &str) -> (&'static str, String, &'static str) {
     ("From ", server_name.to_string(), ", only to you")
 }
 
-/// The fallback chain for the name in that line.
 pub fn server_label(name: &str, host: &str) -> String {
     if !name.is_empty() {
         name.to_string()
@@ -83,8 +70,6 @@ pub fn server_label(name: &str, host: &str) -> String {
     }
 }
 
-/// One notice per server at most, and what has been dismissed, per host and
-/// kind. A second notice replaces the first rather than stacking.
 #[derive(Debug, Clone, Default)]
 pub struct Store {
     held: HashMap<String, Notice>,
@@ -96,7 +81,6 @@ fn key(host: &str, kind: &str) -> String {
 }
 
 impl Store {
-    /// `setServerNotice`. True when it was kept.
     pub fn set(&mut self, host: &str, payload: &Value) -> bool {
         let Some(notice) = parse(payload) else { return false };
         if self.dismissed.contains(&key(host, notice.kind())) {
@@ -110,13 +94,11 @@ impl Store {
         self.held.get(host)
     }
 
-    /// For good, and the server isn't told.
     pub fn dismiss(&mut self, host: &str, kind: &str) {
         self.dismissed.insert(key(host, kind));
         self.held.remove(host);
     }
 
-    /// On leaving a server. What was dismissed stays dismissed.
     pub fn clear(&mut self, host: &str) {
         self.held.remove(host);
     }

@@ -1,6 +1,3 @@
-//! Direct messages: the contact gate (`socket/utils/contactGate.ts`) and how a conversation
-//! looks to one member (`socket/handlers/dm.ts`, `db/sqlite/conversations.ts`).
-
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -10,7 +7,6 @@ use crate::db::members;
 use crate::http::State;
 use crate::socket::Conn;
 
-/// `directConversationId`: the sorted pair, hashed, so either side names the same DM.
 pub fn direct_conversation_id(a: &str, b: &str) -> String {
     let mut pair = [a, b];
     pair.sort();
@@ -24,13 +20,11 @@ pub fn member_ids(db: &Connection, conversation_id: &str) -> rusqlite::Result<Ve
     stmt.query_map([conversation_id], |r| r.get(0))?.collect()
 }
 
-/// "everyone", "friends" or "nobody", with no row or an unknown word reading as friends.
 pub(crate) fn messages_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
     let rule: Option<String> = db.query_row("SELECT messages FROM contact_prefs WHERE gryt_user_id = ?", [gryt_user_id], |r| r.get(0)).optional()?;
     Ok(rule.filter(|r| ["everyone", "friends", "nobody"].contains(&r.as_str())).unwrap_or("friends".into()))
 }
 
-/// `isFriendOf`: a friend here, or until they have one, somebody they've written to one-to-one.
 fn is_friend_of(db: &Connection, recipient: &members::User, sender: &members::User) -> rusqlite::Result<bool> {
     let (a, b) = if recipient.gryt_user_id < sender.gryt_user_id { (&recipient.gryt_user_id, &sender.gryt_user_id) } else { (&sender.gryt_user_id, &recipient.gryt_user_id) };
     let exists = |sql: &str, args: &[&dyn rusqlite::ToSql]| db.query_row(sql, args, |_| Ok(())).optional().map(|r| r.is_some());
@@ -51,7 +45,6 @@ fn calls_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
     Ok(rule.filter(|r| ["everyone", "friends", "nobody"].contains(&r.as_str())).unwrap_or("friends".into()))
 }
 
-/// `mayCall`: a call has to pass the recipient's message setting and their call setting.
 pub fn may_call(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
     let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
     let s = members::user_by_server_id(db, sender)?;
@@ -71,7 +64,6 @@ pub fn may_call(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Res
     Ok(true)
 }
 
-/// `mayMessage`: the recipient's own setting, which nobody gets past, owner included.
 pub fn may_message(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
     let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
     match messages_rule(db, &r.gryt_user_id)?.as_str() {
@@ -90,7 +82,6 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
 }
 
-/// How one member sees a conversation; None once everybody else has left.
 fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kind, name, icon, created, last): Row) -> rusqlite::Result<Option<Value>> {
     let group = kind.as_deref() == Some("group");
     let mut stmt = db.prepare("SELECT server_user_id FROM conversation_members WHERE conversation_id = ? AND server_user_id != ?")?;
@@ -105,7 +96,6 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kin
             "avatar_worn": u.as_ref().and_then(|u| u.avatar_worn.clone()),
         }));
     }
-    // Everybody else has left, so there's no name to give it.
     if members_out.is_empty() {
         return Ok(None);
     }
@@ -123,25 +113,20 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kin
 }
 
 const COLUMNS: &str = "c.kind, c.name, c.icon_file_id, c.created_at, c.last_message_at";
-/// An empty one-to-one is in nobody's list but its opener's. Groups are exempt.
 const LISTED: &str = "(c.kind != 'dm' OR c.last_message_at IS NOT NULL OR c.created_by_server_user_id = ?)";
 
-/// This conversation as it shows in one member's list, or None when it isn't in it:
-/// `directConversationViews(...).find(...)`.
 pub fn view_in_list(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
     let sql = format!("SELECT {COLUMNS} FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id WHERE m.server_user_id = ? AND c.conversation_id = ? AND {LISTED}");
     let Some(r) = db.query_row(&sql, [server_user_id, conversation_id, server_user_id], row).optional()? else { return Ok(None) };
     build_view(db, server_user_id, conversation_id, r)
 }
 
-/// `conversationViewFor`: any conversation they're in, listed or not.
 fn view_for(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
     let sql = format!("SELECT {COLUMNS} FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id WHERE m.server_user_id = ? AND c.conversation_id = ?");
     let Some(r) = db.query_row(&sql, [server_user_id, conversation_id], row).optional()? else { return Ok(None) };
     build_view(db, server_user_id, conversation_id, r)
 }
 
-/// `directConversationViews`: most recent first, an unused one by when it was opened.
 fn views(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Value>> {
     let sql = format!(
         "SELECT c.conversation_id, {COLUMNS} FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id
@@ -158,12 +143,10 @@ fn views(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Value>> 
     Ok(out)
 }
 
-/// `touchConversation`.
 pub fn touch(db: &Connection, conversation_id: &str, at: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE conversations SET last_message_at = ? WHERE conversation_id = ?", [at, conversation_id]).map(drop)
 }
 
-/// Whether the conversation has had a message yet, read before the send.
 pub fn is_empty(db: &Connection, conversation_id: &str) -> rusqlite::Result<bool> {
     let last: Option<Option<String>> = db.query_row("SELECT last_message_at FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get(0)).optional()?;
     Ok(last.flatten().is_none_or(|l| l.is_empty()))
@@ -180,7 +163,6 @@ fn has_str(p: &Value, keys: &[&str]) -> bool {
     keys.iter().all(|k| p.get(*k).is_some_and(Value::is_string))
 }
 
-/// `requireAuth`, then each permission in turn, refused as TS refuses them.
 fn auth(state: &State, db: &Connection, conn: &Conn, p: &Value, perms: &[&str]) -> rusqlite::Result<Option<TokenPayload>> {
     let Some(a) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(None) };
     let standing = crate::permissions::effective_standing(db, &a.server_user_id, Some(&a.gryt_user_id));
@@ -230,7 +212,6 @@ fn add_member(db: &Connection, conversation_id: &str, server_user_id: &str, at: 
     .map(drop)
 }
 
-/// Trimmed to 80, and blank back to reading the name off the members.
 fn set_name(db: &Connection, conversation_id: &str, name: Option<&str>) -> rusqlite::Result<()> {
     let name = name.map(|n| crate::js::slice(crate::js::trim(n), 80)).filter(|n| !n.is_empty());
     db.execute("UPDATE conversations SET name = ? WHERE conversation_id = ? AND kind = 'group'", rusqlite::params![name, conversation_id]).map(drop)
@@ -240,7 +221,6 @@ fn set_icon(db: &Connection, conversation_id: &str, file_id: Option<&str>) -> ru
     db.execute("UPDATE conversations SET icon_file_id = ? WHERE conversation_id = ? AND kind = 'group'", rusqlite::params![file_id, conversation_id]).map(drop)
 }
 
-/// A group picture is shown to every member, so it has to be readable first.
 fn icon_refused(db: &Connection, conn: &Conn, p: &Value, auth: &TokenPayload) -> bool {
     let Some(icon) = p.get("iconFileId").and_then(Value::as_str).filter(|i| !i.is_empty()) else { return false };
     let refused = crate::files::read_verdict(db, icon, Some(&auth.server_user_id), Some(&auth.gryt_user_id)) != crate::files::Verdict::Allowed;
@@ -254,8 +234,6 @@ fn is_bot(user: &members::User) -> bool {
     user.gryt_user_id.starts_with(crate::auth::identity::BOT_SUB_PREFIX)
 }
 
-/// `dropMlsGroupForConversation`: a DM id comes from the pair, so a group left behind would
-/// be handed to the next conversation those two open.
 pub(crate) fn drop_mls_group(db: &Connection, conversation_id: &str) -> rusqlite::Result<()> {
     let group: Option<String> = db.query_row("SELECT group_id FROM mls_groups WHERE conversation_id = ?", [conversation_id], |r| r.get(0)).optional()?;
     if let Some(g) = group {
@@ -266,7 +244,6 @@ pub(crate) fn drop_mls_group(db: &Connection, conversation_id: &str) -> rusqlite
     Ok(())
 }
 
-/// `purgeOrphanedConversations`: nobody active left in it, so nothing of it is kept.
 pub(crate) fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
     let ids: Vec<String> = db
         .prepare(
@@ -292,7 +269,6 @@ fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> 
     }
 }
 
-/// The caller's own side comes from the verified token.
 pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "targetServerUserId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -315,7 +291,6 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             err(conn, "invalid_target", "You cannot message a bot");
             return Ok(());
         }
-        // `unknown_member` on purpose: a client would render the real reason.
         if either_has_blocked(db, &a.gryt_user_id, &user.gryt_user_id)? {
             err(conn, "unknown_member", "That person is not a member of this server");
             return Ok(());
@@ -331,7 +306,6 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             add_member(db, &id, me, &now)?;
             add_member(db, &id, target, &now)?;
         }
-        // The other end only once there's something to tell them about.
         let audience = if is_empty(db, &id)? { vec![me] } else { vec![me, target] };
         for sid in audience {
             if let Some(view) = view_for(db, sid, &id)? {
@@ -344,7 +318,6 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// A new id every time: adding somebody to a one-to-one leaves the pair as it was.
 pub(crate) fn group_create(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken"]) || !p.get("memberIds").is_some_and(Value::is_array) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -409,7 +382,6 @@ pub(crate) fn group_create(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Anybody in a group may add to it; `create_groups` too, or an old group still grows.
 pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "conversationId", "targetServerUserId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -449,7 +421,6 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
         }
         let everyone = member_ids(db, conversation_id)?;
         crate::send::announce_conversation(state, db, conversation_id, &everyone);
-        // Everybody in it sees who added whom, the new member too. Not for a repeat add.
         if added {
             let by = members::user_by_server_id(db, me)?.map_or("Somebody".to_string(), |u| u.nickname);
             let text = format!("[@{by}](mention:{me}) added [@{}](mention:{target})", user.nickname);
@@ -459,7 +430,6 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// `postConversationSystemMessage`: logged and dropped on failure, as in TS.
 fn post_system_message(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String], text: &str) {
     let sent = crate::system_messages::insert(db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, member_ids, None)?)));
     match sent {
@@ -472,7 +442,6 @@ fn post_system_message(state: &State, db: &Connection, conversation_id: &str, me
     }
 }
 
-/// Drops the membership, so nothing arrives afterwards and the history stops being yours.
 pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "conversationId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -503,7 +472,6 @@ pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Both nullable, and both mean back to the drawn one.
 pub(crate) fn group_update(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "conversationId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -530,7 +498,6 @@ pub(crate) fn group_update(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Says whether the server takes new ones, which a client can't otherwise know.
 pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -543,7 +510,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// "Send me your copy", passed to the other members who are connected; nothing is kept here.
 pub(crate) fn history_ask(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     let reply = |ok: bool| {
         if let Some(id) = ack {
@@ -565,7 +531,6 @@ pub(crate) fn history_ask(state: &State, conn: &Conn, p: &Value, ack: Option<u64
         if !everyone.iter().any(|m| m == asker) {
             return Ok(false);
         }
-        // `own`: the asker's other devices, which share its key and answer without asking anyone.
         let targets: Vec<&str> = if p.get("own") == Some(&Value::Bool(true)) { vec![asker] } else { everyone.iter().map(String::as_str).filter(|m| *m != asker).collect() };
         let mut delivered = false;
         for m in targets {

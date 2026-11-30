@@ -1,11 +1,3 @@
-//! `MentionAutocomplete.tsx`: the `@` and `#` lists over the composer.
-//!
-//! The query rule is `ChatEditor`'s `QUERY`, which is two regexes rather than
-//! anything shared, so it is here rather than in `gryt-core`. What a pick
-//! writes is shared though: `[@name](mention:id)` and `[#name](channel:id)`,
-//! which is `mentionTokens.ts` and already in core.
-
-/// What a row is, which decides its glyph and what picking it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Member,
@@ -17,18 +9,13 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 pub struct Candidate {
     pub name: String,
-    /// A server user id, a channel id, or the word for a mass mention.
     pub id: String,
     pub kind: Kind,
-    /// A second line saying what picking it does.
     pub hint: Option<String>,
-    /// `#1`, `#2`… when somebody else here uses this name too.
     pub tag: Option<String>,
 }
 
 impl Candidate {
-    /// `glyph`: `#` for a channel, `@` for the mass mentions, and the first
-    /// letter of a member's name.
     pub fn glyph(&self) -> String {
         match self.kind {
             Kind::Channel => "#".to_string(),
@@ -42,8 +29,6 @@ impl Candidate {
         }
     }
 
-    /// What the row shows: a mass mention wears its `@`, a member and a
-    /// channel do not.
     pub fn label(&self) -> String {
         match self.kind {
             Kind::Everyone | Kind::Here => format!("@{}", self.name),
@@ -51,8 +36,6 @@ impl Candidate {
         }
     }
 
-    /// What replaces the query. A mass mention is plain text, because the
-    /// server decides whether it pinged and writes the link itself.
     pub fn insert(&self) -> String {
         match self.kind {
             Kind::Everyone => "@everyone ".to_string(),
@@ -67,16 +50,10 @@ impl Candidate {
     }
 }
 
-/// `QUERY["@"]` is `(^|[\s])@([a-zA-Z0-9_ ]*)$` and `QUERY["#"]` is
-/// `(^|[\s])#([a-zA-Z0-9_-]*)$`, both on the text behind the caret, and
-/// neither fires when a name character follows it.
-///
-/// `#` is checked first, which is what `cq === null && mq` does there.
 pub fn query_at(text: &str, caret: usize) -> Option<(char, String, usize)> {
     if caret > text.len() || !text.is_char_boundary(caret) {
         return None;
     }
-    // `word = at && !/^[a-zA-Z0-9_]/.test(at.after)`.
     if text[caret..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
@@ -89,12 +66,10 @@ pub fn query_at(text: &str, caret: usize) -> Option<(char, String, usize)> {
                 .take_while(|c| c.is_ascii_alphanumeric() || allowed.contains(*c))
                 .map(char::len_utf8)
                 .sum::<usize>();
-        // Checked on what's before the name, so a multi-byte character there can't be sliced.
         if !before[..name_start].ends_with(sigil) {
             continue;
         }
         let at = name_start - sigil.len_utf8();
-        // `(^|[\s])`: the sigil starts a word.
         match before[..at].chars().next_back() {
             None => {}
             Some(c) if c.is_whitespace() => {}
@@ -105,9 +80,6 @@ pub fn query_at(text: &str, caret: usize) -> Option<(char, String, usize)> {
     None
 }
 
-/// `filterMembers`: names that start with the query first, then names that
-/// merely contain it, fifteen in all. An empty query is the first fifteen as
-/// they came.
 pub fn filter<'a>(list: &'a [Candidate], query: &str) -> Vec<&'a Candidate> {
     if query.is_empty() {
         return list.iter().take(15).collect();
@@ -149,7 +121,6 @@ mod tests {
             Some(('@', "si".to_string(), 4))
         );
         assert_eq!(query_at("@si", 3), Some(('@', "si".to_string(), 0)));
-        // An email is not a mention.
         assert_eq!(query_at("someone@example", 15), None);
     }
 
@@ -159,7 +130,6 @@ mod tests {
             query_at("see #voice-dev", 14),
             Some(('#', "voice-dev".to_string(), 4))
         );
-        // `[a-zA-Z0-9_ ]` for a mention: names have spaces in them.
         assert_eq!(
             query_at("@Sivert G", 9),
             Some(('@', "Sivert G".to_string(), 0))
@@ -174,7 +144,6 @@ mod tests {
 
     #[test]
     fn nothing_opens_in_the_middle_of_a_word() {
-        // The caret sits inside "@sivert", with "ert" still after it.
         assert_eq!(query_at("@sivert", 4), None);
     }
 

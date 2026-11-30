@@ -1,6 +1,3 @@
-//! `digest.ts`: a weekly note saying what arrived, because nothing else tells anybody a report
-//! exists. A quiet week still sends: otherwise "nothing arrived" and "the digest is broken" look alike.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +10,6 @@ use crate::{db, time};
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// What arrived in the week, and the standing totals it sits against.
 pub fn week_for(db: &Connection, now_ms: i64) -> rusqlite::Result<Week> {
     let (to, from) = (time::iso(now_ms), time::iso(now_ms - WEEK_MS));
     let (bug, feedback) = db::count_by_type_between(db, &from, &to)?;
@@ -34,7 +30,6 @@ pub fn week_for(db: &Connection, now_ms: i64) -> rusqlite::Result<Week> {
     })
 }
 
-/// A week that never happened, for looking at the design.
 pub fn sample_week(now_ms: i64) -> Week {
     Week {
         from: time::iso(now_ms - WEEK_MS),
@@ -52,8 +47,6 @@ pub fn sample_week(now_ms: i64) -> Week {
     }
 }
 
-/// Whether this is the moment: the configured hour has come round, and nothing has gone out in
-/// six days. Without the second, a restart on the right morning sends a second copy.
 pub fn is_due(st: &State, now_ms: i64, last: Option<&str>) -> bool {
     let d = &st.cfg.digest;
     let local = time::local(now_ms);
@@ -66,7 +59,6 @@ pub fn is_due(st: &State, now_ms: i64, last: Option<&str>) -> bool {
     }
 }
 
-/// Send now, whatever the day is. What the admin button calls.
 pub async fn send_now(st: &State, now_ms: i64) -> Result<(usize, usize), rusqlite::Error> {
     let week = week_for(&st.db.lock().unwrap_or_else(|e| e.into_inner()), now_ms)?;
     send(st, week, now_ms).await
@@ -83,10 +75,8 @@ async fn send(st: &State, week: Week, now_ms: i64) -> Result<(usize, usize), rus
     let mail = render(&week, st.cfg.public_url.as_deref());
     let mut sent = 0;
     for (_, email) in &people {
-        // One message each: the allowlist is people who can read the inbox, not people who agreed to be shown to each other.
         let result = match st.mailer.as_ref().filter(|_| st.cfg.digest.enabled) {
             Some(m) => m.send(&Mail { to: email, subject: &mail.subject, text: &mail.text, html: &mail.html }).await,
-            // With the digest off there is no transport, and the TS service counts the mail as sent all the same.
             None => Ok(()),
         };
         match result {
@@ -106,7 +96,6 @@ async fn tick(st: &State) {
         return;
     }
     let week = week_for(&st.db.lock().unwrap_or_else(|e| e.into_inner()), now);
-    // Not fatal, and not retried until the next quarter hour.
     if let Err(e) = async { send(st, week?, now).await }.await {
         eprintln!("[digest] Send failed {e}");
     }
@@ -126,7 +115,6 @@ pub fn start(st: &Arc<State>) {
     eprintln!("[digest] On, {}s from {:02}:00", days[d.day as usize], d.hour);
     let st = st.clone();
     tokio::spawn(async move {
-        // Every fifteen minutes: three integer comparisons and one indexed row.
         let mut every = tokio::time::interval(Duration::from_secs(15 * 60));
         loop {
             every.tick().await;

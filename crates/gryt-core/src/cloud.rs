@@ -1,9 +1,5 @@
-//! `lib/cloud.ts` and `useCloudUsage.ts`: what Gryt Cloud says about a server
-//! the signed-in account owns there.
-
 use serde::Deserialize;
 
-/// `CLOUD_CONSOLE_URL`.
 pub const CONSOLE: &str = "https://cloud.gryt.chat";
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -30,7 +26,6 @@ pub struct Transfer {
     pub month: String,
 }
 
-/// `CloudUsage`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
@@ -48,7 +43,6 @@ pub struct Usage {
     pub manage: String,
 }
 
-/// `encodeURIComponent`.
 pub fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -59,7 +53,6 @@ pub fn usage_url(host: &str) -> String {
     format!("{CONSOLE}/api/app/servers/{}/usage", encode(host))
 }
 
-/// Anything short of a plan and storage is no answer.
 pub fn usage_from(body: &[u8]) -> Option<Usage> {
     serde_json::from_slice(body).ok()
 }
@@ -83,7 +76,6 @@ pub fn manage_url(u: &Usage) -> String {
     format!("{CONSOLE}{}", u.manage)
 }
 
-/// `CloudStatus`: what the console knows about one of its servers when the server can't say.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Status {
     #[serde(default)]
@@ -98,7 +90,6 @@ pub struct Status {
     pub deleted_on: Option<String>,
 }
 
-/// Only Gryt Cloud addresses are asked about, so a self-hosted address never goes to Gryt.
 pub fn is_cloud_host(host: &str) -> bool {
     host.to_ascii_lowercase().ends_with(".gryt.host")
 }
@@ -107,7 +98,6 @@ pub fn status_url(host: &str) -> String {
     format!("{CONSOLE}/api/public/servers/{}", encode(&host.to_ascii_lowercase()))
 }
 
-/// `useServerGone`: a deleted Cloud server's address answers 410 with the day it went.
 pub fn deleted_on(status: u16, body: &[u8]) -> Option<String> {
     if status != 410 {
         return None;
@@ -116,7 +106,6 @@ pub fn deleted_on(status: u16, body: &[u8]) -> Option<String> {
     (v.get("error")?.as_str()? == "deleted").then(|| v.get("deleted_on")?.as_str().map(str::to_string)).flatten()
 }
 
-/// `cloudDay`: `2026-12-03` as `3 Dec`.
 pub fn day(iso: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mut parts = iso.splitn(3, '-').skip(1);
@@ -126,7 +115,6 @@ pub fn day(iso: &str) -> String {
     MONTHS.get(m.wrapping_sub(1)).map_or_else(|| iso.to_string(), |mon| format!("{d} {mon}"))
 }
 
-/// What a Cloud server that doesn't answer shows instead of "isn't answering".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Away {
     Gone { title: String, line: String },
@@ -134,7 +122,6 @@ pub enum Away {
     Down { title: String, text: String },
 }
 
-/// `UnreachableServer`'s order: the console's deleted, the address's 410, paused, then down.
 pub fn away(server: &str, status: Option<&Status>, gone_on: Option<&str>) -> Option<Away> {
     let gone = |on: &str, reason: Option<&str>| Away::Gone {
         title: if reason == Some("payment") { format!("{server} was closed") } else { format!("{server} was closed by its owner") },
@@ -167,7 +154,6 @@ pub const STATUS_PAGE: &str = "https://status.gryt.chat";
 pub const LEAVE: &str = "Leave server";
 pub const START_NEW: &str = "Start a new server";
 
-/// `cloudWelcomeKey`: set by an Open in Gryt link with `welcome=1`.
 pub fn welcome_key(host: &str) -> String {
     format!("gryt:cloud-welcome:{host}")
 }

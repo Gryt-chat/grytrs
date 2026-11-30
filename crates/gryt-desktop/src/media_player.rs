@@ -1,6 +1,3 @@
-//! `ChatMediaPlayer` and `@gryt/ui`'s `VideoPlayer` in a chat message, over `avplayer`. macOS
-//! only so far: elsewhere the attachment stays a file card.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -14,13 +11,11 @@ use crate::avplayer::{Player, Status};
 use crate::theme::{rgb, rgba};
 use crate::{icons, now_ms, theme as t, ui, Client};
 
-/// The web player is as wide as the 480px single picture.
 const WIDTH: f32 = 480.0;
 
 #[derive(Default)]
 struct Media {
     player: Option<Player>,
-    /// A DM's file being fetched and opened before it can play (`useSealedVideo`).
     opening: bool,
     video: bool,
     focus: Option<gpui::FocusHandle>,
@@ -29,26 +24,20 @@ struct Media {
     awake_until: i64,
     pinned: bool,
     scrubbing: bool,
-    /// A card's video avatar or banner: muted, looping, and dropped once it isn't drawn.
     looping: bool,
-    /// The frame it was last drawn in.
     seen: u64,
-    /// Its latest frame as an image, which can be rounded where a surface can't.
     still: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
-// The video filling the window, if one is: its file and address.
 thread_local!(static FULL: RefCell<Option<(Attachment, String)>> = Default::default());
 
-/// Opened DM files, by id, handed back from the thread that opened them.
 static OPENED: LazyLock<std::sync::Mutex<HashMap<String, Option<std::path::PathBuf>>>> = LazyLock::new(Default::default);
 
 fn volume_path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("chat-media-volume"))
 }
 
-/// `chatMediaVolume`: one level for every player, kept between runs.
 static VOLUME: LazyLock<AtomicU8> = LazyLock::new(|| {
     let saved = volume_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse().ok());
     AtomicU8::new(saved.unwrap_or(vp::DEFAULT_VOLUME))
@@ -66,17 +55,13 @@ fn set_level(v: f64) {
     }
 }
 
-/// While anything plays, the window draws every frame.
 pub fn any_playing() -> bool {
     MEDIA.with_borrow(|m| m.values().any(|x| x.player.as_ref().is_some_and(Player::playing)))
 }
 
 static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-// Frames replaced last frame, released from GPUI's atlas once they're off screen.
 thread_local!(static RETIRED: RefCell<Vec<std::sync::Arc<gpui::RenderImage>>> = Default::default());
 
-/// Each frame, before drawing: replaced frames are released, and a looping video not drawn last
-/// frame has gone with its card.
 pub fn sweep(window: &mut gpui::Window) {
     for image in RETIRED.with_borrow_mut(std::mem::take) {
         let _ = window.drop_image(image);
@@ -93,19 +78,14 @@ pub fn sweep(window: &mut gpui::Window) {
     });
 }
 
-/// `CardVideo`: plays `url` muted and looped, filling its box, with `poster` until it starts.
-/// `shape` rounds it, since each frame is drawn as an image.
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, poster, None, shape)
 }
 
-/// A banner video on a card coloured whole: each frame cut to the banner's `aspect` and faded by
-/// `fade`, as `mask-image: var(--fade)` does on the web card.
 pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, None, Some((aspect, fade)), shape)
 }
 
-/// Centre-cuts a BGRA frame to `aspect` and scales each row's alpha by the fade at that height.
 fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = if w as f32 / h.max(1) as f32 > aspect { (((h as f32 * aspect) as u32).max(1), h) } else { (w, ((w as f32 / aspect) as u32).max(1)) };
     let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
@@ -208,7 +188,6 @@ fn apply_volume(m: &Media) {
     }
 }
 
-/// Opens and plays it, or fails when there's nothing to open.
 fn start(m: &mut Media, source: Option<&str>, video: bool) {
     m.player = source.and_then(|s| Player::open(s, video));
     m.failed = m.player.is_none();
@@ -218,8 +197,6 @@ fn start(m: &mut Media, source: Option<&str>, video: bool) {
     }
 }
 
-/// `togglePlay`: start it, play it again from the top, or flip it. A DM's file is fetched and
-/// opened first, on its own thread.
 fn toggle(id: &str, url: &str, video: bool) {
     with(id, |m| {
         match &m.player {
@@ -252,7 +229,6 @@ fn toggle(id: &str, url: &str, video: bool) {
     });
 }
 
-/// `retry`: from the same spot, playing.
 fn retry(id: &str, url: &str, video: bool) {
     let at = MEDIA.with_borrow(|all| all.get(id).and_then(|m| m.player.as_ref()).map_or(0.0, Player::time));
     with(id, |m| *m = Media { muted: m.muted, ..Default::default() });
@@ -264,7 +240,6 @@ fn retry(id: &str, url: &str, video: bool) {
     });
 }
 
-/// `toggleMute`: from 0 it turns up rather than staying silent.
 fn toggle_mute(id: &str) {
     with(id, |m| {
         if level() == 0 {
@@ -284,7 +259,6 @@ fn fraction(name: &str, x: gpui::Pixels) -> Option<f64> {
     (w > 0.0).then(|| (f64::from((f32::from(x) - f32::from(b.origin.x)) / w)).clamp(0.0, 1.0))
 }
 
-/// `onKeyDown`: space or K plays and pauses, the arrows jump `SEEK_STEP`, M mutes.
 fn key(id: &str, url: &str, video: bool, e: &gpui::KeyDownEvent) -> bool {
     let m = &e.keystroke.modifiers;
     if m.control || m.alt || m.platform {
@@ -348,7 +322,6 @@ fn volume_glyph(silent: bool) -> &'static str {
     }
 }
 
-/// A track that seeks or sets the level where it's pressed and dragged.
 fn track(name: String, done: f32, behind: f32, thin: bool, on: impl Fn(&str, gpui::Pixels) + Clone + 'static, cx: &mut Context<Client>) -> AnyElement {
     let (n1, n2) = (name.clone(), name.clone());
     let (on1, on2) = (on.clone(), on);
@@ -385,20 +358,16 @@ fn track(name: String, done: f32, behind: f32, thin: bool, on: impl Fn(&str, gpu
         .into_any_element()
 }
 
-/// `toggleFullscreen`: the window goes fullscreen with this video filling it, or back.
 fn toggle_full(file: &Attachment, url: &str, window: &mut gpui::Window) {
     FULL.with_borrow_mut(|f| *f = if f.is_some() { None } else { Some((file.clone(), url.to_string())) });
     window.toggle_fullscreen();
 }
 
-/// The fullscreen player, drawn last over the whole window.
 pub fn fullscreen(cx: &mut Context<Client>) -> Option<AnyElement> {
     let (file, url) = FULL.with_borrow(Clone::clone)?;
     Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, None, cx)).into_any_element())
 }
 
-/// `MessageAttachment`'s video: the `VideoPlayer` in the chat's 480px box. While it fills the
-/// window, the box here stays black.
 pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Context<Client>) -> AnyElement {
     if FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == file.file_id)) {
         let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
@@ -407,12 +376,10 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
     player(file, url, poster, None, cx)
 }
 
-/// The lightbox's video, at the slide's size, as `renderVideo` draws `VideoPlayer autoLoad`.
 pub fn sized(file: &Attachment, url: String, poster: Option<String>, (w, h): (f32, f32), cx: &mut Context<Client>) -> AnyElement {
     player(file, url, poster, Some((w, h)), cx)
 }
 
-/// `size`: the box, with `Some` for the lightbox's slide. Filling the window is `FULL`.
 fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(f32, f32)>, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
     let full = size.is_none() && FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == id));
@@ -479,7 +446,6 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
             with(&i1, wake);
             cx.notify();
         }))
-        // The surface: a press anywhere else plays or pauses.
         .when(chrome, |d| {
             d.on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 toggle(&i2, &u1, true);
@@ -619,7 +585,6 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
         .into_any_element()
 }
 
-/// `ChatAudio`: the name above a bar. Gryt draws the browser's own `<audio controls>`.
 pub fn audio(file: &Attachment, url: String, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
     let s = look(&id);

@@ -1,6 +1,3 @@
-//! `pluginHost.ts` in wasmtime: client addons on one thread of their own, and the window told what they
-//! asked for as messages. ADDONS.md has the ABI and the limits.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -20,7 +17,6 @@ pub const REQUEST_BYTES: u32 = 1 << 20;
 pub const MIN_TIMER_MS: u64 = 1_000;
 pub const MAX_TIMERS: usize = 16;
 
-/// `METHOD_CAPABILITY`, word for word.
 const METHODS: [(&str, &str); 12] = [
     ("setActivity", "status"),
     ("messaging.send", "messaging"),
@@ -36,18 +32,15 @@ const METHODS: [(&str, &str); 12] = [
     ("activity.clear", "activity"),
 ];
 
-/// What the window knows that an addon may ask for. The window keeps it current.
 #[derive(Debug, Default, Clone)]
 pub struct World {
     pub version: String,
     pub theme: Value,
-    /// Host to the ids of the plugins it announced.
     pub servers: BTreeMap<String, Vec<String>>,
     pub running: Vec<String>,
     pub media: Value,
 }
 
-/// What an addon asked the window to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     Status(String),
@@ -66,7 +59,6 @@ pub enum Sub {
     Timer,
 }
 
-/// The stored grant for an addon id, as `addons.capabilities.<id>` holds it.
 pub type Grants = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct Ctx {
@@ -75,7 +67,6 @@ pub struct Ctx {
     declared: Vec<&'static str>,
     grants: Grants,
     world: Arc<Mutex<World>>,
-    /// In the order the addon subscribed: a delivery names its handler by position here.
     pub subs: Vec<Sub>,
     pub effects: Vec<Effect>,
     pub timers: Vec<(Instant, usize)>,
@@ -84,7 +75,6 @@ pub struct Ctx {
     panic: Option<String>,
 }
 
-/// `requireTopic`: the listener key joins id and topic with a newline, so a topic can't carry one.
 fn topic(id: &str, v: Option<&Value>) -> Result<String, String> {
     let t = v.and_then(Value::as_str).unwrap_or_default();
     let ok = t.len() <= 64 && t.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b));
@@ -95,7 +85,6 @@ fn topic(id: &str, v: Option<&Value>) -> Result<String, String> {
     }
 }
 
-/// `serve`: one call, or the reason it's refused. Declared and granted are both read on every call.
 fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
     let id = ctx.id.clone();
     let method = req.get("op").and_then(Value::as_str).unwrap_or_default();
@@ -161,7 +150,6 @@ fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
         "messaging.servers" => return Ok(json!(world().servers.iter().filter(|(_, ids)| ids.contains(&id)).map(|(h, _)| h).collect::<Vec<_>>())),
         "ui.panel" => {
-            // Read here rather than trusted: its rows usually came from other people's clients.
             let panel = read_panel(req.get("panel").unwrap_or(&Value::Null)).map_err(|r| format!("\"{id}\" sent something that is not a panel: {r}"))?;
             ctx.effects.push(Effect::Panel(ctx.name.clone(), panel));
         }
@@ -183,7 +171,6 @@ fn memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
     }
 }
 
-/// Shared by every addon: the engine with fuel on, and the only two imports a module may have.
 pub fn engine() -> (Engine, Linker<Ctx>) {
     let mut config = wasmtime::Config::new();
     config.consume_fuel(true);
@@ -219,7 +206,6 @@ pub fn engine() -> (Engine, Linker<Ctx>) {
     (engine, linker)
 }
 
-/// What a call into the addon came to. A trap means the instance can't be trusted again, so it stops.
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     Ok,
@@ -232,7 +218,6 @@ pub struct Addon {
     instance: Instance,
 }
 
-/// `main`, only from inside the addon's own folder.
 fn entry(dir: &Path, main: &str) -> Result<PathBuf, String> {
     let root = dir.canonicalize().map_err(|e| format!("{} could not be read: {e}", dir.display()))?;
     let path = root.join(main).canonicalize().map_err(|e| format!("{main} could not be read: {e}"))?;
@@ -240,7 +225,6 @@ fn entry(dir: &Path, main: &str) -> Result<PathBuf, String> {
 }
 
 impl Addon {
-    /// Compiled and instantiated with the limits on. Anything wrong is why it didn't start.
     pub fn load(engine: &Engine, linker: &Linker<Ctx>, id: &str, dir: &Path, manifest: &Value, grants: Grants, world: Arc<Mutex<World>>) -> Result<Addon, String> {
         let main = manifest.get("main").and_then(Value::as_str).unwrap_or_default();
         let path = entry(dir, main)?;
@@ -271,7 +255,6 @@ impl Addon {
         Ok(Addon { store, instance })
     }
 
-    /// `activate`. Exporting none is allowed.
     pub fn activate(&mut self) -> Outcome {
         let Some(f) = self.instance.get_func(&mut self.store, "gryt_activate") else { return Outcome::Ok };
         let r = f.typed::<(), u64>(&self.store).and_then(|f| {
@@ -281,7 +264,6 @@ impl Addon {
         self.finish(r)
     }
 
-    /// Every handler `want` matches, each called and counted on its own.
     pub fn deliver(&mut self, event: &str, payload: &Value, want: impl Fn(&Sub) -> bool) -> Outcome {
         let handlers: Vec<usize> = self.store.data().subs.iter().enumerate().filter(|(_, s)| want(s)).map(|(i, _)| i).collect();
         for n in handlers {
@@ -294,7 +276,6 @@ impl Addon {
         Outcome::Ok
     }
 
-    /// The timers that are due, once each.
     pub fn fire_timers(&mut self, now: Instant) -> Outcome {
         let (due, waiting) = std::mem::take(&mut self.store.data_mut().timers).into_iter().partition::<Vec<_>, _>(|(at, _)| *at <= now);
         self.store.data_mut().timers = waiting;
@@ -323,7 +304,6 @@ impl Addon {
         self.finish(r)
     }
 
-    /// A packed `ptr << 32 | len` is the addon's own error; a trap is a panic it reported, or the trap.
     fn finish(&mut self, r: wasmtime::Result<u64>) -> Outcome {
         let panic = self.store.data_mut().panic.take();
         match r {
@@ -341,7 +321,6 @@ impl Addon {
     }
 }
 
-/// The cause rather than wasmtime's wrapper around it, so the log names what went wrong.
 fn text(e: &wasmtime::Error) -> String {
     match e.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
@@ -350,7 +329,6 @@ fn text(e: &wasmtime::Error) -> String {
     }
 }
 
-/// What the window tells the addon thread.
 pub enum Command {
     Start { id: String, dir: PathBuf, manifest: Value },
     Stop(String),
@@ -360,7 +338,6 @@ pub enum Command {
     Message { id: String, host: String, topic: String, data: Value },
 }
 
-/// The addon thread. What addons ask for comes back on `effects` as `(addon id, effect)`, then `wake`.
 pub fn spawn(world: Arc<Mutex<World>>, grants: Grants, effects: Sender<(String, Effect)>, wake: fn()) -> Sender<Command> {
     let (tx, rx) = channel();
     std::thread::Builder::new().name("addons".into()).spawn(move || run(rx, world, grants, effects, wake)).expect("addon thread");
@@ -484,7 +461,6 @@ mod tests {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gryt-addon-host-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Text is fine: the `wat` feature is on for tests.
         std::fs::write(dir.join("a.wasm"), wat).unwrap();
         let manifest = json!({ "id": "a", "name": "A", "version": "1", "type": "plugin", "main": "a.wasm", "capabilities": capabilities });
         let stored = ad::grant_value(granted);
@@ -499,7 +475,6 @@ mod tests {
         a
     }
 
-    /// A module whose `gryt_activate` sends each request and keeps every answer, read back with `answers`.
     fn requests(reqs: &[&str]) -> String {
         let mut data = String::new();
         let mut body = String::new();
@@ -591,7 +566,6 @@ mod tests {
         let spin = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
         assert_eq!(addon(&[], &[], spin).unwrap().activate(), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
 
-        // 2000 pages is past the cap, so the grow answers -1 and the module returns 0.
         let big = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64)
             (if (i32.eq (memory.grow (i32.const 2000)) (i32.const -1)) (then (return (i64.const 0)))) unreachable))"#;
         assert_eq!(addon(&[], &[], big).unwrap().activate(), Outcome::Ok);
@@ -619,7 +593,6 @@ mod tests {
         assert_eq!(a.deliver("processes", &json!([]), |s| *s == Sub::Processes), Outcome::Ok);
     }
 
-    /// The `presence` example over the addon thread. Build it as ADDONS.md says and point `GRYT_PRESENCE_DIR` at its folder.
     #[test]
     #[ignore]
     fn presence_runs() {

@@ -1,6 +1,3 @@
-//! `internal/audiotransport/seal.go`: session u32, counter u32, the clear part as associated data,
-//! the payload under ChaCha20-Poly1305, a 16-byte tag. The client's half is gryt-core's video_seal.
-
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 
 pub const PREFIX: usize = 8;
@@ -8,7 +5,6 @@ pub const TAG: usize = 16;
 pub const TO_SFU: u8 = 0;
 pub const FROM_SFU: u8 = 1;
 
-/// The direction, three zero bytes, then the counter as a u64; a counter never repeats under one key.
 fn nonce(dir: u8, counter: u32) -> Nonce {
     let mut n = [0u8; 12];
     n[0] = dir;
@@ -32,7 +28,6 @@ pub fn seal(key: &LessSafeKey, dir: u8, session: u32, counter: u32, clear: &[u8]
     out
 }
 
-/// Refuses a counter it has seen, or one more than 64 behind the newest, as seal.c does.
 #[derive(Default)]
 pub struct Replay {
     top: u32,
@@ -41,7 +36,6 @@ pub struct Replay {
 }
 
 impl Replay {
-    /// Above every counter seen so far: the only kind of packet that may move a session's address.
     pub fn newest(&self, c: u32) -> bool {
         !self.started || c > self.top
     }
@@ -67,7 +61,6 @@ impl Replay {
     }
 }
 
-/// Checks the tag, then the replay window, which only a genuine packet may move: (clear, payload).
 pub fn open(key: &LessSafeKey, dir: u8, b: &[u8], clear_len: usize, r: &mut Replay) -> Option<(Vec<u8>, Vec<u8>)> {
     let ad = PREFIX + clear_len;
     if b.len() < ad + TAG {

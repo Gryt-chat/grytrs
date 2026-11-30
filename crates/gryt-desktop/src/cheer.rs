@@ -1,24 +1,17 @@
-//! `.cheer-owl .owl-hop` and `Confetti`: the owl's hop every 1.6s and the 28 pieces that burst and fall
-//! every 3.2s, both on `cubic-bezier(.16, 1, .3, 1)` and still under reduced motion. The wings don't
-//! swing and a piece doesn't spin, since GPUI can't turn a div and the owl is one picture.
-
 use gpui::{div, prelude::*, px, rgb, AnyElement};
 
 use crate::theme as t;
 
-/// `cubic-bezier(.16, 1, .3, 1)`, near enough as an expo ease-out.
 fn ease(x: f32) -> f32 {
     1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(4)
 }
 
-/// `gryt-hop`: up 70 of the 1560 units the owl is drawn in by 30% of the cycle, and back by its end.
 pub fn hop(ms: i64) -> f32 {
     let x = (ms.rem_euclid(1600)) as f32 / 1600.0;
     let up = if x < 0.3 { ease(x / 0.3) } else { 1.0 - ease((x - 0.3) / 0.7) };
     -70.0 * up
 }
 
-/// `gryt-burst` for one piece: how far along its path (0 to 1 across the first 45%, then the fall), and its opacity.
 fn burst(ms: i64, delay_ms: i64) -> (f32, f32, f32) {
     let x = ((ms - delay_ms).rem_euclid(3200)) as f32 / 3200.0;
     if x < 0.45 {
@@ -58,7 +51,6 @@ fn pieces() -> Vec<Piece> {
         .collect()
 }
 
-/// The owl, `size` px, hopping; `still` or reduced motion holds it down.
 pub fn owl(image: std::sync::Arc<gpui::Image>, size: f32, still: bool) -> AnyElement {
     let moving = !still && !gryt_core::spring::reduced();
     let lift = if moving { hop(crate::now_ms()) * size / 1560.0 } else { 0.0 };
@@ -68,7 +60,6 @@ pub fn owl(image: std::sync::Arc<gpui::Image>, size: f32, still: bool) -> AnyEle
     div().flex().flex_none().mt(px(lift)).child(gpui::img(image).size(px(size))).into_any_element()
 }
 
-/// A burst from the middle of the `size` box it sits in, 40% down. Nothing under reduced motion.
 pub fn confetti(size: f32) -> AnyElement {
     if gryt_core::spring::reduced() {
         return div().into_any_element();

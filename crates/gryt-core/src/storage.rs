@@ -1,5 +1,3 @@
-//! `storage/storageApi.ts`: what the server says about the space its files take.
-
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -42,7 +40,6 @@ pub struct Channel {
     pub bytes: u64,
 }
 
-/// `storage:overview`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Overview {
     #[serde(default)]
@@ -57,7 +54,6 @@ pub struct Overview {
     pub files: Vec<File>,
 }
 
-/// `Meter`'s tone for how full something is: warning from 75%, danger from 90%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Primary,
@@ -75,7 +71,6 @@ pub fn tone(pct: f32) -> Tone {
     }
 }
 
-/// How full, out of 100. No limit, or nothing counted, is an empty bar.
 pub fn percent(used: Option<u64>, limit: Option<u64>) -> f32 {
     match (used, limit) {
         (Some(u), Some(l)) if l > 0 => (u as f32 / l as f32 * 100.0).min(100.0),
@@ -90,7 +85,6 @@ pub const BIGGEST_FILES: &str = "Biggest files";
 pub const NO_FILES: &str = "No files posted yet.";
 pub const DIRECT_MESSAGES: &str = "Direct messages";
 pub const TIMEOUT: &str = "The server didn't answer. Try again.";
-/// A server from before `storage:overview` never answers, which is the usual reason it times out.
 pub const TOO_OLD: &str = "This server doesn't show its storage yet. It needs an update first.";
 pub const REFUSED: &str = "The server refused that.";
 
@@ -104,14 +98,11 @@ pub const GONE_FOR_EVERYONE: &str = "Deleted files are gone for everyone.";
 pub const STILL_COUNTING: &str = "Still counting the files. Try again in a second.";
 pub const NONE_MATCH: &str = "No files match these filters. Try a shorter time or a smaller size.";
 
-/// `AGES`, in days. 0 is any.
 pub const AGES: &[(&str, u64)] = &[("Any age", 0), ("1 month", 30), ("6 months", 182), ("1 year", 365)];
-/// `SIZES`, in bytes. 0 is any.
 pub const SIZES: &[(&str, u64)] = &[("Any size", 0), ("10 MB", 10 << 20), ("50 MB", 50 << 20), ("200 MB", 200 << 20)];
 pub const DEFAULT_AGE: u64 = 182;
 pub const DEFAULT_SIZE: u64 = 50 << 20;
 
-/// `KIND_LABELS`.
 pub fn kind_label(kind: &str) -> &'static str {
     match kind {
         "uploads" => "Files in messages",
@@ -122,7 +113,6 @@ pub fn kind_label(kind: &str) -> &'static str {
     }
 }
 
-/// The kinds with anything in them, biggest first.
 pub fn kinds(o: &Overview) -> Vec<(&str, u64)> {
     let mut out: Vec<(&str, u64)> = o.by_kind.iter().filter(|(_, b)| **b > 0).map(|(k, b)| (k.as_str(), *b)).collect();
     out.sort_by(|a, b| b.1.cmp(&a.1));
@@ -133,7 +123,6 @@ pub fn channel_label(c: &Channel) -> String {
     c.channel_name.as_ref().map_or_else(|| DIRECT_MESSAGES.to_string(), |n| format!("#{n}"))
 }
 
-/// `storage:purge`'s payload. A zero or "all" leaves that filter out.
 pub fn purge_payload(days: u64, min_bytes: u64, conversation: Option<&str>, dry_run: bool) -> serde_json::Value {
     let mut v = serde_json::json!({ "dryRun": dry_run });
     if days > 0 {
@@ -148,7 +137,6 @@ pub fn purge_payload(days: u64, min_bytes: u64, conversation: Option<&str>, dry_
     v
 }
 
-/// `storage:purge`'s answer, for a count or a delete.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 pub struct Purged {
     #[serde(rename = "dryRun", default)]
@@ -188,9 +176,7 @@ pub const PREVIEW: &str = "Preview";
 pub const GO_TO: &str = "Go to message";
 pub const DELETE: &str = "Delete";
 pub const PAGE: u64 = 50;
-/// `storage:delete` takes this many ids at a time.
 pub const DELETE_CHUNK: usize = 500;
-/// `Select`'s options: label and the `kind` sent, `None` for all.
 pub const KINDS: &[(&str, Option<&str>)] = &[("All types", None), ("Videos", Some("video")), ("Images", Some("image")), ("Other files", Some("other"))];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,13 +197,11 @@ impl Sort {
         }
     }
 
-    /// A new column starts ascending for words and descending for numbers.
     pub fn starts_ascending(self) -> bool {
         matches!(self, Sort::Name | Sort::Uploader)
     }
 }
 
-/// `storage:files`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct FilesPage {
     #[serde(default)]
@@ -230,7 +214,6 @@ pub struct FilesPage {
     pub offset: u64,
 }
 
-/// `storage:deleted`.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 pub struct Deleted {
     #[serde(default)]
@@ -257,7 +240,6 @@ pub fn is_media(f: &File) -> bool {
     f.mime.as_deref().is_some_and(|m| m.starts_with("image/") || m.starts_with("video/"))
 }
 
-/// `toLocaleDateString(undefined, { day, month: "short", year })`, in en-US's order.
 pub fn date(iso: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     crate::protocol::iso_to_ms(iso).map_or_else(String::new, |ms| {
@@ -306,7 +288,6 @@ pub fn deleted_toast(d: &Deleted) -> String {
 pub const CLOUD_CONSOLE: &str = crate::cloud::CONSOLE;
 pub const UPGRADE: &str = "Upgrade";
 
-/// An upload refused with `storage_full`: what's used and the limit. No limit, no banner.
 pub fn full(body: &[u8]) -> Option<(u64, u64)> {
     let v: serde_json::Value = serde_json::from_slice(body).ok()?;
     (v.get("error")?.as_str()? == "storage_full").then_some(())?;
@@ -318,7 +299,6 @@ pub fn out_of_space(server: &str) -> String {
     format!("{server} is out of space")
 }
 
-/// `gb`: whole gigabytes, used capped at the limit.
 pub fn full_line(used: u64, limit: u64) -> String {
     let gb = |b: u64| (b as f64 / (1u64 << 30) as f64).round() as u64;
     format!("{} / {} GB", gb(used.min(limit)), gb(limit))

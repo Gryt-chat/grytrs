@@ -1,10 +1,5 @@
-//! `channelKind.ts`: the four things a channel can be, and the fields they
-//! map to. Out of the picker so both dialogs and the sidebar editor use one
-//! mapping.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Kind {
-    /// What the dialog opens on unless it was opened for another.
     #[default]
     Chat,
     Voice,
@@ -12,10 +7,8 @@ pub enum Kind {
     Automated,
 }
 
-/// What a member gets from a channel until they pick their own level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Level {
-    /// Where three of the four kinds start.
     #[default]
     All,
     Mentions,
@@ -32,16 +25,12 @@ impl Level {
     }
 }
 
-/// `NOTIFICATION_LEVEL_OPTIONS`: the same three words as the member's own
-/// menu, so the two read alike.
 pub const LEVELS: [(&str, Level); 3] = [
     ("Everything", Level::All),
     ("Only mentions", Level::Mentions),
     ("Nothing", Level::None),
 ];
 
-/// `defaultLevelForKind`: an automated channel is quiet until somebody says
-/// otherwise.
 pub fn default_level(kind: Kind) -> Level {
     match kind {
         Kind::Automated => Level::None,
@@ -49,7 +38,6 @@ pub fn default_level(kind: Kind) -> Level {
     }
 }
 
-/// The stored fields a kind maps onto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fields {
     pub kind: &'static str,
@@ -57,7 +45,6 @@ pub struct Fields {
     pub automated: bool,
 }
 
-/// `kindToFields`.
 pub fn to_fields(kind: Kind) -> Fields {
     match kind {
         Kind::Voice => Fields { kind: "voice", layout: "chat", automated: false },
@@ -67,7 +54,6 @@ pub fn to_fields(kind: Kind) -> Fields {
     }
 }
 
-/// `fieldsToKind`, in its order: voice first, then automated, then forum.
 pub fn from_fields(kind: Option<&str>, layout: Option<&str>, automated: bool) -> Kind {
     if kind == Some("voice") {
         return Kind::Voice;
@@ -81,7 +67,6 @@ pub fn from_fields(kind: Option<&str>, layout: Option<&str>, automated: bool) ->
     Kind::Chat
 }
 
-/// What the picker draws: four cards, two to a row.
 pub const PICKER: [(Kind, &str, &str); 4] = [
     (Kind::Chat, "Chat", "Normal real-time messages."),
     (Kind::Voice, "Voice", "Talk and screen share."),
@@ -108,8 +93,6 @@ mod tests {
 
     #[test]
     fn the_fields_map_back_in_their_own_order() {
-        // Voice wins over everything, which is why a voice channel marked
-        // automated still reads as voice.
         assert_eq!(from_fields(Some("voice"), Some("forum"), true), Kind::Voice);
         assert_eq!(from_fields(Some("text"), Some("forum"), true), Kind::Automated);
         assert_eq!(from_fields(Some("text"), Some("forum"), false), Kind::Forum);

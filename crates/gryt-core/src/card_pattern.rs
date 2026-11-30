@@ -1,22 +1,14 @@
-//! `@gryt/ui`'s `memberCard/patternSvg.ts` and `scatter.ts`: a card pattern
-//! as one SVG laid over the banner or the card. The tiles are
-//! pattern.monster's (MIT, `data/LICENSE-pattern-monster.txt`), read from
-//! `data/card_tiles.json`, which is Gryt's own `tiles.generated.ts`.
-
 use serde::Deserialize;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Tile {
     pub id: String,
-    /// "fill", "stroke" or "round".
     pub mode: String,
     pub width: f64,
     pub height: f64,
-    /// How wide one repeat is drawn on a card, in CSS pixels, before the member scales it.
     pub tile: f64,
     pub stroke: f64,
-    /// Path elements, back to front.
     pub layers: Vec<String>,
 }
 
@@ -29,47 +21,39 @@ pub fn tile(id: &str) -> Option<&'static Tile> {
     tiles().iter().find(|t| t.id == id)
 }
 
-/// A mark to strew: its SVG body, the box it's drawn in, and whether it's
-/// one colour already.
 #[derive(Debug, Clone)]
 pub struct Mark {
     pub view_box: String,
     pub body: String,
     pub clip: Option<String>,
     pub mono: bool,
-    /// False keeps an emoji or custom image in its own colours.
     pub tint: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct Draw<'a> {
-    /// `#rrggbb`.
     pub ink: String,
     pub alpha: f64,
     pub scale: f64,
     pub rotate: f64,
     pub fade: &'a str,
     pub seed: u32,
-    /// Line weight, 1 is the pattern's own.
     pub stroke: Option<f64>,
     pub tile: Option<&'a Tile>,
     pub mark: Option<&'a Mark>,
 }
 
-/// CSS background layers: `base` replaces the plain fill, `image` goes over it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Layers {
     pub base: Option<String>,
     pub image: Option<String>,
 }
 
-/// `n`: rounded to thousandths and printed the way JavaScript prints a number.
 fn n(v: f64) -> String {
     let r = (v * 1000.0 + 0.5).floor() / 1000.0;
     if r == 0.0 { "0".into() } else { format!("{r}") }
 }
 
-/// `svgUrl`: `encodeURIComponent`, then quotes and brackets too.
 pub fn svg_url(svg: &str) -> String {
     let mut out = String::from("url(\"data:image/svg+xml,");
     for b in svg.bytes() {
@@ -82,7 +66,6 @@ pub fn svg_url(svg: &str) -> String {
     out
 }
 
-/// The SVG back out of `svg_url`'s `url(...)`.
 pub fn svg_from_url(url: &str) -> Option<String> {
     let encoded = url.strip_prefix("url(\"data:image/svg+xml,")?.strip_suffix("\")")?;
     let bytes = encoded.as_bytes();
@@ -101,10 +84,6 @@ pub fn svg_from_url(url: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The banner's pattern as one picture `w` by `h` CSS pixels, drawn at `scale` device pixels
-/// each. A pattern's SVG has no size, so a CSS background stretches it over the whole box, and
-/// it's nested at 100% here to do the same. `fade` is a card coloured whole's `data-fade`,
-/// whose `--fade` mask goes in as an SVG mask.
 pub fn banner_svg(svg: &str, w: f64, h: f64, scale: f64, fade: Option<&str>) -> String {
     let stops = fade_stops(fade);
     let open = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' viewBox='0 0 {} {}'>", n(w * scale), n(h * scale), n(w), n(h));
@@ -127,7 +106,6 @@ fn fade_defs(fade: &str) -> String {
     let gradient = if fade == "radial" {
         format!("<radialGradient id='fg' cx='0.5' cy='0.5' r='0.6'>{stops}</radialGradient>")
     } else {
-        // From where it's solid to the edge it disappears into.
         let [x1, y1, x2, y2] = match fade {
             "top" => [0, 1, 0, 0],
             "bottom" => [0, 0, 0, 1],
@@ -191,7 +169,6 @@ fn tile_svg(t: &Tile, d: &Draw) -> String {
         .iter()
         .enumerate()
         .map(|(i, path)| {
-            // A second layer is the figure's shadow upstream, so it's drawn quieter.
             let a = n(d.alpha * if i == 0 { 1.0 } else { 0.6 });
             let paint = if t.mode == "fill" {
                 format!("fill='{}' fill-opacity='{a}' stroke='none'", d.ink)
@@ -199,7 +176,6 @@ fn tile_svg(t: &Tile, d: &Draw) -> String {
                 let round = if t.mode == "round" { " stroke-linejoin='round' stroke-linecap='round'" } else { "" };
                 format!("fill='none' stroke='{}' stroke-opacity='{a}' stroke-width='{}'{round}", d.ink, n(t.stroke * d.stroke.unwrap_or(1.0)))
             };
-            // `path.replace(/\/>\s*$/, " paint/>")`.
             let trimmed = path.trim_end();
             match trimmed.strip_suffix("/>") {
                 Some(head) => format!("{head} {paint}/>"),
@@ -217,9 +193,7 @@ fn tile_svg(t: &Tile, d: &Draw) -> String {
     wrap(&defs, &fill_all("p"), d.fade)
 }
 
-/// The area strewn, in CSS pixels. A card is 320 wide and rarely this tall.
 pub const SCATTER_AREA: (f64, f64) = (360.0, 760.0);
-/// How big a scattered mark is drawn at 100%, in CSS pixels.
 pub const MARK_SIZE: f64 = 34.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -230,7 +204,6 @@ pub struct ScatterMark {
     pub turn: f64,
 }
 
-/// mulberry32, the same on every engine.
 pub fn random(seed: u32) -> impl FnMut() -> f64 {
     let mut a = seed;
     move || {
@@ -242,7 +215,6 @@ pub fn random(seed: u32) -> impl FnMut() -> f64 {
     }
 }
 
-/// `seedFromId`: FNV-1a over the UTF-16 units, cut to 16 bits.
 pub fn seed_from_id(id: &str) -> u32 {
     let mut h: u32 = 0x811c9dc5;
     for unit in id.encode_utf16() {
@@ -252,8 +224,6 @@ pub fn seed_from_id(id: &str) -> u32 {
     h & 0xffff
 }
 
-/// `scatter`: dart throwing, so marks are spread with none overlapping, the
-/// same every time for the same seed.
 pub fn scatter(seed: u32, size: f64, rotate: f64) -> Vec<ScatterMark> {
     let mut next = random(seed);
     let mut marks: Vec<ScatterMark> = Vec::new();
@@ -277,7 +247,6 @@ fn channels(hex: &str) -> [f64; 3] {
 
 fn strew(mark: &Mark, d: &Draw) -> String {
     let [r, g, b] = channels(&d.ink);
-    // Every pixel takes the ink; light parts come through strongest, so eyes and beak still read.
     let tone = if mark.mono || !mark.tint {
         String::new()
     } else {
@@ -312,7 +281,6 @@ fn strew(mark: &Mark, d: &Draw) -> String {
     wrap(&format!("{tone}{clip}{symbol}"), &format!("<g opacity='{}'{paint}>{uses}</g>", n(d.alpha)), d.fade)
 }
 
-/// `--fade` on a card coloured whole: where each stop sits and how much shows there.
 fn fade_stops(fade: Option<&str>) -> &'static [(f64, f64)] {
     match fade {
         None | Some("none") => &[],
@@ -321,7 +289,6 @@ fn fade_stops(fade: Option<&str>) -> &'static [(f64, f64)] {
     }
 }
 
-/// How much of the banner shows `y` of the way down, for a picture that takes the mask in its pixels.
 pub fn fade_alpha(fade: Option<&str>, y: f64) -> f64 {
     let stops = fade_stops(fade);
     let Some(first) = stops.first() else { return 1.0 };
@@ -336,7 +303,6 @@ pub fn fade_alpha(fade: Option<&str>, y: f64) -> f64 {
     stops.last().map_or(1.0, |s| s.1)
 }
 
-/// `patternLayers`, with CSS variables standing in for the card's colours.
 pub fn pattern_layers(id: &str, d: &Draw, owl: &str, accent: &str, surface: &str) -> Layers {
     let id = crate::card_style::pattern_id(&serde_json::json!(id));
     match id.as_str() {

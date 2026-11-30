@@ -1,11 +1,7 @@
-//! Who a socket is from: `config/clientAddress.ts` and `utils/isPrivateIp.ts`.
-
-/// The x-forwarded-for chain, oldest claim first.
 fn chain(forwarded: &str) -> Vec<&str> {
     forwarded.split(',').map(crate::js::trim).filter(|s| !s.is_empty()).collect()
 }
 
-/// `resolveClientIp`: counted from the right, since `[0]` is whatever the client claimed.
 pub fn client_ip(socket: &str, forwarded: &str, hops: usize) -> String {
     if hops == 0 {
         return socket.into();
@@ -14,7 +10,6 @@ pub fn client_ip(socket: &str, forwarded: &str, hops: usize) -> String {
     c.len().checked_sub(hops).map_or(socket.into(), |i| c[i].into())
 }
 
-/// `addressIsOwn`: with no trusted proxy, a forwarded header means the address is the proxy's.
 pub fn is_own(forwarded: &str, hops: usize) -> bool {
     hops > 0 || chain(forwarded).is_empty()
 }
@@ -26,7 +21,6 @@ fn private_v4(ip: &str) -> bool {
     }
     let mut n: u32 = 0;
     for p in parts {
-        // `Number(p)`: "" is 0 and " 1" is 1, but "1.5" and "x" aren't octets.
         let t = crate::js::trim(p);
         let Some(o) = (if t.is_empty() { Some(0) } else { t.parse::<u32>().ok().filter(|_| t.bytes().all(|b| b.is_ascii_digit())) }).filter(|o| *o <= 255) else { return false };
         n = (n << 8) | o;
@@ -36,7 +30,6 @@ fn private_v4(ip: &str) -> bool {
         .any(|(prefix, mask)| n & mask == *prefix)
 }
 
-/// `isPrivateIp`.
 pub fn is_private(raw: &str) -> bool {
     let ip = crate::js::trim(raw);
     if ip.is_empty() || ip == "unknown" {
@@ -52,8 +45,6 @@ pub fn is_private(raw: &str) -> bool {
     private_v4(ip)
 }
 
-/// `isPublicAddress`, for outbound fetches. An address with a zone, or one that embeds an IPv4
-/// address (mapped, compatible, NAT64, 6to4), is judged by that rule.
 pub fn is_public(raw: &str) -> bool {
     if raw.contains('%') {
         return false;

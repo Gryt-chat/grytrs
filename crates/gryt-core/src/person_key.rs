@@ -1,7 +1,3 @@
-//! `@gryt/crypto`'s `mls-person-key.ts`: the Ed25519 key per server that says which MLS
-//! devices are one person, worked out from the seed, and the JWT that binds it to the
-//! identity the member joined with. Checks run in the TS order.
-
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::Value;
@@ -41,7 +37,6 @@ pub fn sign_binding(identity: &Identity, person_public_key: &[u8; 32], scope: &s
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
 
-/// Gryt's decoder throws this outside its try, so a bad character reads as this.
 fn decode(s: &str) -> Result<Vec<u8>, String> {
     base64url_decode(s).ok_or_else(|| "Not base64url".to_string())
 }

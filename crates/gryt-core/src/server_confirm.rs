@@ -1,6 +1,3 @@
-//! `ServerConfirmDialogs`' member half: the disconnect, kick and ban dialogs, and the moderation
-//! items `UserContextMenu` offers above them.
-
 use crate::member_facts::RoleSummary;
 use crate::server_roles::outranked;
 
@@ -9,7 +6,6 @@ pub const KICK: &str = "Kick";
 pub const BAN: &str = "Ban";
 pub const KICK_TEXT: &str = "They will be removed from the server and can rejoin later.";
 pub const BAN_TEXT: &str = "They will be removed and cannot rejoin until the ban lifts.";
-/// `ServerRolesTab`'s own two dialogs say it differently.
 pub const ROLES_KICK_TEXT: &str = "They are disconnected and can join again straight away.";
 pub const ROLES_BAN_TEXT: &str = "They are removed and cannot rejoin until the ban lifts.";
 pub const REASON_LABEL: &str = "Reason (optional \u{2014} shown to them)";
@@ -19,7 +15,6 @@ pub const REASON_MAX: usize = 200;
 pub const DURATION: &str = "Duration";
 pub const DELETE_CONTENT: &str = "Delete their messages and reactions";
 pub const MESSAGES_STAY: &str = "Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them.";
-/// `banDuration`'s default when the dialog opens.
 pub const DEFAULT_DURATION: usize = 4;
 
 pub const FOLDER_MOVE_TITLE: &str = "Follow the folder's permissions?";
@@ -37,12 +32,10 @@ pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
 pub const DELETE: &str = "Delete";
 pub const DELETE_ITEM_TEXT: &str = "This will remove this item from the sidebar. This action cannot be undone.";
 
-/// `Delete channel?` for a channel, `Delete item?` for anything else.
 pub fn delete_title(channel: bool) -> &'static str {
     if channel { "Delete channel?" } else { "Delete item?" }
 }
 
-/// A channel with no name it can be found by reads as "this channel".
 pub fn delete_channel_text(name: &str) -> String {
     let name = if name.is_empty() { "this channel" } else { name };
     format!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.")
@@ -64,7 +57,6 @@ pub fn ban_title(name: &str) -> String {
     format!("Ban {name}?")
 }
 
-/// "Type <name> to confirm", with the name the part drawn in bold.
 pub fn phrase_label(name: &str) -> [String; 3] {
     ["Type ".into(), name.into(), " to confirm".into()]
 }
@@ -107,8 +99,6 @@ pub struct Input<'a> {
     pub their_roles: &'a [String],
 }
 
-/// What comes after the volume: Disconnect in a group of its own, then the moderator's group,
-/// mute and deafen before kick and ban. Rank decides who may be acted on, permissions what.
 pub fn items(i: &Input) -> (Option<Item>, Vec<Item>, Vec<Item>) {
     let has = |p: &str| i.permissions.iter().any(|x| x == p);
     let disconnect = (!i.is_self && i.in_voice && has("disconnect_members")).then_some(Item::Disconnect);
@@ -130,7 +120,6 @@ pub fn items(i: &Input) -> (Option<Item>, Vec<Item>, Vec<Item>) {
     (disconnect, voice, removal)
 }
 
-/// `reason?.trim() || undefined`.
 pub fn reason(text: &str) -> Option<String> {
     Some(text.trim()).filter(|r| !r.is_empty()).map(str::to_string)
 }

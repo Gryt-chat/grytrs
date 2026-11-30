@@ -1,11 +1,6 @@
-//! The parts of `ChatView.tsx` that decide words: the composer's placeholder,
-//! the offline line from `serverView`, and which glyph leads the header.
-
 pub const READ_ONLY_LINE: &str = "You can read here, but not post.";
-/// `renderThreadComposer`'s placeholder where the channel takes posts.
 pub const THREAD_PLACEHOLDER: &str = "Reply to thread\u{2026}";
 
-/// `connectionLine(...).long`.
 pub fn connection_line(reconnecting: bool, unreachable: bool, name: &str) -> Option<String> {
     if reconnecting {
         Some(format!("Reconnecting to {name}\u{2026}"))
@@ -27,7 +22,6 @@ pub struct Placeholder<'a> {
     pub in_clear: bool,
 }
 
-/// `placeholderFor`, in its order: offline first, then why you can't post.
 pub fn placeholder_for(s: &Placeholder) -> String {
     if let Some(line) = s.offline_line {
         return line.to_string();
@@ -51,8 +45,6 @@ pub fn placeholder_for(s: &Placeholder) -> String {
     }
 }
 
-/// `editorDisabled` in `ChatView`: nothing goes in while offline, shut out of a voice
-/// channel's text, unable to read or post, or held by MLS. A rate limit only waits.
 pub fn editor_disabled(s: &Placeholder, mls_held: bool) -> bool {
     s.offline_line.is_some() || s.voice_text_hidden || !s.may_send || !s.may_read || mls_held
 }
@@ -65,7 +57,6 @@ pub enum Glyph {
     Chat,
 }
 
-/// `HeaderGlyph`: forum, then a webhook-only channel, then voice.
 pub fn header_glyph(forum: bool, automated: bool, voice: bool) -> Glyph {
     if forum {
         Glyph::Forum
@@ -136,20 +127,15 @@ mod tests {
     }
 }
 
-/// `emptyLine` for a DM, which here is always sealed (MLS).
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
 
-/// `historyLine` for a DM.
 pub fn dm_history_line(server_name: &str) -> String {
     let server = if server_name.is_empty() { "this server" } else { server_name };
     format!("This conversation is on {server}. Messaging them on another server starts a separate one.")
 }
 
-/// Under a message held until the server answers (`waitingNote`'s fallback).
 pub const WAITING_LINE: &str = "Waiting for the server";
 
-/// `discord-import-tag` beside an imported message's time, and its tooltip.
 pub const DISCORD_TAG: &str = "Discord";
 pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
-/// Between the last imported message and the first one after it.
 pub const DISCORD_ENDS: &str = "Discord history ends here";

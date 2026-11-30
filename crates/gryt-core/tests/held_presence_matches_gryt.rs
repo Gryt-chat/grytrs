@@ -1,9 +1,3 @@
-//! `held_presence_fixtures.jsonl` is what the client's own `heldVoicePresence.ts`
-//! gives for 300 rosters, run in Gryt's dev Electron through a dynamic import
-//! over CDP: members moving to new sockets, leaving on the old one, and two
-//! sockets for one person. Media counts as live when `streamID` starts `live`.
-//! Every map is a list of entries, so key order is checked too.
-
 use gryt_core::held_presence::{by_roster_client_id, hold_voice_presence, keep_in_voice, resolve_self_client_id, Held, HeldPresence, Roster};
 use serde_json::Value;
 

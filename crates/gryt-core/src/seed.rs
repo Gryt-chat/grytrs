@@ -1,7 +1,3 @@
-//! The 24 words and the keys a guest works out from them, as `@gryt/crypto`'s
-//! `seed-words.ts` and `dm-keys.ts` and the client's `identity-seed.ts` do it.
-//! `tests/crypto_seed_fixtures.jsonl` is their output, from `scripts/crypto-fixtures.ts`.
-
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::bigint::{Encoding, NonZero, U384};
 use sha2::{Digest, Sha256};
@@ -17,7 +13,6 @@ const DM_SALT: &str = "gryt-dm-v1";
 static WORDS: std::sync::LazyLock<Vec<&'static str>> =
     std::sync::LazyLock::new(|| include_str!("bip39_english.txt").lines().collect());
 
-/// A fresh seed, as the client's `generateSeed`.
 pub fn generate_seed() -> [u8; SEED_BYTES] {
     use rand_core::RngCore as _;
     let mut seed = [0u8; SEED_BYTES];
@@ -26,7 +21,6 @@ pub fn generate_seed() -> [u8; SEED_BYTES] {
     seed
 }
 
-/// Gryt's own messages, word for word, since the words dialog shows them.
 pub fn assert_usable_seed(seed: &[u8]) -> Result<(), String> {
     if seed.len() != SEED_BYTES {
         return Err(format!("An identity seed is {SEED_BYTES} bytes, not {}.", seed.len()));
@@ -84,7 +78,6 @@ pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
     Ok(seed)
 }
 
-/// RFC 5869 HKDF with SHA-256. `hmac` and `sha2` are already in the tree.
 pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Vec<u8> {
     let mac = |key: &[u8], parts: &[&[u8]]| {
         let mut m = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
@@ -104,8 +97,6 @@ pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Vec<u8> 
     out
 }
 
-/// A guest's P-256 key for one server. noble's `mapHashToField`: 48 bytes of HKDF
-/// taken mod (n - 1), plus one, so the scalar is never zero.
 pub fn local_identity(seed: &[u8], scope: &str) -> Result<Identity, String> {
     assert_usable_seed(seed)?;
     let okm = hkdf_sha256(seed, IDENTITY_SALT.as_bytes(), scope.as_bytes(), 48);
@@ -118,7 +109,6 @@ pub fn local_identity(seed: &[u8], scope: &str) -> Result<Identity, String> {
     Identity::from_secret(&bytes[16..], SELF_ISSUER).map_err(|e| e.to_string())
 }
 
-/// `identityScopeFor`: the server's lineage id once it's pinned, its address before that.
 pub fn identity_scope_for(host: &str, origin_key_id: Option<&str>) -> String {
     match origin_key_id {
         Some(origin) if !origin.is_empty() => format!("srv:{origin}"),
@@ -144,7 +134,6 @@ pub fn dm_key_pair(seed: &[u8], scope: &str) -> Result<DmKeyPair, String> {
     Ok(DmKeyPair { private_key, public_key })
 }
 
-/// The key two people's DM is sealed under, one per conversation.
 pub fn dm_shared_secret(private_key: &[u8; 32], their_public: &[u8; 32], conversation_id: &str) -> [u8; 32] {
     let shared = x25519_dalek::StaticSecret::from(*private_key).diffie_hellman(&x25519_dalek::PublicKey::from(*their_public));
     let mut out = [0u8; 32];

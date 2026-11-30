@@ -1,6 +1,3 @@
-//! `videoPoster.ts` and `transcode.ts`: ffmpeg's command lines, where it runs (the ffmpeg jail, or
-//! the host under `prlimit`), the poster JPEG, and the banner, avatar and chat transcodes.
-
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,7 +9,6 @@ use crate::decode;
 use crate::jail::{self, JAIL_FAILED, find_executable};
 use crate::pixels;
 
-/// The only demuxers, decoders and protocol ffmpeg may open. AV1 is `libdav1d`.
 pub const FORMAT_WHITELIST: &str = "mov,mp4,matroska,webm";
 pub const CODEC_WHITELIST: &str = "h264,hevc,vp8,vp9,libdav1d";
 
@@ -32,13 +28,10 @@ const FRAGMENTED_MP4: [&str; 5] = ["-movflags", "+frag_keyframe+empty_moov+defau
 pub struct Tools {
     pub ffmpeg: Option<PathBuf>,
     pub prlimit: Option<PathBuf>,
-    /// The ffjail client (if installed) and the socket, in the Docker image.
     pub jail: Option<(Option<PathBuf>, String)>,
-    /// Production with no jail: a host ffmpeg is not run on a stranger's file.
     pub host_refused: bool,
 }
 
-/// `findFrameTools`. An empty `FFJAIL_SOCKET` counts as unset, as it does in JS.
 pub fn find_tools(production: bool) -> Tools {
     let socket = std::env::var("FFJAIL_SOCKET").ok().filter(|s| !s.is_empty());
     if socket.is_none() && production && std::env::var("GRYT_ALLOW_HOST_FFMPEG").as_deref() != Ok("1") {
@@ -48,7 +41,6 @@ pub fn find_tools(production: bool) -> Tools {
 }
 
 pub struct Fail {
-    /// The file is the problem (the job errors), rather than this worker lacking something.
     pub refused: bool,
     pub reason: String,
 }
@@ -59,7 +51,6 @@ fn fail(refused: bool, reason: impl Into<String>) -> Fail {
 
 type Command = (PathBuf, Vec<String>);
 
-/// `frameCommand`: without prlimit there is no memory cap, so on Linux that means no poster.
 pub fn frame_command(t: &Tools, args: &[String], memory: u64, timeout_ms: u64) -> Result<Command, String> {
     if let Some((client, socket)) = &t.jail {
         let client = client.clone().ok_or("ffjail is not installed")?;
@@ -87,8 +78,6 @@ fn strs(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
-/// The input is fd 3, so ffmpeg never opens a path. One thread on each side: every extra
-/// thread reserves its own malloc arena under the cap.
 pub fn ffmpeg_args(seek: u32) -> Vec<String> {
     strs(&[
         "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-protocol_whitelist", "fd",
@@ -104,7 +93,6 @@ fn input_args(log_level: &str, decoders: &str) -> Vec<String> {
 
 const STRIP: [&str; 10] = ["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1"];
 
-/// Banner or avatar: every frame drawn into one fixed size and rate, no sound, cut at ten seconds.
 pub fn transcode_args(banner: bool) -> Vec<String> {
     let (w, h) = if banner { (960, 492) } else { (256, 256) };
     let mut a = strs(&["-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-protocol_whitelist", "fd,pipe", "-format_whitelist", FORMAT_WHITELIST]);
@@ -124,7 +112,6 @@ pub enum ChatMode {
 }
 
 impl ChatMode {
-    /// "original" for anything else, like a server that predates the column.
     pub fn parse(s: Option<&str>) -> ChatMode {
         match s {
             Some("balanced") => ChatMode::Balanced,
@@ -133,7 +120,6 @@ impl ChatMode {
         }
     }
 
-    /// side, fps, crf, audio kbps
     fn encode(self) -> (u32, u32, u32, u32) {
         match self {
             ChatMode::Original => (2560, 60, 30, 192),
@@ -155,14 +141,12 @@ pub fn chat_transcode_args(mode: ChatMode) -> Vec<String> {
     a
 }
 
-/// Decodes the first second, which proves the streams open, and prints which codecs they are.
 pub fn chat_probe_args() -> Vec<String> {
     let mut a = input_args("info", &format!("{CODEC_WHITELIST},{CHAT_AUDIO_DECODERS}"));
     a.extend(strs(&["-map", "0:v:0", "-map", "0:a:0?", "-t", "1", "-f", "null", "-"]));
     a
 }
 
-/// `Stream #0:\d+ -> #0:(\d+) \((\w+) \(`: output 0 is the video map, output 1 the audio.
 pub fn parse_probe(stderr: &str) -> (Option<String>, Option<String>) {
     let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
     let mut found: [Option<String>; 2] = [None, None];
@@ -184,7 +168,6 @@ pub fn parse_probe(stderr: &str) -> (Option<String>, Option<String>) {
     (video, audio)
 }
 
-/// The video as uploaded in a new MP4, with metadata, chapters and extra tracks gone.
 pub fn chat_remux_args(audio: Option<&str>) -> Vec<String> {
     let audio_args = if audio.is_none_or(|a| a == "aac" || a == "mp3") {
         strs(&["-c:a", "copy"])
@@ -203,7 +186,6 @@ fn can_remux(video: Option<&str>) -> bool {
     matches!(video, Some("h264" | "vp9" | "av1"))
 }
 
-/// The first lines, which name the cause; the last ones only say opening failed. Printable only.
 pub fn describe_failure(stderr: &str) -> String {
     let cleaned: String = stderr.chars().map(|c| if c == '\n' || ('\x20'..='\x7e').contains(&c) { c } else { '?' }).collect();
     let mut seen: Vec<String> = Vec::new();
@@ -225,8 +207,6 @@ fn run(cmd: &Command, input: &Path, timeout_ms: u64, max_bytes: usize) -> Result
     jail::run(&cmd.0, &cmd.1, input, Duration::from_millis(timeout_ms), max_bytes)
 }
 
-/// Seeks to one second, and to the start when that finds nothing: a clip shorter than a
-/// second exits cleanly with no frame.
 pub fn grab_frame(input: &Path, t: &Tools) -> Result<Vec<u8>, Fail> {
     for seek in [1, 0] {
         let cmd = frame_command(t, &ffmpeg_args(seek), FFMPEG_MEMORY_BYTES, FFMPEG_TIMEOUT_MS).map_err(|m| fail(false, m))?;
@@ -250,7 +230,6 @@ pub fn grab_frame(input: &Path, t: &Tools) -> Result<Vec<u8>, Fail> {
     Err(fail(true, "no video frame could be decoded"))
 }
 
-/// Re-encoded here, so what is stored is a JPEG we made rather than ffmpeg's bytes.
 pub fn poster_from_frame(frame: &[u8]) -> Result<Vec<u8>, String> {
     let s = decode::still(frame, decode::format(frame)?, false)?;
     let img = pixels::fit(s.img, POSTER_WIDTH, None, true, true);
@@ -267,7 +246,6 @@ pub struct Transcoded {
     pub height: u32,
 }
 
-/// The poster comes from what we wrote, not from the upload.
 fn finish(video: Vec<u8>, t: &Tools) -> Result<Transcoded, Fail> {
     let dir = jail::TempDir::new("gryt-transcoded-").map_err(|e| fail(false, e.to_string()))?;
     let written = dir.0.join("video.mp4");
@@ -278,7 +256,6 @@ fn finish(video: Vec<u8>, t: &Tools) -> Result<Transcoded, Fail> {
     Ok(Transcoded { video, poster, width, height })
 }
 
-/// Common tail of both transcodes once ffmpeg has run.
 fn checked(r: jail::RunResult, t: &Tools) -> Result<Vec<u8>, Fail> {
     if r.timed_out {
         return Err(fail(true, "the transcode ran out of time"));

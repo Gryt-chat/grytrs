@@ -1,7 +1,3 @@
-//! `theme_settings_fixtures.jsonl` is what the client's own `useTheme` does,
-//! run under bun with `localStorage`, `matchMedia` and React's hooks stood in
-//! for: six stored states read back, then 61 setter calls in a row.
-
 use gryt_core::js::number_to_string;
 use gryt_core::theme::settings::ThemeSettings;
 use serde_json::Value;

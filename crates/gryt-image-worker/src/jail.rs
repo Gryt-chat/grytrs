@@ -1,6 +1,3 @@
-//! `reencodeResult.ts`, `reencodeEntry.ts` and `jailedReencode.ts`: the re-encode run inside
-//! the image jail (`ffjail`), its answer framed as a length, a JSON header, then the bytes.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -16,7 +13,6 @@ use crate::reencode::{Reencoded, Use, reencode};
 const JAIL_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const JAIL_TIMEOUT_MS: u64 = 60_000;
 const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
-/// ffjail's exit code when the decoder never ran.
 pub const JAIL_FAILED: i32 = 125;
 
 pub fn pack(out: &Reencoded) -> Vec<u8> {
@@ -37,7 +33,6 @@ fn is_hex_colour(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Read back as untrusted: it came out of the process that touched the upload.
 pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
     let bad = || "Bad result from the image jail".to_string();
     let len = b.get(..4).ok_or("Incomplete result from the image jail")?;
@@ -72,7 +67,6 @@ pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
     Ok(Reencoded { body: b[start..end].to_vec(), thumb: (thumb_bytes > 0).then(|| b[end..].to_vec()), mime, ext, width, height, animated, thumb_px, colour })
 }
 
-/// `reencodeEntry`: what the jail runs. The upload is fd 3, the answer goes to stdout.
 #[cfg(not(unix))]
 pub fn entry(_use_arg: Option<&str>) -> i32 {
     eprintln!("the image jail needs Unix");
@@ -102,7 +96,6 @@ pub fn entry(use_arg: Option<&str>) -> i32 {
     }
 }
 
-/// No jail, ffmpeg or prlimit on Windows yet (GRYT-2344).
 #[cfg(not(unix))]
 pub fn find_executable(_name: &str) -> Option<PathBuf> {
     None
@@ -129,7 +122,6 @@ pub fn run(_cmd: &Path, _argv: &[String], _input: &Path, _timeout: Duration, _ma
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
-/// `run`: no shell, an empty environment, the input as fd 3, stdout capped, killed on time.
 #[cfg(unix)]
 pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_bytes: usize) -> std::io::Result<RunResult> {
     use std::os::fd::AsRawFd;
@@ -138,8 +130,7 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     let fd = file.as_raw_fd();
     let mut c = Command::new(cmd);
     c.args(argv).env_clear().current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    // SAFETY: dup2 and fcntl are async-signal-safe, and nothing else runs between fork and exec.
-    // When the file is already fd 3, dup2 does nothing and close-on-exec stays set.
+    // SAFETY: dup2 and fcntl are async-signal-safe and nothing else runs between fork and exec; if the file is already fd 3, close-on-exec stays set.
     unsafe {
         c.pre_exec(move || {
             let ok = if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) == 0 } else { libc::dup2(fd, 3) == 3 };
@@ -182,13 +173,10 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     let stdout = reader.join().unwrap_or_default();
     let too_big = stdout.len() > max_bytes;
     let stderr = errs.join().unwrap_or_default();
-    // Latin-1, one char per byte, as the TS worker reads it.
     let stderr: String = stderr.iter().map(|&b| char::from(b)).collect();
     Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
 }
 
-/// Through the jail when there is one. Without it production refuses and the file stays in
-/// quarantine; a dev machine re-encodes in process.
 pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, production: bool) -> Result<Reencoded, String> {
     let Some(socket) = socket.filter(|s| !s.is_empty()) else {
         if production {
@@ -224,7 +212,6 @@ pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, production: 
     unpack(&r.stdout)
 }
 
-/// `mkdtemp`, removed with everything in it when dropped.
 pub struct TempDir(pub PathBuf);
 
 impl TempDir {

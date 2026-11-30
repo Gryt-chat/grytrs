@@ -1,6 +1,3 @@
-//! `gryt://` links: one on the command line at launch, or one a later launch hands to the
-//! window already open, as Electron's `second-instance` does.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::Mutex;
@@ -10,19 +7,15 @@ use gryt_core::deep_link::{self, DeepLink};
 
 use crate::{toasts, Client};
 
-/// Where the first port running listens for a later launch's link. Loopback only.
 const PORT: u16 = 47_801;
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
-/// Gives the link to a port already running. True when one took it.
 pub fn hand_over(url: &str) -> bool {
     let at = (Ipv4Addr::LOCALHOST, PORT).into();
     let Ok(mut stream) = TcpStream::connect_timeout(&at, std::time::Duration::from_millis(300)) else { return false };
     writeln!(stream, "{url}").is_ok()
 }
 
-/// The first instance takes the port. A second one, like the Echo member, runs without it
-/// rather than being refused, which Gryt's single-instance lock would do.
 pub fn listen() {
     let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)) else { return };
     std::thread::spawn(move || {
@@ -45,7 +38,6 @@ pub fn queue(url: &str) {
     }
 }
 
-/// `handleDeepLink` once the window is up: each waiting link opened, and the window raised.
 pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     let links = std::mem::take(&mut *WAITING.lock().expect("links"));
     if links.is_empty() {
@@ -70,7 +62,6 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
                     toasts::push(&mut st, toasts::line("link", deep_link::NO_CARD, toasts::Tone::Bad, crate::now_ms()));
                 }
             }
-            // The sign-in comes back to the loopback listener account.rs opened, so a link has nothing to do.
             DeepLink::Auth(_) => {}
         }
     }
@@ -78,8 +69,6 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     cx.notify();
 }
 
-/// `setAsDefaultProtocolClient`, only when asked for with `--register-protocol`: on every launch
-/// it would take `gryt://` from an installed Gryt on the same machine.
 pub fn register() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let key = format!(r"HKCU\Software\Classes\{}", deep_link::PROTOCOL);

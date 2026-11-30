@@ -1,5 +1,3 @@
-//! `chat:typing` and `chat:stop_typing`: `socket/handlers/typing.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -12,8 +10,6 @@ fn key(sid: &str, conversation_id: &str, thread_id: Option<&str>) -> String {
     format!("{sid}:{conversation_id}:{}", thread_id.unwrap_or(""))
 }
 
-/// Who sees the indicator: everyone else who can open the conversation, minus anyone who blocked
-/// the typist. None when the typist can't open it themselves.
 fn audience(state: &State, db: &Connection, conversation_id: &str, typist: &str, own_socket: &str) -> rusqlite::Result<Option<Vec<Conn>>> {
     let Ok(kind) = crate::chat::conversation_access(db, conversation_id, typist)? else { return Ok(None) };
     let blockers = crate::db::messages::blockers_of_sender(db, typist)?;
@@ -35,7 +31,6 @@ fn audience(state: &State, db: &Connection, conversation_id: &str, typist: &str,
     Ok(Some(out))
 }
 
-/// The timer goes even when nobody is left to tell, or a client that saw the start never sees the stop.
 fn stop(state: &State, db: &Connection, sid: &str, conversation_id: &str, thread_id: Option<&str>, own_socket: &str) -> rusqlite::Result<()> {
     if let Some(t) = state.typing.lock().unwrap().remove(&key(sid, conversation_id, thread_id)) {
         t.abort();
@@ -53,7 +48,6 @@ fn typist(state: &State, conn: &Conn, p: &Value) -> Option<(String, String, Opti
     Some((sid, conversation_id, thread_id))
 }
 
-/// A thread has no gate of its own: the audience is the channel's, the thread only says which composer.
 pub(crate) fn typing(state: &State, conn: &Conn, p: &Value) {
     let Some((sid, conversation_id, thread_id)) = typist(state, conn, p) else { return };
     if crate::rate::over(state, conn, "chat:typing", &crate::rate::TYPING) {
@@ -74,7 +68,6 @@ pub(crate) fn typing(state: &State, conn: &Conn, p: &Value) {
             let Some(state) = weak.upgrade() else { return };
             let Some(db) = &state.db else { return };
             let db = db.lock().unwrap();
-            // A newer timer may have replaced us after the sleep, too late for its abort to land.
             let mut timers = state.typing.lock().unwrap();
             let k = key(&sid2, &conv2, thread2.as_deref());
             if timers.get(&k).map(tokio::task::AbortHandle::id) != Some(tokio::task::id()) {

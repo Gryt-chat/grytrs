@@ -1,10 +1,5 @@
-//! `utils/zipReader.ts`: a zip's central directory read by hand, plus the raw
-//! deflate that Gryt gets from the browser's `DecompressionStream`. Enough for
-//! Discord's data package. No Zip64, no encryption.
-
 use std::io::{Read, Seek, SeekFrom};
 
-/// What `inflate` refuses. `DecompressionStream` says only "Failed to fetch".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BadDeflate;
 
@@ -30,13 +25,11 @@ impl Bits<'_> {
     }
 }
 
-/// A canonical code, as counts per length and symbols in code order.
 struct Huffman {
     count: [u16; 16],
     symbol: Vec<u16>,
 }
 
-/// The code and how many codes it leaves unused: negative is over-subscribed.
 fn huffman(lengths: &[u8]) -> (Huffman, i32) {
     let mut count = [0u16; 16];
     for &l in lengths {
@@ -64,7 +57,6 @@ fn huffman(lengths: &[u8]) -> (Huffman, i32) {
     (Huffman { count, symbol }, if count[0] as usize == lengths.len() { 0 } else { left })
 }
 
-/// zlib's rule: incomplete is allowed only for a code of one length-1 symbol.
 fn usable(lengths: &[u8], code_lengths: bool) -> Result<Huffman, BadDeflate> {
     let (h, left) = huffman(lengths);
     let max = (1..16).rev().find(|&l| h.count[l] != 0).unwrap_or(0);
@@ -123,8 +115,6 @@ fn codes(b: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman) -> Resu
     }
 }
 
-/// Raw deflate, refusing what Chrome's `DecompressionStream("deflate-raw")`
-/// refuses, whole bytes left over after the last block included.
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, BadDeflate> {
     let mut b = Bits { data, pos: 0, buf: 0, cnt: 0 };
     let mut out = Vec::new();
@@ -199,17 +189,14 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, BadDeflate> {
     }
 }
 
-/// What `openZip` and `read` throw, by the message Gryt gives where it gives one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZipError {
     NotZip,
     TooBig,
-    /// A field past the end of what was read: a `RangeError` in Gryt.
     Truncated,
     Missing(String),
     Damaged(String),
     Packing(String),
-    /// The deflate didn't decode: `DecompressionStream`'s `TypeError`.
     Inflate,
     Io(String),
 }
@@ -229,7 +216,6 @@ impl std::fmt::Display for ZipError {
     }
 }
 
-/// A `Blob`: a size, and slices clamped to it.
 pub trait Source {
     fn size(&self) -> u64;
     fn slice(&self, start: u64, end: u64) -> std::io::Result<Vec<u8>>;
@@ -245,7 +231,6 @@ impl Source for [u8] {
     }
 }
 
-/// So a data package is read in pieces, not loaded whole.
 impl Source for std::fs::File {
     fn size(&self) -> u64 {
         self.metadata().map(|m| m.len()).unwrap_or(0)
@@ -272,13 +257,10 @@ fn u32_at(b: &[u8], at: usize) -> Result<u64, ZipError> {
     b.get(at..at + 4).map(|s| u64::from(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))).ok_or(ZipError::Truncated)
 }
 
-/// `TextDecoder`: UTF-8 with replacement, a leading BOM dropped.
 fn utf8(b: &[u8]) -> String {
     String::from_utf8_lossy(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b)).into_owned()
 }
 
-/// Chrome's `Blob.text()` sniffs a UTF-16 BOM, though the spec says UTF-8.
-/// `Response.text()`, which the deflated path goes through, does not.
 fn text(b: &[u8]) -> String {
     let utf16 = |rest: &[u8], le: bool| {
         let units = rest.chunks(2).map(|c| match c {
@@ -324,7 +306,6 @@ fn io(e: std::io::Error) -> ZipError {
 }
 
 impl<S: Source + ?Sized> Zip<S> {
-    /// `openZip`. Folders are left out, and a name given twice keeps its first place.
     pub fn open(file: Box<S>) -> Result<Self, ZipError> {
         let size = file.size();
         let tail_size = size.min(65_557);
@@ -378,7 +359,6 @@ impl<S: Source + ?Sized> Zip<S> {
         }
     }
 
-    /// The entry's bytes, for what Gryt reads with fflate rather than as text.
     pub fn read_bytes(&self, name: &str) -> Result<Vec<u8>, ZipError> {
         match self.stored(name)? {
             (0, data) => Ok(data),

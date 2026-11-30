@@ -1,23 +1,17 @@
-//! `readJson`'s `JSON.parse`, for the top-level fields the relay reads. serde_json's own parse
-//! stops at 128 levels and refuses lone surrogates, where JSON.parse takes both.
-
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
 pub enum J {
     Str(String),
     True,
-    /// Anything else: a number, false, null, an array or an object.
     Other,
 }
 
 const WS: [u8; 4] = *b" \t\n\r";
 
-/// The body's top-level members, or None where TS answers `bad_json`. Later keys win, as in JS.
 pub fn object(raw: &[u8]) -> Option<HashMap<String, J>> {
     let lossy = String::from_utf8_lossy(raw);
     let text: &str = if lossy.is_empty() { "{}" } else { &lossy };
-    // Iterative and strict, so this is the grammar check; the walk below trusts it.
     serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
     let b = text.as_bytes();
     let mut i = skip_ws(b, 0);
@@ -63,8 +57,6 @@ fn skip_ws(b: &[u8], mut i: usize) -> usize {
     i
 }
 
-/// The string starting at `i`, decoded, and the index after it. A lone surrogate becomes U+FFFD,
-/// which matches no shape the relay checks, as the JS string wouldn't.
 fn string(text: &str, i: usize) -> Option<(String, usize)> {
     let b = text.as_bytes();
     let mut j = i + 1;
@@ -75,7 +67,6 @@ fn string(text: &str, i: usize) -> Option<(String, usize)> {
     Some((s, j + 1))
 }
 
-/// Past a number, literal, array or object, counting brackets outside strings.
 fn skip_value(b: &[u8], mut i: usize) -> usize {
     let mut depth = 0usize;
     while let Some(&c) = b.get(i) {

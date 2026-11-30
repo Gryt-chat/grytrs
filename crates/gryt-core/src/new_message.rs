@@ -1,18 +1,7 @@
-//! `lib/newMessage.ts`: who the new-message dialog offers, and which
-//! conversation answers a request.
-//!
-//! Pure there on purpose, so a check can run it without a browser
-//! (GRYT-1342). The copy the dialog says is here with it, since every line
-//! of it is a consequence of these rules.
-
 use std::collections::BTreeSet;
 
-/// Long enough for a slow server, short enough that a dead one does not look
-/// like a hang.
 pub const ANSWER_MS: i64 = 10_000;
 
-/// A member of one server. Two servers can each have a Bob, and the client
-/// cannot tell whether they are one person (GRYT-1134).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub host: String,
@@ -20,7 +9,6 @@ pub struct Candidate {
     pub nickname: String,
     pub avatar_file_id: Option<String>,
     pub avatar_worn: Option<String>,
-    /// What the member list says, for the dot and the line under the name.
     pub status: Option<String>,
 }
 
@@ -37,15 +25,10 @@ pub struct Member {
 #[derive(Debug, Clone, Default)]
 pub struct ServerPeople {
     pub host: String,
-    /// Your own id there, so you are not offered to yourself.
     pub self_id: Option<String>,
     pub members: Vec<Member>,
-    /// `send_direct_messages` there, and the server takes new conversations.
     pub can_message: bool,
-    /// `create_groups` there.
     pub can_group: bool,
-    /// Who would take a new DM from you there (`contact:reachable`). `None`
-    /// until it answers, which offers everybody rather than nobody.
     pub reachable: Option<BTreeSet<String>>,
 }
 
@@ -56,8 +39,6 @@ pub enum Mode {
     Group,
 }
 
-/// Everybody you could message, or put in a group, sorted by name and then
-/// server.
 pub fn candidates_for(servers: &[ServerPeople], mode: Mode) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = Vec::new();
     for server in servers {
@@ -68,11 +49,9 @@ pub fn candidates_for(servers: &[ServerPeople], mode: Mode) -> Vec<Candidate> {
             continue;
         }
         let Some(self_id) = server.self_id.as_deref() else {
-            // Without your own id every row could be you.
             continue;
         };
         for member in &server.members {
-            // The server refuses a bot in either.
             if member.is_bot || member.server_user_id == self_id {
                 continue;
             }
@@ -91,9 +70,6 @@ pub fn candidates_for(servers: &[ServerPeople], mode: Mode) -> Vec<Candidate> {
             });
         }
     }
-    // `localeCompare(..., { sensitivity: "base" })`: case and accent are
-    // ignored there. Lowercasing covers the case half; accent folding would
-    // need a table this crate does not carry, so Åse still sorts after Ase.
     out.sort_by(|a, b| {
         a.nickname
             .to_lowercase()
@@ -104,8 +80,6 @@ pub fn candidates_for(servers: &[ServerPeople], mode: Mode) -> Vec<Candidate> {
     out
 }
 
-/// Matched on the name and on the server, which is what tells two Bobs
-/// apart.
 pub fn matching<'a>(
     list: &'a [Candidate],
     query: &str,
@@ -123,8 +97,6 @@ pub fn matching<'a>(
         .collect()
 }
 
-/// Your one-to-one with this person on this server, if the server has sent
-/// it.
 pub fn direct_with<'a>(
     entries: &'a [crate::dm::Entry],
     host: &str,
@@ -143,9 +115,6 @@ pub fn direct_with<'a>(
         .map(|e| &e.conversation)
 }
 
-/// The group a create made. The server answers with `dm:opened` and no
-/// request id, so it is the one on that host that was not there before, with
-/// exactly the people picked.
 pub fn created_group<'a>(
     entries: &'a [crate::dm::Entry],
     host: &str,
@@ -173,8 +142,6 @@ pub fn created_group<'a>(
         .map(|e| &e.conversation)
 }
 
-/// `noOneText`: why the list is empty, which is a different sentence for
-/// each reason.
 pub fn no_one_text(
     can_message_somewhere: bool,
     group_blocked: bool,
@@ -194,8 +161,6 @@ pub fn no_one_text(
     }
 }
 
-/// The line under a candidate's name: the server, and why they are greyed or
-/// quiet.
 pub fn status_line(
     candidate_host: &str,
     server_name: &str,
@@ -204,8 +169,6 @@ pub fn status_line(
     group_host: Option<&str>,
     group_host_name: &str,
 ) -> String {
-    // In a group, somebody on another server cannot join this one, so the
-    // line says why they are greyed rather than leaving it to the opacity.
     if mode == Mode::Group
         && let Some(group_host) = group_host
         && candidate_host != group_host
@@ -218,8 +181,6 @@ pub fn status_line(
     }
 }
 
-/// Only the quiet two reach the line, so this is the pair rather than the
-/// whole of `statusConfig`.
 fn quiet_label(status: &str) -> &'static str {
     match status {
         "afk" => "AFK",
@@ -227,7 +188,6 @@ fn quiet_label(status: &str) -> &'static str {
     }
 }
 
-/// The note under the list in group mode.
 pub fn group_hint(picked: usize) -> &'static str {
     if picked == 1 {
         "Pick one more. With only two of you, it\u{2019}s a direct message."
@@ -236,7 +196,6 @@ pub fn group_hint(picked: usize) -> &'static str {
     }
 }
 
-/// A group needs two others: with one, it is a direct message.
 pub fn can_create_group(picked: usize, waiting: bool) -> bool {
     picked >= 2 && !waiting
 }
@@ -265,8 +224,6 @@ pub const NAME_STEP_NOTE: &str =
     "Both are optional, and you can change them later in Group settings.";
 pub const DONE_LABEL: &str = "Done";
 
-/// `toggle`: picking somebody fixes the server a group goes on, and
-/// unpicking the last one lets it move again.
 pub fn toggle(picked: &[String], host: &str, server_user_id: &str) -> (Vec<String>, Option<String>) {
     let next: Vec<String> = if picked.iter().any(|id| id == server_user_id) {
         picked.iter().filter(|id| *id != server_user_id).cloned().collect()
@@ -333,7 +290,6 @@ mod tests {
 
     #[test]
     fn a_server_that_has_not_said_who_you_are_offers_nobody() {
-        // Without your own id every row could be you.
         let mut s = server("a", vec![member("them", "Them")]);
         s.self_id = None;
         assert!(candidates_for(&[s], Mode::Message).is_empty());
@@ -370,8 +326,6 @@ mod tests {
     #[test]
     fn a_server_that_has_not_answered_who_is_reachable_offers_everybody() {
         let s = server("a", vec![member("them", "Them"), member("other", "Other")]);
-        // `reachable` unset is the server not having said, which offers
-        // everybody rather than nobody.
         assert_eq!(candidates_for(&[s], Mode::Message).len(), 2);
     }
 
@@ -432,9 +386,7 @@ mod tests {
         let before: BTreeSet<String> = ["old".to_string()].into_iter().collect();
         let picked = vec!["a".to_string(), "b".to_string()];
         let entries = vec![
-            // Already there, so not the answer however well it matches.
             entry("h", conversation("old", "group", None, &["a", "b"])),
-            // The right people, in the other order.
             entry("h", conversation("new", "group", None, &["b", "a"])),
         ];
         assert_eq!(
@@ -496,12 +448,10 @@ mod tests {
             status_line("b", "Bokhylla", Some("online"), Mode::Group, Some("a"), "Gryt Rust POC"),
             "Bokhylla · not on Gryt Rust POC"
         );
-        // Same server, so the ordinary line.
         assert_eq!(
             status_line("a", "Gryt Rust POC", Some("online"), Mode::Group, Some("a"), "Gryt Rust POC"),
             "Gryt Rust POC"
         );
-        // Nobody picked yet, so no server is fixed and nobody is greyed.
         assert_eq!(
             status_line("b", "Bokhylla", Some("online"), Mode::Group, None, ""),
             "Bokhylla"

@@ -1,7 +1,3 @@
-//! `InviteAcceptModal` and `LeaveServer`. The invite looks the server up for
-//! real. Joining, signing in and leaving aren't ported: this port's server
-//! list is fixed at start, it has no accounts, and a leave is a real emit.
-
 use crate::identity_prompts::{backdrop, popup, title};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -22,8 +18,6 @@ pub struct Invite {
     pub join_error: String,
 }
 
-/// `fetchServerInfo`: plain first, the other scheme only when nothing
-/// answered, and an 8 second ceiling.
 pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
         let lookup = fetch_info(&host);
@@ -34,7 +28,6 @@ pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
     });
 }
 
-/// Blocks for up to 8 seconds a scheme.
 pub fn fetch_info(host: &str) -> Lookup {
     {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
@@ -43,7 +36,6 @@ pub fn fetch_info(host: &str) -> Lookup {
             rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(8), gryt_core::http::get(&url, 64 * 1024)).await })
         };
         let lookup = match get("http") {
-            // A redirect is a server that only speaks https: `fetch` would follow it.
             Ok(Ok(r)) if !(300..400).contains(&r.status) => Ok(r),
             Ok(_) => match get("https") {
                 Ok(r) => r.map_err(|_| id::NOTHING_ANSWERED.to_string()),
@@ -84,7 +76,6 @@ fn input<'a>(invite: &'a Invite, typed: &'a str) -> id::Input<'a> {
     }
 }
 
-/// The Join button: `onJoin` with the view's code and the note.
 pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     let Some(invite) = c.shared.lock().expect("ui state").invite.clone() else { return };
     let typed = gryt_core::invites::normalize_code(c.invite_code.read(cx).text());
@@ -101,7 +92,6 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     crate::add_server::start_join(c, crate::add_server::Origin::Invite, invite.host, code, note);
 }
 
-/// `InviteAcceptModal`, 26.25rem.
 pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let invite = view.invite.as_ref()?;
     let typed = gryt_core::invites::normalize_code(code.read(cx).text());
@@ -132,7 +122,6 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     if invite.lookup == Lookup::Loading {
         p = p.child(div().flex().items_center().justify_center().py_8().child(ui::spinner("invite-loading", 24.0)));
     } else {
-        // The server's own icon once `/info` answered, its generated one until then.
         let icon_url = info.as_ref().map(|_| format!("http://{}/icon", invite.host));
         let picture = icon_url.and_then(|u| crate::images::cache().get(&u)).unwrap_or_else(|| crate::owls::for_server(&name));
         p = p.child(
@@ -231,8 +220,6 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     Some(backdrop("invite-accept", p.child(buttons)))
 }
 
-/// `LeaveServer`, 28rem: leaving ends the membership, removing only takes it
-/// off the sidebar.
 pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, leaving) = view.leave_server.clone()?;
     let name = if view.host == host && !view.server.is_empty() { view.server.clone() } else { host.clone() };

@@ -1,21 +1,5 @@
-//! `ComposerFormatBar.tsx` and `composerButtons.ts`: the bar that shows while
-//! text is selected in the composer.
-//!
-//! The real one drives Lexical — it toggles formats on a node tree and
-//! `composerLexical` turns that tree into the Markdown the server receives.
-//! This composer holds the Markdown itself, so the bar puts the markers in
-//! directly. Same input, same wire format, no node tree in between.
-//!
-//! `.chat-editor-format-bar` is `--gryt-neutral-4` behind a
-//! `--gryt-neutral-7` border at the pill radius, 4px of padding, gap 2, with
-//! a drop shadow. A button is 30px square at the same radius, its glyph
-//! `--gryt-neutral-11`, and `--gryt-accent-a4` under `--gryt-accent-11` when
-//! the selection already carries that format. Groups sit 4px apart behind a
-//! `--gryt-neutral-6` rule.
-
 use std::ops::Range;
 
-/// `ComposerFormat`, in `FORMAT_GROUPS` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Bold,
@@ -32,8 +16,6 @@ pub enum Format {
 }
 
 impl Format {
-    /// The markers a text format wraps a selection in. None for the block
-    /// formats, which prefix a line instead.
     fn wraps(self) -> Option<&'static str> {
         match self {
             Format::Bold => Some("**"),
@@ -44,7 +26,6 @@ impl Format {
         }
     }
 
-    /// The marker a block format puts at the start of the line.
     fn prefix(self) -> Option<&'static str> {
         match self {
             Format::H1 => Some("# "),
@@ -91,8 +72,6 @@ impl Format {
     }
 }
 
-/// `FORMAT_GROUPS`: text styles, then code and links, then headings, then
-/// blocks, with a rule between so they read apart.
 pub const GROUPS: [&[Format]; 4] = [
     &[Format::Bold, Format::Italic, Format::Strike],
     &[Format::Code, Format::Link],
@@ -100,12 +79,10 @@ pub const GROUPS: [&[Format]; 4] = [
     &[Format::List, Format::Olist, Format::Quote],
 ];
 
-/// Where the line holding `at` begins.
 fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind('\n').map(|n| n + 1).unwrap_or(0)
 }
 
-/// How many of `c` sit immediately before `at`, and immediately after `at`.
 fn run(text: &str, at: usize, backwards: bool, c: char) -> usize {
     if backwards {
         text[..at].chars().rev().take_while(|x| *x == c).count()
@@ -114,14 +91,6 @@ fn run(text: &str, at: usize, backwards: bool, c: char) -> usize {
     }
 }
 
-/// Whether the selection already carries this format, which is what decides
-/// between adding the markers and taking them off.
-///
-/// Counted as a run rather than matched as a string, because `*` is both
-/// markers: `***word***` is bold **and** italic, `**word**` is bold only, and
-/// a plain string match reads the second star of a bold pair as an italic
-/// one. Lexical has no such problem, since a format there is an attribute on
-/// a node rather than two characters.
 pub fn active(text: &str, selection: Range<usize>, format: Format) -> bool {
     if let Some(marker) = format.wraps() {
         let c = marker.chars().next().expect("a marker has a character");
@@ -129,27 +98,21 @@ pub fn active(text: &str, selection: Range<usize>, format: Format) -> bool {
         let after = run(text, selection.end, false, c);
         let both = before.min(after);
         return match format {
-            // Two of them either side.
             Format::Bold | Format::Strike => both >= 2,
-            // One, and an odd run so it is not the inner pair of a bold.
             Format::Italic => both >= 1 && before % 2 == 1,
             _ => both >= 1,
         };
     }
     if let Some(prefix) = format.prefix() {
         let start = line_start(text, selection.start);
-        // A heading's own prefix, not a longer one: `## ` starts with `# `.
         let line = &text[start..];
         return line.starts_with(prefix)
             && !matches!(format, Format::H1 | Format::H2)
                 | !line[prefix.len()..].starts_with('#');
     }
-    // A link is on when the selection is already a link's label.
     text[..selection.start].ends_with('[') && text[selection.end..].starts_with("](")
 }
 
-/// The text and the new selection after pressing `format`. Toggling: a
-/// selection that already carries it loses it.
 pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Range<usize>) {
     let on = active(text, selection.clone(), format);
 
@@ -185,7 +148,6 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
                 selection.start.saturating_sub(shift)..selection.end.saturating_sub(shift),
             );
         }
-        // One block marker at a time: a line is a heading or a quote, not both.
         let rest = &text[start..];
         let existing = GROUPS[2]
             .iter()
@@ -201,9 +163,6 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
         return (out, move_by(selection.start)..move_by(selection.end));
     }
 
-    // `TOGGLE_LINK_COMMAND` with "https://": the label keeps the selection and
-    // the address is there to type over. The real one opens a field for it;
-    // this puts the caret in the parentheses instead.
     if on {
         let open = selection.start - 1;
         let close = text[selection.end..].find(')').map(|n| selection.end + n + 1);
@@ -221,7 +180,6 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
     out.push_str(&text[selection.clone()]);
     out.push_str("](https://)");
     out.push_str(&text[selection.end..]);
-    // Inside the parentheses, over the placeholder.
     let at = selection.start + 1 + selection.len() + 2;
     (out, at..at + "https://".len())
 }
@@ -267,7 +225,6 @@ mod tests {
     fn one_block_marker_at_a_time() {
         let (text, _) = apply("title", 0..5, Format::H1);
         assert_eq!(text, "# title");
-        // A line is a heading or a quote, not both.
         let (text, sel) = apply(&text, 2..7, Format::Quote);
         assert_eq!(text, "> title");
         assert_eq!(&text[sel], "title");
@@ -284,7 +241,6 @@ mod tests {
         let (text, sel) = apply("read the docs", 9..13, Format::Link);
         assert_eq!(text, "read the [docs](https://)");
         assert_eq!(&text[sel], "https://", "the caret lands on the placeholder");
-        // And off again.
         assert!(active(&text, 10..14, Format::Link));
         let (out, sel) = apply(&text, 10..14, Format::Link);
         assert_eq!(out, "read the docs");

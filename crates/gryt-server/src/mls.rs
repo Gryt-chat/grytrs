@@ -1,7 +1,3 @@
-//! The MLS delivery service: `socket/handlers/mls.ts` and `db/sqlite/mls.ts`. Every blob is
-//! opaque here; the columns beside it are what ordering, routing and retention read.
-//! Every request answers through its ack, `{ ok: true, ... }` or `{ ok: false, error, message }`.
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
@@ -10,15 +6,10 @@ use crate::http::State;
 use crate::permissions::Standing;
 use crate::socket::{Conn, binary, bytes};
 
-/// Devices per person per server. @gryt/core holds the same number.
 pub const MLS_MAX_DEVICES: i64 = 100;
-/// Unclaimed KeyPackages a device may hold, not counting its last-resort one.
 pub const MLS_MAX_KEY_PACKAGES: usize = 20;
-/// In seconds. A package this close to its notAfter isn't handed out.
 const CLAIM_MARGIN: i64 = 60 * 60;
-/// A suite 1 KeyPackage is about 330 bytes plus the device certificate in its credential.
 const MAX_KEY_PACKAGE_BYTES: usize = 16 * 1024;
-/// socket.io-parser closes on a packet with more than ten binary parts, so nine where it's ours.
 const MAX_CLAIM_DEVICES: usize = 9;
 
 fn fail(error: &str, message: &str) -> Value {
@@ -41,7 +32,6 @@ fn is_removed(db: &Connection, sid: &str, device: &str) -> rusqlite::Result<bool
     db.query_row("SELECT 1 FROM mls_removed_devices WHERE server_user_id = ? AND device_id = ?", [sid, device], |_| Ok(())).optional().map(|r| r.is_some())
 }
 
-/// `touchMlsDevice`: a new device past the cap is refused, and so is a removed one.
 fn touch_device(db: &Connection, sid: &str, device: &str) -> rusqlite::Result<&'static str> {
     if is_removed(db, sid, device)? {
         return Ok("device_removed");
@@ -76,7 +66,6 @@ fn list_devices(db: &Connection, sids: &[String]) -> rusqlite::Result<Vec<Device
         .collect()
 }
 
-/// Only what can still be handed out, so a device tops up before its packages run out.
 fn count_key_packages(db: &Connection, sid: &str, device: &str) -> rusqlite::Result<(i64, bool)> {
     let until = now_s() + CLAIM_MARGIN;
     let n = db.query_row(
@@ -103,8 +92,6 @@ struct NewKeyPackage {
     not_after: i64,
 }
 
-/// `addMlsKeyPackages`: up to the cap. A new last-resort package retires the old one, whose
-/// row stays so a Welcome naming it can still be routed.
 fn add_key_packages(db: &Connection, sid: &str, device: &str, packages: &[NewKeyPackage]) -> rusqlite::Result<Value> {
     let at = crate::time::iso_now();
     let mut unclaimed = count_key_packages(db, sid, device)?.0 as usize;
@@ -135,8 +122,6 @@ fn add_key_packages(db: &Connection, sid: &str, device: &str, packages: &[NewKey
     Ok(json!({ "ok": true, "stored": stored, "unclaimed": n, "lastResort": last }))
 }
 
-/// `claimMlsKeyPackage`: oldest first, and its bytes forgotten. The last-resort one goes out
-/// again and again once the rest are gone, which RFC 9420 allows.
 fn claim_key_package(db: &Connection, sid: &str, device: &str) -> rusqlite::Result<Option<(Vec<u8>, bool)>> {
     let (now, until) = (now_s(), now_s() + CLAIM_MARGIN);
     let fresh: Option<(String, Vec<u8>)> = db
@@ -160,8 +145,6 @@ fn claim_key_package(db: &Connection, sid: &str, device: &str) -> rusqlite::Resu
     .map(|d| d.map(|d| (d, true)))
 }
 
-/// Each device's current last-resort KeyPackage, whose certificate is how your other devices
-/// learn its name without sharing a group.
 fn last_resort_packages(db: &Connection, sid: &str) -> rusqlite::Result<std::collections::HashMap<String, Vec<u8>>> {
     let mut out = std::collections::HashMap::new();
     let mut stmt = db.prepare("SELECT device_id, data FROM mls_key_packages WHERE server_user_id = ? AND last_resort = 1 AND data IS NOT NULL ORDER BY created_at DESC")?;
@@ -178,7 +161,6 @@ fn reply(conn: &Conn, ack: Option<u64>, v: Value) {
     }
 }
 
-/// `begin`: the token, with the refusal back through the ack.
 fn begin(state: &State, db: &Connection, conn: &Conn, p: &Value, ack: Option<u64>) -> rusqlite::Result<Option<(TokenPayload, Standing)>> {
     if !p.is_object() && !p.is_array() {
         reply(conn, ack, fail("invalid_payload", "Invalid payload"));
@@ -192,7 +174,6 @@ fn begin(state: &State, db: &Connection, conn: &Conn, p: &Value, ack: Option<u64
     Ok(Some((auth, standing)))
 }
 
-/// `ownDevice`.
 fn own_device(db: &Connection, conn: &Conn, ack: Option<u64>, sid: &str, device: &Value, must_exist: bool) -> rusqlite::Result<Option<String>> {
     let Some(d) = device.as_str().filter(|d| device_ok(d)) else {
         reply(conn, ack, fail("invalid_device", "deviceId has to be 1 to 64 letters, digits, - or _."));
@@ -209,7 +190,6 @@ fn own_device(db: &Connection, conn: &Conn, ack: Option<u64>, sid: &str, device:
     Ok(Some(d.into()))
 }
 
-/// `dmOf`: one-to-one DMs only in stage 1.
 fn dm_of(db: &Connection, conn: &Conn, ack: Option<u64>, conversation: Option<&Value>, sid: &str) -> rusqlite::Result<Option<Vec<String>>> {
     let Some(c) = conversation.and_then(Value::as_str).filter(|c| !c.is_empty()) else {
         reply(conn, ack, fail("invalid_payload", "conversationId is required."));
@@ -228,7 +208,6 @@ fn dm_of(db: &Connection, conn: &Conn, ack: Option<u64>, conversation: Option<&V
     }
 }
 
-/// `writeRefusal`: anything that reaches the other person, a message or taking their KeyPackages.
 fn write_refusal(db: &Connection, sid: &str, standing: &Standing, members: &[String]) -> rusqlite::Result<Option<Value>> {
     if crate::db::members::server_config(db).ok().flatten().is_some_and(|c| !c.allow_dms) {
         return Ok(Some(fail("dms_disabled", "Direct messages are turned off on this server")));
@@ -246,7 +225,6 @@ fn write_refusal(db: &Connection, sid: &str, standing: &Standing, members: &[Str
     Ok(None)
 }
 
-/// Identified sockets of these members, in connection order.
 fn sockets_of(state: &State, sids: &[String]) -> Vec<Conn> {
     let clients = state.clients.lock().unwrap();
     let mut out: Vec<Conn> = state
@@ -261,7 +239,6 @@ fn sockets_of(state: &State, sids: &[String]) -> Vec<Conn> {
     out
 }
 
-/// `announceDevices`: whoever shares a DM with them adds the new device the next time they send.
 pub(crate) fn announce_devices(state: &State, db: &Connection, sid: &str) -> rusqlite::Result<()> {
     let mut people = vec![sid.to_string()];
     let mut stmt = db.prepare(
@@ -346,7 +323,6 @@ pub(crate) fn publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-/// Your own devices with no conversation named; with one, every member's device ids.
 pub(crate) fn devices(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not list devices", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -381,7 +357,6 @@ pub(crate) fn devices(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-/// Its KeyPackages and waiting Welcomes go with it, and the id can never register again.
 pub(crate) fn device_remove(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not remove the device", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -396,8 +371,6 @@ pub(crate) fn device_remove(state: &State, conn: &Conn, p: &Value, ack: Option<u
     });
 }
 
-/// One KeyPackage for each device named, or for every device in the conversation but the
-/// caller's. Handed out once; a device with none left is listed as missing.
 pub(crate) fn claim(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not hand out KeyPackages", |db| {
         let Some((auth, standing)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -429,7 +402,6 @@ pub(crate) fn claim(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             }
             for peer in peers {
                 let user = crate::db::members::user_by_server_id(db, peer)?;
-                // As dm:open answers it, so a block reads the same as somebody who isn't there.
                 if user.as_ref().is_none_or(|u| crate::dm::either_has_blocked(db, &auth.gryt_user_id, &u.gryt_user_id).unwrap_or(true)) {
                     reply(conn, ack, fail("unknown_member", "That person is not a member of this server"));
                     return Ok(());
@@ -455,16 +427,13 @@ pub(crate) fn claim(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-/// A DM commit adds at most ten devices; a Welcome carries the tree for all of them.
 const MAX_HANDSHAKE_BYTES: usize = 256 * 1024;
 const SEALED_MAX_LENGTH: usize = 64 * 1024;
 const MAX_LOG_PAGE: i64 = 10;
 const MAX_SYNC_WELCOMES: usize = 9;
 const MAX_ATTACHMENTS: usize = 50;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
-/// How far back a resend is recognised. A retry comes seconds after the first try.
 const DUPLICATE_WINDOW: i64 = 100;
-/// In memory, as in TS, so a restart drops them; the waiting device asks again within a minute.
 const ADD_ASK_TTL_MS: i64 = 24 * 60 * 60_000;
 
 fn group_id_ok(id: &str) -> bool {
@@ -516,7 +485,6 @@ fn fail_with(error: &str, message: &str, extra: Value) -> Value {
     v
 }
 
-/// `memberDevicesFor`: every device of a member, or None. A group only grows by its own people.
 fn member_devices_for(db: &Connection, refs: &[String], members: &[String]) -> rusqlite::Result<Option<Vec<(String, String)>>> {
     let mut owners = Vec::new();
     for r in refs {
@@ -549,7 +517,6 @@ impl Entry {
     }
 }
 
-/// `recentDuplicate`: the same bytes again from a client that never heard back, written once.
 fn recent_duplicate(db: &Connection, g: &Group, data: &[u8]) -> rusqlite::Result<Option<(i64, i64, String)>> {
     db.query_row("SELECT seq, epoch, created_at FROM mls_log WHERE group_id = ? AND seq > ? AND data = ? LIMIT 1", params![g.group_id, g.head_seq - DUPLICATE_WINDOW, data], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?))
@@ -565,8 +532,6 @@ fn insert_entry(db: &Connection, kind: &str, g: &Group, epoch: i64, sid: &str, d
     .map(drop)
 }
 
-/// `fanOut`: a commit always arrives, or the reader's state falls behind. Anything else skips
-/// people who blocked the sender, as chat:send does.
 fn fan_out(state: &State, db: &Connection, members: &[String], e: &Entry, conversation_id: &str) -> rusqlite::Result<()> {
     let mut audience = members.to_vec();
     if e.kind != "commit" {
@@ -580,7 +545,6 @@ fn fan_out(state: &State, db: &Connection, members: &[String], e: &Entry, conver
     Ok(())
 }
 
-/// The first group for a conversation wins. The loser drops its own and waits for a Welcome.
 pub(crate) fn group_create(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not create the group", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -602,8 +566,6 @@ pub(crate) fn group_create(state: &State, conn: &Conn, p: &Value, ack: Option<u6
     });
 }
 
-/// A fresh group when every device in the old one is gone. Only provable from a stored
-/// GroupInfo: otherwise any member could wipe a DM's unread log.
 pub(crate) fn group_replace(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not replace the group", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -638,8 +600,6 @@ pub(crate) fn group_replace(state: &State, conn: &Conn, p: &Value, ack: Option<u
     });
 }
 
-/// A commit built on the group's current epoch, with the Welcome for anybody it adds. Any
-/// other epoch is refused with the current one, and the client catches up and retries.
 pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not accept the commit", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -683,7 +643,6 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
                 reply(conn, ack, fail("not_own_device", "A device joining by itself can only bring itself in, and makes no Welcome."));
                 return Ok(());
             }
-            // Members refuse a join by someone with no leaf left, and nobody gets past a commit they refuse.
             let tree = group_info(db, &group.group_id)?.filter(|(e, _)| *e as u64 == parsed.epoch).and_then(|(_, d)| crate::mls_wire::group_info_people(&d));
             if !tree.is_some_and(|t| t.people.contains(person)) {
                 reply(conn, ack, fail("not_in_group", "None of this person's devices is in the group any more, so a member has to add this one."));
@@ -746,7 +705,6 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-/// `sendRefusal` and `attachmentRefusal`: what chat:send asks before a DM goes out, minus the text.
 fn send_refusal(db: &Connection, auth: &TokenPayload, standing: &Standing, conversation_id: &str, members: &[String], files: &[String]) -> rusqlite::Result<Option<Value>> {
     let me = auth.server_user_id.as_str();
     if let Some(user) = crate::db::members::user_by_server_id(db, me)?
@@ -783,8 +741,6 @@ fn send_refusal(db: &Connection, auth: &TokenPayload, standing: &Standing, conve
     Ok(None)
 }
 
-/// `writePlaceholder`: the line apps from before MLS show instead. Not to the sender's own
-/// sockets: their old apps find it in history, and aren't notified about themselves.
 fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String], conversation_id: &str, seq: i64, created_at: &str) -> rusqlite::Result<()> {
     let Some(sender) = crate::db::members::user_by_server_id(db, me)? else { return Ok(()) };
     let text = format!("[@{}](mention:{me}) sent an end-to-end encrypted message. Update Gryt to read it.", sender.nickname);
@@ -809,14 +765,12 @@ fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String
     Ok(())
 }
 
-/// `sealedPreviews`: up to 64 `{ deviceId, blob }`; a malformed one is dropped and that phone gets the fixed text.
 fn sealed_previews(raw: Option<&Value>) -> Option<std::collections::HashMap<String, String>> {
     let shaped = |v: &Value, min: usize, max: usize| v.as_str().filter(|s| (min..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')).map(String::from);
     let list = raw?.as_array()?;
     Some(list.iter().take(64).filter_map(|e| Some((shaped(e.get("deviceId")?, 1, 64)?, shaped(e.get("blob")?, 40, 2048)?))).collect())
 }
 
-/// An application message (PrivateMessage) or a proposal (PublicMessage).
 pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     let timed_out = std::cell::Cell::new(false);
     run(state, conn, ack, "Could not send", |db| {
@@ -912,16 +866,13 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         }
         if application {
             crate::dm::touch(db, &conversation_id, &at)?;
-            // The first message is what puts the conversation in the other person's list.
             if was_empty {
                 crate::send::announce_conversation(state, db, &conversation_id, &members);
             }
         }
         let entry = Entry { group_id: group.group_id.clone(), seq, kind: parsed.kind.into(), epoch: parsed.epoch as i64, sender: me.clone(), device, data: message, created_at: at.clone() };
         fan_out(state, db, &members, &entry, &conversation_id)?;
-        // A reaction, edit or delete says false, or old apps show a line for each one.
         if application && p.get("placeholder") != Some(&Value::Bool(false)) {
-            // Who and which server, never what: the server can't read an MLS message.
             match crate::db::messages::blockers_of_sender(db, &me) {
                 Ok(blockers) => {
                     let to: Vec<String> = members.iter().filter(|m| **m != me && !blockers.contains(*m)).cloned().collect();
@@ -944,8 +895,6 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     }
 }
 
-/// Everything after the cursor, oldest first. `gap` says entries the cursor needed were swept,
-/// so the device has lost them and has to be re-added.
 pub(crate) fn log_fetch(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not read the log", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -999,7 +948,6 @@ fn groups_for_member(db: &Connection, sid: &str) -> rusqlite::Result<Vec<(Group,
     stmt.query_map([sid], |r| Ok((Group { group_id: r.get(0)?, conversation_id: r.get(1)?, epoch: r.get(2)?, head_seq: r.get(3)? }, r.get(4)?)))?.collect()
 }
 
-/// What a device needs on connect: its groups' heads, its Welcomes, and its package count.
 pub(crate) fn sync(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not sync", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -1009,7 +957,6 @@ pub(crate) fn sync(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         if registered {
             touch_device(db, &me, &device)?;
         }
-        // Oldest first, a page at a time. Acking them is what brings the next ones.
         let waiting: Vec<Value> = if registered {
             let mut stmt = db.prepare(
                 "SELECT w.welcome_id, w.group_id, g.conversation_id, w.device_id, w.data, w.created_at FROM mls_welcomes w LEFT JOIN mls_groups g ON g.group_id = w.group_id
@@ -1048,7 +995,6 @@ pub(crate) fn sync(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-/// A device of yours that isn't in the group asks the members' apps to add it.
 pub(crate) fn add_request(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not ask to be added", |db| {
         let Some((auth, standing)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -1081,7 +1027,6 @@ pub(crate) fn add_request(state: &State, conn: &Conn, p: &Value, ack: Option<u64
     });
 }
 
-/// A member's GroupInfo for the current epoch, so a device can join by itself.
 pub(crate) fn group_info_put(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not store the GroupInfo", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };
@@ -1101,7 +1046,6 @@ pub(crate) fn group_info_put(state: &State, conn: &Conn, p: &Value, ack: Option<
                 return Ok(());
             }
         };
-        // Only for the group's current epoch: a device can't join from one that's already behind.
         let stored = id == group.group_id
             && db.execute("UPDATE mls_groups SET group_info = ?, group_info_epoch = ? WHERE group_id = ? AND epoch = ?", params![info, epoch as i64, group.group_id, epoch as i64])? > 0;
         if !stored {
@@ -1129,7 +1073,6 @@ pub(crate) fn group_info_get(state: &State, conn: &Conn, p: &Value, ack: Option<
     });
 }
 
-/// Once a Welcome is processed and saved. Until then it stays, so a crash loses nothing.
 pub(crate) fn welcome_ack(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     run(state, conn, ack, "Could not delete the Welcomes", |db| {
         let Some((auth, _)) = begin(state, db, conn, p, ack)? else { return Ok(()) };

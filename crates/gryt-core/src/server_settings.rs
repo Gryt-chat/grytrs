@@ -1,24 +1,10 @@
-//! `ServerSettingsModal.tsx`: which tabs exist, who sees them, and the pages
-//! inside each.
-//!
-//! Every tab needs one permission and the modal opens if any of them do. The
-//! old "owner or admin" gate kept a purpose-built role off the screen it
-//! lives on, so the gate is the union of what the tabs ask for.
-
 pub const TITLE: &str = "Server settings";
 pub const LOADING_PERMISSIONS: &str = "Loading permissions\u{2026}";
 pub const NO_PERMISSIONS: &str =
     "Your role does not include any of the permissions these settings need.";
 
-/// `min(1320px, calc(100vw - 4rem))` by `min(860px, calc(100vh - 4rem))`.
-///
-/// 1040x700 was chosen for a column of fields and then inherited by the role
-/// editor, which is a table of every role against every permission. The
-/// widest thing in here decides the size, so these are its numbers.
 pub const MAX_WIDTH: f32 = 1320.0;
 pub const MAX_HEIGHT: f32 = 860.0;
-/// `4rem` of viewport on each axis, which both dimensions give way to before
-/// they clip.
 pub const VIEWPORT_MARGIN: f32 = 64.0;
 
 pub fn width(viewport: f32) -> f32 {
@@ -29,12 +15,10 @@ pub fn height(viewport: f32) -> f32 {
     MAX_HEIGHT.min(viewport - VIEWPORT_MARGIN)
 }
 
-/// One page of a tab. `shows` names the page this crate draws for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     pub value: &'static str,
     pub label: &'static str,
-    /// Any one of these is enough. Empty means everybody who reached the tab.
     pub needs: &'static [&'static str],
     pub shows: &'static str,
 }
@@ -43,24 +27,18 @@ pub struct Page {
 pub struct Tab {
     pub value: &'static str,
     pub label: &'static str,
-    /// Any one of these is enough. Empty means everybody who got this far.
     pub needs: &'static [&'static str],
-    /// A tab with one page has no sub-pages in the rail.
     pub pages: &'static [Page],
 }
 
-/// A tab that is one page.
 macro_rules! one {
     ($value:literal, $label:literal, $needs:expr, $shows:literal) => {
         Tab { value: $value, label: $label, needs: $needs, pages: &[Page { value: "", label: $label, needs: &[], shows: $shows }] }
     };
 }
 
-/// Not a permission: the owner of a server that offers the Discord bridge, like the bridge's routes.
-/// The caller's `has` answers it.
 pub const DISCORD_OWNER: &str = "owner:discord_bridge";
 
-/// Every tab the modal knows, in the order the rail draws them.
 pub const ALL: &[Tab] = &[
     one!("overview", "Overview", &[], "home"),
     Tab {
@@ -116,11 +94,8 @@ pub const ALL: &[Tab] = &[
     },
 ];
 
-/// Storage, for `manage_server`. It also shows where this machine runs the
-/// server, whatever the role.
 pub const HOSTING: Tab = one!("hosting", "Hosting", &[], "storage");
 
-/// `MOVED_TABS`: old tab names still land somewhere, since other screens and older links ask for them.
 pub fn moved(asked: &str) -> (&str, &str) {
     let (tab, page) = asked.split_once('/').unwrap_or((asked, ""));
     match tab {
@@ -137,8 +112,6 @@ pub fn moved(asked: &str) -> (&str, &str) {
     }
 }
 
-/// What `canManage` checks. The union of everything a tab asks for, so a
-/// role built for one job reaches the screen that job lives on.
 pub const ANY_OF: &[&str] = &[
     "manage_server",
     "create_invite",
@@ -156,19 +129,14 @@ pub const ANY_OF: &[&str] = &[
     "view_reports",
 ];
 
-/// Whether the modal shows its tabs at all. A server that predates
-/// permissions sends no list, and `known` false lets everything through
-/// rather than locking somebody out of their own server.
 pub fn can_manage(known: bool, has: impl Fn(&str) -> bool, hosted_here: bool) -> bool {
     !known || ANY_OF.iter().any(|p| has(p)) || hosted_here
 }
 
-/// The pages of a tab this role may open.
 pub fn pages(known: bool, has: &dyn Fn(&str) -> bool, tab: &Tab) -> Vec<Page> {
     tab.pages.iter().copied().filter(|p| !known || p.needs.is_empty() || p.needs.iter().any(|n| has(n))).collect()
 }
 
-/// A tab whose events the server would refuse is not shown, nor one left with no pages.
 pub fn visible(known: bool, has: &dyn Fn(&str) -> bool, hosted_here: bool) -> Vec<Tab> {
     let mut out: Vec<Tab> = ALL
         .iter()
@@ -182,9 +150,6 @@ pub fn visible(known: bool, has: &dyn Fn(&str) -> bool, hosted_here: bool) -> Ve
     out
 }
 
-/// `tab` is a request, not an instruction. A value that is not visible falls
-/// back to the first tab, since the list arrives with the server details. A
-/// page that isn't there is the tab's first.
 pub fn settle(visible: &[Tab], tab: &str, page: &str, known: bool, has: &dyn Fn(&str) -> bool) -> Option<(Tab, Page)> {
     let tab = *visible.iter().find(|t| t.value == tab).or_else(|| visible.first())?;
     let shown = pages(known, has, &tab);
@@ -263,7 +228,6 @@ mod tests {
         assert_eq!(moved("discord"), ("integrations", "discord"));
         assert_eq!(moved(""), ("overview", ""));
         assert_eq!(moved("settings/chat"), ("settings", "chat"));
-        // `roles` was the member list; there it's the role editor now, and so here.
         assert_eq!(moved("roles"), ("roles", ""));
     }
 

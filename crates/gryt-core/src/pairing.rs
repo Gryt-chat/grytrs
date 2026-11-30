@@ -1,16 +1,7 @@
-//! What the device-linking screens say: `newDeviceWords`, `approverWords`,
-//! `deviceCap`, `linkedDevices`' line and grouping, `useSecondsLeft`, and the
-//! copy of `SignInApproval`.
-//! Dates come in already formatted, so this stays off the clock.
-
-/* ── Both sides ─────────────────────────────────────────────────────── */
-
-/// `useSecondsLeft`: whole seconds until `deadline`, zero once it's passed.
 pub fn seconds_left(deadline: Option<i64>, now: i64) -> i64 {
     deadline.map_or(0, |d| ((d - now) as f64 / 1000.0).floor().max(0.0) as i64)
 }
 
-/// `HistoryProgress` from `@gryt/core`, as far as the words read it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HistoryProgress {
     pub messages: u64,
@@ -21,8 +12,6 @@ pub struct HistoryProgress {
     pub missing: u64,
     pub refused: u64,
 }
-
-/* ── The new device ─────────────────────────────────────────────────── */
 
 pub fn new_device_end_text(reason: &str) -> &'static str {
     match reason {
@@ -43,8 +32,6 @@ pub fn new_device_end_text(reason: &str) -> &'static str {
     }
 }
 
-/// `historyLines`. `date` is `toLocaleDateString` with a short month, so
-/// "Nov 9, 2026" in en-US.
 pub fn history_lines(progress: Option<&HistoryProgress>, date: impl Fn(i64) -> String) -> Vec<String> {
     let Some(p) = progress else { return Vec::new() };
     let mut lines = Vec::new();
@@ -66,8 +53,6 @@ pub fn history_lines(progress: Option<&HistoryProgress>, date: impl Fn(i64) -> S
     }
     lines
 }
-
-/* ── The approving device ───────────────────────────────────────────── */
 
 pub fn approver_end_text(reason: &str) -> String {
     let known = match reason {
@@ -113,13 +98,11 @@ pub fn sending_history_text(progress: Option<&HistoryProgress>) -> String {
     }
 }
 
-/// `None` when no history went, so the done screen says nothing about it.
 pub fn sent_history_text(progress: Option<&HistoryProgress>) -> Option<String> {
     let p = progress.filter(|p| p.messages > 0)?;
     Some(format!("{} {} of history came across.", p.messages, if p.messages == 1 { "message" } else { "messages" }))
 }
 
-/// The server's `too_many_devices` limit for one person's MLS devices.
 pub const MAX_DEVICES_PER_SERVER: u32 = 5;
 
 pub fn servers_at_device_cap<T>(servers: &[T], count: impl Fn(&T) -> Option<u32>) -> Vec<&T> {
@@ -129,8 +112,6 @@ pub fn servers_at_device_cap<T>(servers: &[T], count: impl Fn(&T) -> Option<u32>
 pub fn device_cap_line(server_name: &str) -> String {
     format!("{server_name} already has {MAX_DEVICES_PER_SERVER} of your devices, so the new one won't get your DMs there. Remove one first.")
 }
-
-/* ── "New device linked" ────────────────────────────────────────────── */
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LinkedDeviceNotice {
@@ -148,7 +129,6 @@ pub struct LinkedDeviceGroup {
     pub notices: Vec<LinkedDeviceNotice>,
 }
 
-/// One install shows up on every server within moments.
 pub const SAME_DEVICE_MS: i64 = 2 * 60 * 1000;
 
 pub fn group_linked_device_notices(all: &[LinkedDeviceNotice]) -> Vec<LinkedDeviceGroup> {
@@ -167,8 +147,6 @@ pub fn group_linked_device_notices(all: &[LinkedDeviceNotice]) -> Vec<LinkedDevi
     groups
 }
 
-/// `linkedDeviceLine`. `when` is `toLocaleString` with a short month and the
-/// time, "Nov 9, 3:05 PM" in en-US, or `None` for the toast.
 pub fn linked_device_line(name: Option<&str>, when: Option<&str>) -> String {
     let name = name.map(|n| format!(": {n}")).unwrap_or_default();
     match when {
@@ -177,7 +155,6 @@ pub fn linked_device_line(name: Option<&str>, when: Option<&str>) -> String {
     }
 }
 
-/// The toast's text: the line, and how many servers it's on past one.
 pub fn linked_device_toast_text(name: Option<&str>, servers: usize) -> String {
     let mut text = linked_device_line(name, None);
     if servers > 1 {
@@ -190,8 +167,6 @@ pub const LINKED_TOAST_MS: i64 = 30_000;
 pub const LINKED_CLOSE: &str = "Close";
 pub const LINKED_YOUR_DEVICES: &str = "Your devices";
 
-/* ── Words, shared by the two dialogs that take them ────────────────── */
-
 pub const WORDS_LABEL: &str = "Your 24 words";
 pub const WORDS_PLACEHOLDER: &str = "word word word \u{2026}";
 pub const WORDS_USE: &str = "Use these words";
@@ -201,13 +176,9 @@ pub const RESTORED: &str = "Your key is on this device now. Reloading\u{2026}";
 pub const WORDS_FAILED: &str = "Those words didn't work.";
 pub const TRY_AGAIN: &str = "That didn't go through. Try again in a moment.";
 
-/* ── showKeptKey ────────────────────────────────────────────────────── */
-
 pub const KEPT_TITLE: &str = "This device now holds your account key";
 pub const KEPT_BODY: &str = "Gryt now uses one encryption key for all your devices. The next time you use one of your other devices, approve it from this one.";
 pub const KEPT_APPROVE: &str = "Approve a device";
-
-/* ── SignInApproval ─────────────────────────────────────────────────── */
 
 pub const SIGN_IN_TITLE: &str = "Approve this device";
 pub const SIGN_IN_INTRO: &str = "Gryt now uses one encryption key for all your devices. Your other devices may already show a prompt. If not:";
@@ -333,8 +304,6 @@ mod tests {
 
 }
 
-/// `parsePairingCode`: typed text back to the 8-character Crockford code, or
-/// `None`. Case, spaces, dashes, O, I and L are forgiven.
 pub fn parse_pairing_code(text: &str) -> Option<String> {
     const ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let clean: String = text
@@ -362,8 +331,6 @@ mod code_tests {
     }
 }
 
-/* ── LinkDeviceDialog ───────────────────────────────────────────────── */
-
 pub const LINK_TITLE: &str = "Link this device";
 pub const LINK_SHOWING_TITLE: &str = "Approve this computer from your phone";
 pub const LINK_COMPARING_TITLE: &str = "Check the pictures match";
@@ -381,7 +348,6 @@ pub const DONE: &str = "Done";
 pub const TRY_AGAIN_BUTTON: &str = "Try again";
 pub const CLOSE: &str = "Close";
 
-/// `gryt://link?p=…`, what the QR code carries.
 pub fn link_url(qr: &str) -> String {
     let mut out = String::from("gryt://link?p=");
     for b in qr.bytes() {
@@ -415,8 +381,6 @@ pub fn linked_to(from: &str, still_adding: bool) -> String {
     s
 }
 
-/* ── ApproveDeviceDialog ────────────────────────────────────────────── */
-
 pub const APPROVE_TITLE: &str = "Link a new device";
 pub const APPROVE_CONFIRM_TITLE: &str = "Link this device?";
 pub const CODE_INTRO: &str = "On the new device, choose Link with another device. Type the code it shows under the QR code.";
@@ -429,7 +393,6 @@ pub const WAITING_NEW: &str = "Waiting for the new device\u{2026}";
 pub const DENY: &str = "Deny";
 pub const BROWSER: &str = "Your sign-in server can\u{2019}t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.";
 
-/// The device line: name in bold, then app and platform.
 pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (String, String) {
     let name = if name.is_empty() { "A device".to_string() } else { name.to_string() };
     let mut rest = String::new();

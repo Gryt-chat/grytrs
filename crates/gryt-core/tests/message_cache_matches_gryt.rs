@@ -1,7 +1,3 @@
-//! `message_cache_fixtures.jsonl` is what the client's own `shouldFetchHistory`
-//! answers across ids, connections, cached or not, and fetch and backoff times,
-//! including zero and NaN, with `Date.now` pinned.
-
 use gryt_core::message_cache::{should_fetch_history, Meta};
 use serde_json::Value;
 

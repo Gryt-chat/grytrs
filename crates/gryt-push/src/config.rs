@@ -1,15 +1,11 @@
-//! `config.ts`: everything read from the environment, once at boot.
-
 pub struct Config {
     pub host: String,
     pub port: u16,
-    /// 0 leaves the metrics port off; never publish it.
     pub metrics_port: u16,
     pub data_dir: String,
     pub version: String,
     pub trust_proxy: bool,
     pub trusted_proxies: Vec<String>,
-    /// None when no key is configured: that platform is then refused, not faked.
     pub apns: Option<ApnsConfig>,
     pub fcm: Option<FcmConfig>,
     pub registrations_per_hour_per_ip: usize,
@@ -22,7 +18,6 @@ pub struct ApnsConfig {
     pub key_pem: String,
     pub key_id: String,
     pub team_id: String,
-    /// The app's bundle id.
     pub topic: String,
 }
 
@@ -38,7 +33,6 @@ fn set(env: Env, name: &str) -> Option<String> {
     env(name).filter(|v| !v.is_empty())
 }
 
-/// `int()`: a whole number of at least 0. shortcut: values past u16/usize range are refused, where TS takes any integer.
 fn int<T: TryFrom<u64>>(env: Env, name: &str, fallback: T) -> Result<T, String> {
     let Some(raw) = set(env, name) else { return Ok(fallback) };
     let n = crate::js::number(&raw);
@@ -46,7 +40,6 @@ fn int<T: TryFrom<u64>>(env: Env, name: &str, fallback: T) -> Result<T, String> 
     whole.then(|| T::try_from(n as u64).ok()).flatten().ok_or_else(|| format!("{name} must be a whole number, got \"{raw}\""))
 }
 
-/// A key given inline wins over a path. The error names the variable, never what's in it.
 fn secret(env: Env, inline: &str, path: &str) -> Result<Option<String>, String> {
     if let Some(v) = set(env, inline) {
         return Ok(Some(v.replace("\\n", "\n")));
@@ -67,7 +60,6 @@ fn apns_from(env: Env) -> Result<Option<ApnsConfig>, String> {
 
 fn fcm_from(env: Env) -> Result<Option<FcmConfig>, String> {
     let Some(raw) = secret(env, "FCM_SERVICE_ACCOUNT", "FCM_SERVICE_ACCOUNT_PATH")? else { return Ok(None) };
-    // TS prints JSON.parse's message here, which quotes the file; this says only that it's broken (GRYT-2333).
     let account: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "FCM_SERVICE_ACCOUNT is not valid JSON".to_string())?;
     let field = |k: &str| account.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from);
     match (field("project_id"), field("client_email"), field("private_key")) {

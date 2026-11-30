@@ -1,7 +1,3 @@
-//! `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, each on `ConfirmDialog`.
-//! The ban's "Revoke the invite they joined with" isn't here, since the port doesn't ask
-//! `server:member:invite`.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::member_facts::BAN_DURATIONS;
@@ -14,9 +10,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
     Disconnect { id: String, name: String },
-    /// A sidebar item, and the channel and its name when it's a channel.
     DeleteItem { item_id: String, channel: Option<(String, String)> },
-    /// `roles` is the Roles tab's copy of the dialog, which words it differently.
     Kick { id: String, name: String, roles: bool },
     Ban { id: String, name: String, duration: usize, delete_content: bool, choosing: bool, roles: bool },
 }
@@ -118,7 +112,6 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .into_any_element()
 }
 
-/// `ServerConfirmDialogs`' folder move: follow the folder, keep its own, or call the move off.
 pub fn folder_move(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let mv = view.folder_move.as_ref().filter(|m| m.asking)?;
     let channel = view.channels.iter().find(|c| c.id == mv.channel_id).map(|c| c.name.clone()).unwrap_or_default();

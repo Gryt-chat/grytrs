@@ -1,5 +1,3 @@
-//! `import/discord/importer.ts` and `runner.ts`: one import at a time, oldest first.
-
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,19 +13,14 @@ use super::store::{self, Media, Progress, Row};
 use super::{DM_TYPES, IMPORTED_TYPES, THREAD_TYPES, VOICE_TYPES, folder_item_id, imported_id, snowflake, text};
 use crate::http::State;
 
-/// `JSON.parse` holds the whole file as one string. DCE's `--partition` keeps files under this.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const BATCH: usize = 250;
 
 static DRAINING: AtomicBool = AtomicBool::new(false);
 
-/// `localeCompare` for file names, as ICU's root collation orders them: spaces, punctuation and
-/// symbols in its order, digits, then letters; accents next, then lower case first.
-/// shortcut: scripts past Latin sort by code point; port ICU's table if that shows up.
 fn locale_cmp(a: &str, b: &str) -> Ordering {
     const PUNCT: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
     let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
-    // Each letter's base and whether marks followed it; marks on their own carry no weight.
     let split = |s: &str| {
         let mut out: Vec<(char, bool)> = Vec::new();
         for c in nfd.normalize(s).chars() {
@@ -60,14 +53,12 @@ fn locale_cmp(a: &str, b: &str) -> Ordering {
 
 struct File {
     path: PathBuf,
-    /// Directory of the JSON relative to the root, for DCE's relative media paths.
     rel_dir: String,
     part: i64,
 }
 
 pub(crate) struct Channel {
     pub(crate) id: String,
-    /// The owner matched it to a channel that's already here.
     pub(crate) gryt_channel_id: Option<String>,
     pub(crate) name: String,
     pub(crate) kind: &'static str,
@@ -90,7 +81,6 @@ struct Thread {
     files: Vec<File>,
 }
 
-/// `createImportedChannels`: only what's missing, so a channel renamed after an earlier run stays.
 pub(crate) fn create_channels(db: &rusqlite::Connection, channels: &[Channel]) -> rusqlite::Result<()> {
     let now = crate::time::iso_now();
     let mut position = crate::db::channels::list_channels(db)?.iter().map(|c| c.position).fold(0, i64::max) + 1;
@@ -115,7 +105,6 @@ pub(crate) fn create_channels(db: &rusqlite::Connection, channels: &[Channel]) -
             }, &now)?;
             position += 1;
         }
-        // The bridge passes every target, so each run puts them all back in Discord's order.
         if c.gryt_channel_id.is_some() {
             let end: i64 = db.query_row("SELECT COALESCE(MAX(position), 0) + 10 FROM sidebar_items", [], |r| r.get(0))?;
             db.execute("UPDATE sidebar_items SET parent_item_id = ?, position = ?, updated_at = ? WHERE kind = 'channel' AND channel_id = ?", rusqlite::params![parent, end, now, id])?;
@@ -151,7 +140,6 @@ pub(crate) struct Import<'a> {
 }
 
 impl<'a> Import<'a> {
-    /// For the bridge: no plan and no folder, and progress that goes nowhere.
     pub(crate) fn live(state: &'a State, report: &'a mut dyn FnMut(&Progress, &[String])) -> Self {
         Self { state, progress: Progress::default(), warnings: Vec::new(), channels: Vec::new(), threads: Vec::new(), names: HashMap::new(), notices: HashMap::new(), report }
     }
@@ -313,7 +301,6 @@ impl<'a> Import<'a> {
         Ok(())
     }
 
-    /// `importThreadMessages`: the root found or made in the parent, then the replies.
     fn thread(&mut self, i: usize, f: &ExportFolder, rows: &mut RowBuilder) -> Result<(), String> {
         let (id, name, parent, files) = {
             let t = &mut self.threads[i];
@@ -329,7 +316,6 @@ impl<'a> Import<'a> {
         self.thread_messages(rows, &assets, &id, &name, &imported_id("channel", &parent), &messages, notice)
     }
 
-    /// `importThreadMessages`, for the export and the live bridge: oldest first, safe to rerun.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn thread_messages(&mut self, rows: &mut RowBuilder, assets: &Assets, id: &str, name: &str, conversation: &str, messages: &[Value], notice: Option<String>) -> Result<(), String> {
         let (id, name, conversation) = (id.to_string(), name.to_string(), conversation.to_string());
@@ -368,7 +354,6 @@ impl<'a> Import<'a> {
         let mut batch = Vec::new();
         for msg in replies {
             if text(Some(msg), "id") == Some(root_discord.as_str()) {
-                // A forum post's first message, put into the forum as the root on an earlier run.
                 self.progress.messages_already_there += 1;
                 continue;
             }
@@ -439,7 +424,6 @@ fn run_one(state: &Arc<State>, record: &store::Record, media: &Media) -> rusqlit
     }
 }
 
-/// `kick`: drains the queue on a blocking thread unless a drain is already running.
 pub(crate) fn kick(state: &Arc<State>) {
     if DRAINING.swap(true, Atomic::SeqCst) {
         return;

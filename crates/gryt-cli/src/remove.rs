@@ -45,7 +45,6 @@ pub fn run_cli(store: &Store, args: &[String]) -> i32 {
     0
 }
 
-/// The manager's remove: the same steps with nothing printed, and whether it was the last server.
 pub fn quietly(store: &Store, id: &str) -> Result<bool, String> {
     run(&mut std::io::sink(), store, id, true).map(|(_, last)| last).map_err(|e| e.unwrap_or_default())
 }
@@ -55,7 +54,6 @@ fn usage() -> i32 {
     1
 }
 
-/// Ok((id, last)); Err(None) is a typed answer that wasn't the id.
 fn run(out: &mut dyn Write, store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<String>> {
     let profiles = store.list().map_err(Some)?;
     let last = profiles.len() == 1;
@@ -109,7 +107,6 @@ fn run(out: &mut dyn Write, store: &Store, id: &str, yes: bool) -> Result<(Strin
                 .map_err(|e| Some(format!("{} is gone, but the shared services are not: {e}", profile.name)))?;
         }
         remove_all(&shared).map_err(Some)?;
-        // Only when empty, as Go: preferences.json keeps them.
         let _ = fs::remove_dir(dir.parent().unwrap_or(&dir));
         let _ = fs::remove_dir(&store.root);
     }
@@ -117,7 +114,6 @@ fn run(out: &mut dyn Write, store: &Store, id: &str, yes: bool) -> Result<(Strin
     Ok((profile.id, last))
 }
 
-/// os.RemoveAll: deletes all it can past a failure, and names the first path that failed.
 fn remove_all(path: &Path) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("unlinkat {}: {}", path.display(), errno_text(&e));
     match fs::symlink_metadata(path) {
@@ -138,8 +134,6 @@ fn remove_all(path: &Path) -> Result<(), String> {
     }
 }
 
-/// The data folder first, through a root container if this user can't, so a failure leaves
-/// profile.json and the server still listed.
 fn delete_folder(dir: &Path, image: &str) -> Result<(), String> {
     let data = dir.join("data");
     if remove_all(&data).is_err() {

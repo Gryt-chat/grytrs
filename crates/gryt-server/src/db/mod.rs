@@ -1,6 +1,3 @@
-//! `gryt.db`, the same file the TS server keeps. `schema.sql` and `seed.sql` are
-//! generated from a fresh TS database by `scripts/server-parity/dump-schema.mjs`.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -19,7 +16,6 @@ const SEED: &str = include_str!("seed.sql");
 pub enum OpenError {
     Io(std::io::Error),
     Sqlite(rusqlite::Error),
-    /// The file was written by a server newer than this one, or changed by hand. Left as it was.
     Schema(Vec<String>),
 }
 
@@ -49,7 +45,6 @@ impl From<rusqlite::Error> for OpenError {
 pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
     std::fs::create_dir_all(data_dir).map_err(OpenError::Io)?;
     let mut conn = Connection::open(data_dir.join("gryt.db"))?;
-    // WAL first: it's what lets the image worker write from its own process.
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "busy_timeout", 5000)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -66,7 +61,6 @@ pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
         check(&tx, &fresh)?;
         tx.commit()?;
     }
-    // The image worker reads it; TS writes it on every start.
     conn.execute("UPDATE server_config SET avatar_thumb_px = 128", [])?;
     Ok(conn)
 }
@@ -78,8 +72,6 @@ fn expected() -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// Columns are compared as a set: a TS migration appends with ALTER, so an old
-/// file has the same columns as a fresh one in another order and other SQL text.
 fn describe(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     let mut stmt = conn.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master")?;
     let rows: Vec<(String, String, String, Option<String>)> =
@@ -115,10 +107,8 @@ fn meta(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
 
-/// Written while running rather than by a migration, so a fresh file lacks them.
 const RUNTIME_META: &[&str] = &["default_channels_seeded"];
 
-/// Every object and every `schema_meta` key a fresh TS file has, and nothing more.
 fn check(conn: &Connection, want_conn: &Connection) -> Result<(), OpenError> {
     let (want, have) = (describe(want_conn)?, describe(conn)?);
     let mut diff = Vec::new();
@@ -153,8 +143,6 @@ pub enum WriteProbe {
     Failed,
 }
 
-/// Writes a row and rolls it back. BEGIN IMMEDIATE alone succeeds on a read-only
-/// file, and busy_timeout is 0 here so a writer in another process can't stall us.
 pub fn probe_write(conn: &Connection) -> WriteProbe {
     if !conn.is_autocommit() {
         return WriteProbe::Busy;

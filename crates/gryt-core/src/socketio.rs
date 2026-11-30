@@ -1,25 +1,5 @@
-//! The Engine.IO v4 and Socket.IO v5 subset Gryt actually uses, as a codec.
-//!
-//! Gryt's server is socket.io 4.8.3 and every client connects with
-//! `transports: ["websocket"]`, so there is no polling transport and no upgrade
-//! to negotiate. Acks and binary attachments are only what the `mls:*` requests
-//! need: our requests carry an ack id, and the answers and pushes may carry bytes.
-//!
-//! Wire format over one WebSocket: an Engine.IO digit, then for a MESSAGE a
-//! Socket.IO digit, then an optional `/namespace,`, then JSON.
-//!
-//! ```text
-//! 0{"sid":"..","pingInterval":25000,"pingTimeout":20000}   open
-//! 40                                                       connect
-//! 40{"sid":".."}                                           connected
-//! 42["server:join",{"nickname":"Sivert"}]                  event
-//! 2 / 3                                                    server pings, we pong
-//! ```
-
 use serde_json::Value;
 
-/// `?EIO=4&transport=websocket` is not optional: without it the server answers
-/// with the v3 protocol, whose ping direction is reversed.
 pub const PATH: &str = "/socket.io/?EIO=4&transport=websocket";
 
 pub fn url(host: &str, secure: bool) -> String {
@@ -29,21 +9,16 @@ pub fn url(host: &str, secure: bool) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Packet {
-    /// Engine.IO OPEN, carrying the session and the heartbeat the server wants.
     Open(Handshake),
     Close,
     Ping,
     Pong,
-    /// Socket.IO CONNECT. Sent bare by us, comes back with a sid.
     Connect(Option<Value>),
     Disconnect,
     Event { name: String, data: Vec<Value> },
     ConnectError(Option<Value>),
-    /// The answer to a request we sent with this ack id. Placeholders in `data` name `binary`.
     Ack { id: u64, data: Vec<Value>, binary: Vec<Vec<u8>> },
-    /// An event with bytes in it. Placeholders in `data` name `binary`.
     BinaryEvent { name: String, data: Vec<Value>, binary: Vec<Vec<u8>> },
-    /// A header whose `expected` binary frames come next. `Reassembler` fills it in.
     AwaitingBinary { expected: usize, packet: Box<Packet> },
 }
 
@@ -58,13 +33,9 @@ pub struct Handshake {
 #[derive(Debug, PartialEq)]
 pub enum DecodeError {
     Empty,
-    /// A type we deliberately do not implement. Carries the digits so a log line
-    /// says which.
     Unsupported(String),
     BadJson(String),
-    /// An EVENT whose array does not start with a string name.
     BadEvent,
-    /// A namespace other than the default. Gryt uses only "/".
     Namespace(String),
 }
 
@@ -86,15 +57,12 @@ fn parse_json(s: &str) -> Result<Value, DecodeError> {
     serde_json::from_str(s).map_err(|e| DecodeError::BadJson(e.to_string()))
 }
 
-/// Strips a leading `/namespace,` if present. The default namespace is written
-/// either as nothing or as `/,`, and both have to mean the same thing.
 fn strip_namespace(rest: &str) -> Result<&str, DecodeError> {
     if !rest.starts_with('/') {
         return Ok(rest);
     }
     let (ns, after) = match rest.split_once(',') {
         Some((ns, after)) => (ns, after),
-        // A namespace with no comma and no payload, e.g. "40/admin".
         None => (rest, ""),
     };
     if ns == "/" {
@@ -104,7 +72,6 @@ fn strip_namespace(rest: &str) -> Result<&str, DecodeError> {
     }
 }
 
-/// Leading digits, as Socket.IO writes an ack id or an attachment count.
 fn digits(rest: &str) -> (Option<u64>, &str) {
     let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
     (rest[..end].parse().ok(), &rest[end..])
@@ -167,7 +134,6 @@ pub fn decode(frame: &str) -> Result<Packet, DecodeError> {
                 '1' => Packet::Disconnect,
                 '2' | '5' => {
                     let (id, body) = digits(body);
-                    // Gryt's server never asks us for an ack.
                     if id.is_some() {
                         return Err(DecodeError::Unsupported(format!("4{kind} with ack id")));
                     }
@@ -203,12 +169,10 @@ pub fn encode_pong() -> String {
     "3".to_string()
 }
 
-/// Where attachment `num` goes in a payload, as Socket.IO writes it.
 pub fn placeholder(num: usize) -> Value {
     serde_json::json!({ "_placeholder": true, "num": num })
 }
 
-/// The bytes a placeholder stands for, or None for anything else.
 pub fn bytes_of<'a>(value: &Value, binary: &'a [Vec<u8>]) -> Option<&'a [u8]> {
     if value.get("_placeholder") != Some(&Value::Bool(true)) {
         return None;
@@ -216,8 +180,6 @@ pub fn bytes_of<'a>(value: &Value, binary: &'a [Vec<u8>]) -> Option<&'a [u8]> {
     binary.get(value.get("num")?.as_u64()? as usize).map(Vec::as_slice)
 }
 
-/// A request that wants an answer. With attachments it's a BINARY_EVENT, and the
-/// attachments go after it as binary frames, in order.
 pub fn encode_request(name: &str, data: &[Value], id: u64, attachments: usize) -> String {
     let mut arr = vec![Value::String(name.to_string())];
     arr.extend_from_slice(data);
@@ -229,14 +191,12 @@ pub fn encode_request(name: &str, data: &[Value], id: u64, attachments: usize) -
     }
 }
 
-/// Puts the binary frames that follow a header back with it.
 #[derive(Debug, Default)]
 pub struct Reassembler {
     waiting: Option<(usize, Packet, Vec<Vec<u8>>)>,
 }
 
 impl Reassembler {
-    /// None while a header waits for its binary frames.
     pub fn text(&mut self, frame: &str) -> Result<Option<Packet>, DecodeError> {
         if self.waiting.is_some() {
             self.waiting = None;
@@ -306,8 +266,6 @@ mod tests {
         );
     }
 
-    /// The server dictates the heartbeat, so a missing field must not become 0
-    /// and spin the loop.
     #[test]
     fn open_without_intervals_falls_back_to_the_socket_io_defaults() {
         let Packet::Open(h) = decode(r#"0{"sid":"x"}"#).unwrap() else {
@@ -373,7 +331,6 @@ mod tests {
         );
     }
 
-    /// The default namespace comes over the wire as nothing or as "/,".
     #[test]
     fn the_default_namespace_is_accepted_either_way() {
         assert_eq!(decode("40").unwrap(), Packet::Connect(None));
@@ -411,7 +368,6 @@ mod tests {
         let Some(Packet::BinaryEvent { name, data, binary }) = r.binary(b"x").unwrap() else { panic!() };
         assert_eq!((name.as_str(), bytes_of(&data[0]["data"], &binary)), ("mls:message", Some(&b"x"[..])));
         assert_eq!(r.text(r#"42["plain"]"#).unwrap(), Some(Packet::Event { name: "plain".into(), data: vec![] }));
-        // A count of zero is a plain packet; a stray binary frame or a text frame mid-way is an error.
         assert!(matches!(r.text(r#"450-["x"]"#).unwrap(), Some(Packet::BinaryEvent { .. })));
         assert!(r.binary(b"stray").is_err());
         r.text(r#"461-3[{}]"#).unwrap();
@@ -426,7 +382,6 @@ mod tests {
         assert_eq!(encode_request("x", &[], 9, 2), r#"452-9["x"]"#);
     }
 
-    /// The server never asks us to ack, so an event with an ack id is still refused by name.
     #[test]
     fn an_event_asking_us_for_an_ack_is_rejected_by_name() {
         assert!(matches!(decode(r#"421["x"]"#), Err(DecodeError::Unsupported(_))));

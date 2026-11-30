@@ -1,14 +1,9 @@
-//! `ServerStatusRing.tsx`: the sweep drawn around a rail icon while its server
-//! is connecting or reconnecting. Coordinates are the TSX's 48x48 viewBox.
-
-/// What the connect loop knows about a server, for the rail.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
     #[default]
     Connecting,
     Up,
     Reconnecting,
-    /// Stopped retrying; `useSockets` calls this "disconnected".
     Down,
 }
 
@@ -20,8 +15,6 @@ pub enum Ring {
     Reconnecting,
 }
 
-/// `ringStateOf`, less `settling`: Gryt sets a status in the same effect that adds the
-/// socket, and so does the port, so there is never a frame without one.
 pub fn ring(link: Link, starting: bool) -> Ring {
     match link {
         _ if starting => Ring::Starting,
@@ -31,9 +24,7 @@ pub fn ring(link: Link, starting: bool) -> Ring {
     }
 }
 
-/// `gryt-ring-sweep`: one lap of the dash every 1.6s.
 pub const SWEEP_MS: i64 = 1_600;
-/// The dash's share of the ring, out of `pathLength` 100.
 pub const SWEEP_DASH: f32 = 22.0;
 pub const STROKE: f32 = 2.5;
 pub const VIEWBOX: f32 = 48.0;
@@ -46,8 +37,6 @@ fn perimeter() -> f32 {
     4.0 * (SIDE - 2.0 * R) + 2.0 * std::f32::consts::PI * R
 }
 
-/// A point `s` along the rect's outline, starting where SVG starts a rounded
-/// rect: the top edge at `x + rx`, going clockwise.
 fn point_at(s: f32) -> (f32, f32) {
     let straight = SIDE - 2.0 * R;
     let corner = std::f32::consts::FRAC_PI_2 * R;
@@ -71,7 +60,6 @@ fn point_at(s: f32) -> (f32, f32) {
     (l + R, t)
 }
 
-/// The dash at `elapsed_ms` into the sweep, as a polyline in viewBox units.
 pub fn sweep(elapsed_ms: i64) -> Vec<(f32, f32)> {
     let total = perimeter();
     let start = (elapsed_ms.rem_euclid(SWEEP_MS) as f32 / SWEEP_MS as f32) * total;

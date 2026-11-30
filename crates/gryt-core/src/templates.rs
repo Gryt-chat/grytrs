@@ -1,22 +1,13 @@
-//! `ServerPermissionTemplatesTab.tsx`: named sets of channel permissions that
-//! several channels share.
-//!
-//! Needs `manage_roles` rather than `manage_channels`: a template is
-//! server-wide policy. The matrix itself is `ChannelPermissionMatrix`, which
-//! `scope.rs` already carries.
-
 use serde::Deserialize;
 
 use crate::scope::Rule;
 
-/// One template, as `server:permissions:templates` carries it.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Template {
     #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
-    /// Built in, so it has no delete.
     #[serde(rename = "isSystem", default)]
     pub is_system: bool,
     #[serde(rename = "channelCount", default)]
@@ -25,21 +16,13 @@ pub struct Template {
     pub rules: Vec<Rule>,
 }
 
-/// Marks a template that hasn't been saved yet, so it has no server id.
 pub const NEW_TEMPLATE: &str = "__new__";
 
-/// What the editor shows, and what to do with a fresh list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reconcile {
-    /// A new one is being written. The list doesn't touch it.
     KeepNew,
-    /// The selected one is still there. Its name and rules replace whatever
-    /// was being edited: two people's matrices merged is a policy neither
-    /// of them chose.
     Replace { name: String, rules: Vec<Rule> },
-    /// The selected one is gone, so the editor closes.
     Deselect,
-    /// Nothing was selected.
     Nothing,
 }
 
@@ -57,8 +40,6 @@ pub fn reconcile(selected: Option<&str>, templates: &[Template]) -> Reconcile {
     }
 }
 
-/// The line under each name. How many channels a change reaches, on the
-/// row rather than behind a click.
 pub fn usage_line(channel_count: i64) -> String {
     match channel_count {
         0 => "Not used by any channel yet".to_string(),
@@ -67,9 +48,6 @@ pub fn usage_line(channel_count: i64) -> String {
     }
 }
 
-/// Said before the save rather than after. By the time it lands, anybody in
-/// a voice room they can no longer see has already been removed. Only for a
-/// saved template that channels use.
 pub fn save_warning(is_new: bool, channel_count: i64) -> Option<String> {
     if is_new || channel_count <= 0 {
         return None;
@@ -80,7 +58,6 @@ pub fn save_warning(is_new: bool, channel_count: i64) -> Option<String> {
     ))
 }
 
-/// Unlike the other tabs, a missing token reads as not connected too.
 pub fn save_refusal(connected: bool, token: &str, name: &str) -> Option<&'static str> {
     if !connected || token.is_empty() {
         return Some(crate::moderation::NOT_CONNECTED);
@@ -91,10 +68,6 @@ pub fn save_refusal(connected: bool, token: &str, name: &str) -> Option<&'static
     None
 }
 
-/// What `server:permissions:template:save` is sent. The id is left out for
-/// a new one so the server mints it; sending `__new__` would make a
-/// template called that and keep reusing it. The rules go whole, because
-/// the server deletes any it isn't sent.
 pub fn save_payload(selected: &str, name: &str, rules: &[Rule]) -> serde_json::Value {
     let mut out = serde_json::Map::new();
     if selected != NEW_TEMPLATE {
@@ -105,7 +78,6 @@ pub fn save_payload(selected: &str, name: &str, rules: &[Rule]) -> serde_json::V
     serde_json::Value::Object(out)
 }
 
-/// The list is asked for again this long after a save or a delete.
 pub const REFRESH_AFTER_MS: u64 = 400;
 
 pub fn button_label(saving: bool, is_new: bool) -> &'static str {
@@ -170,7 +142,6 @@ mod tests {
 
     #[test]
     fn a_fresh_list_replaces_what_was_being_edited() {
-        // Merging two people's matrices is a policy neither chose.
         let list = vec![template("t1", "Owners only", 2)];
         assert_eq!(
             reconcile(Some("t1"), &list),

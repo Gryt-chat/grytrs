@@ -1,14 +1,3 @@
-//! `ReportsPanel.tsx`: the Reports page of server settings.
-//!
-//! The heading with a count, a line under it, then one of four states:
-//! loading, why it couldn't load, nothing pending, or the queue. In the
-//! queue, people come first and messages second, one card each. The two
-//! confirmations are mounted over the dialog by `confirms`.
-//!
-//! Two gaps. A video attachment draws as a file card, because the media
-//! player is a blocked row of its own. And the tooltips on the icon buttons
-//! aren't drawn, because GPUI here has none.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -50,8 +39,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .into_any_element();
     }
     if let Some(error) = view.reports_error.clone() {
-        // Not the empty state. An empty queue is good news; this is the panel
-        // saying it doesn't know.
         return col
             .child(
                 div()
@@ -99,8 +86,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let can_kick = view.permissions.iter().any(|p| p == "kick_members");
     let can_ban = view.permissions.iter().any(|p| p == "ban_members");
     let mut queue = div().flex().w_full().min_w(px(0.0)).flex_col().gap_3();
-    // People first: a report about a person has a reader waiting on it, with
-    // no message sitting in a channel doing the work of being the evidence.
     if !view.user_reports.is_empty() {
         queue = queue.child(section(&rp::section_label(true, view.user_reports.len()), false));
         for report in &view.user_reports {
@@ -138,7 +123,6 @@ fn card() -> gpui::Div {
         .p(px(14.0))
 }
 
-/// The quoted block: neutral-3 behind a 3px danger stripe on the left.
 fn quote() -> gpui::Div {
     div()
         .relative()
@@ -185,8 +169,6 @@ fn user_card(
         .unwrap_or_else(|| rp::live_name(&report.reported_server_user_id, people));
     let id = report.reported_server_user_id.clone();
 
-    // Every reason, each with who wrote it. Two people describing the same
-    // evening differently is what a moderator most needs to see.
     let mut reasons = div().flex().w_full().flex_col().gap_2();
     for entry in &report.reasons {
         reasons = reasons.child(
@@ -356,7 +338,6 @@ fn message_card(
                                 .child(rp::reported_by(&report.reporters, people)),
                         ),
                 )
-                // No permission check on these three, unlike the person card.
                 .child(
                     div()
                         .flex()
@@ -372,7 +353,6 @@ fn message_card(
         .into_any_element()
 }
 
-/// An image at up to 200px high, or the file card for anything else.
 fn attachment(
     view: &Shared,
     ix: usize,
@@ -393,8 +373,6 @@ fn attachment(
     crate::chat::file_card(10_000 + ix, a, meta, view, cx)
 }
 
-/// `Chip`: three steps of one scale, danger for counts and neutral for the
-/// unverified note.
 fn chip(text: &str, danger: bool) -> AnyElement {
     let (border, fill, ink) = if danger {
         (t::DANGER_6, t::DANGER_3, t::DANGER_11)
@@ -419,7 +397,6 @@ fn chip(text: &str, danger: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `IconButton size="medium"`: 40px, no fill, the tone in the glyph.
 fn icon_button(
     id: String,
     label: String,
@@ -444,7 +421,6 @@ fn icon_button(
         .into_any_element()
 }
 
-/// The two confirmations, over the settings dialog.
 pub fn confirms(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if let Some((message_id, action)) = view.report_confirm.clone() {
         let report = view.reports.iter().find(|r| r.message_id == message_id)?;
@@ -489,7 +465,6 @@ pub fn confirms(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     None
 }
 
-/// The ban's sentence: "all messages" and the name in bold, in one run.
 fn two_bold(parts: &[String; 5]) -> gpui::StyledText {
     let text = parts.concat();
     let first = parts[0].len()..parts[0].len() + parts[1].len();

@@ -1,6 +1,3 @@
-//! The five things Gryt's updater asks of npm's `semver` 7: `valid`, `prerelease`, `compare`,
-//! `gt` and `rcompare`, in its strict mode. Ours rather than a crate, per the dependency rule.
-
 use std::cmp::Ordering;
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -27,8 +24,6 @@ fn numeric(s: &str) -> Option<u64> {
     s.parse::<u64>().ok().filter(|n| *n <= MAX_SAFE_INTEGER)
 }
 
-/// `NUMERICIDENTIFIER | NONNUMERICIDENTIFIER`: no leading zero on a number, and anything
-/// with a letter or dash is text.
 fn pre_ident(s: &str) -> Option<Ident> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return None;
@@ -37,13 +32,11 @@ fn pre_ident(s: &str) -> Option<Ident> {
         if s.len() > 1 && s.starts_with('0') {
             return None;
         }
-        // Past the safe range it stays a string, which still compares as a number.
         return Some(s.parse::<u64>().ok().filter(|n| *n < MAX_SAFE_INTEGER).map_or_else(|| Ident::Text(s.into()), Ident::Num));
     }
     Some(Ident::Text(s.into()))
 }
 
-/// `new SemVer(v)` in strict mode: trimmed, an optional `v`, then `x.y.z[-pre][+build]`.
 pub fn parse(input: &str) -> Option<Version> {
     if input.len() > MAX_LENGTH {
         return None;
@@ -89,12 +82,10 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// `semver.valid`: the cleaned version, or None.
 pub fn valid(v: &str) -> Option<String> {
     parse(v).map(|p| p.to_string())
 }
 
-/// `semver.prerelease`: None for a release, the identifiers for a prerelease.
 pub fn prerelease(v: &str) -> Option<Vec<Ident>> {
     parse(v).map(|p| p.prerelease).filter(|p| !p.is_empty())
 }
@@ -107,7 +98,6 @@ fn as_number(id: &Ident) -> Option<f64> {
     }
 }
 
-/// `compareIdentifiers`: numbers by value and before text, text by code unit.
 fn compare_ident(a: &Ident, b: &Ident) -> Ordering {
     match (as_number(a), as_number(b)) {
         (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
@@ -140,7 +130,6 @@ pub fn compare_versions(a: &Version, b: &Version) -> Ordering {
     })
 }
 
-/// `semver.compare`. None where either side isn't a version, which `semver` throws on.
 pub fn compare(a: &str, b: &str) -> Option<Ordering> {
     Some(compare_versions(&parse(a)?, &parse(b)?))
 }

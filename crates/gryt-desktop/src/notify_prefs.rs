@@ -1,6 +1,3 @@
-//! The notification prefs store and the Notifications settings page. One
-//! store for the app, like Gryt's module-scope one; it lives in memory here.
-
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::theme::{rgb};
 use gryt_core::notification_prefs::{self as np, Level, Placement, Prefs, Scope};
@@ -9,7 +6,6 @@ use std::sync::{Mutex, MutexGuard};
 use crate::{theme as t, ui, Client, Shared};
 
 static PREFS: Mutex<Prefs> = Mutex::new(Prefs { global: Level::All, servers: std::collections::BTreeMap::new() });
-/// Which row's select is open, keyed by host and scope.
 static OPEN: Mutex<Option<String>> = Mutex::new(None);
 
 const KEY: &str = "gryt_notification_prefs";
@@ -24,13 +20,11 @@ pub fn prefs() -> MutexGuard<'static, Prefs> {
     PREFS.lock().expect("notification prefs")
 }
 
-/// `persist`, after every change.
 pub fn save() {
     let json = np::stored_json(&prefs());
     crate::local_store::set_item(KEY, json);
 }
 
-/// `getPlacement`: the channel's folder off the sidebar, and its default.
 pub fn placement(st: &Shared, channel_id: &str) -> Placement {
     Placement {
         channel_id: channel_id.to_string(),
@@ -39,12 +33,10 @@ pub fn placement(st: &Shared, channel_id: &str) -> Placement {
     }
 }
 
-/// `isChannelMuted` for one of this server's conversations.
 pub fn muted(st: &Shared, channel_id: &str) -> bool {
     prefs().is_muted(&st.host, Some(&placement(st, channel_id)))
 }
 
-/// `getHideMuted` and `getSuppressEveryone`, by host, under Gryt's keys. Read once a key, since rows ask every frame.
 static FLAGS: Mutex<std::collections::BTreeMap<String, bool>> = Mutex::new(std::collections::BTreeMap::new());
 
 fn flag(prefix: &str, host: &str) -> bool {
@@ -78,8 +70,6 @@ pub fn set_suppress_everyone(host: &str, on: bool) {
     set_flag("gryt_suppress_everyone:", host, on);
 }
 
-/// `hiding` in `ChannelList`. Never hidden: the channel on screen, the call you're in,
-/// and one naming you.
 pub fn hidden_rows(st: &Shared, items: &[gryt_core::sidebar::Item]) -> Option<(std::collections::BTreeSet<String>, usize)> {
     if !hide_muted(&st.host) {
         return None;
@@ -96,12 +86,10 @@ pub fn hidden_rows(st: &Shared, items: &[gryt_core::sidebar::Item]) -> Option<(s
     Some(np::hidden_muted_rows(&prefs(), &st.host, items, &defaults, &keep))
 }
 
-/// A count with this server's muted conversations left out.
 pub fn visible_sum(st: &Shared, counts: &std::collections::HashMap<String, usize>) -> usize {
     counts.iter().filter(|(id, _)| !muted(st, id)).map(|(_, n)| *n).sum()
 }
 
-/// `menu` takes a `&'static str` id. Each one is leaked once and reused.
 fn intern(id: String) -> &'static str {
     static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut seen = SEEN.lock().expect("select ids");
@@ -163,7 +151,6 @@ fn quiet(text: &'static str) -> AnyElement {
     div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text).into_any_element()
 }
 
-/// `NotificationSettings`, the parts this port can back.
 pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let p = prefs().clone();
     let levels = ui::toggle_group().children(np::GLOBAL_LEVELS.iter().map(|(label, level)| {
@@ -184,7 +171,6 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
         .map(|(host, name)| {
             let own = p.own_level(host, &Scope::Server);
             let line = if np::global_overrules(p.global, own.unwrap_or_default()) { np::overruled_by(p.global).to_string() } else { host.clone() };
-            // `Avatar size="small"` at `--gryt-radius-md`, the rail's own picture.
             let icon = gpui::img(crate::owls::for_server(name)).size(px(t::AVATAR_SM)).flex_none().rounded(px(t::radius_md())).into_any_element();
             row(Some(icon), name.clone(), line, small_select(format!("notify-server-{host}"), own, host.clone(), Scope::Server, cx))
         })

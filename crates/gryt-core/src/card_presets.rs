@@ -1,7 +1,3 @@
-//! `cardPresets.ts`: cards you saved, kept on this device with their banners, newest first.
-//! Nothing here goes to a server. The banners themselves are files the app keeps; this holds
-//! their names.
-
 use serde_json::{json, Map, Value};
 
 use crate::card_style::{for_wire, normalize, CardStyle};
@@ -12,7 +8,6 @@ pub const USE_AGAIN: &str = "Use this card again";
 pub const USE_AGAIN_BANNER: &str = "Use this card and its banner again";
 pub const FORGET: &str = "Forget this card";
 
-/// A preset's id, or a kept banner's file name.
 pub fn new_id() -> String {
     let mut b = [0u8; 16];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
@@ -25,7 +20,6 @@ pub struct StoredBanner {
     pub mime: String,
 }
 
-/// `banner` is None when the preset predates banners being kept, and Some(None) for no banner.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
     pub id: String,
@@ -34,7 +28,6 @@ pub struct Preset {
     pub saved_at: i64,
 }
 
-/// The list, and the banner on your card now, so a Save that didn't touch it keeps it too.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Presets {
     pub list: Vec<Preset>,
@@ -45,7 +38,6 @@ fn wire(style: &CardStyle) -> String {
     for_wire(style).map(|v| v.to_string()).unwrap_or_default()
 }
 
-/// `sameBanner`, with `same` comparing two kept files.
 fn same_banner(a: &Option<StoredBanner>, b: &Option<Option<StoredBanner>>, same: &dyn Fn(&StoredBanner, &StoredBanner) -> bool) -> bool {
     match (a, b) {
         (Some(a), Some(Some(b))) => a.mime == b.mime && same(a, b),
@@ -55,8 +47,6 @@ fn same_banner(a: &Option<StoredBanner>, b: &Option<Option<StoredBanner>>, same:
 }
 
 impl Presets {
-    /// `saveCardPreset`. `banner` is what the Save sent: None untouched, Some(None) removed.
-    /// The plain card with no banner isn't kept.
     pub fn save(&mut self, style: &CardStyle, banner: Option<Option<StoredBanner>>, id: String, now: i64, same: &dyn Fn(&StoredBanner, &StoredBanner) -> bool) {
         let stored = match banner {
             None => self.current.clone(),
@@ -69,18 +59,15 @@ impl Presets {
             return;
         }
         let key = wire(style);
-        // A preset with no banner on record is replaced by this one, which knows its banner.
         self.list.retain(|p| !(wire(&p.style) == key && p.banner.as_ref().is_none_or(|b| same_banner(b, &stored, same))));
         self.list.insert(0, Preset { id, style: style.clone(), banner: stored, saved_at: now });
         self.list.truncate(PRESET_MAX);
     }
 
-    /// `forgetCardPreset`.
     pub fn forget(&mut self, id: &str) {
         self.list.retain(|p| p.id != id);
     }
 
-    /// The banner files still in use; any other kept file can go.
     pub fn files(&self) -> Vec<&str> {
         let current = self.current.iter().flatten();
         current.chain(self.list.iter().filter_map(|p| p.banner.as_ref()).flatten()).map(|b| b.file.as_str()).collect()
@@ -110,7 +97,6 @@ impl Presets {
         Value::Object(out)
     }
 
-    /// Anything unreadable is left out, newest first.
     pub fn from_json(v: &Value) -> Presets {
         let banner = |v: &Value| -> Option<Option<StoredBanner>> {
             match v {
@@ -155,7 +141,6 @@ mod tests {
         StoredBanner { file: name.into(), mime: "image/png".into() }
     }
 
-    /// Two kept files are the same when their names are, which stands in for their bytes here.
     fn by_name(a: &StoredBanner, b: &StoredBanner) -> bool {
         a.file == b.file
     }

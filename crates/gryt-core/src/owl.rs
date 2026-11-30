@@ -1,7 +1,3 @@
-//! `@gryt/owl`: Gryt's owl avatars. The same seed draws the same owl here as
-//! in Gryt, byte for byte, which `tests/owl_matches_gryt.rs` checks against
-//! fixtures written by the real generator. Artwork tables are `owl_data.rs`.
-
 use std::collections::HashSet;
 
 pub struct AccessoryPath {
@@ -16,7 +12,6 @@ pub struct AccessoryPath {
 
 pub struct Accessory {
     pub name: &'static str,
-    /// Its two letters in a worn code.
     pub key: &'static str,
     pub slot: &'static str,
     pub layer: &'static str,
@@ -34,19 +29,16 @@ pub const SCHEMES: [&str; 3] = ["night", "day", "dusk"];
 pub const EAR_STYLES: [&str; 2] = ["none", "tufts"];
 const VIEWBOX: f64 = 1024.0;
 
-/// `avatarSeed`: the nickname trimmed and lower-cased, or nothing.
 pub fn avatar_seed(nickname: &str) -> Option<String> {
     let t = nickname.trim().to_lowercase();
     (!t.is_empty()).then_some(t)
 }
 
-/// JS `Math.round`: nearest, ties toward +infinity.
 fn js_round(x: f64) -> f64 {
     let r = x.floor();
     if x - r >= 0.5 { r + 1.0 } else { r }
 }
 
-/// `hash32`: FNV-1a over UTF-16 code units, with an avalanche tail.
 pub fn hash32(input: &str) -> u32 {
     let mut h: u32 = 0x811c9dc5;
     for unit in input.encode_utf16() {
@@ -85,8 +77,6 @@ fn pick_weighted<'a>(seed: &str, channel: &str, entries: &[(&'a str, f64)]) -> &
     entries[entries.len() - 1].0
 }
 
-/// `pickWeightedByName`: the exponential-clock draw, each candidate on its own
-/// channel, keys quantised to twelve digits and ties broken by name.
 fn pick_weighted_by_name<T: Copy>(seed: &str, channel: &str, entries: &[(Option<T>, &str, f64)]) -> Option<T> {
     const QUANTUM: f64 = 1e12;
     let mut best = None;
@@ -112,7 +102,6 @@ fn hex(v: f64) -> String {
     format!("{byte:02x}")
 }
 
-/// `hsl`, to `#rrggbb`.
 pub fn hsl(h: f64, s: f64, l: f64) -> String {
     let hue = ((h % 360.0) + 360.0) % 360.0;
     let (sat, light) = (s / 100.0, l / 100.0);
@@ -154,7 +143,6 @@ const MATERIALS: [(&str, &str); 21] = [
     ("whiteLight", "#ffffff"), ("white", "#eceff2"), ("whiteDeep", "#c6ccd3"),
 ];
 
-/// An owl's colours by slot name, the way accessories refer to them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette(Vec<(&'static str, String)>);
 
@@ -170,7 +158,6 @@ impl Palette {
     }
 }
 
-/// `owlPalette`.
 pub fn palette(name: &str, scheme: &str) -> Palette {
     let h = hue_of(name);
     let far = if apart(h, 34.0) >= apart(h, 202.0) { 34.0 } else { 202.0 };
@@ -199,7 +186,6 @@ pub fn palette(name: &str, scheme: &str) -> Palette {
     Palette(out)
 }
 
-/// `fmt`: two decimals, JS's shortest form, and no negative zero.
 fn fmt(v: f64) -> String {
     let r = js_round(v * 100.0) / 100.0;
     if r == 0.0 { "0".into() } else { format!("{r}") }
@@ -207,7 +193,6 @@ fn fmt(v: f64) -> String {
 
 type Point = (f64, f64);
 
-/// `symmetric`: a half outline mirrored about `ax`.
 fn symmetric(points: &[Point], cap: f64, ax: f64, top: f64, hw: f64, h: f64) -> String {
     let px = |p: Point| fmt(ax + p.0 * hw);
     let py = |p: Point| fmt(top + p.1 * h);
@@ -250,7 +235,6 @@ fn path(d: &str, fill: &str) -> String {
     format!(r#"<path d="{d}" fill="{fill}"/>"#)
 }
 
-// `OWL`, the metrics.
 const CX: f64 = 512.0;
 const CROWN: f64 = 191.0;
 const HALF: f64 = 395.0;
@@ -332,14 +316,11 @@ fn accessory(name: &str) -> Option<&'static Accessory> {
     crate::owl_data::ACCESSORIES.iter().find(|a| a.name == name)
 }
 
-/// `OwlOptions`: what a caller pins instead of letting the seed choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// A palette name. One this build doesn't know falls back to the seed's.
     pub palette: Option<String>,
     pub scheme: Option<String>,
     pub ears: Option<String>,
-    /// Per slot, `None` is nothing worn. A slot left out is the seed's choice.
     pub wearing: Vec<(&'static str, Option<String>)>,
     pub tint: Vec<(&'static str, String)>,
     pub background: bool,
@@ -351,8 +332,6 @@ impl Default for Options {
     }
 }
 
-/// What a seed wears, slot by slot, with the caller's picks taking over. A
-/// slot conflicting with one already worn comes up empty.
 fn choose_accessories(seed: &str, asked: &[(&'static str, Option<String>)]) -> Vec<(&'static str, &'static Accessory)> {
     let mut worn: Vec<(&'static str, &'static Accessory)> = Vec::new();
     for slot in SLOTS {
@@ -381,13 +360,11 @@ fn choose_accessories(seed: &str, asked: &[(&'static str, Option<String>)]) -> V
     worn
 }
 
-/// `resolveOwl`'s choices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
     pub palette_name: &'static str,
     pub scheme: &'static str,
     pub ears: &'static str,
-    /// Slot and accessory name, in slot order.
     pub wearing: Vec<(&'static str, &'static str)>,
     pub tint: Vec<(&'static str, &'static str)>,
 }
@@ -441,7 +418,6 @@ fn render_accessories(worn: &[(&'static Accessory, Palette)], layer: &str) -> St
     out
 }
 
-/// `owlAvatarSvg(seed, { size })`, back to front.
 pub fn svg(seed: &str, size: u32) -> String {
     svg_with(seed, size, &Options::default())
 }
@@ -461,7 +437,6 @@ pub fn svg_with(seed: &str, size: u32, o: &Options) -> String {
             p.set(part, before.get(source).to_string());
         }
     }
-    // A tinted slot is painted from the repainted palette with that palette's colours over it.
     let painted: Vec<(&'static Accessory, Palette)> = worn
         .iter()
         .map(|(slot, a)| {
@@ -499,7 +474,6 @@ pub fn svg_with(seed: &str, size: u32, o: &Options) -> String {
     )
 }
 
-/// The slots a worn code lists first; the later ones come after the colours.
 const FIRST_SLOTS: usize = 5;
 const PALETTE_KEYS: [(&str, &str); 10] = [
     ("violet", "aa"), ("amber", "ab"), ("teal", "ac"), ("pink", "ad"), ("blue", "ae"),
@@ -516,8 +490,6 @@ fn key_of(keys: &[(&str, &'static str)], name: Option<&str>) -> &'static str {
     name.and_then(|n| keys.iter().find(|(k, _)| *k == n)).map_or("--", |(_, v)| v)
 }
 
-/// `encodeWorn`: the first five slots, the three settings, their tints, then the later
-/// slots and theirs, appended so an older decoder still reads the first eight fields.
 pub fn encode_worn(o: &Options) -> String {
     let slot = |s: &str| {
         o.wearing.iter().find(|(w, _)| *w == s).and_then(|(_, n)| n.as_deref()).and_then(accessory).map_or("--", |a| a.key)
@@ -534,11 +506,8 @@ pub fn encode_worn(o: &Options) -> String {
     out.concat()
 }
 
-/// `decodeWorn` and `wornToOptions`: a member's designed look, two letters a
-/// field, read by position so a code from a newer build still reads.
 pub fn decode_worn(value: Option<&str>) -> Option<Options> {
     let value = value.filter(|v| !v.is_empty())?;
-    // JavaScript's trim: no U+0085, but U+FEFF.
     let trimmed = value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}').to_lowercase();
     if trimmed.is_empty() || !trimmed.is_ascii() || trimmed.len() % 2 != 0 {
         return None;
@@ -580,12 +549,10 @@ pub fn decode_worn(value: Option<&str>) -> Option<Options> {
     })
 }
 
-/// `owlAvatarColour`: the field's colour, which voice tiles are tinted from.
 pub fn colour(seed: &str) -> String {
     colour_with(seed, &Options::default())
 }
 
-/// The same, in a designed look, whose palette and scheme win over the seed's.
 pub fn colour_with(seed: &str, o: &Options) -> String {
     let r = resolve_with(seed, o);
     palette(r.palette_name, r.scheme).get("background").to_string()

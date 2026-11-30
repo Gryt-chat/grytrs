@@ -1,6 +1,3 @@
-//! `historyAsk.ts`: "Send me your copy" asks this device made, kept a week and sent again
-//! while the other person is online, since the server keeps nothing. Keyed "host conversation".
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -11,7 +8,6 @@ pub const RESEND_EVERY_MS: i64 = 10 * 60 * 1000;
 pub struct Ask {
     pub peer: String,
     pub at: i64,
-    /// When it last went, this run only.
     pub sent: i64,
 }
 
@@ -41,7 +37,6 @@ pub fn remember(host: &str, conversation_id: &str, peer: &str, now: i64) {
     save(&asks);
 }
 
-/// Their copy arrived, so the ask is done.
 pub fn forget(host: &str, conversation_id: &str) {
     let mut asks = ASKS.lock().expect("asks");
     if asks.remove(&key(host, conversation_id)).is_some() {
@@ -49,8 +44,6 @@ pub fn forget(host: &str, conversation_id: &str) {
     }
 }
 
-/// `resendHistoryAsks`: this server's asks whose person is online and that haven't gone in ten
-/// minutes, marked as sent now. Week-old ones are dropped.
 pub fn due(host: &str, online: impl Fn(&str) -> bool, now: i64) -> Vec<String> {
     let mut asks = ASKS.lock().expect("asks");
     asks.retain(|_, a| now - a.at < KEEP_MS);

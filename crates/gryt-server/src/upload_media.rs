@@ -1,5 +1,3 @@
-//! The picture routes in `routes/uploads.ts`: avatar, banner, group picture and webhook avatar.
-
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -48,7 +46,6 @@ impl Purpose {
     }
 }
 
-/// The newest pending avatar and banner per member, so an older one settling late is dropped.
 static PENDING: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 fn emit_to_member(state: &State, sid: &str, event: &str, payload: serde_json::Value) {
@@ -59,7 +56,6 @@ fn emit_to_member(state: &State, sid: &str, event: &str, payload: serde_json::Va
     }
 }
 
-/// `applyWhenSettled`: the picture becomes theirs only once the worker has written it out.
 async fn apply_when_settled(state: Arc<State>, purpose: Purpose, sid: String, id: String) {
     let slot = format!("{}:{sid}", purpose.word());
     PENDING.lock().unwrap().get_or_insert_default().insert(slot.clone(), id.clone());
@@ -104,7 +100,6 @@ fn apply(state: &State, db: &Connection, purpose: Purpose, sid: &str, id: &str, 
     Ok(true)
 }
 
-/// `quarantineUpload`: stored as sent, out of reach of every route, for the worker to write out.
 pub(crate) fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes: &[u8], mime: &str, name: Option<&str>, sid: &str) -> std::io::Result<String> {
     let id = crate::db::members::random_uuid();
     let key = format!("quarantine/{}/{id}", if purpose == Purpose::Banner { "banners" } else { "avatars" });
@@ -131,7 +126,6 @@ pub(crate) fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes
     Ok(id)
 }
 
-/// SVG never reaches the worker: stored as the sanitised vector, with no thumbnail.
 fn store_svg(state: &State, db: &Connection, purpose: Purpose, sid: &str, path: &std::path::Path, name: &str) -> Res {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -156,11 +150,9 @@ fn store_svg(state: &State, db: &Connection, purpose: Purpose, sid: &str, path: 
     if let Err(e) = stored {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string());
     }
-    // TS answers 200 and `fileId` here, where a raster avatar gets 201 and `avatarFileId`. GRYT-2365.
     json(StatusCode::OK, &json!({ "fileId": id, "processing": false }))
 }
 
-/// `storeAvatarImage`, after the form is read. Err is a raster picture with no worker, and its limit.
 fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_post::Upload) -> Result<Res, (Vec<u8>, i64)> {
     let crate::upload_post::Upload { path, size, mime, name, .. } = file;
     let lower = mime.to_lowercase();
@@ -212,7 +204,6 @@ fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_p
     })
 }
 
-/// `storeAvatarPicture` and what the route does after it, for a server with no worker.
 async fn store_here(state: &Arc<State>, purpose: Purpose, sid: &str, bytes: Vec<u8>, mime: String, name: Option<&str>, max: i64) -> Res {
     let (bx, prefix) = if purpose == Purpose::Banner { (crate::picture::BANNER_BOX, "banners") } else { (crate::picture::AVATAR_BOX, "avatars") };
     let (bytes, cut) = match tokio::task::spawn_blocking(move || {
@@ -263,7 +254,6 @@ async fn store_here(state: &Arc<State>, purpose: Purpose, sid: &str, bytes: Vec<
     }
 }
 
-/// The route: token and permission, the storage check, the form held to the picture limit.
 pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String, purpose: Purpose) -> Res {
     let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
     let checked = {
@@ -278,7 +268,6 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
             }
             let avatar = cfg.as_ref().and_then(|c| c.avatar_max_bytes).unwrap_or(DEFAULT_AVATAR_MAX);
             let upload = cfg.as_ref().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX);
-            // A video follows the upload limit; a picture is held to the avatar one later.
             let max = if crate::upload_post::VIDEO.load(Ordering::Relaxed) && avatar > 0 && upload > 0 { avatar.max(upload) } else { avatar };
             Ok((p, max))
         })()

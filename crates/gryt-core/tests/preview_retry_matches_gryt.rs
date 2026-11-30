@@ -1,8 +1,3 @@
-//! `preview_retry_fixtures.jsonl` is what the client's own `linkPreviewRetry.ts`
-//! gives for 400 failed link previews, run in Gryt's dev Electron through a
-//! dynamic import over CDP, with the clock and the jitter's draw pinned.
-//! `Retry-After` there is seconds, an IMF date, an ISO date or junk.
-
 use gryt_core::preview_retry::{next_preview_step, retry_after_hint, Failure, Step};
 use serde_json::Value;
 
@@ -13,7 +8,6 @@ fn failure(v: &Value) -> Failure {
     Failure::Status {
         status: v["status"].as_u64().unwrap() as u16,
         retry_after: v.get("retryAfter").and_then(Value::as_str).map(str::to_string),
-        // A string body figure is not a number to `typeof`, so it never counts.
         retry_after_ms: v.get("retryAfterMs").and_then(Value::as_f64),
     }
 }

@@ -1,9 +1,5 @@
-//! Push to talk: `usePushToTalkGate` for a platform with its own pipeline, the binding
-//! `useGlobalHotkeys` registers, and `PushToTalkModal`'s wording.
-
 use serde_json::Value;
 
-/// User store keys, as `useAudioSettings` has them.
 pub const INPUT_MODE_KEY: &str = "inputMode";
 pub const KEY_STORE: &str = "pushToTalkKey";
 
@@ -17,17 +13,14 @@ pub const MODAL_CHANGE: &str = "Press something else to change it, or confirm be
 pub const CANCEL: &str = "Cancel";
 pub const CONFIRM: &str = "Confirm";
 
-/// `applyToOwnPipeline`: muted always wins, and in push to talk a released key closes it.
 pub fn sending(muted: bool, push_to_talk: bool, held: bool) -> bool {
     !muted && (!push_to_talk || held)
 }
 
-/// `pttBinding`: the key only counts while that input mode is on.
 pub fn binding(push_to_talk: bool, key: &str) -> String {
     if push_to_talk { key.to_string() } else { String::new() }
 }
 
-/// `PushToTalkModal`'s `isOpen`.
 pub fn needs_key(push_to_talk: bool, key: &str) -> bool {
     push_to_talk && key.is_empty()
 }
@@ -36,7 +29,6 @@ pub fn input_mode(push_to_talk: bool) -> &'static str {
     if push_to_talk { "push_to_talk" } else { "voice_activity" }
 }
 
-/// The stored mode. Anything but push to talk is voice activity, which is the default.
 pub fn is_push_to_talk(stored: Option<&Value>) -> bool {
     stored.and_then(Value::as_str) == Some("push_to_talk")
 }

@@ -1,7 +1,3 @@
-//! The menu bar Gryt has on macOS, which is Electron's default since Gryt sets none of its own:
-//! the app menu, Edit, View and Window. Left out are what only a web page has (Reload, the
-//! developer tools, page zoom) and Undo/Redo, which the composer doesn't have.
-
 use gpui::{actions, App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType};
 
 actions!(gryt_app, [About, Quit, Hide, HideOthers, ShowAll, Minimize, Zoom]);
@@ -57,7 +53,6 @@ fn on_window(cx: &mut App, f: impl FnOnce(&mut gpui::Window)) {
     }
 }
 
-/// `role: "about"`: the standard panel with the app's name, version and icon.
 fn about_panel() {
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {

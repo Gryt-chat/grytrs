@@ -1,12 +1,3 @@
-//! `ServerPermissionTemplatesTab.tsx`: named sets of channel permissions that
-//! several channels share.
-//!
-//! A `gap-4` column. The heading with a plus on the right, a `gap-1` list of
-//! compact Surfaces, and under them the editor for whichever one is open:
-//! the name, `ChannelPermissionMatrix`, the warning, and the two buttons.
-//!
-//! One gap: the name field draws its text rather than taking the caret.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -119,12 +110,9 @@ fn row(template: &tp::Template, picked: bool, cx: &mut Context<Client>) -> AnyEl
                     }),
                 ),
         );
-    // `ring-1` with no colour, which Tailwind draws in the text colour.
     if picked {
         surface = surface.border_color(rgb(t::TEXT));
     }
-    // A built-in template has no delete. The rest delete on one click, and
-    // their channels go back to Everyone.
     if !template.is_system {
         surface = surface.child(icon_button(
             format!("tpl-delete-{}", template.id),
@@ -202,8 +190,6 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
                 ),
         )
         .child(scope_picker::matrix(&state, false, scope_picker::Target::Template, cx))
-        // Said before the save, because by the time it lands anybody in a
-        // voice room they can no longer see has already been removed.
         .children(
             channel_count
                 .and_then(|count| tp::save_warning(is_new, count))

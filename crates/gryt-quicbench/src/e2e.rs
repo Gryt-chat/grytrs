@@ -1,6 +1,3 @@
-//! Stage 2: two real engines (the gryt-voice helper with a chirp-and-WAV device) through the same
-//! hubs, on sealed UDP or through a UDP-to-QUIC shim beside each engine. Mouth-to-ear from the chirps.
-
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
 use std::process::{Command, Stdio};
@@ -21,7 +18,6 @@ const CHIRP: f64 = 0.3;
 const F0: f64 = 200.0;
 const F1: f64 = 6000.0;
 
-/// device_wav.c's chirp, at u seconds from a period's start.
 fn chirp(u: f64) -> [f64; 2] {
     if !(0.0..CHIRP).contains(&u) {
         return [0.0; 2];
@@ -40,7 +36,6 @@ struct Helper {
 fn helper(path: &str, sess: &Sess, addr: SocketAddr, env: &[(&str, &str)], log: &str) -> Helper {
     let mut child = Command::new(path).envs(env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let key = base64::engine::general_purpose::STANDARD.encode(sess.raw);
-    // The top setting: 510 kbps mono and, capped there, stereo. 960 frames is the app's period.
     writeln!(child.stdin.as_mut().unwrap(), "bitrate 510000\nstart {} {key} 960 {addr}", sess.id).unwrap();
     let (clock, report) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(String::new())));
     let (c, mut logf) = (clock.clone(), std::fs::File::create(log).unwrap());
@@ -64,8 +59,6 @@ fn helper(path: &str, sess: &Sess, addr: SocketAddr, env: &[(&str, &str)], log: 
     Helper { child, clock, report }
 }
 
-/// Beside an engine: its UDP packets go out as QUIC datagrams unchanged, and come back the same way.
-/// The video session's packets stop here, since the engine has no use for them.
 async fn shim(port: u16, conn: quinn::Connection, sess: [Arc<Sess>; 2], rx: Arc<Mutex<Rx>>) {
     let sock = Arc::new(UdpSocket::from_std(udp_sock(port)).unwrap());
     let to_engine: Arc<Mutex<Option<SocketAddr>>> = Arc::default();
@@ -157,7 +150,6 @@ pub async fn run(args: &[String]) {
     );
 }
 
-/// `analyze <wav> <sender clock ns> <receiver clock ns> <secs>`, to score a run again.
 pub fn analyze(args: &[String]) {
     println!("{{{}}}", score(&args[0], args[1].parse().unwrap(), args[2].parse().unwrap(), args[3].parse().unwrap()));
 }
@@ -167,8 +159,6 @@ fn read_wav(path: &str) -> Vec<[f64; 2]> {
     b[44..].chunks_exact(4).map(|c| [i16::from_le_bytes([c[0], c[1]]) as f64 / 32767.0, i16::from_le_bytes([c[2], c[3]]) as f64 / 32767.0]).collect()
 }
 
-/// Each chirp in the received audio: mouth-to-ear by cross-correlation, refined to a fraction of a
-/// sample, then SNR against the sent chirp, and the 2.5 ms blocks that went quiet.
 fn score(wav: &str, clock_a: u64, clock_b: u64, secs: f64) -> String {
     let rx = read_wav(wav);
     let n_chirp = (CHIRP * RATE) as usize;
@@ -186,7 +176,6 @@ fn score(wav: &str, clock_a: u64, clock_b: u64, secs: f64) -> String {
         let e: Vec<f64> = (0..search + 300).map(|b| (0..48).map(|i| rx[z0 + b * 48 + i].iter().map(|x| x * x).sum::<f64>()).sum::<f64>()).collect();
         let fit = |l: usize| tmpl.iter().enumerate().map(|(i, h)| h * e[l + i]).sum::<f64>();
         let coarse = (0..search).max_by(|&x, &y| fit(x).total_cmp(&fit(y))).unwrap();
-        // (normalised correlation, gain) with the chirp starting tau samples after z0.
         let rho = |tau: f64| {
             let (mut rs, mut ss, mut rr) = (0.0, 0.0, 0.0);
             let start = z0 as f64 + tau;

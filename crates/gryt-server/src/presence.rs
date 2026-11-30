@@ -1,7 +1,3 @@
-//! `presence:activity`, `profile:update` and `avatar:updated` from `socket/handlers/members.ts`,
-//! with the text rules in `utils/activityText.ts`, `richActivity.ts`, `memberCard.ts` and
-//! `wornString.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
@@ -13,13 +9,10 @@ const RICH_TYPES: [&str; 5] = ["playing", "listening", "watching", "competing", 
 const STARTED_AT_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const STARTED_AT_FUTURE_SLACK_MS: i64 = 60 * 1000;
 
-/// Newlines, tabs and the invisible or direction-changing characters that let a short
-/// string cover somebody else's row.
 fn is_trick(c: char) -> bool {
     matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}' | '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
-/// `cleanLine`: one line, spaces collapsed, cut to `max` with the ellipsis counted.
 pub(crate) fn clean_line(value: Option<&Value>, max: usize) -> Option<String> {
     let s = value?.as_str()?;
     let mut out = String::with_capacity(s.len());
@@ -48,7 +41,6 @@ pub(crate) fn normalise_activity(value: Option<&Value>) -> Option<String> {
     clean_line(value, MAX_ACTIVITY_LENGTH)
 }
 
-/// `checkButtonUrl`: http or https, no credentials, and a public-looking name, never an address.
 fn button_url(value: Option<&Value>) -> Option<String> {
     let s = value?.as_str().filter(|s| crate::js::len(s) <= 512)?;
     let url = url::Url::parse(crate::js::trim(s)).ok()?;
@@ -56,7 +48,6 @@ fn button_url(value: Option<&Value>) -> Option<String> {
         return None;
     }
     let host = url.host_str().filter(|h| !h.is_empty())?.to_lowercase();
-    // isBlockedPreviewHost's names; its address checks are covered by refusing every address below.
     if ["localhost", "localhost.localdomain", "metadata.google.internal", "instance-data"].contains(&host.as_str()) || host.ends_with(".localhost") || host.ends_with(".internal") {
         return None;
     }
@@ -70,7 +61,6 @@ fn whole(v: Option<&Value>) -> Option<i64> {
     v?.as_f64().filter(|n| n.fract() == 0.0 && (1.0..=999.0).contains(n)).map(|n| n as i64)
 }
 
-/// `normaliseRichActivity`: None when there's no card to draw, which includes one with no name.
 pub(crate) fn normalise_rich(value: Option<&Value>, now: i64) -> Option<Value> {
     let r = value?.as_object()?;
     let name = clean_line(r.get("name"), 64)?;
@@ -122,7 +112,6 @@ pub(crate) fn socket_may(state: &State, db: &Connection, conn: &Conn, permission
     crate::permissions::effective_standing(db, &sid, c.gryt_user_id.as_deref()).has(permission)
 }
 
-/// Held on the connection, so it stops being true when the app closes. Empty clears it.
 pub(crate) fn activity(state: &State, conn: &Conn, p: &Value) {
     let Some(sid) = state.clients.lock().unwrap().get(&conn.id).map(|c| c.server_user_id.clone()) else { return };
     if sid.is_none_or(|s| s.is_empty() || s.starts_with("temp_")) {
@@ -134,7 +123,6 @@ pub(crate) fn activity(state: &State, conn: &Conn, p: &Value) {
         (a, _) => normalise_activity(a),
     };
     let card = line.as_ref().and(rich);
-    // On the way up only: losing the permission mustn't leave a status nobody can take off.
     if line.is_some() {
         if crate::rate::bare(state, conn, "presence:activity", &crate::rate::ACTIVITY) {
             return;
@@ -163,7 +151,6 @@ enum Worn {
     Invalid,
 }
 
-/// `readWornUpdate`: shape only, so a cosmetic newer than this server still reaches everybody.
 fn worn_update(v: Option<&Value>) -> Worn {
     match v {
         None => Worn::Unchanged,
@@ -183,7 +170,6 @@ fn worn_update(v: Option<&Value>) -> Worn {
     }
 }
 
-/// `readCardUpdate`: a field left out is left alone, and null clears it.
 fn card_update(p: &Value) -> Vec<(&'static str, Option<String>)> {
     let mut out = Vec::new();
     if let Some(v) = p.get("cardStyle") {
@@ -212,9 +198,7 @@ fn profile(db: &Connection, sid: &str, fallback: Option<&str>) -> rusqlite::Resu
     Ok(v)
 }
 
-/// Also how a client asks for its own profile back, so a name is only checked when one is set.
 pub(crate) fn profile_update(state: &State, conn: &Conn, p: &Value) {
-    // TS holds a record for every connected socket, so one that never joined lands here too.
     let client = state.clients.lock().unwrap().get(&conn.id).cloned().unwrap_or_default();
     let Some(sid) = client.server_user_id.clone().filter(|s| !s.is_empty() && !s.starts_with("temp_")) else {
         return conn.emit("profile:error", "Not authenticated".into());
@@ -250,7 +234,6 @@ pub(crate) fn profile_update(state: &State, conn: &Conn, p: &Value) {
                 c.nickname = Some(name);
             }
         }
-        // TS writes the name before reading this, so a bad avatar keeps the rename (GRYT-2299).
         let worn = match worn_update(p.get("avatarWorn")) {
             Worn::Invalid => {
                 refuse("That avatar could not be read.");

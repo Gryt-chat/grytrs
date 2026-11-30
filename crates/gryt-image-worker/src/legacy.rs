@@ -1,6 +1,3 @@
-//! `processImage.ts`: a picture stored outside quarantine. It stays where it is, gets a
-//! thumbnail and a colour, and is swapped for an AVIF only when it's over the upload limit.
-
 use std::io::Cursor;
 
 use image::{ImageFormat, ImageReader};
@@ -19,7 +16,6 @@ pub struct Processed {
     pub colour: Option<String>,
 }
 
-/// sharp's `metadata()`. With `animated` the pixel cap counts every frame, so they're counted here.
 fn check_header(b: &[u8], animated: bool) -> Result<ImageFormat, String> {
     let fmt = decode::format(b)?;
     decode::check_avif(b, fmt)?;
@@ -31,7 +27,6 @@ fn check_header(b: &[u8], animated: bool) -> Result<ImageFormat, String> {
     Ok(fmt)
 }
 
-/// `findDominantColor` on stored bytes. Never fails: a colour is a nicety.
 pub fn colour_of(b: &[u8]) -> Option<String> {
     let fmt = decode::format(b).ok()?;
     std::panic::catch_unwind(|| decode::still(b, fmt, true).ok().and_then(|s| colour::dominant(&s.img))).ok().flatten()
@@ -52,7 +47,6 @@ pub fn process(store: &Store, file_id: &str, raw_key: &str, content_type: &str, 
     let fmt = check_header(&raw, is_gif || is_webp)?;
     let animated = is_webp && fmt == ImageFormat::WebP && decode::frames(&raw, fmt)?.is_some();
     let keep = is_gif || is_avif || (is_webp && animated);
-    // Turned upright only after the resize, so a thumbnail is 320 across the stored pixels.
     let still = decode::still(&raw, fmt, false);
 
     let mut out = Processed::default();
@@ -62,7 +56,6 @@ pub fn process(store: &Store, file_id: &str, raw_key: &str, content_type: &str, 
         decode::to_srgb(&mut img, s.icc.as_deref());
         let mut img = image::DynamicImage::ImageRgba8(img);
         img.apply_orientation(s.orientation);
-        // ravif's 40 lands near sharp's default 50 at effort 4 in size, which decides if it fits.
         let body = avif(&img.into_rgba8(), 40, 4)?;
         if body.len() as i64 <= max_bytes {
             let key = format!("uploads/{file_id}.avif");

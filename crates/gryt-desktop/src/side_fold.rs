@@ -1,16 +1,11 @@
-//! `useSidebarHover` and `SIDEBAR_SPRING`: the left list (channels or conversations) and the member
-//! list, each pinned open or folded to a grip that opens while the pointer is over it.
-
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
 use gryt_core::spring::{self, Spring};
 
 use crate::{theme as t, Client, Shared};
 
-/// `SIDEBAR_HOVER_PX`, `SIDEBAR_CLOSE_DELAY` and `SIDEBAR_SPRING`.
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
-/// The user-store keys Gryt keeps them under, true unless somebody unpinned them.
 pub const LEFT_KEY: &str = "pinChannelsSidebar";
 pub const RIGHT_KEY: &str = "pinMembersSidebar";
 
@@ -18,14 +13,11 @@ pub const RIGHT_KEY: &str = "pinMembersSidebar";
 pub struct Fold {
     key: &'static str,
     pub pinned: bool,
-    /// `roomForMembers`: with none, the list stays on its grip, hover or not.
     room: bool,
     hover: bool,
-    /// Hidden from inside the list: hovering mustn't reopen it until the pointer has left.
     held: bool,
     close_at: Option<i64>,
     spring: Spring,
-    /// When `spring` was last stepped.
     at: i64,
 }
 
@@ -45,7 +37,6 @@ impl Fold {
         self.room && (self.pinned || self.hover)
     }
 
-    /// Whether the window has room for it; a change springs it open or shut. True when it changed.
     pub fn set_room(&mut self, room: bool, now: i64) -> bool {
         if self.room == room {
             return false;
@@ -54,7 +45,6 @@ impl Fold {
         true
     }
 
-    /// How open it is, 0 to 1, and whether the spring is still moving.
     pub fn amount(&self, now: i64) -> (f32, bool) {
         let (x, v) = self.spring.at((now - self.at).max(0) as f64 / 1000.0);
         (x as f32, v != 0.0 || x != self.spring.target)
@@ -89,7 +79,6 @@ impl Fold {
         }
     }
 
-    /// The close timer, run each frame.
     pub fn tick(&mut self, now: i64) {
         self.step(now);
         if self.close_at.is_some_and(|at| now >= at) {
@@ -98,7 +87,6 @@ impl Fold {
         }
     }
 
-    /// The list's toggle: unpinning hides it at once, with the pointer still on it.
     pub fn toggle_pin(&mut self, now: i64) {
         self.retarget(now, |s| {
             if s.pinned {
@@ -114,7 +102,6 @@ impl Fold {
     }
 }
 
-/// Which list, so the hover reaches the right one.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
     Left,
@@ -128,8 +115,6 @@ pub fn of(st: &mut Shared, side: Side) -> &mut Fold {
     }
 }
 
-/// The list at `width`, clipped to how open it is, and the grip that takes its place while folded:
-/// after the left list, before the member list.
 pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> AnyElement {
     let (open, _) = fold.amount(now);
     let clip = div()
@@ -137,7 +122,6 @@ pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx:
         .h_full()
         .overflow_hidden()
         .w(px(width * open))
-        // Holds its width while the parent folds, or everything wraps on the way out.
         .child(div().flex().flex_none().h_full().w(px(width)).when(!fold.open(), |d| d.occlude()).child(list));
     let grip = div()
         .flex()
