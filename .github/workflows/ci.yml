@@ -25,5 +25,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
+      - run: scripts/check-core-deps.sh
       - run: cargo build --workspace
       - run: cargo test --workspace
