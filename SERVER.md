@@ -77,7 +77,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    crafted tokens with its clock pinned. The Rust test has to get the same
    verdict on every one. When
    the bundled key misses, the CA's JWKS is fetched and cached as jose does
-   (`auth/jwks.rs`). Socket events reach a
+   (`auth/jwks.rs`, held to TS by `scripts/server-parity/jwks-parity.cjs`). Socket events reach a
    handler now, and `server:join` hands out the challenge.
    `db/members.rs` has the rows a join touches. Done: a node client joined
    the TS server and refreshed on this one against the same `gryt.db`, and

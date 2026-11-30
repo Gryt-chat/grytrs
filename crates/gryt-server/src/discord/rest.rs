@@ -27,7 +27,7 @@ fn wait_for(reply: &crate::fetch::Reply) -> Duration {
     Duration::from_secs_f64(secs.clamp(0.0, 60.0))
 }
 
-fn lone_to_fffd(body: &str) -> String {
+pub(crate) fn lone_to_fffd(body: &str) -> String {
     let unit = |s: &str| s.get(2..6).filter(|_| s.starts_with("\\u")).and_then(|h| u16::from_str_radix(h, 16).ok());
     let (mut out, mut i) = (String::with_capacity(body.len()), 0);
     while let Some(at) = body[i..].find('\\').map(|a| a + i) {

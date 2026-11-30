@@ -190,8 +190,7 @@ impl Verifier {
                 };
                 match super::jwks::matching(keys, kid).as_slice() {
                     [] => return Err(NONE.into()),
-                    [k] if k.jwk.contains_key("d") => return Err("JSON Web Key Set members must be public keys".into()),
-                    [k] => jws::import_p256(&k.jwk)?,
+                    [k] => super::jwks::import(k)?,
                     _ => return Err(MANY.into()),
                 }
             }
