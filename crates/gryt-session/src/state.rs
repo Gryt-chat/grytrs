@@ -31,6 +31,7 @@ pub struct ServerState {
     pub present: Option<(Vec<Message>, bool)>,
     pub typing: Vec<(String, String)>,
     pub unread: HashMap<String, usize>,
+    pub mentions: gryt_core::unread::Counts,
     pub first_unread: HashMap<String, String>,
     pub pins: Vec<Message>,
     pub dm_messages: HashMap<String, Vec<Message>>,
@@ -511,6 +512,39 @@ impl ServerState {
         }
     }
 
+    pub fn apply_read_list(&mut self, counts: &gryt_core::unread::Counts, marked: &[String]) {
+        gryt_core::unread::set_server_unread(&mut self.unread, counts, marked);
+        if let Some(open) = self.open.clone() {
+            self.unread.remove(&open);
+        }
+    }
+
+    pub fn apply_mention_counts(&mut self, counts: &gryt_core::unread::Counts, rows: &[gryt_core::unread::MentionRow], suppress_everyone: bool) -> Option<Command> {
+        let counts = gryt_core::unread::mention_counts(counts, rows, suppress_everyone);
+        gryt_core::unread::set_mentions(&mut self.mentions, &counts);
+        self.seen_open()
+    }
+
+    pub fn apply_mention_new(&mut self, id: &str, kind: Option<&str>, suppress_everyone: bool) -> Option<Command> {
+        if !gryt_core::unread::suppressed(kind, suppress_everyone) {
+            gryt_core::unread::add_mention(&mut self.mentions, id);
+            return self.seen_open();
+        }
+        None
+    }
+
+    pub fn seen_open(&mut self) -> Option<Command> {
+        let open = self.open.clone()?;
+        if self.mentions.contains_key(&open) {
+            gryt_core::unread::clear_mentions(&mut self.mentions, &open, 0);
+            return Some(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
+                conversation_id: Some(open),
+                include_threads: false,
+            }));
+        }
+        None
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -557,6 +591,24 @@ mod tests {
         assert!(st.messages[0].pinned_at.is_some());
         assert!(st.apply_poll_updated(PollUpdate { conversation_id: "c".into(), message_id: "m".into(), poll: Default::default() }));
         assert!(st.messages[0].poll.is_some());
+    }
+
+    #[test]
+    fn unread_skips_the_open_channel_and_its_mentions_are_marked_seen() {
+        let mut st = ServerState { open: Some("c".into()), ..Default::default() };
+        let counts: gryt_core::unread::Counts = [("c".to_string(), 2), ("d".to_string(), 3)].into();
+        st.apply_read_list(&counts, &[]);
+        assert_eq!(st.unread.get("d"), Some(&3));
+        assert!(!st.unread.contains_key("c"));
+        assert!(st.apply_mention_new("d", Some("everyone"), true).is_none());
+        assert!(st.mentions.is_empty());
+        assert!(st.apply_mention_new("d", None, true).is_none());
+        assert_eq!(st.mentions.get("d"), Some(&1));
+        assert!(matches!(st.apply_mention_new("c", None, false), Some(Command::MarkRead(_))));
+        assert!(!st.mentions.contains_key("c"));
+        let rows = [gryt_core::unread::MentionRow { conversation_id: "e".into(), kind: None }];
+        assert!(st.apply_mention_counts(&[("e".to_string(), 1)].into(), &rows, false).is_none());
+        assert_eq!(st.mentions.get("e"), Some(&1));
     }
 
     #[test]
