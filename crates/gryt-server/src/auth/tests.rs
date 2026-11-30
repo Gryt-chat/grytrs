@@ -7,8 +7,6 @@ fn corpus() -> Value {
     serde_json::from_str(include_str!("identity_corpus.json")).unwrap()
 }
 
-const STRICTER: &[&str] = &["padded_coordinate"];
-
 fn obj(v: &Value) -> super::jws::Claims {
     v.as_object().unwrap().clone()
 }
@@ -55,11 +53,6 @@ fn certificates_assertions_and_links_get_the_ts_verdict() {
                 .map_err(err_json),
             k => panic!("unknown kind {k}"),
         };
-        if STRICTER.contains(&str_of(&c["name"])) {
-            assert!(c.get("ok").is_some(), "{name}: TS refuses it now, so drop it from STRICTER");
-            assert_eq!(got, Err(json!({ "reason": "certificate_rejected" })), "{name}");
-            continue;
-        }
         let want = match c.get("ok") {
             Some(ok) => Ok(ok.clone()),
             None => Err(c["err"].clone()),
