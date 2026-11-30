@@ -656,6 +656,8 @@ pub struct Message {
     #[serde(default)]
     pub waiting: bool,
     #[serde(default)]
+    pub failed: bool,
+    #[serde(default)]
     pub imported_from: Option<String>,
 }
 

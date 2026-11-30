@@ -24,6 +24,8 @@ pub enum Job {
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
     Opened { conversation_id: String },
+    Retry { conversation_id: String, id: String },
+    Discard { conversation_id: String, id: String },
     AskCopy { conversation_id: String, name: String },
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
     Diagnose { conversation_id: String, path: String },
@@ -139,6 +141,7 @@ pub(crate) fn new_id() -> String {
 struct Store {
     archive: Archive,
     held: Vec<(String, Content, i64)>,
+    failed_sends: Vec<(String, Content, i64)>,
     resume: Vec<(String, Content, i64)>,
     unsaved: Vec<(String, String, Option<String>, Content, i64)>,
     failed: bool,
@@ -148,6 +151,22 @@ struct Store {
 }
 
 impl Store {
+    fn fail(&mut self, conversation_id: &str, content: Content) {
+        if !matches!(content, Content::Message { .. }) {
+            return;
+        }
+        let at = self.held.iter().find(|(_, h, _)| h.id() == content.id()).map_or_else(now_ms, |h| h.2);
+        self.failed_sends.push((conversation_id.into(), content, at));
+        self.show(conversation_id);
+    }
+
+    fn take_failed(&mut self, conversation_id: &str, id: &str) -> Option<Content> {
+        let i = self.failed_sends.iter().position(|(c, content, _)| c == conversation_id && content.id() == id)?;
+        let (_, content, _) = self.failed_sends.remove(i);
+        self.show(conversation_id);
+        Some(content)
+    }
+
     fn wipe(&mut self) {
         if let Some(p) = file(&self.scope, "removed") {
             write(&p, crate::now_ms().to_string().as_bytes());
@@ -207,6 +226,14 @@ impl Store {
                 serde_json::from_value(json!({
                     "conversationId": conversation_id, "messageId": id, "senderServerUserId": st.me, "senderNickname": name(&st.me),
                     "text": text, "createdAt": at, "replyToMessageId": reply_to, "waiting": true,
+                }))
+                .ok()
+            }))
+            .chain(self.failed_sends.iter().filter(|(c, _, _)| c == conversation_id).filter_map(|(_, content, at)| {
+                let Content::Message { id, text, reply_to, .. } = content else { return None };
+                serde_json::from_value(json!({
+                    "conversationId": conversation_id, "messageId": id, "senderServerUserId": st.me, "senderNickname": name(&st.me),
+                    "text": text, "createdAt": at, "replyToMessageId": reply_to, "failed": true,
                 }))
                 .ok()
             }))
@@ -473,6 +500,7 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
         }
         Err(e) => {
             send_toast(shared, Some((&gryt_core::mls_notice::send_failure(e.code), crate::toasts::Tone::Bad)));
+            store.lock().expect("archive").fail(&f.conversation_id, content);
             None
         }
     }
@@ -482,6 +510,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
     let (jobs, mut rx) = unbounded_channel::<Job>();
     let (pushes, mut pushed) = unbounded_channel::<Push>();
     let forward = jobs.clone();
+    let again = jobs.clone();
     tokio::spawn(async move {
         while let Some(p) = pushed.recv().await {
             let _ = forward.send(Job::Push(p));
@@ -507,7 +536,13 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     Ok(job) => job,
                     Err(_) => {
                         let now = std::time::Instant::now();
-                        waiting.retain(|(f, _)| f.give_up > now);
+                        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut waiting).into_iter().partition(|(f, _)| f.give_up <= now);
+                        waiting = kept;
+                        if let Some(s) = &store {
+                            for (f, content) in gone {
+                                s.lock().expect("archive").fail(&f.conversation_id, content);
+                            }
+                        }
                         sync_held(&store, &waiting);
                         send_toast(&shared, Some(("Not sent: the server didn't answer in time.", crate::toasts::Tone::Bad)));
                         continue;
@@ -536,7 +571,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             .iter()
                             .map(|o| (o.conversation_id.clone(), Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }, o.at))
                             .collect();
-                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), resume, unsaved: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -933,6 +968,17 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         send_toast(&shared, Some((&format!("Couldn't ask to be added: {}", e.message), crate::toasts::Tone::Bad)));
                     }
                 }
+                Job::Discard { conversation_id, id } => {
+                    if let Some(s) = &store {
+                        s.lock().expect("archive").take_failed(&conversation_id, &id);
+                    }
+                }
+                Job::Retry { conversation_id, id } => {
+                    let content = store.as_ref().and_then(|s| s.lock().expect("archive").take_failed(&conversation_id, &id));
+                    if let Some(content) = content {
+                        let _ = again.send(Job::Send { conversation_id, content, attachment_ids: Vec::new() });
+                    }
+                }
                 Job::Send { conversation_id, content, attachment_ids } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
                         status(&shared, "Encrypted messages aren't ready on this server yet.".into());
@@ -973,5 +1019,21 @@ mod tests {
         left.sort();
         assert_eq!(left, ["srv_a.archive", "srv_a.state"]);
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_send_that_gave_up_stays_a_failed_row_until_retry_or_delete() {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
+        let c = super::message("hei".into(), None);
+        let id = c.id().to_string();
+        s.fail("dm_1", c.clone());
+        let rows = || shared.lock().unwrap().dm_messages.get("dm_1").map(|r| r.iter().map(|m| (m.message_id.clone(), m.failed, m.waiting)).collect::<Vec<_>>()).unwrap_or_default();
+        assert_eq!(rows(), [(id.clone(), true, false)]);
+        assert!(s.take_failed("dm_1", "other").is_none());
+        assert_eq!(s.take_failed("dm_1", &id), Some(c));
+        assert!(rows().is_empty());
+        s.fail("dm_1", super::Content::Delete { id });
+        assert!(s.failed_sends.is_empty(), "only a message stays");
     }
 }

@@ -2426,6 +2426,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sits in the drawer. Picking a page shuts it; a category with pages
       keeps it open. `settings drawer` opens it from the debug socket.
       Checked mid-slide and settled at width 700.
+- [x] A DM message that gives up sending (GRYT-2465): `Message.failed`, kept in
+      the MLS task's `Store` for the run, drawn dimmed to 0.5 on `QUICK` with
+      "Failed to send", Retry and Delete under it. A send the server refuses
+      fails at once; one held offline fails after its five minutes. Delete in
+      the message menu does the same as the link. Channel sends have no queue
+      here, so they have no failed state. `dm failed <text>` draws a row.
+      Checked settled in the running app; Retry and Delete only in a test.
       `settingsComponents` moves to the account and profile row below,
       since nothing uses it until a page does.
 - [x] `yourDevicesSettings`, `serverIdentitySettings`, and the parts of

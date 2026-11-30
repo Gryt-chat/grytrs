@@ -823,6 +823,30 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
     )
 }
 
+fn failed_line(ix: usize, id: &str, cx: &mut Context<Client>) -> gpui::Div {
+    let act = |name: &'static str, label: &'static str, id: String, again: bool, cx: &mut Context<Client>| {
+        div()
+            .id((name, ix))
+            .cursor_pointer()
+            .text_color(rgb(t::ACCENT_11))
+            .hover(|d| d.underline())
+            .child(label)
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.failed_send(&id, again);
+                cx.notify();
+            }))
+    };
+    div()
+        .mt(px(2.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(t::TEXT_XS))
+        .child(div().text_color(rgb(t::DANGER_9)).child(gryt_core::chat_view::FAILED_LINE))
+        .child(act("failed-retry", "Retry", id.to_string(), true, cx))
+        .child(act("failed-delete", "Delete", id.to_string(), false, cx))
+}
+
 fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = m.message_id.clone();
     let chips = crate::chat_motion::chips(&id, m.reactions());
@@ -2183,7 +2207,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if mine && !m.waiting && !m.body().is_empty() && view.may_here("edit_own_messages") {
+    if mine && !m.waiting && !m.failed && !m.body().is_empty() && view.may_here("edit_own_messages") {
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
@@ -2661,7 +2685,7 @@ fn row_inner(
                     }),
                 )
         });
-    if mine && !m.waiting {
+    if mine && !m.waiting && !m.failed {
         let on = id_edit.clone();
         toolbar = toolbar.child(
             bar_button("edit", cx).aria_label("Edit")
@@ -2774,8 +2798,10 @@ fn row_inner(
     let probe_id = m.message_id.clone();
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
+    let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
     let inner = div()
         .relative()
+        .opacity(dim)
         .child(crate::probe::probe(format!("msg-box:{probe_id}")))
         .flex()
         .flex_col()
@@ -2868,6 +2894,7 @@ fn row_inner(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
+        .children(m.failed.then(|| failed_line(ix, &m.message_id, cx)))
         .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
