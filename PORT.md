@@ -1723,6 +1723,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       usage, asked for the owner (`plan_usage`) while the plan has a problem
       (GRYT-2474). Renew shows its amount in the running app; the declined
       day only in `what_happened`'s test.
+      `server:plan_mode` shows Gryt's toast (`planModeRefusalText`), and a
+      join it refuses gets `ServerLoadingStates`' "Taking longer than
+      expected" card after 10 s, as Gryt does, instead of a skeleton for good
+      (GRYT-2475). Its Retry sends `server:join` again on the open socket.
 - [x] `ServerGone`, `ServerAway` and `CloudWelcome` (GRYT-2442, part 10),
       as `cloud_away.rs`. A server that doesn't answer is asked once for a
       410 from `/info`, and a `*.gryt.host` one also asks the Cloud console;
