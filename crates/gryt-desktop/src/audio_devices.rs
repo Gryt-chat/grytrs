@@ -70,6 +70,13 @@ mod mac {
         }
     }
 
+    fn default(selector: u32) -> Option<u32> {
+        let a = addr(selector, GLOBAL);
+        let (mut id, mut size) = (0u32, 4u32);
+        let ok = unsafe { AudioObjectGetPropertyData(SYSTEM, &a, 0, std::ptr::null(), &mut size, &mut id as *mut u32 as *mut c_void) == 0 };
+        (ok && id != 0).then_some(id)
+    }
+
     pub fn list() -> (Vec<String>, Vec<String>) {
         let a = addr(DEVICES, GLOBAL);
         let mut size = 0u32;
@@ -91,6 +98,13 @@ mod mac {
             }
             if streams(id, OUTPUT) && !speakers.contains(&n) {
                 speakers.push(n);
+            }
+        }
+        // The defaults go first, as the browser lists them, so a picker with nothing chosen names the device in use.
+        for (list, selector) in [(&mut mics, DEFAULT_IN), (&mut speakers, DEFAULT_OUT)] {
+            if let Some(i) = default(selector).and_then(name).and_then(|n| list.iter().position(|x| *x == n)) {
+                let n = list.remove(i);
+                list.insert(0, n);
             }
         }
         (mics, speakers)
