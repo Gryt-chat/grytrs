@@ -1039,6 +1039,50 @@ impl ServerState {
         self.sidebar = items;
     }
 
+    pub fn switch_open(&mut self, next: Option<String>, now: f64) -> bool {
+        if let Some(old) = self.open.take() {
+            let shown = std::mem::take(&mut self.messages);
+            let list = self.present.take().map_or(shown, |(run, _)| run);
+            self.cache.insert(old, list);
+        }
+        self.loading_newer = false;
+        self.opening_at = None;
+        let cached = next.as_ref().and_then(|id| self.cache.remove(id));
+        let has_cache = cached.is_some();
+        self.messages = cached.unwrap_or_default();
+        self.open = next.clone();
+        let Some(id) = next else { return false };
+        let fetch = gryt_core::message_cache::should_fetch_history(&id, true, has_cache, self.cache_meta.get(&id), now);
+        if fetch {
+            self.cache_meta.entry(id).or_default().last_fetched_at_ms = Some(now);
+        }
+        fetch
+    }
+
+    pub fn pick_channel(&mut self, host: &str, saved: Option<&str>, now: f64, page: u32) -> Option<Vec<Command>> {
+        let next = {
+            use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
+            let current = ChannelSelection { host: Some(host.to_string()), channel_id: self.open.clone() };
+            let list: Vec<Selectable> = self.channels.iter().map(|c| Selectable { id: &c.id, kind: &c.kind }).collect();
+            select_channel(&current, Some(host), Some(&list), saved).channel_id
+        };
+        if next == self.open {
+            return None;
+        }
+        let fetch = self.switch_open(next.clone(), now);
+        self.typing.clear();
+        self.loading_older = false;
+        self.exhausted = false;
+        let mut fetches = Vec::new();
+        if let Some(id) = next {
+            if fetch {
+                fetches.push(Command::FetchHistory { conversation_id: id.clone(), limit: page });
+            }
+            fetches.push(Command::FetchPins { conversation_id: id });
+        }
+        Some(fetches)
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1284,6 +1328,20 @@ mod tests {
         st.apply_scope(answer(), Some("c".into()));
         assert!(!st.scope.loading && st.scope.follows_folder);
         assert_eq!(st.scope.permissions, vec!["send_messages".to_string()]);
+    }
+
+    #[test]
+    fn channels_pick_the_saved_one_and_switching_caches_what_was_shown() {
+        let ch = |id: &str| -> Channel { serde_json::from_value(serde_json::json!({ "id": id, "type": "text" })).unwrap() };
+        let mut st = ServerState::default();
+        st.apply_channels(vec![ch("a"), ch("b")]);
+        let fetches = st.pick_channel("h", Some("b"), 1.0, 50).expect("a pick");
+        assert_eq!(st.open.as_deref(), Some("b"));
+        assert!(matches!(fetches.as_slice(), [Command::FetchHistory { limit: 50, .. }, Command::FetchPins { .. }]));
+        assert!(st.pick_channel("h", Some("a"), 2.0, 50).is_none());
+        st.messages = vec![msg("b", "m")];
+        assert!(st.switch_open(Some("a".into()), 3.0));
+        assert_eq!(st.cache.get("b").map(Vec::len), Some(1));
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
