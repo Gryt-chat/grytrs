@@ -46,7 +46,15 @@ struct ServerTab: View {
             }
             .background(Theme.bg.ignoresSafeArea())
         } else {
-            ServerScreen()
+            ZStack {
+                ServerScreen()
+                if let server = shell.server, let connection = shell.connection,
+                   let channel = connection.channels.first(where: { $0.id == shell.openChannel }) {
+                    ChannelScreen(server: server, connection: connection, channel: channel)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: shell.openChannel)
         }
     }
 }
@@ -57,8 +65,13 @@ private struct ChannelPane: View {
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
-            if let connection = shell.connection, connection.status == .ready, !connection.channels.contains(where: { $0.kind == "text" }) {
-                Text("No channels to read here yet.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            if let server = shell.server, let connection = shell.connection {
+                let text = connection.channels.filter { $0.kind == "text" }
+                if let channel = text.first(where: { $0.id == shell.openChannel }) ?? text.first {
+                    ChannelScreen(server: server, connection: connection, channel: channel).id("\(server.host) \(channel.id)")
+                } else if connection.status == .ready {
+                    Text("No channels to read here yet.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

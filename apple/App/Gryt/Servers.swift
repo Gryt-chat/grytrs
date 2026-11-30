@@ -26,6 +26,9 @@ final class ServerConnection {
     var online = false
     var channels: [Channel] = []
     var members: [Member] = []
+    var messages: [String: [Message]] = [:]
+    var loaded: Set<String> = []
+    private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
@@ -49,6 +52,15 @@ final class ServerConnection {
         }
     }
 
+    func open(_ channelId: String) {
+        openChannel = channelId
+        try? session?.send(.join(conversationId: channelId))
+    }
+
+    func send(_ text: String, to channelId: String) {
+        try? session?.send(.send(conversationId: channelId, text: text))
+    }
+
     func reconnect() {
         stop()
         status = .connecting
@@ -70,10 +82,19 @@ final class ServerConnection {
             status = .ready
             online = true
             onName(name)
+            if let openChannel { open(openChannel) }
         case let .channels(list):
             channels = list
         case let .members(list):
             members = list
+        case let .message(message):
+            if messages[message.conversationId]?.contains(where: { $0.messageId == message.messageId }) != true {
+                messages[message.conversationId, default: []].append(message)
+            }
+        case let .history(list):
+            guard let openChannel else { break }
+            messages[openChannel] = list
+            loaded.insert(openChannel)
         case let .dropped(_, _, gaveUp):
             online = false
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
@@ -110,6 +131,7 @@ final class Shell {
     var membersOpen = false
     var menuFor: JoinedServer?
     var toast: Toast?
+    var openChannels: [String: String] = [:]
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {
@@ -151,6 +173,17 @@ final class Shell {
         activeHost = host
         addServerOpen = false
         tab = .server
+    }
+
+    var openChannel: String? { activeHost.flatMap { openChannels[$0] } }
+
+    func open(_ channel: Channel) {
+        guard let activeHost else { return }
+        openChannels[activeHost] = channel.id
+    }
+
+    func closeChannel() {
+        if let activeHost { openChannels[activeHost] = nil }
     }
 
     func pick(_ server: JoinedServer) {
