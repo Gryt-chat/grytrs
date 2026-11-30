@@ -33,7 +33,7 @@ struct Helper {
     report: Arc<Mutex<String>>,
 }
 
-fn helper(path: &str, sess: &Sess, addr: SocketAddr, env: &[(&str, &str)], log: &str) -> Helper {
+fn helper(path: &str, sess: &Sess, addr: SocketAddr, env: &[(&str, &str)], log: &str, sp: Option<std::sync::mpsc::Sender<String>>) -> Helper {
     let mut child = Command::new(path).envs(env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let key = base64::engine::general_purpose::STANDARD.encode(sess.raw);
     writeln!(child.stdin.as_mut().unwrap(), "bitrate 510000\nstart {} {key} 960 {addr}", sess.id).unwrap();
@@ -53,6 +53,8 @@ fn helper(path: &str, sess: &Sess, addr: SocketAddr, env: &[(&str, &str)], log: 
         for l in BufReader::new(out).lines().map_while(Result::ok) {
             if l.starts_with("r ") {
                 *r.lock().unwrap() = l;
+            } else if let (Some(tx), true) = (&sp, l.starts_with("sp ")) {
+                let _ = tx.send(l);
             }
         }
     });
@@ -89,6 +91,7 @@ pub async fn run(args: &[String]) {
     let link = Link::parse(&kv);
     let quic = kv.get("transport").map(String::as_str) == Some("quic");
     let (secs, video, mbps) = (num(&kv, "secs", 20.0), num(&kv, "video", 0.0) != 0.0, num(&kv, "vmbps", 10.0));
+    let share = num(&kv, "share", 0.0) != 0.0;
     let (path, dir) = (kv["helper"].clone(), kv["out"].clone());
     let t = transport(kv.get("cc").map_or("cubic", String::as_str), num(&kv, "dgbuf", (1 << 20) as f64) as usize, 9.0 / 8.0);
 
@@ -97,7 +100,9 @@ pub async fn run(args: &[String]) {
     let mut relay = crate::relay::Relay::open(&args);
     let [to_a, to_b] = relay.offers.to;
     let [sa, sb] = relay.offers.sess.clone();
-    let rx = Arc::new(Mutex::new(Rx::default()));
+    let (share_tx, share_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let rx = Arc::new(Mutex::new(Rx { share: share.then_some(share_tx), ..Rx::default() }));
+    let (sp_tx, sp_rx) = std::sync::mpsc::channel::<String>();
     let video_sent = Arc::new(AtomicU64::new(0));
 
     let mut conns = vec![];
@@ -114,7 +119,7 @@ pub async fn run(args: &[String]) {
         conns = vec![(ea, ca), (eb, cb)];
         (SocketAddr::from(([127, 0, 0, 1], SHIM_A)), SocketAddr::from(([127, 0, 0, 1], SHIM_B)))
     } else {
-        if video {
+        if video || share {
             let vb = UdpClient::new(to_b, sb.clone(), false, rx.clone());
             // tokio's try_send fails until the reactor has seen the new socket writable.
             for _ in 0..3 {
@@ -122,7 +127,22 @@ pub async fn run(args: &[String]) {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
             let va = UdpClient::new(to_a, sa.clone(), false, Arc::default());
-            tokio::spawn(send_video(secs + 1.0, mbps, video_sent.clone(), move |p| va.send(VIDEO, p)));
+            if share {
+                let va = va.clone();
+                std::thread::spawn(move || {
+                    for l in sp_rx {
+                        let mut w = l.split_whitespace().skip(1);
+                        let (Some(Ok(seq)), Some(Ok(opus))) = (w.next().map(str::parse::<u16>), w.next().map(|b| base64::engine::general_purpose::STANDARD.decode(b))) else { continue };
+                        let mut p = vec![2, 1, 0x81, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+                        p[4..6].copy_from_slice(&seq.to_be_bytes());
+                        p.extend_from_slice(&opus);
+                        va.send(VIDEO, &p);
+                    }
+                });
+            }
+            if video {
+                tokio::spawn(send_video(secs + 1.0, mbps, video_sent.clone(), move |p| va.send(VIDEO, p)));
+            }
             std::mem::forget(vb);
         }
         (to_a, to_b)
@@ -130,13 +150,38 @@ pub async fn run(args: &[String]) {
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let wav = format!("{dir}/b.wav");
-    let mut b = helper(&path, &sb[AUDIO], eng_b, &[("GV_WAV", wav.as_str())], &format!("{dir}/b.log"));
+    let mut b = helper(&path, &sb[AUDIO], eng_b, &[("GV_WAV", wav.as_str())], &format!("{dir}/b.log"), None);
+    let b_in = Arc::new(Mutex::new(b.child.stdin.take().unwrap()));
+    if share {
+        let b_in = b_in.clone();
+        let mut n: Option<u32> = None;
+        let (seq0, unwrap) = (num(&kv, "seq0", 0.0) as u16, num(&kv, "unwrap", 1.0) != 0.0);
+        std::thread::spawn(move || {
+            for d in share_rx {
+                let (sender, piece) = (u32::from_be_bytes(d[..4].try_into().unwrap()), &d[4..]);
+                let seq = u16::from_be_bytes([piece[4], piece[5]]).wrapping_add(seq0);
+                let m = n.filter(|_| unwrap).map_or(seq as u32, |l| l.wrapping_add(seq.wrapping_sub(l as u16) as i16 as i32 as u32));
+                n = Some(m);
+                let mut e = (sender | 0x8000_0000).to_be_bytes().to_vec();
+                e.extend_from_slice(&[1, 0]);
+                e.extend_from_slice(&(m as u16).to_be_bytes());
+                e.extend_from_slice(&m.wrapping_mul(120).to_be_bytes());
+                e.extend_from_slice(&piece[16..]);
+                let _ = writeln!(b_in.lock().unwrap(), "play {}", base64::engine::general_purpose::STANDARD.encode(e));
+            }
+        });
+    }
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let mut a = helper(&path, &sa[AUDIO], eng_a, &[("GV_SIGNAL", "chirp")], &format!("{dir}/a.log"));
+    let a_env: &[(&str, &str)] = if share { &[] } else { &[("GV_SIGNAL", "chirp")] };
+    let mut a = helper(&path, &sa[AUDIO], eng_a, a_env, &format!("{dir}/a.log"), share.then_some(sp_tx));
+    if share {
+        writeln!(a.child.stdin.as_mut().unwrap(), "share include 1").unwrap();
+    }
     tokio::time::sleep(Duration::from_secs_f64(secs)).await;
     let report = b.report.lock().unwrap().clone();
+    let _ = writeln!(a.child.stdin.as_mut().unwrap(), "quit");
+    let _ = writeln!(b_in.lock().unwrap(), "quit");
     for h in [&mut a, &mut b] {
-        let _ = writeln!(h.child.stdin.as_mut().unwrap(), "quit");
         let _ = h.child.wait();
     }
     let (ca, cb) = (a.clock.lock().unwrap().unwrap(), b.clock.lock().unwrap().unwrap());

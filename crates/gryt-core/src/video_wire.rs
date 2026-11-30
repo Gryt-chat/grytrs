@@ -44,12 +44,16 @@ pub fn share_audio_id(sender: u32) -> u32 {
     sender | 0x8000_0000
 }
 
-pub fn share_audio_for_engine(sender: u32, seq: u16, opus: &[u8]) -> Vec<u8> {
+pub fn unwrap_seq(last: Option<u32>, seq: u16) -> u32 {
+    last.map_or(seq as u32, |n| n.wrapping_add(seq.wrapping_sub(n as u16) as i16 as i32 as u32))
+}
+
+pub fn share_audio_for_engine(sender: u32, n: u32, opus: &[u8]) -> Vec<u8> {
     let mut b = Vec::with_capacity(12 + opus.len());
     b.extend_from_slice(&share_audio_id(sender).to_be_bytes());
     b.extend_from_slice(&[1, 0]);
-    b.extend_from_slice(&seq.to_be_bytes());
-    b.extend_from_slice(&(seq as u32 * 120).to_be_bytes());
+    b.extend_from_slice(&(n as u16).to_be_bytes());
+    b.extend_from_slice(&n.wrapping_mul(120).to_be_bytes());
     b.extend_from_slice(opus);
     b
 }
@@ -194,6 +198,15 @@ mod tests {
         assert_eq!(b, [0x80, 0, 0, 7, 1, 0, 0, 3, 0, 0, 1, 104, 0xaa, 0xbb]);
         assert_eq!(Codec::from_byte(5), Some(Codec::Opus));
         assert_eq!(1 | AUDIO_TRACK, 0x81);
+    }
+
+    #[test]
+    fn a_share_seq_counts_on_past_the_wrap() {
+        assert_eq!(unwrap_seq(None, 65535), 65535);
+        assert_eq!(unwrap_seq(Some(65535), 0), 65536);
+        assert_eq!(unwrap_seq(Some(65536), 65534), 65534);
+        let b = share_audio_for_engine(7, 65536, &[]);
+        assert_eq!(b[6..12], [0, 0, 0, 0x78, 0, 0]);
     }
 
     #[test]
