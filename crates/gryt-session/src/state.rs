@@ -119,6 +119,10 @@ pub struct ServerState {
     pub report_waiting: gryt_core::report_user::Waiting,
     pub server_notices: gryt_core::server_notice::Store,
     pub reachable: Option<std::collections::BTreeSet<String>>,
+    pub device_switch: Option<DeviceSwitch>,
+    pub latency_ms: Option<i64>,
+    pub server_clock_us: Option<i64>,
+    pub hung_up: Option<bool>,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -165,6 +169,12 @@ pub fn search_slot(kind: SearchKind) -> usize {
 }
 
 static NEXT_SEARCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceSwitch {
+    pub message: String,
+    pub new_device: Option<String>,
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct RefusedShown {
@@ -1248,6 +1258,35 @@ impl ServerState {
         }
     }
 
+    pub fn hang_up(&mut self, reason: &str) -> String {
+        self.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
+        let had_call = self.in_voice.take().is_some() || self.hung_up == Some(true);
+        self.hung_up = Some(had_call);
+        format!("out of voice: {reason}")
+    }
+
+    pub fn apply_voice_granted(&mut self, g: &gryt_core::protocol::VoiceGrant) -> (String, Command) {
+        self.voice_state =
+            gryt_core::voice_lifecycle::Connection::Connecting;
+        (format!("voice seat in {}", g.room_id), Command::VoiceJoined(true))
+    }
+
+    pub fn apply_device_switch(&mut self, message: String, new_device: Option<String>) {
+        self.device_switch = Some(DeviceSwitch {
+            message,
+            new_device,
+        });
+    }
+
+    pub fn apply_latency(&mut self, ms: i64) {
+        self.latency_ms = Some(ms);
+    }
+
+    pub fn apply_server_clock(&mut self, us: i64) -> bool {
+        self.server_clock_us = Some(us);
+        self.in_voice.is_some()
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1593,6 +1632,23 @@ mod tests {
         assert!(st.reachable.is_none());
         st.apply_reachable(vec!["b".into(), "a".into()], true);
         assert_eq!(st.reachable.map(|r| r.into_iter().collect::<Vec<_>>()), Some(vec!["a".to_string(), "b".to_string()]));
+    }
+
+    #[test]
+    fn a_grant_connects_and_hanging_up_remembers_there_was_a_call() {
+        use gryt_core::voice_lifecycle::Connection;
+        let mut st = ServerState { in_voice: Some("v".into()), ..Default::default() };
+        let grant: gryt_core::protocol::VoiceGrant = serde_json::from_value(serde_json::json!({ "room_id": "room" })).unwrap();
+        let (status, joined) = st.apply_voice_granted(&grant);
+        assert_eq!((status.as_str(), st.voice_state), ("voice seat in room", Connection::Connecting));
+        assert!(matches!(joined, Command::VoiceJoined(true)));
+        assert!(st.apply_server_clock(5));
+        assert_eq!(st.hang_up("left"), "out of voice: left");
+        assert_eq!((st.in_voice.clone(), st.hung_up, st.voice_state), (None, Some(true), Connection::Disconnected));
+        assert!(!st.apply_server_clock(6));
+        st.apply_latency(40);
+        st.apply_device_switch("moved".into(), None);
+        assert_eq!((st.latency_ms, st.device_switch.map(|d| d.message)), (Some(40), Some("moved".to_string())));
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
