@@ -78,6 +78,49 @@ Every module in `packages/core/src` on main, and where it lives here.
 | `terms/termsAgreement.ts` | `terms.rs`. The gate that stores the agreement is `gryt-desktop`'s `terms.rs` |
 | `webrtc/senderStreamId.ts` | none. It isn't needed once WebRTC is gone |
 
+## @gryt/crypto in Rust
+
+Every export of `packages/crypto/src` on main, and its `gryt-core` side. `scripts/crypto-parity/run.sh`
+runs the TS exports against them on generated inputs, both ways: what one side seals the other opens,
+and keys, codes and errors come out the same. Where TS throws and Rust has an `Option`, `None` is the throw.
+
+| `@gryt/crypto` | `gryt-core` |
+|---|---|
+| `attachments`: `SEALED_ATTACHMENT_TYPE`, `SealedAttachmentKey`, `sealAttachment`, `openAttachment` | `sealed_attachment.rs`: the same names, `seal`, `open` |
+| `base64`: `base64Url`, `base64UrlDecode` | `identity::b64url`, `server_pins::base64url_decode` |
+| `comparison-code`: `COMPARISON_CODE_DIGITS`, `ComparisonSide`, `comparisonCode` | `comparison_code.rs`: `DIGITS`, `Side`, `comparison_code` |
+| `conversation-encryption`: `ConversationMember`, `SealDecision`, `decideSealing`, `sealForConversation`, `openForConversation` | `sealed_message.rs`: `SealDecision`, `decide_sealing`, `seal` then `serde_json::to_string`, `open` |
+| `crockford`: `CROCKFORD_ALPHABET`, `normalizeCrockford`, `crockfordEncode`, `crockfordDecode` | `pairing_crypto.rs`: `CROCKFORD` (private), `normalize_crockford`, `crockford_encode`, `crockford_decode` |
+| `device-name`: `DEVICE_NAME_MAX_BYTES`, `sealDeviceName`, `openDeviceName` | `device_name.rs`: `MAX_BYTES` (private), `seal` and `seal_with_nonce`, `open` |
+| `dm-key-binding`: `VerifiedDmKeyBinding`, `signDmKeyBinding`, `verifyDmKeyBinding`, `es256Valid` | `dm_binding.rs`: `Verified`, `sign`, `verify`, `es256_valid` |
+| `dm-key-binding`: `P256Verify`, `setBindingSignatureVerifier` | None needed. They hand the check to a phone's native P-256, and Rust is native |
+| `dm-keys`: `DmKeyPair`, `deriveDmKeyPair`, `dmPublicKey`, `dmSharedSecret` | `seed.rs`: `DmKeyPair`, `dm_key_pair`, its `public_key`, `dm_shared_secret` |
+| `dm-preview`: `DmPreview`, `generateDmPreviewKeyPair`, `sealDmPreview`, `openDmPreview`, `signDmPreviewKey`, `verifyDmPreviewKey` | `dm_preview.rs`: `DmPreview`, `generate_key_pair`, `seal` and `seal_with`, `open`, `sign_key`, `verify_key` |
+| `history-chunks`: `HISTORY_KEY_BYTES`, `HISTORY_CHUNK_MAX_RECORDS`, `HISTORY_CHUNK_MAX_BYTES`, `HISTORY_CHUNK_MAX_RAW_BYTES`, `HistoryRecord`, `HistoryChunkEntry`, `HistoryManifest`, `generateHistoryKey`, `planHistoryChunks`, `sealHistoryChunk`, `openHistoryChunk`, `parseHistoryChunkEntry`, `parseHistoryManifest` | `history_chunks.rs`: `KEY_BYTES`, `MAX_RECORDS`, `MAX_BYTES`, `MAX_RAW_BYTES`, `Record`, `Entry`, `Manifest`, `new_key`, `plan`, `seal`, `open`, `parse_entry`, `parse_manifest` |
+| `identity-backup`: `IdentityBackupEntry`, `IdentityBackup`, `ParsedIdentityBackup`, `parseIdentityBackup`, `isIdentityBackupEntry` | `identity_backup.rs`: `Parsed`, `parse`. `pairing_envelope::read_key` is `isIdentityBackupEntry` |
+| `member-keys`: `MemberKeyState`, `evaluateMemberKeys` | `member_keys.rs`: `MemberKeyState`, `evaluate` |
+| `message-keys`: `SEALED_MESSAGE_TYPE`, `WrappedKey`, `SealedMessage`, `SealedFileKey`, `OpenedMessage`, `Recipient`, `sealMessage`, `openMessage` | `sealed_message.rs`: the same names, `Opened`, `seal`, `open` |
+| `mls-authentication`: `TrustPersonKey`, `deviceCertificateOf`, `createMlsAuthenticationService` | `device_certificate.rs`: `read`, `credential_trusted`. `Mls::new` takes the trust closure |
+| `mls-device-certificate`: `MAX_DEVICE_NAME_BYTES`, `DeviceCertificate`, `signDeviceCertificate`, `readDeviceCertificate` | `device_certificate.rs`: the same names, `sign`, `read` |
+| `mls-device-certificate`: `generateDeviceSignatureKeyPair`, `generateDeviceId` | `mls::MlsDevice::create` |
+| `mls-person-key`: `PersonKeyPair`, `VerifiedPersonKeyBinding`, `derivePersonKeyPair`, `signPersonKeyBinding`, `verifyPersonKeyBinding` | `person_key.rs`: `PersonKeyPair`, `Verified`, `derive`, `sign_binding`, `verify_binding` |
+| `mls-group`: `MlsDevice`, `createMlsDevice`, `MlsTrust`, `MlsGroupState`, `MLS_KEY_PACKAGE_LIFETIME`, `MLS_KEY_PACKAGE_BACKDATE`, `generateMlsKeyPackage`, `readMlsKeyPackage`, `createMlsGroup`, `mlsWelcomeRefs`, `joinMlsGroup`, `MlsCommit`, `addMlsMembers`, `removeMlsMembers`, `updateMlsLeaf`, `encryptMlsMessage`, `MlsProcessed`, `processMlsMessage`, `decryptMlsMessage`, `mlsGroupInfoForJoining`, `mlsGroupInfoDeviceIds`, `joinMlsGroupExternally`, `mlsGroupMembers` | `mls.rs` on OpenMLS: `MlsDevice`, `MlsDevice::create`, `Mls::new`, `MlsGroup`, `KEY_PACKAGE_LIFETIME`, `KEY_PACKAGE_BACKDATE`, `new_key_package`, `read_key_package`, `create_group`, `welcome_refs`, `join`, `Commit`, `add`, `remove`, `update`, `encrypt`, `Processed`, `process` (for both), `group_info_for_joining`, `group_info_device_ids`, `join_external`, `members` |
+| `mls-group`: `mlsGroupInfo`, `inspectMlsMessage`, `encodeMlsGroupState`, `decodeMlsGroupState`, `forgetMlsSecrets` | OpenMLS's `group_id` and `epoch`; `gryt-server`'s `mls_wire::parse_group_message`; `mls_store.rs`; OpenMLS deletes used secrets itself |
+| `mls-provider`: `MLS_CIPHERSUITE`, `mlsCiphersuite`, `grytMlsCryptoProvider`, `ed25519Valid`, `Ed25519Verify`, `setMlsSignatureVerifier` | `mls::CIPHERSUITE` and `openmls_rust_crypto`. Ed25519 checks are ed25519-dalek's `verify_strict` |
+| `pairing`: `PAIRING_KEY_BYTES`, `PAIRING_SESSION_ID_BYTES`, `PairingKey`, `createPairingKey`, `pairingCommitment`, `PairingSession`, `NewDeviceSessionInput`, `startNewDeviceSession`, `ApproverSessionInput`, `startApproverSession`, `PairingQr`, `ParsedPairingQr`, `formatPairingQr`, `parsePairingQr`, `formatPairingCode`, `parsePairingCode`, `decodePairingSessionId`, `encodePairingSessionId` | `pairing_crypto.rs`: `KEY_BYTES`, `SESSION_ID_BYTES`, `PairingKey`, `PairingKey::from_bytes`, `commitment`, `Session`, `start_new_device` and `start_approver` (their arguments), `Qr`, `QrRefusal`, `format_qr`, `parse_qr`, `format_code`, `parse_code`, `crockford_decode` and `crockford_encode` with 16 bytes |
+| `pairing`: `PAIRING_CODE_LENGTH`, `PAIRING_CODE_BITS`, `generatePairingCode` | `CODE_BYTES` (private). Nothing makes codes here: only the TS test fakes call `generatePairingCode` |
+| `pairing-emoji`: `PairingEmoji`, `PAIRING_EMOJI` | `pairing_crypto::EMOJI` |
+| `pairing-envelope`: `PAIRING_ENVELOPE_VERSION`, `PAIRING_ENVELOPE_MAX_BYTES`, `PairingAccount`, `PairingServer`, `PairingPin`, `PairingHistory`, `PairingEnvelope`, `decodePairingEnvelope`, `encodePairingEnvelope` | `pairing_envelope.rs`: `VERSION`, `MAX_BYTES`, `Account`, `Server`, pins as JSON, `History`, `Envelope`, `decode`, `encode` |
+| `peer-keys`: `PeerPinStore`, `PEER_PINS_KEY`, `PeerPin`, `PeerKeyDecision`, `PersonKeyDecision`, `listPeerPins`, `getPeerPin`, `pinPeerKey`, `markPeerCompared`, `forgetPeerPin`, `forgetPeerPinsForScope`, `evaluatePeerKey`, `evaluatePersonKey`, `pinPersonKey`, `trustPinnedPersonKeys` | `peer_pins.rs`: `Pins` (the store is the app's; desktop keeps `peer-pins.json`), `PeerPin`, `Decision`, `PersonDecision`, the map itself, `get`, `pin_peer_key`, `mark_compared`, `forget`, `forget_scope`, `evaluate`, `evaluate_person`, `pin_person_key`, `trusts_person_key` |
+| `scope`: `IdentityScope`, `asIdentityScope` | A plain `&str` |
+| `thumbprint`: `jwkThumbprint` | `identity::jwk_thumbprint`, and `PublicJwk::thumbprint` for a key |
+| `seed-words`: `SEED_BYTES`, `BACKUP_WORDS`, `assertUsableSeed`, `seedToWords`, `wordsToSeed` | `seed.rs`: the same names in snake case |
+
+The MLS groups aren't in the parity script. `tests/mls_matches_gryt.rs` runs them live against ts-mls,
+and `scripts/mls-interop.mjs` runs the web client against a Rust server. Two Ed25519 edge cases still
+differ (GRYT-2534): `verifyDmPreviewKey` accepts a small-order key, and noble's cofactored check
+accepts a signature with torsion in R that `verify_strict` refuses. The script lists them as known.
+
 ## Still in gryt-desktop
 
 Logic with no UI that both apps need, not moved yet:
