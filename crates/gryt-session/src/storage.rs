@@ -1,0 +1,133 @@
+use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
+use gryt_core::server_pins::Pins;
+
+pub const PINS_KEY: &str = "server-pins";
+
+pub trait Storage: Send + Sync {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), String>;
+    fn delete(&self, key: &str) -> Result<(), String>;
+    fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String>;
+    fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String>;
+}
+
+pub struct Seed {
+    pub bytes: [u8; SEED_BYTES],
+    pub created: bool,
+}
+
+pub fn seed_or_create(store: &dyn Storage) -> Result<Seed, String> {
+    let seed = match store.seed()? {
+        Some(bytes) => Seed { bytes, created: false },
+        None => {
+            let bytes = generate_seed();
+            store.put_seed(&bytes)?;
+            Seed { bytes, created: true }
+        }
+    };
+    assert_usable_seed(&seed.bytes)?;
+    Ok(seed)
+}
+
+pub fn load_pins(store: &dyn Storage) -> Pins {
+    let mut pins: Pins = store.get(PINS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let before = pins.clone();
+    pins.clear_withdrawn_blocks_once();
+    if pins != before {
+        save_pins(store, &pins);
+    }
+    pins
+}
+
+pub fn save_pins(store: &dyn Storage, pins: &Pins) {
+    if let Ok(bytes) = serde_json::to_vec(pins) {
+        let _ = store.put(PINS_KEY, &bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Memory {
+        values: Mutex<HashMap<String, Vec<u8>>>,
+        seed: Mutex<Option<[u8; SEED_BYTES]>>,
+    }
+
+    impl Storage for Memory {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.values.lock().unwrap().get(key).cloned())
+        }
+        fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            self.values.lock().unwrap().insert(key.into(), value.into());
+            Ok(())
+        }
+        fn delete(&self, key: &str) -> Result<(), String> {
+            self.values.lock().unwrap().remove(key);
+            Ok(())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Ok(*self.seed.lock().unwrap())
+        }
+        fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+            *self.seed.lock().unwrap() = Some(*seed);
+            Ok(())
+        }
+    }
+
+    struct Locked;
+
+    impl Storage for Locked {
+        fn get(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            Err("locked".into())
+        }
+        fn put(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Err("locked".into())
+        }
+        fn put_seed(&self, _: &[u8; SEED_BYTES]) -> Result<(), String> {
+            Err("locked".into())
+        }
+    }
+
+    #[test]
+    fn a_seed_is_made_once_and_kept() {
+        let store = Memory::default();
+        let first = seed_or_create(&store).unwrap();
+        assert!(first.created);
+        let again = seed_or_create(&store).unwrap();
+        assert!(!again.created);
+        assert_eq!(again.bytes, first.bytes);
+    }
+
+    #[test]
+    fn a_locked_or_broken_seed_is_an_error_not_a_new_identity() {
+        assert_eq!(seed_or_create(&Locked).err().unwrap(), "locked");
+        let store = Memory::default();
+        *store.seed.lock().unwrap() = Some([7; SEED_BYTES]);
+        assert!(seed_or_create(&store).is_err());
+        assert_eq!(*store.seed.lock().unwrap(), Some([7; SEED_BYTES]));
+    }
+
+    #[test]
+    fn pins_round_trip_and_withdrawn_blocks_clear_once() {
+        let store = Memory::default();
+        let mut pins = load_pins(&store);
+        assert!(pins.withdrawn_cleared);
+        assert!(store.get(PINS_KEY).unwrap().is_some());
+        pins.save_pin("k1", serde_json::json!({}), "chat.example.com", None, 0);
+        save_pins(&store, &pins);
+        assert_eq!(load_pins(&store), pins);
+        store.put(PINS_KEY, b"not json").unwrap();
+        assert_eq!(load_pins(&store), Pins { withdrawn_cleared: true, ..Default::default() });
+        assert_eq!(load_pins(&Locked), Pins { withdrawn_cleared: true, ..Default::default() });
+    }
+}

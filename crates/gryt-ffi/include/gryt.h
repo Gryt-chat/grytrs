@@ -1,14 +1,34 @@
 #ifndef GRYT_H
 #define GRYT_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef struct GrytSession GrytSession;
+typedef struct GrytValue GrytValue;
 
-/* NULL when config_json isn't a JSON object. Free with gryt_session_free. */
-GrytSession *gryt_session_new(const char *config_json);
+/* Where the app keeps what the session saves. Each callback returns 0 on success. get and get_seed
+   call gryt_value_set on out when there's a value, and leave it alone when there's none. The library
+   calls them one at a time, from any thread, so ctx must stay valid until gryt_session_free. */
+typedef struct {
+    void *ctx;
+    int (*get)(void *ctx, const char *key, GrytValue *out);
+    int (*put)(void *ctx, const char *key, const uint8_t *bytes, size_t len);
+    int (*delete_key)(void *ctx, const char *key);
+    int (*get_seed)(void *ctx, GrytValue *out);
+    int (*put_seed)(void *ctx, const uint8_t *seed, size_t len);
+} GrytStorage;
+
+/* Copies bytes into out. Only valid inside a get or get_seed callback. */
+void gryt_value_set(GrytValue *out, const uint8_t *bytes, size_t len);
+
+/* NULL when config_json isn't a JSON object or a callback is NULL. storage may be NULL: nothing is
+   saved and a connect without a secret uses a new identity. The struct is copied. Free with gryt_session_free. */
+GrytSession *gryt_session_new(const char *config_json, const GrytStorage *storage);
 
 /* 0 when queued, -1 when the command isn't JSON. What it did comes back as events. */
 int gryt_session_send_json(GrytSession *session, const char *command_json);

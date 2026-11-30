@@ -1,4 +1,4 @@
-use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
+use gryt_core::seed::{assert_usable_seed, SEED_BYTES};
 
 static SEED: std::sync::OnceLock<Result<[u8; SEED_BYTES], String>> = std::sync::OnceLock::new();
 
@@ -8,31 +8,62 @@ const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     SEED.get_or_init(|| {
-        let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
-        let stored = match (&dev, dev.is_none().then(synced).flatten()) {
-            (_, Some(s)) => {
-                println!("seed     from iCloud Keychain");
-                Some(s)
-            }
-            (Some(p), None) => read_file(p)?,
-            (None, None) => read()?,
-        };
-        let seed = match stored {
-            Some(s) => s,
-            None => {
-                let s = generate_seed();
-                crate::account_key::set_words_unsaved(true);
-                match &dev {
-                    Some(p) => write_file(p, &s)?,
-                    None => write(&s)?,
-                }
-                s
-            }
-        };
-        assert_usable_seed(&seed)?;
-        Ok(seed)
+        let seed = gryt_session::storage::seed_or_create(&Store)?;
+        if seed.created {
+            crate::account_key::set_words_unsaved(true);
+        }
+        Ok(seed.bytes)
     })
     .clone()
+}
+
+pub struct Store;
+
+impl gryt_session::storage::Storage for Store {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(file(key)?) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+        let path = file(key)?;
+        std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
+        std::fs::write(path, value).map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        match std::fs::remove_file(file(key)?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+        let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
+        match (&dev, dev.is_none().then(synced).flatten()) {
+            (_, Some(s)) => {
+                println!("seed     from iCloud Keychain");
+                Ok(Some(s))
+            }
+            (Some(p), None) => read_file(p),
+            (None, None) => read(),
+        }
+    }
+
+    fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+        match std::env::var_os(DEV_SEED_FILE) {
+            Some(p) => write_file(std::path::Path::new(&p), seed),
+            None => write(seed),
+        }
+    }
+}
+
+fn file(key: &str) -> Result<std::path::PathBuf, String> {
+    let base = crate::local_store::config_base().ok_or("No folder to keep Gryt's files in.")?;
+    Ok(base.join("gryt-rs").join(format!("{key}.json")))
 }
 
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
@@ -153,6 +184,7 @@ fn write_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gryt_core::seed::generate_seed;
 
     #[test]
     fn hex_round_trips_and_junk_is_locked_not_replaced() {

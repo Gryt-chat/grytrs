@@ -40,14 +40,87 @@ static char *wait_for(const char *needle, int seconds) {
     return NULL;
 }
 
+typedef struct {
+    char *keys[8];
+    uint8_t *values[8];
+    size_t lens[8], count, seed_len, seed_puts;
+    uint8_t seed[32];
+} Store;
+
+static int find(Store *st, const char *key) {
+    for (size_t i = 0; i < st->count; i++)
+        if (strcmp(st->keys[i], key) == 0) return (int)i;
+    return -1;
+}
+
+static int store_get(void *ctx, const char *key, GrytValue *out) {
+    Store *st = ctx;
+    int i = find(st, key);
+    if (i >= 0) gryt_value_set(out, st->values[i], st->lens[i]);
+    return 0;
+}
+
+static int store_put(void *ctx, const char *key, const uint8_t *bytes, size_t len) {
+    Store *st = ctx;
+    int i = find(st, key);
+    if (i < 0) {
+        if (st->count == 8) return -1;
+        i = (int)st->count++;
+        st->keys[i] = strdup(key);
+        st->values[i] = NULL;
+    }
+    free(st->values[i]);
+    st->values[i] = malloc(len + 1);
+    memcpy(st->values[i], bytes, len);
+    st->values[i][len] = 0;
+    st->lens[i] = len;
+    return 0;
+}
+
+static int store_delete(void *ctx, const char *key) {
+    Store *st = ctx;
+    int i = find(st, key);
+    if (i >= 0) {
+        free(st->keys[i]);
+        free(st->values[i]);
+        st->count--;
+        st->keys[i] = st->keys[st->count];
+        st->values[i] = st->values[st->count];
+        st->lens[i] = st->lens[st->count];
+    }
+    return 0;
+}
+
+static int seed_get(void *ctx, GrytValue *out) {
+    Store *st = ctx;
+    if (st->seed_len > 0) gryt_value_set(out, st->seed, st->seed_len);
+    return 0;
+}
+
+static int seed_put(void *ctx, const uint8_t *seed, size_t len) {
+    Store *st = ctx;
+    if (len != sizeof st->seed) return -1;
+    memcpy(st->seed, seed, len);
+    st->seed_len = len;
+    st->seed_puts++;
+    return 0;
+}
+
 /* One identity for every run, so it stays the owner a fresh server lets in. */
-static int join_and_talk(const char *host) {
+static const char *SECRET = "\"secret\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"";
+
+static int connect_to(GrytSession *s, const char *host, int with_secret) {
+    char command[512];
+    snprintf(command, sizeof command, "{\"type\":\"connect\",\"host\":\"%s\",\"nickname\":\"abi\"%s%s}", host, with_secret ? "," : "", with_secret ? SECRET : "");
+    return gryt_session_send_json(s, command);
+}
+
+static int join_and_talk(const char *host, const GrytStorage *storage) {
     char command[512], said[64], channel[128];
-    GrytSession *s = gryt_session_new("{}");
+    GrytSession *s = gryt_session_new("{}", storage);
     CHECK(s != NULL);
     gryt_session_set_event_callback(s, on_event, NULL);
-    snprintf(command, sizeof command, "{\"type\":\"connect\",\"host\":\"%s\",\"nickname\":\"abi\",\"secret\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}", host);
-    CHECK(gryt_session_send_json(s, command) == 0);
+    CHECK(connect_to(s, host, 1) == 0);
     char *e = wait_for("\"type\":\"channels\"", 20);
     CHECK(e != NULL);
     char *text = strstr(e, "\"kind\":\"text\"");
@@ -80,10 +153,38 @@ static int join_and_talk(const char *host) {
     return 0;
 }
 
+static int join_with_a_store(const char *host) {
+    Store st = {0};
+    GrytStorage storage = { &st, store_get, store_put, store_delete, seed_get, seed_put };
+    CHECK(join_and_talk(host, &storage) == 0);
+    int pins = find(&st, "server-pins");
+    CHECK(pins >= 0 && strstr((char *)st.values[pins], host) != NULL);
+    char *e;
+    while ((e = take()) != NULL) free(e);
+    GrytSession *s = gryt_session_new("{}", &storage);
+    gryt_session_set_event_callback(s, on_event, NULL);
+    CHECK(connect_to(s, host, 1) == 0);
+    e = wait_for("\"type\":\"ready\"", 20);
+    CHECK(e != NULL);
+    free(e);
+    gryt_session_free(s);
+    CHECK(st.seed_puts == 0);
+    for (int i = 0; i < 2; i++) {
+        s = gryt_session_new("{}", &storage);
+        CHECK(connect_to(s, host, 0) == 0 && st.seed_len == 32 && st.seed_puts == 1);
+        gryt_session_free(s);
+    }
+    GrytStorage missing = storage;
+    missing.put_seed = NULL;
+    CHECK(gryt_session_new("{}", &missing) == NULL);
+    printf("kept the server's pin and one seed in the app's store\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     main_thread = pthread_self();
-    CHECK(gryt_session_new("nope") == NULL);
-    GrytSession *s = gryt_session_new("{}");
+    CHECK(gryt_session_new("nope", NULL) == NULL);
+    GrytSession *s = gryt_session_new("{}", NULL);
     CHECK(s != NULL);
     CHECK(gryt_session_send_json(s, "{\"type\":\"ping\",\"id\":1}") == 0);
     char *e = gryt_session_poll_event_json(s);
@@ -92,7 +193,7 @@ int main(int argc, char **argv) {
     gryt_string_free(e);
     CHECK(gryt_session_poll_event_json(s) == NULL);
     gryt_session_free(s);
-    if (argc > 1 && join_and_talk(argv[1]) != 0) return 1;
+    if (argc > 1 && (join_and_talk(argv[1], NULL) != 0 || join_with_a_store(argv[1]) != 0)) return 1;
     puts("abi ok");
     return 0;
 }
