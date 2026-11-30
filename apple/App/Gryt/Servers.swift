@@ -107,6 +107,8 @@ final class Shell {
     var tab = Tab.server
     var switcherOpen = false
     var addServerOpen = false
+    var membersOpen = false
+    var menuFor: JoinedServer?
     var toast: Toast?
     private(set) var connections: [String: ServerConnection] = [:]
 
@@ -149,6 +151,12 @@ final class Shell {
         activeHost = host
         addServerOpen = false
         tab = .server
+    }
+
+    func pick(_ server: JoinedServer) {
+        activeHost = server.host
+        tab = .server
+        switcherOpen = false
     }
 
     func leave(_ host: String) {

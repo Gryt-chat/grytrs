@@ -13,10 +13,18 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* GrytApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GrytApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000013 /* GrytAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GrytAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000001D /* GrytAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GrytAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000019 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000008;
+			remoteInfo = GrytApp;
+		};
+		A10000000000000000000023 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A1000000000000000000000C /* Project object */;
 			proxyType = 1;
@@ -28,6 +36,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000004 /* Gryt */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Gryt; sourceTree = "<group>"; };
 		A10000000000000000000014 /* GrytTests */ = {isa = PBXFileSystemSynchronizedRootGroup; name = GrytTests; path = ../Tests/GrytTests; sourceTree = "<group>"; };
+		A1000000000000000000001E /* UITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -46,6 +55,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000020 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -54,6 +70,7 @@
 			children = (
 				A10000000000000000000004 /* Gryt */,
 				A10000000000000000000014 /* GrytTests */,
+				A1000000000000000000001E /* UITests */,
 				A10000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -63,6 +80,7 @@
 			children = (
 				A10000000000000000000003 /* GrytApp.app */,
 				A10000000000000000000013 /* GrytAppTests.xctest */,
+				A1000000000000000000001D /* GrytAppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -113,6 +131,26 @@
 			productReference = A10000000000000000000013 /* GrytAppTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A1000000000000000000001F /* GrytAppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000024 /* Build configuration list for PBXNativeTarget "GrytAppUITests" */;
+			buildPhases = (
+				A10000000000000000000021 /* Sources */,
+				A10000000000000000000020 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000000000000000000022 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1000000000000000000001E /* UITests */,
+			);
+			name = GrytAppUITests;
+			productName = GrytAppUITests;
+			productReference = A1000000000000000000001D /* GrytAppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -142,6 +180,7 @@
 			targets = (
 				A10000000000000000000008 /* GrytApp */,
 				A10000000000000000000015 /* GrytAppTests */,
+				A1000000000000000000001F /* GrytAppUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -171,6 +210,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -179,9 +225,40 @@
 			target = A10000000000000000000008 /* GrytApp */;
 			targetProxy = A10000000000000000000019 /* PBXContainerItemProxy */;
 		};
+		A10000000000000000000022 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000008 /* GrytApp */;
+			targetProxy = A10000000000000000000023 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		A10000000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = chat.gryt.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GrytApp;
+			};
+			name = Debug;
+		};
+		A10000000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = chat.gryt.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GrytApp;
+			};
+			name = Release;
+		};
 		A1000000000000000000000F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -280,6 +357,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		A10000000000000000000024 /* Build configuration list for PBXNativeTarget "GrytAppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000025 /* Debug */,
+				A10000000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		A10000000000000000000009 /* Build configuration list for PBXNativeTarget "GrytApp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
