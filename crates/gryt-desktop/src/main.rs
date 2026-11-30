@@ -148,7 +148,7 @@ mod emoji_upload;
 mod emote_import;
 mod embeds;
 mod debug;
-mod dm_feeds;
+pub use gryt_session::dm_feeds;
 mod cheer;
 mod cloud_away;
 mod cloud_usage;
@@ -11931,7 +11931,7 @@ fn spawn_session(
                         }
                         Event::DirectMessages { conversations, allow_dms } => {
                             let host = st.host.clone();
-                            dm_feeds::store().set_host(&host, conversations);
+                            dm_feeds::store().apply_list(&host, conversations, allow_dms);
                             if let Some((h, id)) = st.pending_filtered.clone()
                                 && h == host
                                 && dm_feeds::store().for_host(&host).iter().any(|c| {
@@ -11943,21 +11943,10 @@ fn spawn_session(
                                 st.unread.remove(&id);
                             }
                             settle_new_message(&mut st);
-                            if let Some(allow) = allow_dms {
-                                dm_feeds::store().set_dms_off(&host, !allow);
-                            }
                         }
                         Event::DirectOpened(c) => {
                             let host = st.host.clone();
-                            let mut held = dm_feeds::store().for_host(&host);
-                            match held
-                                .iter()
-                                .position(|h| h.conversation_id == c.conversation_id)
-                            {
-                                Some(at) => held[at] = *c,
-                                None => held.push(*c),
-                            }
-                            dm_feeds::store().set_host(&host, held);
+                            dm_feeds::store().apply_opened(&host, *c);
                             settle_new_message(&mut st);
                         }
                         Event::ServerSettings(s) => {
@@ -12369,12 +12358,7 @@ fn spawn_session(
                         }
                         Event::DirectLeft(id) => {
                             let host = st.host.clone();
-                            let held: Vec<gryt_core::dm::Conversation> = dm_feeds::store()
-                                .for_host(&host)
-                                .into_iter()
-                                .filter(|c| c.conversation_id != id)
-                                .collect();
-                            dm_feeds::store().set_host(&host, held);
+                            dm_feeds::store().apply_left(&host, &id);
                         }
                         Event::VoiceDropped { reason, toast } => {
                             if let Some(text) = toast {

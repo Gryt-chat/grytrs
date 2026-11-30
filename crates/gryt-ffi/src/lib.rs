@@ -7,6 +7,7 @@ use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
 use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
+use gryt_session::dm_feeds;
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -64,7 +65,7 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
-            (Some("join" | "send"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "send" | "dms"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     l.state.lock().expect("state").open = Some(id.clone());
@@ -73,6 +74,10 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
+            (Some("dms"), Some(l)) => {
+                let _ = l.commands.send(Command::ListDirectMessages);
+                None
+            }
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(text)) => {
                     let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
@@ -123,7 +128,7 @@ fn start(host: String, secure: bool, nickname: String, secret: Vec<u8>, events: 
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
         let (_mls_tx, mut mls) = unbounded_channel();
         rt.block_on(connection::run(&host, secure, &mut rx, &mut mls, None, &n, &mut phone, |s, event, at| {
-            let out = apply(&mut st.lock().expect("state"), s, event, at);
+            let out = apply(&mut st.lock().expect("state"), &host, s, event, at);
             if let Some(out) = out {
                 push(&events, out);
             }
@@ -133,7 +138,7 @@ fn start(host: String, secure: bool, nickname: String, secret: Vec<u8>, events: 
     Link { commands, closing, nudge, state }
 }
 
-fn apply(st: &mut ServerState, s: &Session, event: Event, at: &mut Attempt) -> Option<Value> {
+fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut Attempt) -> Option<Value> {
     match event {
         Event::Ready => {
             at.came_up = true;
@@ -154,6 +159,18 @@ fn apply(st: &mut ServerState, s: &Session, event: Event, at: &mut Attempt) -> O
             st.apply_message(m);
             Some(out)
         }
+        Event::DirectMessages { conversations, allow_dms } => {
+            dm_feeds::store().apply_list(host, conversations, allow_dms);
+            Some(dms_json(host))
+        }
+        Event::DirectOpened(c) => {
+            dm_feeds::store().apply_opened(host, *c);
+            Some(dms_json(host))
+        }
+        Event::DirectLeft(id) => {
+            dm_feeds::store().apply_left(host, &id);
+            Some(dms_json(host))
+        }
         Event::History(ms, _) => Some(json!({ "type": "history", "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": s.state() == State::Failed }))
@@ -164,6 +181,16 @@ fn apply(st: &mut ServerState, s: &Session, event: Event, at: &mut Attempt) -> O
         }
         _ => None,
     }
+}
+
+fn dms_json(host: &str) -> Value {
+    let feeds = dm_feeds::store();
+    let conversations: Vec<Value> = feeds
+        .for_host(host)
+        .iter()
+        .map(|c| json!({ "id": c.conversation_id, "kind": c.kind, "title": gryt_core::dm::conversation_title(c), "last_message_at": c.last_message_at }))
+        .collect();
+    json!({ "type": "dms", "conversations": conversations, "dms_off": feeds.dms_off(host) })
 }
 
 fn parse(s: *const c_char) -> Option<Value> {
