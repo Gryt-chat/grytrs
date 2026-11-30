@@ -1,0 +1,99 @@
+package chat.gryt.app
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+
+class GrytColors(
+    val bg: Color,
+    val surface: Color,
+    val surfaceRaised: Color,
+    val surfaceHover: Color,
+    val border: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val danger: Color,
+    val warning8: Color,
+    val neutralAlpha3: Color,
+    val barFill: Color,
+    val capsule: Color,
+    val avatarRing: Color,
+)
+
+private fun hex(v: Long) = Color(0xFF000000 or v)
+
+val DarkColors = GrytColors(
+    bg = hex(0x111318), surface = hex(0x1a1d24), surfaceRaised = hex(0x1e2028), surfaceHover = hex(0x363c4a),
+    border = hex(0x2b303d), text = hex(0xe0e0e6), muted = hex(0x888888), accent = hex(0x968ff8), onAccent = hex(0x0c0a20),
+    danger = hex(0xf87171), warning8 = hex(0xfbbf24), neutralAlpha3 = Color(188, 210, 255, 26),
+    barFill = Color(0, 0, 0, 114), capsule = Color(255, 255, 255, 36), avatarRing = Color(255, 255, 255, 230),
+)
+
+val LightColors = GrytColors(
+    bg = hex(0xf1f2f7), surface = hex(0xffffff), surfaceRaised = hex(0xf7f8fb), surfaceHover = hex(0xedeff4),
+    border = hex(0xdadde6), text = hex(0x1f2129), muted = hex(0x5b5d65), accent = hex(0x968ff8), onAccent = hex(0x0c0a20),
+    danger = hex(0xf87171), warning8 = hex(0xfbbf24), neutralAlpha3 = Color(0, 61, 66, 4),
+    barFill = Color(255, 255, 255, 148), capsule = Color(0, 0, 0, 20), avatarRing = Color(0, 0, 0, 38),
+)
+
+object Radius {
+    val md = 12.dp
+    val lg = 20.dp
+    val full = 999.dp
+}
+
+fun space(steps: Float) = (steps * 4).dp
+fun space(steps: Int) = (steps * 4).dp
+
+val Atkinson = FontFamily(
+    Font(R.font.atkinson_regular, FontWeight.W400),
+    Font(R.font.atkinson_medium, FontWeight.W500),
+    Font(R.font.atkinson_semibold, FontWeight.W600),
+    Font(R.font.atkinson_bold, FontWeight.W700),
+    Font(R.font.atkinson_extrabold, FontWeight.W800),
+)
+
+val LocalColors = staticCompositionLocalOf { DarkColors }
+
+@Composable
+fun GrytTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalColors provides if (isSystemInDarkTheme()) DarkColors else LightColors, content = content)
+}
+
+val colors: GrytColors
+    @Composable get() = LocalColors.current
+
+@Composable
+fun Txt(
+    text: String,
+    color: Color,
+    size: TextUnit,
+    modifier: Modifier = Modifier,
+    weight: FontWeight = FontWeight.W400,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    align: TextAlign = TextAlign.Unspecified,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    oneLine: Boolean = false,
+) {
+    BasicText(
+        text,
+        modifier,
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = Atkinson, lineHeight = lineHeight, textAlign = align, letterSpacing = letterSpacing),
+        maxLines = if (oneLine) 1 else Int.MAX_VALUE,
+        overflow = if (oneLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+    )
+}
