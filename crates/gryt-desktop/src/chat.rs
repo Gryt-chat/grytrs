@@ -1044,7 +1044,7 @@ fn picker(
         if !card {
             all.push(("Recently used", icons::CLOCK_BOLD, recent));
         }
-        all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon, g.items.iter().map(Cell::Glyph).collect())));
+        all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, emoji_group_icon(g.label), g.items.iter().map(Cell::Glyph).collect())));
         all
     };
     let count: usize = sections.iter().map(|s| s.2.len()).sum();
@@ -3788,6 +3788,20 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
+fn emoji_group_icon(label: &str) -> &'static str {
+    match label {
+        "People" => icons::HAND_WAVING_BOLD,
+        "Animals & Nature" => icons::PAW_PRINT_BOLD,
+        "Food & Drink" => icons::FORK_KNIFE_BOLD,
+        "Travel & Places" => icons::AIRPLANE_TILT_BOLD,
+        "Activities" => icons::SOCCER_BALL_BOLD,
+        "Objects" => icons::LIGHTBULB_BOLD,
+        "Symbols" => icons::HEART_BOLD,
+        "Flags" => icons::FLAG_BOLD,
+        _ => icons::SMILEY_BOLD,
+    }
+}
+
 fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
     use crate::icons;
     use gryt_core::format_bar::Format;
@@ -4285,6 +4299,15 @@ mod gallery_tests {
         assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "clip".into(), "b".into(), "c".into()], 2));
         assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
         assert!(message_gallery(&files, false).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod emoji_group_tests {
+    #[test]
+    fn every_emoji_group_has_its_own_icon() {
+        let icons: std::collections::HashSet<&str> = gryt_core::emoji::GROUPS.iter().map(|g| super::emoji_group_icon(g.label)).collect();
+        assert_eq!(icons.len(), gryt_core::emoji::GROUPS.len());
     }
 }
 

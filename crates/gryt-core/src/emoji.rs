@@ -8,7 +8,6 @@ pub struct Emoji {
 
 pub struct Group {
     pub label: &'static str,
-    pub icon: &'static str,
     pub items: &'static [Emoji],
 }
 
@@ -1910,15 +1909,15 @@ static FLAGS: &[Emoji] = &[
 ];
 
 pub static GROUPS: &[Group] = &[
-    Group { label: "Smileys", icon: crate::icons::SMILEY_BOLD, items: SMILEYS_EMOTION },
-    Group { label: "People", icon: crate::icons::HAND_WAVING_BOLD, items: PEOPLE_BODY },
-    Group { label: "Animals & Nature", icon: crate::icons::PAW_PRINT_BOLD, items: ANIMALS_NATURE },
-    Group { label: "Food & Drink", icon: crate::icons::FORK_KNIFE_BOLD, items: FOOD_DRINK },
-    Group { label: "Travel & Places", icon: crate::icons::AIRPLANE_TILT_BOLD, items: TRAVEL_PLACES },
-    Group { label: "Activities", icon: crate::icons::SOCCER_BALL_BOLD, items: ACTIVITIES },
-    Group { label: "Objects", icon: crate::icons::LIGHTBULB_BOLD, items: OBJECTS },
-    Group { label: "Symbols", icon: crate::icons::HEART_BOLD, items: SYMBOLS },
-    Group { label: "Flags", icon: crate::icons::FLAG_BOLD, items: FLAGS },
+    Group { label: "Smileys", items: SMILEYS_EMOTION },
+    Group { label: "People", items: PEOPLE_BODY },
+    Group { label: "Animals & Nature", items: ANIMALS_NATURE },
+    Group { label: "Food & Drink", items: FOOD_DRINK },
+    Group { label: "Travel & Places", items: TRAVEL_PLACES },
+    Group { label: "Activities", items: ACTIVITIES },
+    Group { label: "Objects", items: OBJECTS },
+    Group { label: "Symbols", items: SYMBOLS },
+    Group { label: "Flags", items: FLAGS },
 ];
 
 static NAMES: &[(&str, &str)] = &[
