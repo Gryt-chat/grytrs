@@ -350,7 +350,9 @@ emulator when it's given one of each.
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
   is set, against a gryt-server started with `GRYT_IDENTITY_TIERS=local`. It passes on macOS and an
   iOS 27 simulator: `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port> xcodebuild test -scheme Gryt
-  -destination <platform=macOS, or platform=iOS Simulator,id=<udid>>` in `apple/`.
+  -destination <platform=macOS, or platform=iOS Simulator,id=<udid>>` in `apple/`. On the simulator the
+  Keychain needs an app, so the storage test skips there; `-project App/Gryt.xcodeproj -scheme GrytApp`
+  runs the same tests inside the app.
 - `android/` is the Kotlin library (step 8): `GrytSession` with `send`, `events` as a Flow and `close`, over a JNI
   shim in C. Gradle runs `build-native.sh`, which links the shim and `libgryt_ffi.a` into one `libgryt.so` per ABI.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
@@ -358,8 +360,8 @@ emulator when it's given one of each.
   `GRYT_IDENTITY_TIERS=local`.
 - `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
-  -destination 'platform=iOS Simulator,id=<udid>' build`. The seed comes from `GRYT_DEV_SEED` for now; without it each
-  launch is a new identity.
+  -destination 'platform=iOS Simulator,id=<udid>' build`. The first connect makes the seed and keeps it in the Keychain;
+  `GRYT_DEV_SEED` overrides it for tests.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity --es GRYT_DEV_SEED <base64url>`. The debug build's id has a
@@ -370,8 +372,8 @@ emulator when it's given one of each.
   phone backs them with its own store, and the seed can go to the Keychain or the Keystore on its own.
   `gryt-session` keeps the seed and the server pins there. `tests/abi.c` runs the join on a store in C
   memory, checks the pin was saved and joins again with it, and checks a connect without a secret
-  makes the seed once. `GrytSession` in Swift and Kotlin passes no store yet, so it saves nothing and makes a
-  new identity on each connect without a secret.
+  makes the seed once. Swift's `DeviceStorage` keeps the values as files under Application Support and the seed in
+  the Keychain (this device only, after first unlock).
 
 ## Questions for Sivert
 
