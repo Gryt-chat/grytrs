@@ -234,7 +234,11 @@ impl ServerState {
         self.permissions_known = info.permissions.is_some();
         self.permissions = info.permissions.clone().unwrap_or_default();
         self.catalogue = info.permission_catalogue.clone();
+        let counts: HashMap<String, i64> = self.roles.iter().map(|r| (r.id.clone(), r.member_count)).collect();
         self.roles = info.roles.clone();
+        for r in &mut self.roles {
+            r.member_count = counts.get(&r.id).copied().unwrap_or(0);
+        }
         self.is_owner = info.is_owner;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
     }
@@ -1002,6 +1006,15 @@ mod tests {
         st.apply_info(&info);
         assert_eq!(st.role, "member");
         assert!(!st.can("manage_messages"));
+    }
+
+    #[test]
+    fn an_info_update_keeps_the_role_member_counts() {
+        let mut st = ServerState::default();
+        let role = |count: i64| -> Role { serde_json::from_value(serde_json::json!({ "id": "r", "name": "Mods", "memberCount": count })).unwrap() };
+        st.roles = vec![role(3)];
+        st.apply_info(&ServerInfo { roles: vec![role(0)], ..Default::default() });
+        assert_eq!(st.roles[0].member_count, 3);
     }
 
     #[test]
