@@ -104,7 +104,7 @@ impl VideoLink {
     async fn websocket(url: &str) -> io::Result<VideoLink> {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
-        let (stream, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| io::Error::other(format!("/video-ws: {e}")))?;
+        let (stream, _) = tokio_tungstenite::connect_async_with_config(url, None, true).await.map_err(|e| io::Error::other(format!("/video-ws: {e}")))?;
         let (mut sink, mut read) = stream.split();
         let (out, mut outgoing) = mpsc::channel::<Vec<u8>>(WS_QUEUE);
         let (got, incoming) = mpsc::channel(WS_QUEUE);

@@ -328,15 +328,14 @@ emulator when it's given one of each.
 |---|---|---|
 | `aarch64-apple-ios` | yes, nothing to change | needs a device |
 | `aarch64-apple-ios-sim` | yes, nothing to change | all 70 binaries pass |
-| `aarch64-linux-android` | yes, with the NDK's clang | all pass but one |
+| `aarch64-linux-android` | yes, with the NDK's clang | all pass |
 
 - Android needs `CC`, `AR` and the linker pointed at the NDK's `aarch64-linux-android26-clang`. ring
   builds C through `cc`, which looks for an unversioned `aarch64-linux-android-clang` the NDK doesn't
   ship, so a bare `cargo build` fails in ring's build script. The script sets all three from
   `ANDROID_NDK_HOME`. API 26 is Android 8.0.
-- On Android, `video_link::tests::the_websocket_is_paced_too` fails every run: the ten pieces of a
-  keyframe reach the receiver within about 3 ms over the `/video-ws` fallback, where the pacer should
-  spread them over 45 ms. It passes on macOS and the simulator. GRYT-2487.
+- `video_link::tests::the_websocket_is_paced_too` failed on Android until the `/video-ws` socket set
+  `TCP_NODELAY`: Nagle held the paced pieces back and let them go in one burst (GRYT-2487).
 - `x86_64-linux-android`, for an Intel emulator, isn't tried. The emulator here is arm64.
 - `gryt-ffi` is the C ABI, with its header in `include/gryt.h`. It builds `libgryt_ffi.a` and
   `libgryt_ffi.so` for all three. With `ABI_PORT` set to a local gryt-server, `tests/abi.c` joins it,
