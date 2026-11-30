@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gryt_core::identity::{Identity, SELF_ISSUER};
-use gryt_core::protocol::Message;
+use gryt_core::protocol::{Message, SearchKind, SearchRequest};
 use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
 use gryt_core::server_pins::Pins;
 use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
-use gryt_session::dm_feeds;
+use gryt_session::{dm_feeds, friends};
 use gryt_session::state::ServerState;
 use gryt_session::storage::{load_pins, nickname, save_pins, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
@@ -205,7 +205,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -254,6 +254,24 @@ impl GrytSession {
                 let _ = l.commands.send(Command::ListMentions);
                 None
             }
+            (Some("typing"), Some(l)) => match text("conversation_id") {
+                Some(conversation_id) => {
+                    let typing = command.get("typing").and_then(Value::as_bool).unwrap_or(true);
+                    let _ = l.commands.send(Command::Typing { conversation_id, typing });
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": "typing needs a conversation_id" })),
+            },
+            (Some("search"), Some(l)) => match text("query") {
+                Some(query) => {
+                    let kind = if text("kind").as_deref() == Some("files") { SearchKind::Files } else { SearchKind::Messages };
+                    let req = SearchRequest { query, kind, conversation_id: text("conversation_id"), limit: 25, ..Default::default() };
+                    let ask = l.state.lock().expect("state").ask_search(req, command.get("more").and_then(Value::as_bool).unwrap_or(false));
+                    let _ = l.commands.send(ask);
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": "search needs a query" })),
+            },
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(text)) => {
                     let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
@@ -364,10 +382,23 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Channels(cs) => {
             st.apply_channels(cs);
-            Some(json!({ "type": "channels", "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind })).collect::<Vec<_>>() }))
+            st.pick_channel(host, None, now_ms() as f64, 50);
+            Some(json!({ "type": "channels", "open": st.open, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind })).collect::<Vec<_>>() }))
+        }
+        Event::Scope(state) => {
+            let about = state.channel_id.clone().or_else(|| state.folder_id.clone());
+            st.apply_scope(state, about.clone());
+            let s = &st.scope;
+            Some(json!({ "type": "scope", "id": about, "choice": s.choice, "permissions": s.permissions, "templates": s.templates, "folder": s.folder, "follows_folder": s.follows_folder }))
+        }
+        Event::Typing(who, typing) => {
+            let id = who.conversation_id.clone();
+            st.apply_typing(who, typing, now_ms());
+            let open = st.open.as_deref() == Some(id.as_str());
+            Some(json!({ "type": "typing", "conversation_id": id, "names": open.then(|| st.typing.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>()) }))
         }
         Event::Sidebar(items) => {
-            st.sidebar = items;
+            st.apply_sidebar(items);
             None
         }
         Event::Roster(roster) => {
@@ -379,9 +410,61 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence })).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
-            let out = message_json(&m);
-            st.apply_message(m);
+            let mut out = message_json(&m);
+            if let Some(note) = st.message_notice(&m, gryt_core::notification_prefs::Level::All, false, false, false) {
+                out["notice"] = json!({ "title": note.title, "body": note.body, "in_channel": note.in_channel });
+            }
+            st.apply_message_arrival(m, now_ms());
             Some(out)
+        }
+        Event::EmojiQueue(q) => {
+            st.apply_emoji_queue(q);
+            Some(json!({ "type": "emoji_jobs", "jobs": st.emoji_jobs.iter().map(|j| json!({ "id": j.job_id, "name": j.name, "status": j.status })).collect::<Vec<_>>() }))
+        }
+        Event::SearchResults(r) => {
+            st.apply_search_results(r);
+            let tab = |t: &gryt_session::state::SearchTab| {
+                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet })).collect();
+                json!({ "hits": hits, "total": t.total, "loading": t.loading, "error": t.error, "has_more": t.has_more })
+            };
+            let [messages, files] = &st.search_answers.tabs;
+            Some(json!({ "type": "search", "messages": tab(messages), "files": tab(files) }))
+        }
+        Event::Friends(list) => {
+            friends::store().reconcile(host, list, now_ms());
+            Some(json!({ "type": "friends", "friends": friends::store().ids_on(host) }))
+        }
+        Event::FriendRequest(p) => friends::store()
+            .first_notice(host, &p.server_user_id)
+            .then(|| json!({ "type": "friend_request", "id": p.server_user_id, "nickname": p.nickname })),
+        Event::UserReplaced { target, owner_updated } => Some(json!({ "type": "user_replaced", "message": st.apply_user_replaced(&target, owner_updated) })),
+        Event::UserReportSubmitted(id) => st.apply_user_report_answer(&id, false).map(|text| json!({ "type": "report_user", "id": id, "message": text })),
+        Event::UserReportAlready(id) => st.apply_user_report_answer(&id, true).map(|text| json!({ "type": "report_user", "id": id, "message": text })),
+        Event::ServerNotice(payload) => {
+            st.apply_server_notice(host, &payload);
+            Some(json!({ "type": "server_notice", "kind": st.server_notices.get(host).map(|n| n.kind()) }))
+        }
+        Event::Reachable(ids) => {
+            st.apply_reachable(ids, true);
+            Some(json!({ "type": "reachable", "ids": st.reachable }))
+        }
+        Event::VoiceGranted(g) => {
+            let (status, joined) = st.apply_voice_granted(&g);
+            send(Some(joined));
+            Some(json!({ "type": "voice_granted", "room_id": g.room_id, "status": status }))
+        }
+        Event::VoiceDropped { reason, toast } => Some(json!({ "type": "voice_dropped", "reason": reason, "message": toast, "status": st.hang_up(reason) })),
+        Event::DeviceSwitch { message, new_device } => {
+            st.apply_device_switch(message.clone(), new_device.clone());
+            Some(json!({ "type": "device_switch", "message": message, "new_device": new_device }))
+        }
+        Event::Latency(ms) => {
+            st.apply_latency(ms);
+            None
+        }
+        Event::ServerClock(us) => {
+            st.apply_server_clock(us);
+            None
         }
         Event::DirectMessages { conversations, allow_dms } => {
             dm_feeds::store().apply_list(host, conversations, allow_dms);
