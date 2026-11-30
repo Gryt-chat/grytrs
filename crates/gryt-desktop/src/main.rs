@@ -10982,6 +10982,7 @@ impl Render for Client {
             .children(pop("identity_prompts_save_words", &view, |view| identity_prompts::save_words(&view, cx)))
             .children(pop("pairing_sign_in", &view, |view| pairing::sign_in(&view, &self.pairing_words.clone(), cx)))
             .children(pop("pairing_warning", &view, |view| pairing::warning(&view, cx)))
+            .children(pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)))
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))

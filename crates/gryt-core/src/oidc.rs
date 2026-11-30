@@ -74,6 +74,10 @@ pub fn token_url(issuer: &str) -> String {
     format!("{}/protocol/openid-connect/token", issuer.trim_end_matches('/'))
 }
 
+pub fn account_url(issuer: &str) -> String {
+    format!("{}/account", issuer.trim_end_matches('/'))
+}
+
 pub fn logout_url(issuer: &str) -> String {
     format!("{}/protocol/openid-connect/logout", issuer.trim_end_matches('/'))
 }
