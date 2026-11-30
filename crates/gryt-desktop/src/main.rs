@@ -8558,32 +8558,24 @@ impl Client {
         if forum {
             self.load_topics(id);
         }
-        let fetch = {
+        let (fetch, reads) = {
             let mut st = self.shared.lock().expect("ui state");
             let fetch = switch_open(&mut st, Some(id.to_string()));
             st.pending_jump = None;
             st.typing.clear();
             st.loading_older = false;
             st.exhausted = false;
-            st.unread.remove(id);
-            st.first_unread.remove(id);
-            if st.mentions.contains_key(id) {
-                gryt_core::unread::clear_mentions(&mut st.mentions, id, 0);
-                let _ = self.commands.send(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
-                    conversation_id: Some(id.to_string()),
-                    include_threads: false,
-                }));
-            }
+            let reads = st.mark_opened_read(id);
             st.pins.clear();
             st.replying_to = None;
             st.editing = None;
             st.picking_for = None;
             st.revision += 1;
-            fetch
+            (fetch, reads)
         };
-        let _ = self.commands.send(Command::MarkRead(
-            gryt_core::mark_read::Emit::ReadSet { conversation_id: id.to_string() },
-        ));
+        for read in reads {
+            let _ = self.commands.send(read);
+        }
         if fetch {
             let _ = self.commands.send(Command::FetchHistory {
                 conversation_id: id.to_string(),

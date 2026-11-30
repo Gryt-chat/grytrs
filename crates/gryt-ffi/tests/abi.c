@@ -142,8 +142,13 @@ static int join_and_talk(const char *host, const GrytStorage *storage) {
     CHECK(end != NULL && end - id < (long)sizeof channel);
     snprintf(channel, sizeof channel, "%.*s", (int)(end - id), id);
     free(e);
+    CHECK((e = wait_for("\"type\":\"sidebar\"", 10)) != NULL);
+    CHECK(strstr(e, channel) && strstr(e, "\"depth\":0") && strstr(e, "\"in_voice\":0") && strstr(e, "\"voice\":[]"));
+    free(e);
     snprintf(command, sizeof command, "{\"type\":\"join\",\"conversation_id\":\"%s\"}", channel);
     CHECK(gryt_session_send_json(s, command) == 0);
+    CHECK((e = wait_for("\"type\":\"sidebar\"", 10)) != NULL);
+    free(e);
     CHECK((e = wait_for("\"type\":\"history\"", 10)) != NULL);
     free(e);
     snprintf(said, sizeof said, "abi %ld %d", (long)time(NULL), (int)getpid());

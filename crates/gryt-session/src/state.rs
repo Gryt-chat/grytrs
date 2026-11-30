@@ -632,6 +632,19 @@ impl ServerState {
         None
     }
 
+    pub fn mark_opened_read(&mut self, id: &str) -> Vec<Command> {
+        use gryt_core::mark_read::Emit;
+        self.unread.remove(id);
+        self.first_unread.remove(id);
+        let mut out = Vec::new();
+        if self.mentions.contains_key(id) {
+            gryt_core::unread::clear_mentions(&mut self.mentions, id, 0);
+            out.push(Command::MarkRead(Emit::MentionsSeen { conversation_id: Some(id.to_string()), include_threads: false }));
+        }
+        out.push(Command::MarkRead(Emit::ReadSet { conversation_id: id.to_string() }));
+        out
+    }
+
     pub fn seen_open(&mut self) -> Option<Command> {
         let open = self.open.clone()?;
         if self.mentions.contains_key(&open) {
