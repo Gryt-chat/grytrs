@@ -259,6 +259,14 @@ fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(
     Ok((entries, batch))
 }
 
+pub(crate) async fn process(state: &State, bytes: &[u8], mime: &str) -> Result<(Vec<u8>, String, String), String> {
+    if crate::upload_post::worker_clears() {
+        return crate::upload_post::reencode(state, bytes, mime, "emojis").await;
+    }
+    let (bytes, mime) = (bytes.to_vec(), mime.to_string());
+    tokio::task::spawn_blocking(move || crate::picture::cut_emoji(&bytes, &mime)).await.map_err(|e| e.to_string())?
+}
+
 async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
     if let Some(db) = &state.db
         && let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis")
@@ -281,7 +289,7 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
         {
             eprintln!("S3 delete failed {e}");
         }
-        let processed = if crate::upload_post::worker_clears() { crate::upload_post::reencode(state, &data, &mime.to_lowercase(), "emojis").await } else { Err("This server can't process emoji yet.".into()) };
+        let processed = process(state, &data, &mime.to_lowercase()).await;
         let stored = processed.and_then(|(body, out_mime, ext)| {
             let id = crate::db::members::random_uuid();
             let key = format!("emojis/{name}.{ext}");

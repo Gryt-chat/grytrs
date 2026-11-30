@@ -357,8 +357,7 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
         let ty = e["imageType"].as_str().unwrap_or("");
         let mime = if ty == "gif" || ty == "webp" { format!("image/{ty}") } else { "image/png".into() };
         let processed = match got {
-            Ok(bytes) if crate::upload_post::worker_clears() => crate::upload_post::reencode(state, &bytes, &mime, "emojis").await,
-            Ok(_) => Err("This server can't process emoji yet.".into()),
+            Ok(bytes) => crate::emojis::process(state, &bytes, &mime).await,
             Err(e) => Err(e),
         };
         let stored = processed.and_then(|(body, out_mime, ext)| {
