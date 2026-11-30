@@ -235,7 +235,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
 /// off the sidebar.
 pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, leaving) = view.leave_server.clone()?;
-    let name = if view.host == host && !view.server.is_empty() { view.server.clone() } else { host };
+    let name = if view.host == host && !view.server.is_empty() { view.server.clone() } else { host.clone() };
     let verb = id::leave_title_verb(leaving);
     let heading = div()
         .text_size(px(t::TEXT_BASE))
@@ -265,7 +265,11 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
                                 this.shared.lock().expect("ui state").leave_server = None;
-                                this.say_not_ported(if leaving { "Leaving a server" } else { "Removing a server from the sidebar" });
+                                if leaving {
+                                    this.say_not_ported("Leaving a server");
+                                } else {
+                                    this.remove_servers(std::slice::from_ref(&host));
+                                }
                                 cx.notify();
                             }),
                         ),

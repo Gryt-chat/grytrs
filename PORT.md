@@ -2335,7 +2335,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       icon. Under that come the name, the description, the address in mono
       and the member count. Go to Server switches to it when it's already in
       the rail. The leave dialog is 28rem, with the danger button for a
-      leave and the primary one for a remove. 5 tests.
+      leave and the primary one for a remove. 5 tests. Remove from sidebar
+      runs `removeServers`; Leave server still says it isn't ported (GRYT-2447).
+      A listed server refused for want of a code doesn't count as joined, so
+      an invite for it joins and its open socket sends `server:join` again.
       `node scripts/gq.mjs accept <host> [code|-] [refused] [asked] [guest] | accept off`
       and `node scripts/gq.mjs leaveserver leave|remove|off`. Checked an
       invite with a code, one to a server you're in, one to an address
