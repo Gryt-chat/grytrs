@@ -610,7 +610,6 @@ pub struct Shared {
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
     pub report_user: Option<gryt_core::report_user::Draft>,
     pub bug_report: Option<bug_report::Form>,
-    pub server_notices: gryt_core::server_notice::Store,
     pub plugins_open: bool,
     pub discord_dialog: Option<discord_import::Dialog>,
     pub discord_job: Option<gryt_core::discord_import::State>,
@@ -11639,7 +11638,7 @@ fn spawn_session(
                         }
                         Event::ServerNotice(payload) => {
                             let host = st.host.clone();
-                            st.server_notices.set(&host, &payload);
+                            st.state.apply_server_notice(&host, &payload);
                         }
                         Event::PlanModeRefused(mode) => {
                             let id = format!("plan-mode-{}", st.host);
