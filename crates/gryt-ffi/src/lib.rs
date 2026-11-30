@@ -1,20 +1,168 @@
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, CStr, CString};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use gryt_core::identity::{Identity, SELF_ISSUER};
+use gryt_core::protocol::Message;
+use gryt_core::session::{Command, Event, Session, State};
+use gryt_session::connection::{self, Attempt, Dropped};
+use gryt_session::state::ServerState;
 use serde_json::{json, Value};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tokio::sync::Notify;
+
+type Events = Arc<Mutex<VecDeque<Value>>>;
 
 pub struct GrytSession {
-    events: Mutex<VecDeque<Value>>,
+    events: Events,
+    link: Mutex<Option<Link>>,
+}
+
+struct Link {
+    commands: UnboundedSender<Command>,
+    closing: Arc<AtomicBool>,
+    nudge: Arc<Notify>,
+    state: Arc<Mutex<ServerState>>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.nudge.notify_one();
+    }
+}
+
+fn push(events: &Events, event: Value) {
+    events.lock().expect("event queue").push_back(event);
+}
+
+fn message_json(m: &Message) -> Value {
+    json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body() })
 }
 
 impl GrytSession {
     fn handle(&self, command: Value) {
-        let event = match command.get("type").and_then(Value::as_str) {
-            Some("ping") => json!({ "type": "pong", "id": command.get("id") }),
-            other => json!({ "type": "error", "message": format!("unknown command {}", other.unwrap_or("without a type")) }),
+        let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+        let mut link = self.link.lock().expect("link");
+        let event = match (command.get("type").and_then(Value::as_str), link.as_ref()) {
+            (Some("ping"), _) => Some(json!({ "type": "pong", "id": command.get("id") })),
+            (Some("connect"), None) => match (text("host"), text("secret").map(|s| gryt_core::pairing_relay::unb64(&s))) {
+                (None, _) => Some(json!({ "type": "error", "message": "connect needs a host" })),
+                (_, Some(None)) => Some(json!({ "type": "error", "message": "secret isn't base64url" })),
+                (Some(host), secret) => {
+                    let secret = secret.flatten().unwrap_or_else(|| Identity::generate().secret_bytes().to_vec());
+                    match Identity::from_secret(&secret, SELF_ISSUER) {
+                        Ok(_) => {
+                            let secure = command.get("secure").and_then(Value::as_bool).unwrap_or(false);
+                            let nickname = text("nickname").unwrap_or_else(|| "Gryt".into());
+                            *link = Some(start(host, secure, nickname, secret, self.events.clone()));
+                            None
+                        }
+                        Err(_) => Some(json!({ "type": "error", "message": "secret isn't a P-256 key" })),
+                    }
+                }
+            },
+            (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
+            (Some("join" | "send"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join"), Some(l)) => match text("conversation_id") {
+                Some(id) => {
+                    l.state.lock().expect("state").open = Some(id.clone());
+                    let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: 50 });
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
+            },
+            (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
+                (Some(conversation_id), Some(text)) => {
+                    let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "send needs a conversation_id and text" })),
+            },
+            (other, _) => Some(json!({ "type": "error", "message": format!("unknown command {}", other.unwrap_or("without a type")) })),
         };
-        self.events.lock().expect("event queue").push_back(event);
+        if let Some(event) = event {
+            push(&self.events, event);
+        }
+    }
+}
+
+struct Phone {
+    host: String,
+    nickname: String,
+    secret: Vec<u8>,
+    closing: Arc<AtomicBool>,
+    events: Events,
+}
+
+impl connection::Host for Phone {
+    fn closing(&mut self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+    fn session(&mut self) -> Session {
+        let identity = Identity::from_secret(&self.secret, SELF_ISSUER).expect("checked at connect");
+        Session::new(identity, &self.nickname, &self.host).with_pins(Default::default())
+    }
+    fn dropped(&mut self, d: Dropped<'_>) {
+        push(&self.events, json!({ "type": "dropped", "error": d.error.to_string(), "misses": d.misses, "gave_up": d.gave_up }));
+    }
+    fn connecting(&mut self) {
+        push(&self.events, json!({ "type": "connecting" }));
+    }
+}
+
+fn start(host: String, secure: bool, nickname: String, secret: Vec<u8>, events: Events) -> Link {
+    let (commands, mut rx) = unbounded_channel();
+    let closing = Arc::new(AtomicBool::new(false));
+    let nudge = Arc::new(Notify::new());
+    let state = Arc::new(Mutex::new(ServerState::default()));
+    let (n, st) = (nudge.clone(), state.clone());
+    let mut phone = Phone { host: host.clone(), nickname, secret, closing: closing.clone(), events: events.clone() };
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+        let (_mls_tx, mut mls) = unbounded_channel();
+        rt.block_on(connection::run(&host, secure, &mut rx, &mut mls, None, &n, &mut phone, |s, event, at| {
+            let out = apply(&mut st.lock().expect("state"), s, event, at);
+            if let Some(out) = out {
+                push(&events, out);
+            }
+            true
+        }));
+    });
+    Link { commands, closing, nudge, state }
+}
+
+fn apply(st: &mut ServerState, s: &Session, event: Event, at: &mut Attempt) -> Option<Value> {
+    match event {
+        Event::Ready => {
+            at.came_up = true;
+            let info = s.info()?;
+            st.apply_info(info);
+            Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id() }))
+        }
+        Event::Channels(cs) => {
+            st.apply_channels(cs);
+            Some(json!({ "type": "channels", "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind })).collect::<Vec<_>>() }))
+        }
+        Event::Members(ms) => {
+            st.apply_members(ms);
+            Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence })).collect::<Vec<_>>() }))
+        }
+        Event::Message(m) => {
+            let out = message_json(&m);
+            st.apply_message(m);
+            Some(out)
+        }
+        Event::History(ms, _) => Some(json!({ "type": "history", "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
+        Event::Refused(why, refusal) => {
+            Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": s.state() == State::Failed }))
+        }
+        Event::IdentityRefused { reason, message, .. } => {
+            at.refused = true;
+            Some(json!({ "type": "identity_refused", "reason": reason, "message": message }))
+        }
+        _ => None,
     }
 }
 
@@ -30,7 +178,7 @@ fn parse(s: *const c_char) -> Option<Value> {
 #[unsafe(no_mangle)]
 pub extern "C" fn gryt_session_new(config_json: *const c_char) -> *mut GrytSession {
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Mutex::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -96,6 +244,10 @@ mod tests {
         assert_eq!(poll(s).unwrap()["type"], "error");
         assert_eq!(poll(s), None);
         assert_eq!(gryt_session_send_json(std::ptr::null_mut(), c"{}".as_ptr()), -1);
+        assert_eq!(gryt_session_send_json(s, c"{\"type\":\"send\",\"conversation_id\":\"c\",\"text\":\"hi\"}".as_ptr()), 0);
+        assert_eq!(poll(s).unwrap()["message"], "not connected");
+        assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"h\",\"secret\":\"!\"}".as_ptr()), 0);
+        assert_eq!(poll(s).unwrap()["message"], "secret isn't base64url");
         gryt_session_free(s);
     }
 }
