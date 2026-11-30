@@ -2695,8 +2695,10 @@ dependencies = [
 name = "gryt-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gryt-core",
  "gryt-session",
+ "resvg",
  "serde_json",
  "tokio",
  "tungstenite",

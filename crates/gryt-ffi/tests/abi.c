@@ -115,6 +115,14 @@ static int connect_to(GrytSession *s, const char *host, int with_secret) {
     return gryt_session_send_json(s, command);
 }
 
+static int answers(GrytSession *s, const char *command, const char *needle) {
+    if (gryt_session_send_json(s, command) != 0) return 0;
+    char *e = gryt_session_poll_event_json(s);
+    int found = e != NULL && strstr(e, needle) != NULL;
+    gryt_string_free(e);
+    return found;
+}
+
 static int join_and_talk(const char *host, const GrytStorage *storage) {
     char command[512], said[64], channel[128], message[128];
     GrytSession *s = gryt_session_new("{}", storage);
@@ -189,6 +197,12 @@ static int join_with_a_store(const char *host) {
     free(e);
     gryt_session_free(s);
     CHECK(st.seed_puts == 0);
+    s = gryt_session_new("{}", &storage);
+    CHECK(answers(s, "{\"type\":\"profile\"}", "\"type\":\"profile\""));
+    CHECK(find(&st, "profile") >= 0);
+    CHECK(answers(s, "{\"type\":\"set_nickname\",\"nickname\":\" abi store \"}", "\"nickname\":\"abi store\""));
+    CHECK(answers(s, "{\"type\":\"set_nickname\",\"nickname\":\" \"}", "\"type\":\"error\""));
+    gryt_session_free(s);
     for (int i = 0; i < 2; i++) {
         s = gryt_session_new("{}", &storage);
         CHECK(connect_to(s, host, 0) == 0 && st.seed_len == 32 && st.seed_puts == 1);
@@ -212,6 +226,10 @@ int main(int argc, char **argv) {
     CHECK(strstr(e, "\"type\":\"pong\"") != NULL && strstr(e, "\"id\":1") != NULL);
     gryt_string_free(e);
     CHECK(gryt_session_poll_event_json(s) == NULL);
+    CHECK(answers(s, "{\"type\":\"owl\",\"nickname\":\"Kari\",\"px\":32}", "\"png\":\"iVBOR"));
+    CHECK(answers(s, "{\"type\":\"owl\",\"nickname\":\"Kari\"}", "\"svg\":\"<svg"));
+    CHECK(answers(s, "{\"type\":\"planet\",\"name\":\"Lan party\",\"px\":32}", "\"kind\":\"planet\""));
+    CHECK(answers(s, "{\"type\":\"profile\"}", "needs a session with storage"));
     gryt_session_free(s);
     if (argc > 1 && (join_and_talk(argv[1], NULL) != 0 || join_with_a_store(argv[1]) != 0)) return 1;
     puts("abi ok");
