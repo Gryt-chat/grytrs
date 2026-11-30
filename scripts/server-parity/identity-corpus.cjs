@@ -121,7 +121,7 @@ async function main() {
     other_key: await asrt({}, b),
   };
   for (const [name, assertion] of Object.entries(assertions)) {
-    cases.push({ kind: "assertion", name, assertion, jwk: ja, aud, nonce, ...(await outcome(() => identity.verifyAssertion(assertion, ja, aud, nonce))) });
+    cases.push({ kind: "assertion", name, assertion, jwk: ja, aud, nonce, ...(await outcome(() => identity.verifyAssertion(assertion, ja, aud, nonce).then(({ sub }) => ({ sub })))) });
   }
 
   const lnk = (extra = {}) => sign({ iss: "gryt:link", jwk: jb, aud, nonce, link_to: "user-1", iat: NOW, exp: NOW + 60, ...extra }, b);
