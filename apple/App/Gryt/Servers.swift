@@ -28,8 +28,10 @@ final class ServerConnection {
     var members: [Member] = []
     var messages: [String: [Message]] = [:]
     var loaded: Set<String> = []
+    var pins: [String: [Message]] = [:]
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
+    var onChatError: (String) -> Void = { _ in }
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -55,6 +57,15 @@ final class ServerConnection {
     func open(_ channelId: String) {
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
+        fetchPins(channelId)
+    }
+
+    func fetchPins(_ channelId: String) {
+        try? session?.send(.pins(conversationId: channelId))
+    }
+
+    func setPinned(_ message: Message, _ pinned: Bool) {
+        try? session?.send(.pin(conversationId: message.conversationId, messageId: message.messageId, pinned: pinned))
     }
 
     func send(_ text: String, to channelId: String) {
@@ -95,6 +106,12 @@ final class ServerConnection {
             guard let openChannel else { break }
             messages[openChannel] = list
             loaded.insert(openChannel)
+        case let .pins(channelId, list):
+            pins[channelId] = list
+        case let .pinned(channelId, _, _):
+            fetchPins(channelId)
+        case let .chatError(message?):
+            onChatError(message)
         case let .dropped(_, _, gaveUp):
             online = false
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
@@ -208,6 +225,7 @@ final class Shell {
             guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].name != name else { return }
             servers[i].name = name
         }
+        connection.onChatError = { [weak self] in self?.show($0) }
         connections[server.host] = connection
         connection.start()
     }
