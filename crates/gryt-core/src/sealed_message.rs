@@ -144,9 +144,9 @@ pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) ->
     let mut attachments = BTreeMap::new();
     for (id, entry) in envelope.files.iter().flatten() {
         let meta = decrypt(&content_key, &entry.iv, &context(conversation, &envelope.sender, &format!("/file/{id}")), &entry.meta)?;
-        attachments.insert(id.clone(), serde_json::from_slice(&meta).map_err(|_| NO_OPEN)?);
+        attachments.insert(id.clone(), serde_json::from_str(&crate::js::text_decode(&meta)).map_err(|_| NO_OPEN)?);
     }
-    Ok(Some(Opened { text: String::from_utf8_lossy(&plain).into_owned(), attachments }))
+    Ok(Some(Opened { text: crate::js::text_decode(&plain), attachments }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

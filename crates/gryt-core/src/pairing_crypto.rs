@@ -249,7 +249,7 @@ impl Drop for Session {
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 pub fn normalize_crockford(text: &str) -> String {
-    text.to_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| match c {
+    text.to_uppercase().chars().filter(|c| !crate::js::is_space(*c) && *c != '-').map(|c| match c {
         'O' => '0',
         'I' | 'L' => '1',
         c => c,
