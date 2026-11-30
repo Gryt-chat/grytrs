@@ -2699,6 +2699,7 @@ dependencies = [
  "gryt-session",
  "serde_json",
  "tokio",
+ "tungstenite",
 ]
 
 [[package]]

@@ -715,4 +715,27 @@ mod tests {
         assert!(gryt_session_new(c"{}".as_ptr(), &missing).is_null());
         gryt_session_free(s);
     }
+
+    #[test]
+    fn freeing_a_connected_session_closes_its_socket_and_stays_closed() {
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let connect = CString::new(json!({ "type": "connect", "host": tcp.local_addr().unwrap().to_string() }).to_string()).unwrap();
+        let s = gryt_session_new(c"{}".as_ptr(), std::ptr::null());
+        gryt_session_send_json(s, connect.as_ptr());
+        let stream = tcp.accept().unwrap().0;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        gryt_session_free(s);
+        loop {
+            match ws.read() {
+                Ok(m) if m.is_close() => break,
+                Ok(_) => {}
+                Err(tungstenite::Error::ConnectionClosed) => break,
+                Err(e) => panic!("the socket stayed open: {e}"),
+            }
+        }
+        tcp.set_nonblocking(true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(tcp.accept().is_err(), "the freed session connected again");
+    }
 }

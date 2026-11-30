@@ -204,11 +204,13 @@ pub async fn run_with_mls(
                 binary_out = r.attachments;
                 continue;
             }
-            command = commands.recv() => {
-                if let Some(c) = command {
-                    pending = session.apply(c).into_iter().collect();
+            command = commands.recv() => match command {
+                Some(c) => pending = session.apply(c).into_iter().collect(),
+                None => {
+                    let _ = write.close().await;
+                    return Ok(());
                 }
-            }
+            },
             _ = &mut timer, if timer_set => {
                 timer_set = false;
                 pending = session.on_timer();
@@ -243,5 +245,26 @@ mod tests {
             _ = refuse_while_down(&mut rx) => unreachable!(),
             r = answer => assert_eq!(r.unwrap().data[0]["error"], "offline"),
         }
+    }
+
+    #[tokio::test]
+    async fn dropping_every_command_sender_closes_the_socket() {
+        use crate::identity::{Identity, SELF_ISSUER};
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = tcp.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+            while let Some(Ok(m)) = ws.next().await {
+                if m.is_close() {
+                    return;
+                }
+            }
+        });
+        let mut session = Session::new(Identity::from_secret(&[7u8; 32], SELF_ISSUER).unwrap(), "t", &host);
+        let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        drop(tx);
+        let ran = tokio::time::timeout(std::time::Duration::from_secs(5), run(&host, false, &mut session, &mut commands, |_, _| true)).await;
+        assert!(matches!(ran, Ok(Ok(()))), "{ran:?}");
+        tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap();
     }
 }
