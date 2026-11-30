@@ -22,7 +22,7 @@ struct ShellView: View {
     var body: some View {
         @Bindable var shell = shell
         let twoPane = window.width >= TwoPane.minWidth && !shell.servers.isEmpty
-        content(tab: $shell.tab)
+        content(tab: $shell.tab, twoPane: twoPane)
             .environment(\.twoPane, twoPane)
             .environment(\.membersColumn, twoPane && window.width >= TwoPane.membersMinWidth)
             .environment(\.sideways, window.width > window.height)
@@ -32,7 +32,7 @@ struct ShellView: View {
             }
     }
 
-    private func content(tab: Binding<Tab>) -> some View {
+    private func content(tab: Binding<Tab>, twoPane: Bool) -> some View {
         ZStack(alignment: .bottom) {
             Theme.bg.ignoresSafeArea()
             TabView(selection: tab) {
@@ -42,7 +42,7 @@ struct ShellView: View {
                 YouScreen().tag(Tab.you)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            TabBar().ignoresSafeArea(.all, edges: .bottom)
+            if shell.openChannel == nil || twoPane { TabBar().ignoresSafeArea(.all, edges: .bottom) }
         }
         .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }

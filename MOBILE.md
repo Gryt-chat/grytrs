@@ -373,6 +373,7 @@ emulator when it's given one of each.
   `GRYT_DEV_SEED` overrides it for tests. `GrytAppUITests` drives it with real taps (add a server, members, the rail),
   given `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port>` for a gryt-server with `GRYT_IDENTITY_TIERS=local` and `lan_open` set,
   and saves screenshots to `TEST_RUNNER_GRYT_SHOT_DIR` when that's set.
+  Text channels (step 13) open from the channel list, or beside it on a wide screen: history, new messages and sending.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
