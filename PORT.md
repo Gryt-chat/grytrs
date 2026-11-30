@@ -381,9 +381,10 @@ here, ahead of everything else, against the TSX.
       frames (#249). `media_player.rs` draws `VideoPlayer` and a compact
       audio bar, with one saved volume (#250). DM files are opened into the
       temp folder first (#251), the keys work (#252), and so does
-      fullscreen (#254). Left: hiding the cursor while playing, which needs a
-      hidden cursor style in the GPUI fork (GRYT-2265), and Windows and Linux,
-      which keep the file card until they get their own decoders.
+      fullscreen (#254). The cursor hides over a playing video once the controls
+      go, until the mouse moves (`cursor_hide.rs`, macOS only; Windows and
+      Linux need a hidden cursor style in the GPUI fork, GRYT-2265). Those two
+      keep the file card until they get their own decoders.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
       Since GRYT-2266 it moves the way react-motion-lightbox does: out
       of the thumbnail and back into it, on core's `lightbox_track` with the
