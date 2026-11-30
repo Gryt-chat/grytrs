@@ -683,6 +683,10 @@ async fn main() {
             println!("notice   {payload}");
             true
         }
+        Event::PlanModeRefused(mode) => {
+            println!("plan     refused: {mode}");
+            true
+        }
         Event::Blocks(list) => {
             println!("blocks   {}", list.len());
             true

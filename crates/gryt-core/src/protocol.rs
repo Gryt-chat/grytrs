@@ -62,6 +62,7 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
     pub const SERVER_NOTICE: &str = "server:notice";
+    pub const PLAN_MODE: &str = "server:plan_mode";
     pub const SERVER_INFO: &str = "server:info";
     pub const CONTACT_REACHABLE: &str = "contact:reachable";
     pub const SERVER_KICKED: &str = "server:kicked";

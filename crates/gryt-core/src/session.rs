@@ -115,6 +115,7 @@ pub enum Event {
     MentionCounts(crate::unread::Counts, Vec<crate::unread::MentionRow>),
     MentionNew(String, Option<String>),
     ServerNotice(Value),
+    PlanModeRefused(&'static str),
     Reachable(Vec<String>),
     JoinPolicy(String),
     UserReportSubmitted(String),
@@ -1772,6 +1773,11 @@ impl Session {
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
+            events::PLAN_MODE => match first.get("error").and_then(Value::as_str) {
+                Some("read_only") => vec![Action::Event(Event::PlanModeRefused("read_only"))],
+                Some("paused") => vec![Action::Event(Event::PlanModeRefused("paused"))],
+                _ => Vec::new(),
+            },
             events::CONTACT_REACHABLE => {
                 let ids = first.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
                 vec![Action::Event(Event::Reachable(ids))]
@@ -2524,6 +2530,15 @@ mod tests {
         let changed = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home","permissions":["kick_members"],"role":"mod"}}]"#;
         assert!(events(&s.on_frame(changed)).contains(&Event::InfoUpdated));
         assert!(s.can("kick_members") && !s.can("ban_members"));
+    }
+
+    #[test]
+    fn a_lapsed_plan_refusal_is_reported_and_anything_else_is_dropped() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["server:plan_mode",{"error":"paused","message":"x","event":"server:join"}]"#);
+        assert_eq!(events(&out), vec![Event::PlanModeRefused("paused")]);
+        assert!(events(&s.on_frame(r#"42["server:plan_mode",{"error":"active"}]"#)).is_empty());
+        assert_eq!(crate::plan_mode::refusal_text("paused"), "This server is paused, so that didn't go through.");
     }
 
     #[test]

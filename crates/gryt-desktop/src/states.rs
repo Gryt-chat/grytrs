@@ -90,11 +90,43 @@ fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
         )
 }
 
+pub const LOADING_TIMEOUT_MS: i64 = 10_000;
+
+fn timed_out(cx: &mut Context<Client>) -> gpui::Div {
+    card()
+        .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .child(heading("Taking longer than expected".into()))
+                .child(body("The server is taking a while to respond. This could be due to network conditions or the server being under load.".into())),
+        )
+        .child(
+            ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
+                .mt_1()
+                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
+                .child(crate::ui::lift("Retry"))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        let _ = this.commands.send(gryt_core::session::Command::Rejoin);
+                        cx.notify();
+                    }),
+                ),
+        )
+}
+
 pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.panel == crate::Panel::Messages {
         return None;
     }
     if !view.failed {
+        if view.server.is_empty() && view.loading_since > 0 && crate::now_ms() - view.loading_since >= LOADING_TIMEOUT_MS {
+            return Some(centred(timed_out(cx)));
+        }
         if view.server.is_empty() {
             return Some(
                 div()
