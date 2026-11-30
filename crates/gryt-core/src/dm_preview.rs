@@ -88,7 +88,7 @@ pub fn open(private_key: &[u8; 32], device_id: &str, blob: &str) -> Option<DmPre
     }
     let key = seal_key(shared.as_bytes(), &ephemeral, &public_key(private_key));
     let plain = Aes256Gcm::new(&key.into()).decrypt(raw[33..45].into(), Payload { msg: &raw[45..], aad: &aad(device_id) }).ok()?;
-    preview_from_plain(&plain).map(|p| DmPreview { t: p.t, b: p.b, o: p.o, m: p.m })
+    preview_from_plain(crate::js::text_decode(&plain).as_bytes()).map(|p| DmPreview { t: p.t, b: p.b, o: p.o, m: p.m })
 }
 
 fn key_statement(device_id: &str, preview_public_key: &[u8]) -> Vec<u8> {

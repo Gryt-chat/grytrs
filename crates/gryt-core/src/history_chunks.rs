@@ -183,7 +183,7 @@ pub fn open(history_key: &[u8], entry: &Entry, sealed: &[u8]) -> Result<Vec<Reco
     if raw.len() > MAX_RAW_BYTES {
         return Err("That history chunk is too big.".into());
     }
-    let parsed: Value = serde_json::from_slice(&raw).map_err(|_| "That history chunk isn't readable.")?;
+    let parsed: Value = crate::js::text_decode_fatal(&raw).and_then(|t| serde_json::from_str(&t).ok()).ok_or("That history chunk isn't readable.")?;
     let records = parsed.as_array().ok_or("That history chunk isn't readable.")?.iter().map(check_record).collect::<Result<Vec<_>, _>>()?;
     let times = records.iter().map(|r| r.sent_at);
     if records.len() != entry.count || records.iter().any(|r| r.scope != entry.scope) || times.clone().min() != Some(entry.first) || times.max() != Some(entry.last) {

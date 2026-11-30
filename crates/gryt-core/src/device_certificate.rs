@@ -75,7 +75,7 @@ pub fn read(bytes: &[u8], expected_scope: &str) -> Result<DeviceCertificate, Str
     if scope_len == 0 || scope_len > MAX_SCOPE_BYTES {
         return Err("That device certificate's scope is empty or too long.".into());
     }
-    let utf8 = |b: &[u8]| String::from_utf8(b.to_vec()).map_err(|_| "The encoded data was not valid for encoding utf-8".to_string());
+    let utf8 = |b: &[u8]| crate::js::text_decode_fatal(b).ok_or_else(|| "The encoded data was not valid for encoding utf-8".to_string());
     let scope = utf8(take(scope_len)?)?;
     let person_public_key: [u8; 32] = take(32)?.try_into().unwrap();
     let leaf_signature_key: [u8; 32] = take(32)?.try_into().unwrap();
