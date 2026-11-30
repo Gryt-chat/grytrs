@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+use gryt_core::session::Command;
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -58,6 +59,19 @@ pub struct ServerState {
     pub sfu_hosts: Vec<String>,
     pub forum: Forum,
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
+    pub thread: Option<OpenThread>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OpenThread {
+    pub thread: Thread,
+    pub root: Option<Message>,
+    pub replies: Vec<Message>,
+    pub loading: bool,
+    pub loading_older: bool,
+    pub has_older: bool,
+    pub error: Option<String>,
+    pub expanded: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -171,6 +185,73 @@ impl ServerState {
             "created" => s.on_created(payload, &open),
             "updated" => s.on_updated(payload, &open),
             _ => s.on_deleted(payload, &open),
+        }
+    }
+
+    pub fn apply_thread_changed(&mut self, t: Thread) -> Option<Command> {
+        let open = self.thread.as_mut()?;
+        if open.thread.thread_id.is_empty() {
+            open.thread = t.clone();
+            return Some(Command::FetchThread {
+                conversation_id: t.conversation_id,
+                thread_id: t.thread_id,
+                limit: 50,
+                before: None,
+            });
+        } else if open.thread.thread_id == t.thread_id {
+            open.thread = t;
+        }
+        None
+    }
+
+    pub fn apply_thread_history(&mut self, h: ThreadHistory) {
+        let fresh = self
+            .thread
+            .as_ref()
+            .is_none_or(|o| o.thread.thread_id != h.thread.thread_id);
+        let open = self.thread.get_or_insert_with(Default::default);
+        open.thread = h.thread;
+        open.loading = false;
+        open.loading_older = false;
+        open.error = None;
+        open.has_older = h.has_more;
+        if h.before.is_some() && !fresh {
+            let mut older = h.items;
+            older.extend(open.replies.drain(..));
+            open.replies = older;
+        } else {
+            open.replies = h.items;
+            open.root = h.root;
+        }
+    }
+
+    pub fn apply_thread_error(&mut self, said: String) {
+        if let Some(open) = self.thread.as_mut() {
+            open.loading = false;
+            open.loading_older = false;
+            open.error = Some(said);
+        }
+    }
+
+    pub fn apply_thread_reply(&mut self, m: Message) -> Option<Message> {
+        let Some(thread_id) = m.thread_id.clone().filter(|id| !id.is_empty()) else { return Some(m) };
+        if let Some(open) = self.thread.as_mut() {
+            if open.thread.thread_id == thread_id {
+                open.replies.push(m);
+            }
+        }
+        None
+    }
+
+    pub fn apply_merge_user(&mut self, from: &str, to: &str) {
+        for list in self.lists_mut() {
+            gryt_core::sender_merge::merge_senders(list, from, to);
+        }
+        if let Some(open) = self.thread.as_mut() {
+            if let Some(root) = open.root.as_ref().and_then(|r| gryt_core::sender_merge::merge_sender(r, from, to)) {
+                open.root = Some(root);
+            }
+            gryt_core::sender_merge::merge_senders(&mut open.replies, from, to);
         }
     }
 
@@ -374,6 +455,22 @@ mod tests {
         assert_eq!((st.forum.creating, st.forum.error.as_deref()), (false, Some("no")));
         st.apply_topic_created();
         assert_eq!(st.forum.error, None);
+    }
+
+    #[test]
+    fn a_thread_opened_without_an_id_asks_for_its_history_and_older_pages_go_first() {
+        let thread = |id: &str| Thread { thread_id: id.into(), conversation_id: "c".into(), ..Default::default() };
+        let mut st = ServerState { thread: Some(OpenThread { loading: true, ..Default::default() }), ..Default::default() };
+        assert!(matches!(st.apply_thread_changed(thread("t")), Some(Command::FetchThread { thread_id, .. }) if thread_id == "t"));
+        assert!(st.apply_thread_changed(thread("t")).is_none());
+        let page = |items, before: Option<&str>| ThreadHistory { conversation_id: "c".into(), thread: thread("t"), root: None, items, has_more: false, before: before.map(Into::into) };
+        st.apply_thread_history(page(vec![msg("c", "2")], None));
+        st.apply_thread_history(page(vec![msg("c", "1")], Some("2")));
+        let reply = Message { thread_id: Some("t".into()), ..msg("c", "3") };
+        assert!(st.apply_thread_reply(reply).is_none());
+        assert!(st.apply_thread_reply(msg("c", "4")).is_some());
+        let ids: Vec<_> = st.thread.as_ref().unwrap().replies.iter().map(|m| m.message_id.as_str()).collect();
+        assert_eq!(ids, ["1", "2", "3"]);
     }
 
     #[test]
