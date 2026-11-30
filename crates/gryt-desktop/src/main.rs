@@ -667,15 +667,11 @@ pub struct Shared {
     /// there doing nothing.
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub server: String,
-    pub role: String,
-    /// What this role may do here, as the server spells it. Needed by name
-    /// rather than counted, because `manage_messages` decides whether pin and
-    /// delete show on somebody else's message.
-    pub permissions: Vec<String>,
-    /// What this server is running, and whether we own it. Together they
-    /// decide whether a security notice is ours to see.
+    /// Role, permissions, roles and plugins, which `Shared` derefs to.
+    pub state: gryt_session::state::ServerState,
+    /// What this server is running. With `is_owner` it decides whether a
+    /// security notice is ours to see.
     pub version: Option<String>,
-    pub is_owner: bool,
     /// Notices dismissed on this server, by id. In memory only, where the
     /// web client keeps them in localStorage: this POC stores nothing.
     pub dismissed_notices: Vec<String>,
@@ -844,12 +840,6 @@ pub struct Shared {
     pub server_settings_tab: String,
     /// Which of the tab's pages, empty for its first.
     pub server_settings_page: String,
-    /// `useServerPermissions().known`: whether this server sent a list at
-    /// all. A server that predates permissions sends none, and that is not
-    /// the same as an empty one.
-    pub permissions_known: bool,
-    /// `permission_catalogue`: empty from a server older than it.
-    pub catalogue: Vec<String>,
     /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
     pub avatar_max_bytes: Option<f64>,
     /// `server_info.upload_max_bytes`: `maxFileSize`, checked as a file is staged.
@@ -929,8 +919,7 @@ pub struct Shared {
     pub bug_report: Option<bug_report::Form>,
     /// `useServerNotice`, every server's. Dismissals last until the app closes.
     pub server_notices: gryt_core::server_notice::Store,
-    /// What `server:details` says this server runs, and whether the list is open.
-    pub plugins: Vec<gryt_core::server_plugins::Announced>,
+    /// Whether the list of what `server:details` says this server runs is open.
     pub plugins_open: bool,
     /// The Discord import: the dialog, the job the card shows, and the receipt.
     pub discord_dialog: Option<discord_import::Dialog>,
@@ -1142,8 +1131,6 @@ pub struct Shared {
     pub thread: Option<thread_panel::Open>,
     /// `ForumView`: the topic index for whichever forum channel is open.
     pub forum: forum::State,
-    /// `server_info.roles`, which is where the matrix gets its columns.
-    pub roles: Vec<gryt_core::protocol::Role>,
     /// `CreateChannelDialog`: whether it is up, and everything it holds that
     /// is not a text field. The level is None until picked by hand, so
     /// changing the kind can keep moving it.
@@ -1289,6 +1276,19 @@ pub struct Shared {
     pub appended: u64,
 }
 
+impl std::ops::Deref for Shared {
+    type Target = gryt_session::state::ServerState;
+    fn deref(&self) -> &Self::Target {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Shared {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.state
+    }
+}
+
 impl Shared {
     /// The engine's sender id for a member: the SFU's word, or their slot in the member list when
     /// it has said nothing, which is how the synthetic feeder numbers them.
@@ -1297,12 +1297,6 @@ impl Shared {
             return self.members.iter().position(|m| m.id == member_id).map(|ix| ix as u32 + 1);
         }
         self.voice_senders.iter().find(|(_, u)| u.as_str() == member_id).and_then(|(id, _)| u32::try_from(*id).ok())
-    }
-
-    /// `useServerPermissions().can`.
-    pub fn can(&self, permission: &str) -> bool {
-        let held = self.permissions_known.then_some(self.permissions.as_slice());
-        gryt_core::permissions::can(held, &self.catalogue, permission)
     }
 
     /// `mayHere` in `ChatView`: the open channel's answer, or the server-wide
@@ -12819,13 +12813,7 @@ fn spawn_session(
                         // `useServerPermissions` reads the latest details, so a role given or taken shows at once.
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
-                                st.role = info.role.clone();
-                                st.permissions_known = info.permissions.is_some();
-                                st.permissions = info.permissions.clone().unwrap_or_default();
-                                st.catalogue = info.permission_catalogue.clone();
-                                st.roles = info.roles.clone();
-                                st.is_owner = info.is_owner;
-                                st.plugins = gryt_core::server_plugins::announced(&info.plugins);
+                                st.state.apply_info(info);
                                 addons::announce(&st.host, &st.plugins);
                             }
                         }
@@ -12860,8 +12848,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
-                                st.role = info.role.clone();
-                                st.permissions_known = info.permissions.is_some();
+                                st.state.apply_info(info);
                                 // The form starts from what the handshake
                                 // already said, so it is not blank before
                                 // `server:settings` answers.
@@ -12871,9 +12858,6 @@ fn spawn_session(
                                     st.overview.discoverable = true;
                                     st.overview.spam_filter = true;
                                 }
-                                st.permissions =
-                                    info.permissions.clone().unwrap_or_default();
-                                st.catalogue = info.permission_catalogue.clone();
                                 st.avatar_max_bytes = info.avatar_max_bytes;
                                 st.upload_max_bytes = info.upload_max_bytes;
                                 st.takes_video = info.video_profiles;
@@ -12886,11 +12870,8 @@ fn spawn_session(
                                     deleted_at: info.plan_deleted_at.map(|v| v as i64),
                                 };
                                 st.version = info.version.clone();
-                                st.roles = info.roles.clone();
-                                st.plugins = gryt_core::server_plugins::announced(&info.plugins);
                                 addons::announce(&st.host, &st.plugins);
                                 st.sfu_hosts = s.sfu_hosts().to_vec();
-                                st.is_owner = info.is_owner;
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
