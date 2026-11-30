@@ -187,7 +187,10 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
                     .child(div().flex().items_center().gap(px(6.0)).child(name.clone()).child(icons::icon(icons::DISCORD_LOGO, 12.0, 0x5865f2)))
                     .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(db::person_line(p))),
             )
-            .child(div().w(px(224.0)).flex_none().child(crate::select::select_small(key, current, options, cx)));
+            .child(div().w(px(224.0)).flex_none().child(match crate::discord_bridge::combo() {
+                Some(q) => crate::select::combobox_small(key, current, &q, db::NO_MEMBER, options, cx),
+                None => crate::select::select_small(key, current, options, cx),
+            }));
         if s.confirm_off.as_deref() == Some(id.as_str()) {
             let (a, b) = (id.clone(), id.clone());
             row = row.child(
@@ -512,6 +515,15 @@ impl Client {
             ["way", d] => s.direction = db::DIRECTIONS.iter().find(|x| x.0 == *d).map_or("both", |x| x.0),
             ["identity", w] => s.identity = Some(*w == "theirs"),
             ["edit"] => s.editing = !s.editing,
+            ["pick", ix, query @ ..] => {
+                if let Some(p) = ix.parse::<usize>().ok().and_then(|i| s.people.as_ref()?.get(i)) {
+                    crate::select::open(key(format!("discord-person-{}", p.discord_user_id)));
+                    if let Some(q) = crate::discord_bridge::combo() {
+                        let text = query.join(" ");
+                        q.update(cx, |q, cx| q.set_text_quietly(text, cx));
+                    }
+                }
+            }
             ["match", d, target] => {
                 s.picks.insert(d.to_string(), target.to_string());
             }

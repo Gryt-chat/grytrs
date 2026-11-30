@@ -28,6 +28,13 @@ pub struct State {
 
 thread_local!(static FIELDS: RefCell<Option<(Entity<Composer>, Entity<Composer>)>> = const { RefCell::new(None) });
 
+thread_local!(static COMBO: RefCell<Option<Entity<Composer>>> = const { RefCell::new(None) });
+
+/// The one field every member picker types into.
+pub fn combo() -> Option<Entity<Composer>> {
+    COMBO.with(|c| c.borrow().clone())
+}
+
 fn fields() -> Option<(Entity<Composer>, Entity<Composer>)> {
     FIELDS.with(|f| f.borrow().clone())
 }
@@ -457,6 +464,8 @@ impl Client {
             let (a, b) = (self.target.clone(), self.target.clone());
             let pair = (cx.new(move |cx| Composer::field(cx, a, db::APP_ID_PLACEHOLDER)), cx.new(move |cx| Composer::masked(cx, b, "")));
             FIELDS.with(|f| *f.borrow_mut() = Some(pair));
+            let c = self.target.clone();
+            COMBO.with(|f| *f.borrow_mut() = Some(cx.new(move |cx| Composer::bare(cx, c, db::NOT_LINKED))));
         }
         self.discord_call("GET", "", None, cx);
     }
