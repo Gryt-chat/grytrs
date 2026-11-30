@@ -42,6 +42,12 @@ async function pictures(dir) {
   ff("anim-big.gif", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=5:duration=1");
   ff("still.bmp", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1");
   ff("still.tiff", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1", "-pix_fmt", "rgb24");
+  const ycbcr = (out, size, pix, algo = "packbits") => ff(out, "-f", "lavfi", "-i", `testsrc2=size=${size}`, "-frames:v", "1", "-pix_fmt", pix, "-compression_algo", algo);
+  ycbcr("ycbcr-420.tiff", "66x50", "yuv420p");
+  ycbcr("ycbcr-420-big.tiff", "1201x901", "yuv420p", "deflate");
+  ycbcr("ycbcr-410-lzw.tiff", "66x50", "yuv410p", "lzw");
+  ycbcr("ycbcr-422.tiff", "66x50", "yuv422p", "raw");
+  ycbcr("ycbcr-444.tiff", "66x50", "yuv444p");
   const read = (n) => fs.readFileSync(path.join(dir, n));
   const still = (w, h) => sharp(read("still.png")).resize(w, h, { fit: "fill" });
   const png = read("still.png");
@@ -57,6 +63,8 @@ async function pictures(dir) {
     ["webp-anim", "image/webp", await sharp(read("anim-big.gif"), { animated: true }).webp().toBuffer()],
     ["bmp", "image/bmp", read("still.bmp")],
     ["tiff", "image/tiff", read("still.tiff")],
+    ...["420", "420-big", "410-lzw", "422", "444"].map((n) => [`tiff-ycbcr-${n}`, "image/tiff", read(`ycbcr-${n}.tiff`)]),
+    ["tiff-ycbcr-jpeg", "image/tiff", await still(300, 200).tiff({ compression: "jpeg" }).toBuffer()],
     ["png-truncated", "image/png", png.subarray(0, 300)],
     ["png-garbage", "image/png", crypto.createHash("sha512").update("g").digest()],
     ["text-as-jpeg", "image/jpeg", Buffer.from("hello, not a picture")],
@@ -146,7 +154,7 @@ async function join(url, id) {
 const B = "----upload-parity";
 const part = (headers, body) => Buffer.concat([Buffer.from(`--${B}\r\n${headers.join("\r\n")}\r\n\r\n`), Buffer.from(body), Buffer.from("\r\n")]);
 const field = (name, value) => part([`Content-Disposition: form-data; name="${name}"`], value);
-const file = (name, type, body) => part([`Content-Disposition: form-data; name="file"; filename="${name}"`, `Content-Type: ${type}`], body);
+const file = (name, type, body, at = "file") => part([`Content-Disposition: form-data; name="${at}"; filename="${name}"`, `Content-Type: ${type}`], body);
 const form = (parts) => Buffer.concat([...parts, Buffer.from(`--${B}--\r\n`)]);
 
 function diff(a, b, at = "") {
@@ -193,6 +201,20 @@ function diff(a, b, at = "") {
     cases.push({ name: `${n} labelled octet`, route: "", parts: [file(n, "application/octet-stream", b)] });
   }
 
+  const pic = (n) => pics.find((p) => p[0] === n)[2];
+  for (const [n, t, b] of pics) cases.push({ name: n, route: "/emojis", parts: [field("name", `e_${n.replace(/-/g, "_")}`), file(n, t, b)] });
+  for (const [n, t, from] of [["png", "image/gif", "png"], ["png", "image/webp", "png"], ["png", "image/avif", "png"], ["gif", "image/png", "gif-small"], ["tiff", "image/gif", "tiff-ycbcr-420"]]) {
+    cases.push({ name: `${from} claimed ${t}`, route: "/emojis", parts: [field("name", `c_${from.replace(/-/g, "_")}_${t.slice(6)}`), file(`x.${n}`, t, pic(from))] });
+  }
+  const batch = [["png", "image/png"], ["gif-small", "image/gif"], ["tiff-ycbcr-410-lzw", "image/tiff"], ["png-garbage", "image/png"]];
+  cases.push({ name: "batch", route: "/emojis", parts: [field("names", JSON.stringify(batch.map(([n]) => `b_${n.replace(/-/g, "_")}`))), ...batch.map(([n, t]) => file(n, t, pic(n), "files"))] });
+  cases.push({ name: "queued", route: "/emojis/stage", parts: [field("names", JSON.stringify(batch.map(([n]) => `q_${n.replace(/-/g, "_")}`))), ...batch.map(([n, t]) => file(n, t, pic(n), "files"))] });
+  const zipped = path.join(dir, "zip");
+  fs.mkdirSync(zipped, { recursive: true });
+  for (const [n, ext] of [["png", "png"], ["gif-small", "gif"], ["webp-anim", "webp"], ["avif", "avif"], ["tiff-ycbcr-420", "tiff"], ["png-garbage", "png"]]) fs.writeFileSync(path.join(zipped, `z_${n.replace(/-/g, "_")}.${ext}`), pic(n));
+  execFileSync("zip", ["-q", "-j", path.join(dir, "emoji.zip"), ...fs.readdirSync(zipped).sort().map((f) => path.join(zipped, f))]);
+  cases.push({ name: "zip", route: "/emojis", parts: [file("set.zip", "application/zip", fs.readFileSync(path.join(dir, "emoji.zip")), "files")] });
+
   const id = await identity();
   const results = {};
   for (const [side, url] of sides) {
@@ -212,10 +234,21 @@ function diff(a, b, at = "") {
     const rows = [];
     const named = new Map();
     for (const c of cases) {
-      const res = await fetch(c.route === "/icon" ? `${url}/api/server/icon` : `${url}/api/uploads${c.route}`, { method: "POST", body: form(c.parts), headers: { "content-type": `multipart/form-data; boundary=${B}`, authorization: `Bearer ${token}` } });
+      const res = await fetch(c.route === "/icon" ? `${url}/api/server/icon` : c.route.startsWith("/emojis") ? `${url}/api${c.route}` : `${url}/api/uploads${c.route}`, { method: "POST", body: form(c.parts), headers: { "content-type": `multipart/form-data; boundary=${B}`, authorization: `Bearer ${token}` } });
       const text = await res.text();
       let body;
       try { body = JSON.parse(text); } catch { body = text.slice(0, 120); }
+      if (c.route.startsWith("/emojis")) {
+        const jobs = (body?.jobs ?? []).map((j) => j.job_id).filter(Boolean);
+        for (const j of jobs) for (let i = 0; i < 150 && sql(`SELECT 1 FROM emoji_jobs WHERE job_id = '${j}' AND status IN ('queued', 'processing')`).length; i++) await sleep(200);
+        const names = [body?.name, ...(body?.results ?? []).map((r) => r.name), ...(body?.jobs ?? []).map((j) => j.name)].filter((n) => typeof n === "string");
+        const emojis = [];
+        for (const n of names) for (const row of sql(`SELECT name, s3_key FROM emojis WHERE name = '${n}'`)) emojis.push({ ...row, stored: await stored(row.s3_key, true) });
+        const states = jobs.flatMap((j) => sql(`SELECT name, status, error_message, raw_content_type, out_s3_key, out_content_type FROM emoji_jobs WHERE job_id = '${j}'`));
+        const unid = (v) => JSON.parse(JSON.stringify(v ?? null).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>"));
+        rows.push([`${c.route} ${c.name}`, res.status, unid(body), emojis, states]);
+        continue;
+      }
       const ids = [body?.fileId, body?.avatarFileId, body?.bannerFileId].filter((v) => typeof v === "string");
       for (let i = 0; body?.processing && i < 150 && sql(`SELECT 1 FROM files WHERE file_id = '${ids[0]}' AND s3_key LIKE '%.avif'`).length; i++) await sleep(200);
       if (body?.processing) await sleep(500);
@@ -226,6 +259,8 @@ function diff(a, b, at = "") {
           delete row.created_at;
           const cut = c.cut && !String(row.mime).includes("svg");
           if (cut) row.size = "<cut>";
+          // sharp's dominant for this file isn't its histogram's peak (GRYT-2539).
+          if (c.name === "tiff-ycbcr-444") row.dominant_color = "<not compared>";
           files.push({ ...row, stored: await stored(row.s3_key, cut), thumb: await stored(row.thumbnail_key, true), jobs: sql(`SELECT raw_s3_key, raw_content_type, raw_bytes, status FROM image_jobs WHERE file_id = '${f}'`) });
         }
       }
