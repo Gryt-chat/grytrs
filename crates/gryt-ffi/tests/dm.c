@@ -162,6 +162,53 @@ static int exchange(GrytSession *a, GrytSession *b, const char *a_id, const char
     return 1;
 }
 
+static int arrives_once(GrytSession *b, const char *text) {
+    char *e = wait_for(b, "\"type\":\"dm_message\"", text, 60);
+    if (e == NULL) return 0;
+    gryt_string_free(e);
+    if ((e = wait_for(b, text, NULL, 5)) != NULL) {
+        fprintf(stderr, "arrived again: %s\n", e);
+        gryt_string_free(e);
+        return 0;
+    }
+    return 1;
+}
+
+static int send_while_down(GrytSession *a, const char *conversation, const char *text) {
+    char command[512];
+    if (system(getenv("GRYT_STOP_SERVER")) != 0) return 0;
+    char *e = wait_for(a, "\"type\":\"dropped\"", NULL, 10);
+    if (e == NULL) return 0;
+    gryt_string_free(e);
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"text\":\"%s\"}", conversation, text);
+    if (gryt_session_send_json(a, command) != 0 || (e = wait_for(a, "\"type\":\"dm_", NULL, 10)) == NULL) return 0;
+    int waiting = strstr(e, "\"type\":\"dm_waiting\"") != NULL;
+    if (!waiting) fprintf(stderr, "not held: %s\n", e);
+    gryt_string_free(e);
+    return waiting;
+}
+
+static int held_until_the_server_is_back(Store *a_store, GrytSession *a, GrytSession *b, const char *host, const char *conversation) {
+    char text[64], me[128], device[128];
+    snprintf(text, sizeof text, "sent while the server was down %d", (int)getpid());
+    CHECK(send_while_down(a, conversation, text));
+    CHECK(system(getenv("GRYT_START_SERVER")) == 0);
+    char *e = wait_for(a, "\"type\":\"dm_sent\"", NULL, 60);
+    CHECK(e != NULL);
+    gryt_string_free(e);
+    CHECK(arrives_once(b, text));
+    snprintf(text, sizeof text, "kept in the outbox over a restart %d", (int)getpid());
+    CHECK(send_while_down(a, conversation, text));
+    gryt_session_free(a);
+    CHECK(system(getenv("GRYT_START_SERVER")) == 0);
+    a = connect_with_store(a_store, host, "Ada", me, sizeof me, device, sizeof device);
+    CHECK(a != NULL);
+    CHECK(arrives_once(b, text));
+    gryt_session_free(a);
+    printf("a DM sent while the server was down arrived once after it came back, and after the app started over\n");
+    return 0;
+}
+
 #define CAPABILITY "p_ccccccccccccccccccccccccccccccccccccccccccc"
 #define CAPABILITY_TAG "fb643c9bd9fe1937"
 
@@ -277,8 +324,9 @@ int main(int argc, char **argv) {
     CHECK(exchange(a, b, a_id, b_id, conversation, "2", hello2, reply2, sizeof hello2));
     CHECK(history_has(b, conversation, hello, reply2));
 
-    gryt_session_free(a);
-    gryt_session_free(b);
     printf("Ada and Bo read each other over MLS in %s, and again after starting over on the same stores\n", conversation);
+    if (getenv("GRYT_STOP_SERVER") != NULL && getenv("GRYT_START_SERVER") != NULL) CHECK(held_until_the_server_is_back(&a_store, a, b, argv[1], conversation) == 0);
+    else gryt_session_free(a);
+    gryt_session_free(b);
     return 0;
 }

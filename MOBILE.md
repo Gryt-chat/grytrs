@@ -348,6 +348,10 @@ emulator when it's given one of each.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
+- A DM sent while the connection is down comes back as `dm_waiting` and is kept in the archive's outbox. It's sent on the
+  next `mls_ready`, or comes back as `dm_failed` with `gave_up` five minutes after it was written. After the app starts
+  over, the outbox is sent once the conversation list arrives. `dm_history` lists what's still waiting under `pending`.
+  With `GRYT_STOP_SERVER` and `GRYT_START_SERVER` set, `tests/dm.c` checks that both cases arrive once.
 - `push_register` takes the OS push token, gets a capability from the relay and sends `push:register`, with a DM preview
   key signed by this MLS device unless `dm_text` is false. The push state, preview keys included, is the `push` key in
   `Storage`. `push_open` takes a push's `tag` and `blob` and needs no connection, so a notification extension can call it
