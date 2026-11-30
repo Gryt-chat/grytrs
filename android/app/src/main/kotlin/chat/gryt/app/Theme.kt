@@ -93,12 +93,13 @@ fun Txt(
     align: TextAlign = TextAlign.Unspecified,
     letterSpacing: TextUnit = TextUnit.Unspecified,
     oneLine: Boolean = false,
+    maxLines: Int = if (oneLine) 1 else Int.MAX_VALUE,
 ) {
     BasicText(
         text,
         modifier,
         style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = Atkinson, lineHeight = lineHeight, textAlign = align, letterSpacing = letterSpacing, lineHeightStyle = UNTRIMMED),
-        maxLines = if (oneLine) 1 else Int.MAX_VALUE,
-        overflow = if (oneLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+        maxLines = maxLines,
+        overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip,
     )
 }
