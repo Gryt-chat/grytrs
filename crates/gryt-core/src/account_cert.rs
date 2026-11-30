@@ -27,17 +27,18 @@ pub fn proof(seed_key: &Identity, sub: &str, account_jwk: &PublicJwk, iat: i64) 
 }
 
 /// The request body. Never a private member: the service refuses a JWK with `d`.
-pub fn request_body(account_jwk: &PublicJwk, proof: &str, device_type: &str) -> Value {
-    json!({ "jwk": jwk_json(account_jwk), "proof": proof, "deviceType": device_type })
+/// `device` is `device_name::seal`'s output: only this account's devices can read it.
+pub fn request_body(account_jwk: &PublicJwk, proof: &str, device: &str, device_type: &str) -> Value {
+    json!({ "jwk": jwk_json(account_jwk), "proof": proof, "device": device, "deviceType": device_type })
 }
 
-/// `accountKeyCall`: status, reset, reset/cancel or claim, each sent the same `{ jwk, proof }`.
+/// `accountKeyCall`: status, reset, reset/cancel or claim, each sent the same `{ jwk, proof, device }`.
 pub fn account_key_url(identity_service: &str, path: &str) -> String {
     format!("{}/api/v1/account-key/{path}", identity_service.trim_end_matches('/'))
 }
 
-pub fn account_key_body(account_jwk: &PublicJwk, proof: &str) -> Value {
-    json!({ "jwk": jwk_json(account_jwk), "proof": proof })
+pub fn account_key_body(account_jwk: &PublicJwk, proof: &str, device: &str) -> Value {
+    json!({ "jwk": jwk_json(account_jwk), "proof": proof, "device": device })
 }
 
 /// A certificate from the service, and what we need from its claims.
@@ -79,8 +80,9 @@ mod tests {
     fn account_key_calls_go_to_their_path_with_the_jwk_and_proof() {
         assert_eq!(account_key_url("https://id.gryt.chat/", "reset/cancel"), "https://id.gryt.chat/api/v1/account-key/reset/cancel");
         let key = Identity::generate();
-        let body = account_key_body(key.public_jwk(), "p");
+        let body = account_key_body(key.public_jwk(), "p", "sealed");
         assert_eq!(body["proof"], "p");
+        assert_eq!(body["device"], "sealed");
         assert_eq!(body["jwk"]["x"], json!(key.public_jwk().x));
         assert!(body["jwk"].get("d").is_none());
     }
@@ -105,8 +107,8 @@ mod tests {
         let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&sec1).unwrap();
         let sig = p256::ecdsa::Signature::from_slice(&sig).unwrap();
         assert!(key.verify(signing_input.as_bytes(), &sig).is_ok());
-        let body = request_body(account.public_jwk(), &token, "Mac");
-        assert!(body["jwk"].get("d").is_none() && body["deviceType"] == "Mac");
+        let body = request_body(account.public_jwk(), &token, "sealed", "Mac");
+        assert!(body["jwk"].get("d").is_none() && body["deviceType"] == "Mac" && body["device"] == "sealed");
     }
 
     fn b64url_bytes(s: &str) -> Vec<u8> {
