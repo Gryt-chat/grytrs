@@ -340,7 +340,13 @@ emulator when it's given one of each.
 - `gryt-ffi` is the C ABI, with its header in `include/gryt.h`. It builds `libgryt_ffi.a` and
   `libgryt_ffi.so` for all three. With `ABI_PORT` set to a local gryt-server, `tests/abi.c` joins it,
   opens a text channel and reads its own message back, on macOS, the simulator and the emulator.
-  It needs `-lm` on Android. The XCFramework comes with the Swift package (step 7).
+  It needs `-lm` on Android.
+- `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
+  the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
+  back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
+  is set, against a gryt-server started with `GRYT_IDENTITY_TIERS=local`. It passes on macOS and an
+  iOS 27 simulator: `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port> xcodebuild test -scheme Gryt
+  -destination <platform=macOS, or platform=iOS Simulator,id=<udid>>` in `apple/`.
 
 ## Questions for Sivert
 
