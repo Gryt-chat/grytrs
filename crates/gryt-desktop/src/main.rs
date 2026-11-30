@@ -123,6 +123,8 @@ mod face;
 #[cfg(target_os = "macos")]
 #[path = "camera_mac.rs"]
 mod camera;
+#[cfg(target_os = "macos")]
+mod camera_synth;
 mod bots;
 mod bug_report;
 mod chat;

@@ -76,8 +76,8 @@ unsafe impl Send for Captured {}
 static FRAMES: Mutex<Option<std::sync::mpsc::SyncSender<Captured>>> = Mutex::new(None);
 
 struct Running {
-    session: Retained<AnyObject>,
-    _delegate: Retained<Delegate>,
+    session: Option<Retained<AnyObject>>,
+    _delegate: Option<Retained<Delegate>>,
 }
 // SAFETY: the session is only told to stop and dropped, which AVFoundation allows from any thread.
 unsafe impl Send for Running {}
@@ -113,6 +113,9 @@ fn authorization() -> isize {
 }
 
 pub fn devices() -> Vec<(String, String)> {
+    if crate::camera_synth::enabled() {
+        return vec![(crate::camera_synth::ID.into(), crate::camera_synth::NAME.into())];
+    }
     let Some(device_class) = class(c"AVCaptureDevice") else { return Vec::new() };
     // SAFETY: AVCaptureDevice's documented class method, and NSArray and AVCaptureDevice getters.
     unsafe {
@@ -142,7 +145,10 @@ fn device_for(id: &str) -> Option<Retained<AnyObject>> {
 pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
     use gryt_core::stream_quality::{Capabilities, Mode};
     let mut ceiling: Option<Mode> = None;
-    if let Some(device) = device_for(id) {
+    if crate::camera_synth::enabled() {
+        let (width, height, fps) = crate::camera_synth::ceiling();
+        ceiling = Some(Mode { width, height, fps });
+    } else if let Some(device) = device_for(id) {
         // SAFETY: AVCaptureDevice format getters and Core Media dimensions, as declared.
         unsafe {
             let formats: Retained<AnyObject> = msg_send![&*device, formats];
@@ -175,7 +181,8 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     stop();
     SENDING.store(send, Ordering::Relaxed);
     FLIPPED.store(false, Ordering::Relaxed);
-    match authorization() {
+    let synthetic = crate::camera_synth::enabled();
+    match if synthetic { 3 } else { authorization() } {
         3 => {}
         0 => {
             let Some(device_class) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
@@ -194,8 +201,17 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         _ => return Err("Failed to start camera. Please try again."),
     }
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
+    let flipped_pref = crate::user_store_file::read().get("cameraFlipped", serde_json::json!(false)).as_bool().unwrap_or(false);
+    let session = if synthetic {
+        FLIPPED.store(flipped_pref, Ordering::Relaxed);
+        *FRAMES.lock().unwrap() = Some(frames_in.clone());
+        crate::camera_synth::spawn(quality, fps, flipped_pref, move |image| {
+            !matches!(frames_in.try_send(Captured(image, crate::video_receive::server_now_us())), Err(std::sync::mpsc::TrySendError::Disconnected(_)))
+        });
+        Running { session: None, _delegate: None }
+    } else {
     // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
-    let session = unsafe {
+    unsafe {
         let device: Retained<AnyObject> = device_for(device).ok_or("No camera detected. Make sure one is connected.")?;
         let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
         let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
@@ -228,7 +244,8 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         }
         *FRAMES.lock().unwrap() = Some(frames_in);
         let _: () = msg_send![&*session, startRunning];
-        Running { session, _delegate: delegate }
+        Running { session: Some(session), _delegate: Some(delegate) }
+    }
     };
     *RUNNING.lock().unwrap() = Some(session);
     KEYFRAME.store(true, Ordering::Relaxed);
@@ -325,9 +342,12 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
 pub fn stop() {
     *FRAMES.lock().unwrap() = None;
     *LATEST.lock().unwrap() = None;
+    crate::camera_synth::stop();
     if let Some(running) = RUNNING.lock().unwrap().take() {
-        // SAFETY: AVCaptureSession's documented stop.
-        let _: () = unsafe { msg_send![&*running.session, stopRunning] };
+        if let Some(session) = &running.session {
+            // SAFETY: AVCaptureSession's documented stop.
+            let _: () = unsafe { msg_send![&**session, stopRunning] };
+        }
     }
 }
 
