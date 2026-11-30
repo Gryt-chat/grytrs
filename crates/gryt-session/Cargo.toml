@@ -1,0 +1,11 @@
+[package]
+name = "gryt-session"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The client runtime with no UI: what keeps servers connected and applies their events.
+# The desktop and the phone apps both run it (MOBILE.md).
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
