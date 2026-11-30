@@ -799,7 +799,6 @@ pub struct Shared {
     pub scope: scope_picker::State,
     pub scope_menu: bool,
     pub thread: Option<thread_panel::Open>,
-    pub forum: forum::State,
     pub create_open: bool,
     pub create_kind: gryt_core::channel_kind::Kind,
     pub create_level: Option<gryt_core::channel_kind::Level>,
@@ -846,7 +845,6 @@ pub struct Shared {
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
     pub senders_seen: u64,
-    pub thread_summaries: gryt_core::thread_summaries::Summaries,
     pub loading_older: bool,
     pub exhausted: bool,
     pub loading_newer: bool,
@@ -11490,36 +11488,16 @@ fn spawn_session(
                             let _ = auto_tx.send(Command::ListDirectMessages);
                             st.status = "joined".into();
                         }
-                        Event::Topics(list) => {
-                            if st.open.as_deref() == Some(list.conversation_id.as_str())
-                                || list.conversation_id.is_empty()
-                            {
-                                st.forum.topics = list.topics;
-                                st.forum.loading = false;
-                            }
-                        }
+                        Event::Topics(list) => st.state.apply_topics(list),
                         Event::TopicCreated => {
-                            st.forum.creating = false;
-                            st.forum.composing = false;
-                            st.forum.error = None;
-                            st.forum.new_tags.clear();
+                            st.state.apply_topic_created();
                             if let Some(id) = st.open.clone() {
                                 let _ = auto_tx.send(Command::FetchTopics { conversation_id: id });
                             }
                         }
-                        Event::ForumError(said) => {
-                            st.forum.creating = false;
-                            st.forum.error = Some(said);
-                        }
+                        Event::ForumError(said) => st.state.apply_forum_error(said),
                         Event::ThreadSummary { kind, payload } => {
-                            let open = st.open.clone().unwrap_or_default();
-                            let s = &mut st.thread_summaries;
-                            match kind {
-                                "history" => s.on_channel_history(&payload),
-                                "created" => s.on_created(&payload, &open),
-                                "updated" => s.on_updated(&payload, &open),
-                                _ => s.on_deleted(&payload, &open),
-                            }
+                            st.state.apply_thread_summary(kind, &payload);
                             st.revision += 1;
                         }
                         Event::ThreadChanged(t) => {

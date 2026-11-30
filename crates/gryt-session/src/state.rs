@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -56,6 +56,20 @@ pub struct ServerState {
     pub plan_dates: gryt_core::plan_mode::Dates,
     pub version: Option<String>,
     pub sfu_hosts: Vec<String>,
+    pub forum: Forum,
+    pub thread_summaries: gryt_core::thread_summaries::Summaries,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Forum {
+    pub topics: Vec<gryt_core::forum::Topic>,
+    pub loading: bool,
+    pub filter: gryt_core::forum::Filter,
+    pub picked: Vec<String>,
+    pub composing: bool,
+    pub creating: bool,
+    pub error: Option<String>,
+    pub new_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +140,38 @@ impl ServerState {
         };
         self.version = info.version.clone();
         self.sfu_hosts = sfu_hosts.to_vec();
+    }
+
+    pub fn apply_topics(&mut self, list: ForumTopics) {
+        if self.open.as_deref() == Some(list.conversation_id.as_str())
+            || list.conversation_id.is_empty()
+        {
+            self.forum.topics = list.topics;
+            self.forum.loading = false;
+        }
+    }
+
+    pub fn apply_topic_created(&mut self) {
+        self.forum.creating = false;
+        self.forum.composing = false;
+        self.forum.error = None;
+        self.forum.new_tags.clear();
+    }
+
+    pub fn apply_forum_error(&mut self, said: String) {
+        self.forum.creating = false;
+        self.forum.error = Some(said);
+    }
+
+    pub fn apply_thread_summary(&mut self, kind: &str, payload: &serde_json::Value) {
+        let open = self.open.clone().unwrap_or_default();
+        let s = &mut self.thread_summaries;
+        match kind {
+            "history" => s.on_channel_history(payload),
+            "created" => s.on_created(payload, &open),
+            "updated" => s.on_updated(payload, &open),
+            _ => s.on_deleted(payload, &open),
+        }
     }
 
     pub fn apply_member_roles(&mut self, list: &[MemberRoles]) {
@@ -312,6 +358,22 @@ mod tests {
         st.apply_ready_info(&info, &["sfu.example".into()]);
         assert_eq!((st.server.as_str(), st.upload_max_bytes, st.plan_dates.paused_at), ("Kari's", Some(5.0), Some(7)));
         assert_eq!(st.sfu_hosts, vec!["sfu.example".to_string()]);
+    }
+
+    #[test]
+    fn topics_land_only_for_the_open_forum_and_an_error_ends_creating() {
+        let mut st = ServerState { open: Some("f".into()), ..Default::default() };
+        st.forum.loading = true;
+        let list = |id: &str| ForumTopics { conversation_id: id.into(), topics: vec![Default::default()] };
+        st.apply_topics(list("other"));
+        assert!(st.forum.loading && st.forum.topics.is_empty());
+        st.apply_topics(list("f"));
+        assert!(!st.forum.loading && st.forum.topics.len() == 1);
+        st.forum.creating = true;
+        st.apply_forum_error("no".into());
+        assert_eq!((st.forum.creating, st.forum.error.as_deref()), (false, Some("no")));
+        st.apply_topic_created();
+        assert_eq!(st.forum.error, None);
     }
 
     #[test]
