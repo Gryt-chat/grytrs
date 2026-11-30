@@ -45,6 +45,17 @@ pub struct ServerState {
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
     pub voice_state: gryt_core::voice_lifecycle::Connection,
     pub voice_error: Option<String>,
+    pub server: String,
+    pub avatar_max_bytes: Option<f64>,
+    pub upload_max_bytes: Option<f64>,
+    pub takes_video: bool,
+    pub discord_bridge: bool,
+    pub discord_offer: bool,
+    pub discord_live: bool,
+    pub plan_mode: Option<String>,
+    pub plan_dates: gryt_core::plan_mode::Dates,
+    pub version: Option<String>,
+    pub sfu_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +109,23 @@ impl ServerState {
         self.roles = info.roles.clone();
         self.is_owner = info.is_owner;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
+    }
+
+    pub fn apply_ready_info(&mut self, info: &ServerInfo, sfu_hosts: &[String]) {
+        self.server = info.name.clone();
+        self.avatar_max_bytes = info.avatar_max_bytes;
+        self.upload_max_bytes = info.upload_max_bytes;
+        self.takes_video = info.video_profiles;
+        self.discord_bridge = info.discord_bridge;
+        (self.discord_offer, self.discord_live) = (info.discord_offer, info.discord_live);
+        self.plan_mode = info.plan_mode.clone();
+        self.plan_dates = gryt_core::plan_mode::Dates {
+            read_only_at: info.plan_read_only_at.map(|v| v as i64),
+            paused_at: info.plan_paused_at.map(|v| v as i64),
+            deleted_at: info.plan_deleted_at.map(|v| v as i64),
+        };
+        self.version = info.version.clone();
+        self.sfu_hosts = sfu_hosts.to_vec();
     }
 
     pub fn apply_member_roles(&mut self, list: &[MemberRoles]) {
@@ -275,6 +303,15 @@ mod tests {
         st.apply_info(&info);
         assert_eq!(st.role, "member");
         assert!(!st.can("manage_messages"));
+    }
+
+    #[test]
+    fn ready_takes_the_name_limits_plan_dates_and_media_hosts() {
+        let mut st = ServerState::default();
+        let info = ServerInfo { name: "Kari's".into(), upload_max_bytes: Some(5.0), plan_paused_at: Some(7.0), ..Default::default() };
+        st.apply_ready_info(&info, &["sfu.example".into()]);
+        assert_eq!((st.server.as_str(), st.upload_max_bytes, st.plan_dates.paused_at), ("Kari's", Some(5.0), Some(7)));
+        assert_eq!(st.sfu_hosts, vec!["sfu.example".to_string()]);
     }
 
     #[test]

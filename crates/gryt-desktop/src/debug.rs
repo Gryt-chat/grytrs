@@ -831,8 +831,7 @@ mod tests {
 
     fn state() -> Arc<Mutex<Shared>> {
         Arc::new(Mutex::new(Shared {
-            server: "Test".into(),
-            state: gryt_session::state::ServerState { me: "u1".into(), ..Default::default() },
+            state: gryt_session::state::ServerState { me: "u1".into(), server: "Test".into(), ..Default::default() },
             ..Default::default()
         }))
     }
