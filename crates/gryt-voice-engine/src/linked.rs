@@ -49,6 +49,13 @@ unsafe extern "C" {
     fn gv_device_list(each: DeviceFn, user: *mut c_void) -> c_int;
 }
 
+// @gryt/voice's JNI layer pipes TLS through Kotlin; without it here wss fails and the engine stays on UDP or ws://.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "C" fn gv_android_tls_fd(_host: *const c_char, _port: *const c_char, _timeout_ms: c_int) -> c_int {
+    -1
+}
+
 const MAX_ADDRS: usize = 8;
 const MAX_IDS: usize = 64;
 const SENDER_AND_HEADER_BYTES: usize = 4 + 8;
