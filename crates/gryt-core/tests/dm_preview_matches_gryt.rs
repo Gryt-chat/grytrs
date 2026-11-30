@@ -21,7 +21,7 @@ fn rows(kind: &str) -> Vec<Value> {
 fn seals_the_same_bytes() {
     for r in rows("seal") {
         let preview: DmPreview = serde_json::from_value(r["preview"].clone()).unwrap();
-        let blob = dm_preview::seal_with(&unhex(&r["recipient"]), r["deviceId"].as_str().unwrap(), &preview, unhex(&r["ephemeral"]), unhex(&r["nonce"]));
+        let blob = dm_preview::seal_with(&unhex(&r["recipient"]), r["deviceId"].as_str().unwrap(), &preview, unhex(&r["ephemeral"]), unhex(&r["nonce"])).unwrap();
         assert_eq!(blob, r["blob"], "{r}");
     }
 }
@@ -49,5 +49,5 @@ fn signs_and_verifies_preview_keys_the_same() {
 fn a_fresh_pair_round_trips() {
     let pair = dm_preview::generate_key_pair(&mut rand_core::OsRng);
     let preview = DmPreview { t: "Kari".into(), b: "hei".into(), o: Some("dm_1".into()), m: None };
-    assert_eq!(dm_preview::open(&pair.private_key, "dev", &dm_preview::seal(&pair.public_key, "dev", &preview)), Some(preview));
+    assert_eq!(dm_preview::open(&pair.private_key, "dev", &dm_preview::seal(&pair.public_key, "dev", &preview).unwrap()), Some(preview));
 }

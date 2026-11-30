@@ -64,7 +64,7 @@ fn dm_keys_match() {
     }
     for r in rows("shared") {
         let key = |f: &str| <[u8; 32]>::try_from(unhex(r[f].as_str().unwrap())).unwrap();
-        let shared = seed::dm_shared_secret(&key("private"), &key("their_public"), r["conversation"].as_str().unwrap());
+        let shared = seed::dm_shared_secret(&key("private"), &key("their_public"), r["conversation"].as_str().unwrap()).unwrap();
         assert_eq!(hex(&shared), r["shared"]);
         assert_eq!(r["shared"], r["other_side"]);
     }

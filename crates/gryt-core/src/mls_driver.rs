@@ -1157,8 +1157,8 @@ impl Driver {
             let (Some(id), Some(key), Some(sig)) = (d["deviceId"].as_str(), d["dmPreviewKey"].as_str(), d["dmPreviewSig"].as_str()) else { continue };
             let Some(leaf) = leaves.get(id).filter(|_| id != self.device_id() && out.len() < MAX_PREVIEW_PHONES) else { continue };
             let Some(key) = base64url_decode(key) else { continue };
-            if let Ok(key) = <[u8; 32]>::try_from(key.as_slice()) && dm_preview::verify_key(leaf, id, &key, sig) {
-                out.push(json!({ "deviceId": id, "blob": dm_preview::seal(&key, id, preview) }));
+            if let Ok(key) = <[u8; 32]>::try_from(key.as_slice()) && dm_preview::verify_key(leaf, id, &key, sig) && let Some(blob) = dm_preview::seal(&key, id, preview) {
+                out.push(json!({ "deviceId": id, "blob": blob }));
             }
         }
         (!out.is_empty()).then(|| Value::Array(out))
