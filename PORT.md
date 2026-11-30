@@ -958,6 +958,15 @@ here, ahead of everything else, against the TSX.
       deafen, camera, share and leave in Gryt's order with the call off
       screen. Not pressed, since that opens the camera; the preview's new
       switch wasn't seen for the same reason.
+      `GRYT_RS_SYNTH_CAMERA=1` swaps the capture session for a moving test
+      pattern (`camera_synth.rs`) that goes through the same preview, encode
+      and send path, with one device named `Synthetic camera`, so all of the
+      above is checked with no camera. Checked between two port windows: the
+      preview opened with Camera, Quality, the three switches, Cancel and
+      Turn camera on; Saves data restarted it at 640x360 and 15 fps; Turn
+      camera on sent it (the other window took 360p at 14 fps); the menu's
+      Turn camera off stopped it; Settings > Camera ran its preview. A
+      screenshot draws video layers white, so the picture isn't seen.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
