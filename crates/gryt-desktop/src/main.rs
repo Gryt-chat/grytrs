@@ -159,6 +159,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod cheer;
 mod cloud_away;
 mod cloud_usage;
 mod discord_bridge;
