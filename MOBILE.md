@@ -289,6 +289,7 @@ Each step is one PR-sized piece.
 4. The voice engine in the same process: link the C engine through `cc`, drive it with the
    same commands the helper takes.
 5. Push registration and its rules in core, matched against `pushRules.ts` with fixtures.
+   Done in `push_rules`, `push_client` and `dm_preview`. Not wired into `gryt-session` or `gryt-ffi` yet.
 6. The C ABI: start, command (JSON), event callback (JSON), stop. A C test that runs a join
    against a test server.
 
