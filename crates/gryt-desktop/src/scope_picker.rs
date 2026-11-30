@@ -19,13 +19,7 @@ pub struct State {
     pub loading: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Role {
-    pub id: String,
-    pub name: String,
-    pub rank: i64,
-    pub permissions: Vec<String>,
-}
+pub use gryt_session::state::TemplateRole as Role;
 
 pub fn cell_label(state: Cell) -> &'static str {
     match state {

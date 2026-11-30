@@ -683,23 +683,8 @@ pub struct Shared {
     pub roles_menu: Option<String>,
     pub folder_move: Option<sidebar_drag::FolderMove>,
     pub folder_move_action: Option<&'static str>,
-    pub role_defs: Vec<gryt_core::invites::Definition>,
-    pub role_catalogue: Vec<String>,
-    pub role_drafts: std::collections::HashMap<String, Vec<String>>,
-    pub role_saves: u32,
     pub grid_query: String,
     pub grid_compare: bool,
-    pub grid_pair: Option<(String, String)>,
-    pub role_defaults: gryt_core::role_settings::Defaults,
-    pub identity_tiers: Option<Vec<String>>,
-    pub role_auto: std::collections::HashMap<String, (String, String)>,
-    pub tpl_list: Vec<gryt_core::templates::Template>,
-    pub tpl_permissions: Vec<String>,
-    pub tpl_roles: Vec<scope_picker::Role>,
-    pub tpl_selected: Option<String>,
-    pub tpl_name: String,
-    pub tpl_rules: Vec<gryt_core::scope::Rule>,
-    pub tpl_saving: bool,
     pub replace_target: String,
     pub replace_new: String,
     pub replace_open: Option<u8>,
@@ -708,7 +693,6 @@ pub struct Shared {
     pub replace_dialog: Option<String>,
     pub invites: Vec<gryt_core::invites::Invite>,
     pub invite_draft: gryt_core::invites::Draft,
-    pub invite_roles: Vec<(String, String)>,
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
     pub webhooks_loading: bool,
     pub webhook_names: std::collections::HashMap<String, String>,
@@ -11752,16 +11736,11 @@ fn spawn_session(
                             }
                         }
                         Event::MemberRoleUpdated(one) => {
-                            let held = one.held();
+                            let names = st.state.apply_member_role_updated(&one);
                             if st.server_settings_open && server_settings::shown(&st) == Some("roles") {
-                                let names: Vec<String> = held
-                                    .iter()
-                                    .map(|r| st.roles.iter().find(|d| &d.id == r).map(|d| d.name.clone()).unwrap_or_else(|| r.clone()))
-                                    .collect();
                                 let line = toasts::line("member-role", gryt_core::server_roles::updated(&names), toasts::Tone::Good, now_ms());
                                 toasts::push(&mut st, line);
                             }
-                            st.member_roles.insert(one.server_user_id.clone(), held);
                         }
                         Event::MemberRoles(list) => st.state.apply_member_roles(&list),
                         Event::Clients(clients) => {
@@ -11937,82 +11916,14 @@ fn spawn_session(
                             st.user_report_confirm = None;
                         }
                         Event::RoleSaved => {
-                            st.role_saves = st.role_saves.saturating_sub(1);
-                            if st.role_saves == 0 {
-                                let _ = auto_tx.send(Command::ListRoleDefinitions);
+                            if let Some(again) = st.state.apply_role_saved() {
+                                let _ = auto_tx.send(again);
                             }
                         }
                         Event::RoleDefinitions { roles: defs, listed, permissions, defaults, identity_tiers } => {
-                            if !listed.is_empty() {
-                                st.roles = listed;
-                            }
-                            st.role_defaults = defaults;
-                            st.identity_tiers = identity_tiers;
-                            st.role_auto = defs
-                                .iter()
-                                .map(|d| {
-                                    (
-                                        d.id.clone(),
-                                        (
-                                            gryt_core::role_settings::count_text(d.auto_grant_after_days),
-                                            gryt_core::role_settings::count_text(d.auto_grant_after_messages),
-                                        ),
-                                    )
-                                })
-                                .collect();
-                            if !permissions.is_empty() {
-                                st.role_catalogue = permissions;
-                            }
-                            if st.role_saves == 0 {
-                                st.role_drafts = defs
-                                    .iter()
-                                    .map(|d| (d.id.clone(), d.permissions.clone()))
-                                    .collect();
-                            }
-                            if st.grid_pair.is_none() {
-                                let roles: Vec<gryt_core::role_grid::GridRole> = defs
-                                    .iter()
-                                    .map(|d| gryt_core::role_grid::GridRole {
-                                        id: d.id.clone(),
-                                        name: d.name.clone(),
-                                        color: d.color.clone(),
-                                        rank: d.rank,
-                                        permissions: d.permissions.clone(),
-                                    })
-                                    .collect();
-                                st.grid_pair = gryt_core::role_grid::default_pair(
-                                    &roles,
-                                    &[gryt_core::role_order::OWNER_ROLE],
-                                );
-                            }
-                            st.role_defs = defs.clone();
-                            st.invite_roles = gryt_core::invites::grantable(&defs);
-                            st.tpl_roles = defs
-                                .iter()
-                                .map(|d| scope_picker::Role {
-                                    id: d.id.clone(),
-                                    name: d.name.clone(),
-                                    rank: d.rank,
-                                    permissions: d.permissions.clone(),
-                                })
-                                .collect();
+                            st.state.apply_role_definitions(defs, listed, permissions, defaults, identity_tiers);
                         }
-                        Event::PermissionTemplates { permissions, templates } => {
-                            use gryt_core::templates::{reconcile, Reconcile};
-                            if !permissions.is_empty() {
-                                st.tpl_permissions = permissions;
-                            }
-                            st.tpl_saving = false;
-                            match reconcile(st.tpl_selected.as_deref(), &templates) {
-                                Reconcile::Replace { name, rules } => {
-                                    st.tpl_name = name;
-                                    st.tpl_rules = rules;
-                                }
-                                Reconcile::Deselect => st.tpl_selected = None,
-                                Reconcile::KeepNew | Reconcile::Nothing => {}
-                            }
-                            st.tpl_list = templates;
-                        }
+                        Event::PermissionTemplates { permissions, templates } => st.state.apply_permission_templates(permissions, templates),
                         Event::Bots { bots, policy } => {
                             for bot in &bots {
                                 if let Some(seeded) = gryt_core::bots::seed(
