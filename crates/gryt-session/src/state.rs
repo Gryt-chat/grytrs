@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
 use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
-use gryt_core::session::Command;
+use gryt_core::session::{Command, Revocation, Session};
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -106,6 +106,17 @@ pub struct ServerState {
     pub text_mutes: gryt_core::text_mute::TextMutes,
     pub recent_toasts: gryt_core::chat_error::RecentToasts,
     pub rate_limited_until: Option<i64>,
+    pub failed: bool,
+    pub failure: Option<String>,
+    pub failure_message: Option<String>,
+    pub file_access: gryt_core::files::Access,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct RefusedShown {
+    pub again: Option<Command>,
+    pub approval_pending: bool,
+    pub toast: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -876,6 +887,99 @@ impl ServerState {
         shown
     }
 
+    pub fn apply_refused(&mut self, why: &str, refusal: &gryt_core::protocol::Refusal, awaiting_approval: bool, fatal: bool) -> RefusedShown {
+        let mut shown = RefusedShown::default();
+        if self.reports_loading {
+            self.reports_loading = false;
+            self.reports_error = Some(
+                refusal
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| gryt_core::reports::LOAD_FAILED.to_string()),
+            );
+        }
+        if self.overview.saves.refused(refusal.error.as_deref()) {
+            self.overview.saving = false;
+            shown.again = Some(Command::GetServerSettings);
+        }
+        if awaiting_approval && refusal.error.as_deref() == Some("approval_pending") {
+            shown.approval_pending = true;
+            return shown;
+        }
+        if fatal {
+            self.failed = true;
+            self.failure = refusal.error.clone().or(refusal.code.clone());
+            self.failure_message = refusal.message.clone();
+        } else {
+            shown.toast = Some(refusal.message.clone().unwrap_or_else(|| why.to_string()));
+        }
+        shown
+    }
+
+    pub fn apply_token_error(&mut self, message: Option<String>, terminal: bool, host: &str, s: &Session) -> String {
+        let text = message.unwrap_or_else(|| {
+            if terminal {
+                format!("Signed out of {host}.")
+            } else {
+                format!("Couldn't sign you in to {host}. Try joining it again.")
+            }
+        });
+        self.token = s.access_token().unwrap_or_default().to_string();
+        text
+    }
+
+    pub fn apply_token_refreshed(&mut self, s: &Session) {
+        self.token = s.access_token().unwrap_or_default().to_string();
+        self.file_access = s.file_access().clone();
+    }
+
+    pub fn apply_revoked(&mut self, message: Option<String>, outcome: Revocation, host: &str, s: &Session) -> Option<(&'static str, String)> {
+        self.token = s.access_token().unwrap_or_default().to_string();
+        match outcome {
+            Revocation::Retrying { retry } => message.filter(|_| retry == 1).map(|m| ("revoked", m)),
+            Revocation::Ended => {
+                let text = message.unwrap_or_else(|| format!("Your session on {host} was ended."));
+                self.failed = true;
+                self.failure = Some("session_ended".into());
+                self.failure_message = Some("Sign in again to reconnect to this server.".into());
+                Some(("session-ended", text))
+            }
+            Revocation::GaveUp => {
+                let text = format!("Stopped reconnecting to {host}. It keeps ending your session.");
+                self.failed = true;
+                self.failure = Some("revocation_loop".into());
+                self.failure_message = Some(text.clone());
+                Some(("session-ended", text))
+            }
+        }
+    }
+
+    pub fn apply_signed_out_here(&mut self) {
+        self.failed = true;
+        self.failure = Some("session_ended".into());
+        self.failure_message = Some("You signed this device out. Sign in again to use this server here.".into());
+    }
+
+    pub fn apply_token_invalid(&mut self, host: &str, s: &Session) -> String {
+        self.token = s.access_token().unwrap_or_default().to_string();
+        format!("You were signed out of {host}. Reloading to sign you back in\u{2026}")
+    }
+
+    pub fn apply_kicked(&mut self, reason: Option<String>, ban: bool, host: &str, s: &Session) -> (String, &'static str) {
+        self.token = String::new();
+        self.file_access = s.file_access().clone();
+        let name = if self.server.is_empty() { host.to_string() } else { self.server.clone() };
+        let text = match reason {
+            Some(reason) => format!("{name}: {reason}"),
+            None => format!("You were removed from {name}."),
+        };
+        (text, if ban { "banned_from_server" } else { "kicked_from_server" })
+    }
+
+    pub fn apply_session_replaced(&mut self) {
+        self.token = String::new();
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1007,6 +1111,31 @@ mod tests {
         let shown = st.apply_chat_error(&serde_json::json!({ "error": "rate_limited", "retryAfterMs": 3000 }), "h", 1_000);
         assert_eq!((shown.countdown_until, st.rate_limited_until), (Some(4_000), Some(4_000)));
         assert_eq!(st.cache_meta["c"].rate_limited_until_ms, Some(4_000.0));
+    }
+
+    #[test]
+    fn a_refusal_ends_report_loading_and_fails_or_toasts() {
+        let mut st = ServerState { reports_loading: true, ..Default::default() };
+        let refusal = gryt_core::protocol::Refusal { error: Some("approval_pending".into()), ..Default::default() };
+        assert!(st.apply_refused("why", &refusal, true, true).approval_pending);
+        assert!(!st.reports_loading && st.reports_error.is_some() && !st.failed);
+        assert_eq!(st.apply_refused("why", &refusal, false, false).toast.as_deref(), Some("why"));
+        st.apply_refused("why", &refusal, false, true);
+        assert_eq!((st.failed, st.failure.as_deref()), (true, Some("approval_pending")));
+    }
+
+    #[test]
+    fn being_kicked_or_revoked_drops_the_token_and_says_why() {
+        let s = Session::new(gryt_core::identity::Identity::generate(), "n", "h");
+        let mut st = ServerState { token: "t".into(), ..Default::default() };
+        assert_eq!(st.apply_kicked(None, true, "h", &s), ("You were removed from h.".to_string(), "banned_from_server"));
+        assert!(st.token.is_empty());
+        st.server = "Kari's".into();
+        assert_eq!(st.apply_kicked(Some("spam".into()), false, "h", &s).0, "Kari's: spam");
+        assert_eq!(st.apply_revoked(Some("gone".into()), Revocation::Retrying { retry: 2 }, "h", &s), None);
+        assert_eq!(st.apply_revoked(None, Revocation::GaveUp, "h", &s).map(|t| t.0), Some("session-ended"));
+        assert_eq!(st.failure.as_deref(), Some("revocation_loop"));
+        assert_eq!(st.apply_token_error(None, true, "h", &s), "Signed out of h.");
     }
 
     #[test]
