@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 
@@ -127,52 +125,37 @@ fn share_packet(line: &str) -> bool {
 }
 
 pub struct Engine {
-    child: Option<Child>,
+    _helper: Option<gryt_session::voice::Helper>,
     tx: std::sync::mpsc::Sender<String>,
     pub rx: Receiver<Line>,
 }
 
 impl Engine {
     pub fn spawn(exe: &str) -> std::io::Result<Self> {
-        let mut child = Command::new(exe)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
+        let (tx, rx) = channel();
+        let helper = gryt_session::voice::Helper::spawn(exe, move |line| {
+            let Some(line) = line else {
+                let _ = tx.send(Line::Exited);
+                crate::wake();
+                return;
+            };
+            if share_packet(line) {
+                return;
+            }
+            if let Some(on) = line.strip_prefix("share ") {
+                eprintln!("share    sound {}", if on.trim() == "1" { "on" } else { "off" });
+                return;
+            }
+            if let Some(parsed) = parse(line) {
+                crate::wake();
+                let _ = tx.send(parsed);
+            }
+        })?;
         *EXE.lock().unwrap() = Some(exe.to_string());
         *LAST_SPAWN.lock().unwrap() = Some(std::time::Instant::now());
-        let stdout = child.stdout.take().expect("piped");
-        let mut stdin = child.stdin.take().expect("piped");
-        let (tx, rx) = channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if share_packet(&line) {
-                    continue;
-                }
-                if let Some(on) = line.strip_prefix("share ") {
-                    eprintln!("share    sound {}", if on.trim() == "1" { "on" } else { "off" });
-                    continue;
-                }
-                if let Some(parsed) = parse(&line) {
-                    crate::wake();
-                    if tx.send(parsed).is_err() {
-                        return;
-                    }
-                }
-            }
-            let _ = tx.send(Line::Exited);
-            crate::wake();
-        });
-
-        let (cmd_tx, cmd_rx) = channel::<String>();
-        thread::spawn(move || {
-            for line in cmd_rx {
-                if writeln!(stdin, "{line}").is_err() || stdin.flush().is_err() {
-                    return;
-                }
-            }
-        });
+        let cmd_tx = helper.commands();
         *COMMANDS.lock().unwrap() = Some(cmd_tx.clone());
-        Ok(Self { child: Some(child), tx: cmd_tx, rx })
+        Ok(Self { _helper: Some(helper), tx: cmd_tx, rx })
     }
 
     pub fn commands(&self) -> std::sync::mpsc::Sender<String> {
@@ -218,7 +201,7 @@ impl Engine {
                 thread::sleep(std::time::Duration::from_millis(50));
             }
         });
-        Self { child: None, tx: cmd_tx, rx }
+        Self { _helper: None, tx: cmd_tx, rx }
     }
 
     pub fn send(&self, cmd: &str) {
@@ -228,15 +211,6 @@ impl Engine {
 
     pub fn sending(&self, on: bool) {
         self.send(&format!("sending {}", u8::from(on)));
-    }
-}
-
-impl Drop for Engine {
-    fn drop(&mut self) {
-        self.send("quit");
-        if let Some(c) = self.child.as_mut() {
-            let _ = c.wait();
-        }
     }
 }
 
