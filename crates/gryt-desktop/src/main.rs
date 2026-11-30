@@ -165,7 +165,7 @@ mod dm_space;
 mod filtered_contacts;
 mod device_switch;
 mod doctor;
-mod emoji;
+use gryt_core::emoji;
 mod forum;
 mod friend_button;
 mod dm_privacy;
