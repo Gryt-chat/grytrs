@@ -1,7 +1,3 @@
-//! `MemberIdentityCard` on `@gryt/ui`'s `MemberCardView` and `memberCard.css`:
-//! the banner in their card's colours, the picture over it, the chips, the
-//! fingerprint, the row of actions and the "Who they are" drawer.
-
 use gpui::{
     div, linear_color_stop, linear_gradient, prelude::*, px, AnyElement, Background, Context,
     FontWeight, MouseButton, Rgba,
@@ -19,7 +15,6 @@ fn hex(s: &str) -> Option<Rgba> {
     (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok().map(rgb)).flatten()
 }
 
-/// Commas outside parentheses.
 fn split_top(s: &str) -> Vec<&str> {
     let (mut depth, mut start, mut out) = (0i32, 0usize, Vec::new());
     for (i, c) in s.char_indices() {
@@ -37,8 +32,6 @@ fn split_top(s: &str) -> Vec<&str> {
     out
 }
 
-/// The colours `cardVars` writes: hex, `oklch(L% C H)`, and `color-mix` of
-/// those. A mix of two colours is done in sRGB, which is close for a tint.
 pub fn css_colour(s: &str) -> Option<Rgba> {
     let s = s.trim();
     if let Some(inner) = s.strip_prefix("oklch(").and_then(|r| r.strip_suffix(')')) {
@@ -69,7 +62,6 @@ enum Paint {
     Linear { angle: f32, from: Rgba, to: Rgba, stops: (f32, f32) },
 }
 
-/// `linear-gradient([Ndeg,] a, b)`, or a plain colour.
 fn css_paint(s: &str) -> Option<Paint> {
     let Some(inner) = s.trim().strip_prefix("linear-gradient(").and_then(|r| r.strip_suffix(')')) else {
         return css_colour(s).map(Paint::Solid);
@@ -84,8 +76,6 @@ fn css_paint(s: &str) -> Option<Paint> {
     Some(Paint::Linear { angle, from, to, stops: (at0.unwrap_or(0.0), at1.unwrap_or(1.0)) })
 }
 
-/// A gradient stop: its colour, and where it sits when a percentage follows it. A middle stop
-/// is left out, so a three-stop gradient is drawn from its ends.
 fn stop(s: &str) -> Option<(Rgba, Option<f32>)> {
     let s = s.trim();
     if let Some(colour) = css_colour(s) {
@@ -96,9 +86,6 @@ fn stop(s: &str) -> Option<(Rgba, Option<f32>)> {
     Some((css_colour(colour)?, Some(at)))
 }
 
-/// A CSS gradient as GPUI's shader needs it for a `w` by `h` box. The shader
-/// squashes the direction to the box's shape and spans the short side, where
-/// CSS keeps the angle and spans `|w sin| + |h cos|`.
 fn css_gradient(angle: f32, from: Rgba, to: Rgba, stops: (f32, f32), w: f32, h: f32) -> Background {
     let a = angle.to_radians();
     let (dx, dy) = (a.sin(), -a.cos());
@@ -111,7 +98,6 @@ fn css_gradient(angle: f32, from: Rgba, to: Rgba, stops: (f32, f32), w: f32, h: 
     linear_gradient(input.rem_euclid(360.0), linear_color_stop(from, p0), linear_color_stop(to, p1))
 }
 
-/// A box's `background` from a card variable, painted under its children.
 pub(crate) fn fill_layer(css: &str, radii: gpui::Corners<gpui::Pixels>) -> Option<AnyElement> {
     css_paint(css).map(|paint| paint_layer(paint, radii))
 }
@@ -142,8 +128,6 @@ fn vars_of(row: &crate::Row, base: &str) -> gryt_core::card_vars::CardVars {
     card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile, mark: mark.as_ref() })
 }
 
-/// `--pat-img` over the banner, as one picture the banner's size. GPUI draws an SVG at one
-/// device pixel per unit, so it's sized at the window's scale and shrunk back to fit.
 fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>, all_corners: bool) -> Option<AnyElement> {
     use std::sync::{Arc, Mutex, OnceLock};
     static LAST: OnceLock<Mutex<Option<(String, Arc<gpui::Image>)>>> = OnceLock::new();
@@ -164,8 +148,6 @@ fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>, all_
     Some(if all_corners { img.rounded(r) } else { img.rounded_t(r) }.into_any_element())
 }
 
-/// `.gmc[data-fc][data-cover="card"]`: the pattern over the whole card, unfaded. The card's
-/// height follows what's on it, so the layer measures itself and asks for a frame when that moves.
 fn cover_layer(url: &str, scale: f32) -> AnyElement {
     static SIZE: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
     let size = SIZE.lock().ok().and_then(|s| *s);
@@ -192,9 +174,6 @@ fn cover_layer(url: &str, scale: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// `.member-row-card`'s two layers (GRYT-1726): the card's banner colours, and a
-/// shade darker where the name is. Hidden until the row is pointed at or its card is open.
-/// The row's card colour, kept per member: working it out is most of a member list's frame.
 fn row_fill(row: &crate::Row) -> String {
     type Key = (gryt_core::card_style::CardStyle, String, Option<String>, bool);
     static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (Key, String)>>> = std::sync::Mutex::new(None);
@@ -211,7 +190,6 @@ fn row_fill(row: &crate::Row) -> String {
     fill
 }
 
-/// `radius` is the box's own: GPUI clips to the rectangle, so a smaller one shows past its corners.
 pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool, radius: f32) -> Vec<AnyElement> {
     let fill = row_fill(row);
     let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
@@ -229,7 +207,6 @@ pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool, radiu
     .collect()
 }
 
-/// `STATUS` in `MemberCardView`: offline has no colour, and no dot.
 fn presence(status: &str) -> (&'static str, Option<u32>) {
     match status {
         "in_voice" => ("In Voice", Some(t::ACCENT)),
@@ -240,8 +217,6 @@ fn presence(status: &str) -> (&'static str, Option<u32>) {
 }
 
 
-/// `.gmc-ib`: 34px at radius-sm. Plain has the raised fill and a border;
-/// quiet and danger are bare and muted until hovered.
 fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool, ink: Rgba, muted: Rgba, raised: Rgba, border: Rgba, hover: Rgba) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -260,8 +235,6 @@ fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool,
         .child(crate::icons::icon_rgba(glyph, 17.0, if plain { ink } else { muted }))
 }
 
-/// One of `moreItems`, on the open card. The menu's own items and the debug socket's
-/// `card id|block|style` both come through here.
 pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
     let mut st = c.shared.lock().expect("ui state");
     st.card_menu = false;
@@ -284,8 +257,6 @@ pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
     cx.notify();
 }
 
-/// Opens or shuts the ••• menu. Open, it has the keyboard, on its first item, unmarked until a key
-/// moves it: Chrome's `:focus-visible` stays off after a click.
 pub fn toggle_menu(c: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
     let mut st = c.shared.lock().expect("ui state");
     st.card_menu = !st.card_menu;
@@ -299,8 +270,6 @@ pub fn toggle_menu(c: &mut Client, window: &mut gpui::Window, cx: &mut Context<C
     cx.notify();
 }
 
-/// `CardMenu` with `moreItems`: `.gmc-pop` 4px under the button and 190px wide, in the card's colours.
-/// Escape shuts it, the arrows move round its items, and Enter picks one.
 fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHandle, text: Rgba, danger: Rgba, bg: Rgba, border: Rgba, hover: Rgba, cx: &mut Context<Client>) -> AnyElement {
     let blocked = gryt_core::report_user::is_blocked(&view.blocked, &row.id);
     let keys: Vec<&'static str> = if mine { vec!["id", "style"] } else { vec!["id", "block", "style"] };
@@ -376,8 +345,6 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
     draw(view, &row, scale, Some(focus), cx)
 }
 
-/// The card for `row`. With no `focus` it's a preview: the buttons other people get, drawn and
-/// not pressable, as Edit my card shows yours.
 pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::FocusHandle>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let row = row.clone();
     let preview = focus.is_none();
@@ -389,7 +356,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let whole = vars.attrs.contains_key("data-fc");
     let colour_of = |k: &str, or: u32| var(k).and_then(css_colour).unwrap_or_else(|| rgb(or));
 
-    // On a card coloured whole, the app's tokens are the card's own.
     let (text, muted) = if whole { (colour_of("--gryt-text", t::TEXT), colour_of("--gryt-muted", t::MUTED)) } else { (rgb(t::TEXT), rgb(t::MUTED)) };
     let (raised, border, hover) = if whole {
         (colour_of("--gryt-surface-raised", t::SURFACE_RAISED), colour_of("--gryt-border", t::BORDER), colour_of("--gryt-surface-hover", t::SURFACE_HOVER))
@@ -397,7 +363,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         (rgb(t::SURFACE_RAISED), rgb(t::BORDER), rgb(t::SURFACE_HOVER))
     };
     let surface = if whole { colour_of("--fc-mid", t::SURFACE) } else { rgb(t::SURFACE) };
-    // `.gmc-band.gmc-game-activity` in member-card.css: no fill of its own, the verb in the member's accent, and the card's own ink when it is coloured.
     let m_accent = colour_of("--m-accent", t::ACCENT_9);
     let blend = |a: Rgba, b: Rgba, share: f32| Rgba { r: a.r * share + b.r * (1.0 - share), g: a.g * share + b.g * (1.0 - share), b: a.b * share + b.b * (1.0 - share), a: a.a * share + b.a * (1.0 - share) };
     let band_line = blend(m_accent, rgb(t::BORDER), 0.32);
@@ -419,8 +384,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let (label, dot) = presence(&row.presence);
     let picture = view.avatar_url(&row.id).and_then(|url| crate::images::cache().get(&url));
     let avatar_file = row.avatar.clone();
-    // A preview has no member list behind it, so no chips or fingerprint. Amber marks "no account"
-    // and nothing else, so the tier only shows when it's that.
     let chips: Vec<(String, bool)> = if preview {
         Vec::new()
     } else {
@@ -445,7 +408,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                     }
                 })))
                 .child(match (crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture), playing_avatar(view, &row)) {
-                    // `CardVideo`: the avatar plays, its still showing until it starts.
                     (still, Some(url)) => div()
                         .size_full()
                         .rounded(px(t::radius_full()))
@@ -504,15 +466,12 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                         .child(crate::ui::lift(row.name.clone()))
                         .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0))),
                 )
-                // `.gmc[data-fc] .gmc-st { color: var(--gryt-text) !important }`: a card coloured whole writes it in its own ink.
                 .child(div().text_size(px(12.5)).text_color(if whole { text } else { dot.map(rgb).unwrap_or(muted) }).child(crate::ui::lift(label))),
         );
 
     let banner_h = if short { 96.0 } else { 164.0 };
-    // Inside the card's 1px border. A card coloured whole fades it out, unless it covers the whole card.
     let cover_card = vars.attrs.get("data-cover").map(String::as_str) == Some("card");
     let fade = whole.then(|| vars.attrs.get("data-fade").map(String::as_str).unwrap_or("bottom"));
-    // A picture or video covers the pattern, unless the pattern sits in front of it.
     let front = vars.attrs.get("data-player").map(String::as_str) == Some("front");
     let pattern = if cover_card || (banner_picture.is_some() || row.banner.as_ref().is_some_and(|(_, v)| *v)) && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
     let picture_layer = banner_picture.map(|(id, p)| {
@@ -520,12 +479,10 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full().rounded_t(px(t::radius_surface() - 1.0))
     });
     let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
-    // A video banner plays across the top, as `bannerType="video"` does.
     let video_banner = row
         .banner
         .as_ref()
         .filter(|(_, video)| *video)
-        // A picked banner not sent yet plays from its file.
         .and_then(|(id, _)| if id.starts_with('/') { Some(id.clone()) } else { view.file_url(id, false) })
         .map(|url| {
             let shape = |i: gpui::Img| i.rounded_t(px(t::radius_surface() - 1.0));
@@ -554,7 +511,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .text_size(px(12.0))
             .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Fingerprint")))
             .child(
-                // `.gmc-code`: grouped in fours with .35em between, so it can be read aloud.
                 div()
                     .rounded(px(t::radius_sm()))
                     .border_1()
@@ -565,7 +521,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                     .font_family(t::font_mono())
                     .line_height(px(16.8))
                     .text_color(text)
-                    // A space and a three-per-em space come to the space plus `word-spacing: .35em`.
                     .child(crate::ui::lift(crate::grouped(&value).replace(' ', " \u{2004}"))),
             )
             .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Names are not unique. Check the fingerprint if it matters.")))
@@ -619,7 +574,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 }),
             ))
         })
-        // `onEdit` on your own card: quiet, first in the row, opens Edit my card.
         .when(mine, |d| {
             d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label("Edit my card").on_mouse_down(
                 MouseButton::Left,
@@ -692,7 +646,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 .text_color(muted)
                 .when(who_open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))),
         );
-    // `.gmc-who dl`: a label on the left in muted 12px, its answer on the right in 13px.
     let facts: Vec<(&str, String)> = [
         gryt_core::member_facts::Tier::parse(&row.tier).map(|tier| ("Account", tier.label().to_string())),
         row.joined_ms.map(|ms| ("Joined", crate::short_month_date(ms))),
@@ -722,7 +675,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .px_4()
         .pb_4()
         .when(!chips.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.0)).children(chips.into_iter().map(|(name, amber)| {
-            // `.gmc-chip.amber`: warning at 18% on the surface, its border at 45%.
             let (fill, edge) = if amber { (t::mix(t::WARNING, t::SURFACE, 0.18), t::mix(t::WARNING, t::SURFACE, 0.45)) } else { (t::mix(t::ACCENT, t::SURFACE, 0.2), t::mix(t::ACCENT, t::SURFACE, 0.4)) };
             div()
                     .px(px(9.0))
@@ -748,7 +700,6 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .flex()
             .flex_col()
             .w(px(320.0))
-            // `.gmc.menu-open { overflow: visible }`, so the menu can hang out of the card.
             .when(!view.card_menu, |d| d.overflow_hidden())
             .relative()
             .rounded(px(t::radius_surface()))
@@ -768,12 +719,10 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     )
 }
 
-/// Where a member's video avatar plays from, when it's a video and no designed owl wins over it.
 pub(crate) fn playing_avatar(view: &Shared, row: &crate::Row) -> Option<String> {
     (row.avatar_video && row.worn.is_none()).then(|| view.file_url(row.avatar.as_deref()?, false)).flatten()
 }
 
-/// `card_video` for a banner on a card coloured whole, faded the way its picture banner is.
 pub(crate) fn card_video_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     #[cfg(target_os = "macos")]
     return crate::media_player::looping_faded(url, aspect, fade, shape);
@@ -784,7 +733,6 @@ pub(crate) fn card_video_faded(url: &str, aspect: f32, fade: &str, shape: impl F
     }
 }
 
-/// The macOS player, muted and looping and shaped by `shape`; elsewhere the still.
 pub(crate) fn card_video(url: &str, still: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     #[cfg(target_os = "macos")]
     return crate::media_player::looping(url, still, shape);

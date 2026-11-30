@@ -1,6 +1,3 @@
-//! `dashboard.ts`: the built Vite app, served by the service that owns the data. If it was never
-//! built, nothing here answers and the plain pages stay.
-
 use std::path::{Component, Path, PathBuf};
 
 use crate::http::HttpError;
@@ -13,7 +10,6 @@ pub struct Dashboard {
     root: PathBuf,
 }
 
-/// `path.resolve(dir)`.
 fn resolve(dir: &str) -> PathBuf {
     let start = std::env::current_dir().unwrap_or_default();
     let mut out = PathBuf::new();
@@ -60,7 +56,6 @@ impl Dashboard {
         }
     }
 
-    /// `asset`: a file by path, or none. The path is resolved and checked to be inside the root, which is the whole guard.
     pub fn asset(&self, pathname: &str) -> Result<Option<(Headers, Vec<u8>)>, HttpError> {
         let mut parts: Vec<&str> = Vec::new();
         for seg in pathname.strip_prefix("/admin/").unwrap_or(pathname).split('/') {
@@ -87,7 +82,6 @@ impl Dashboard {
         Ok(Some((headers, body)))
     }
 
-    /// `shell`: the page for any route the dashboard owns.
     pub fn shell(&self) -> Result<(Headers, Vec<u8>), HttpError> {
         let body = std::fs::read(self.root.join("index.html")).map_err(|_| HttpError::internal())?;
         let headers = vec![

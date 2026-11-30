@@ -1,6 +1,3 @@
-//! A guest that answers every MLS DM with "echo: <text>", for checking a client against
-//! something real: `cargo run -p gryt-core --example mls_echo_bot -- 127.0.0.1:5013`
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +17,6 @@ impl MlsEvents for Inbox {
     }
 }
 
-/// The held Welcomes whose DM is known now; the rest keep waiting.
 async fn retry(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, people: &PinnedPeople) {
     let known = |w: &WelcomeDelivery| w.conversation_id.as_ref().is_some_and(|c| people.members.lock().unwrap().contains_key(c));
     let (ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(held).into_iter().partition(known);
@@ -36,7 +32,6 @@ async fn retry(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, people: &Pi
 async fn main() {
     let host = std::env::args().nth(1).expect("host:port");
     let seed = gryt_core::seed::generate_seed();
-    // Server pins, as every client keeps them, so keys are scoped to the server's identity.
     let server_pins = Arc::new(Mutex::new(gryt_core::server_pins::Pins::default()));
     let mut session = Session::new(Identity::generate(), "Echo", host.clone()).with_seed(seed).with_pins(server_pins);
     let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
@@ -70,7 +65,6 @@ async fn main() {
         let mut driver = Driver::open(None, seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(|_| {})).unwrap();
         driver.start().await.unwrap();
         let _ = commands_tx.send(Command::ListDirectMessages);
-        // A Welcome for a DM not listed yet waits for the list: its members are needed to check anyone.
         let mut held: Vec<WelcomeDelivery> = Vec::new();
         loop {
             tokio::select! {

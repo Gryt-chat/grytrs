@@ -1,6 +1,3 @@
-//! H.264 through Windows' own Media Foundation encoder and decoder, both in low-latency mode with no
-//! B-frames, so a frame comes out of each as soon as it goes in. Frames are NV12 (`video_pixels.rs`).
-
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
 
@@ -24,12 +21,10 @@ pub struct Nv12 {
 }
 
 pub struct Encoded {
-    /// Annex B: start codes, as both the decoder here and WebCodecs' "annexb" take it.
     pub data: Vec<u8>,
     pub keyframe: bool,
 }
 
-/// COM on this thread, and Media Foundation once for the process. Both are safe to ask for again.
 pub(crate) fn start() -> Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -67,7 +62,6 @@ fn sample_of(bytes: &[u8], time: i64, duration: i64) -> Result<IMFSample> {
     }
 }
 
-/// The decoder fails with "CopyDecodedFrame failed" on a buffer that already has a length.
 fn empty_sample(size: u32) -> Result<IMFSample> {
     unsafe {
         let sample = MFCreateSample()?;
@@ -87,7 +81,6 @@ fn bytes_of(sample: &IMFSample) -> Result<Vec<u8>> {
     }
 }
 
-/// Everything the transform has ready. A transform that doesn't make its own samples gets one of `size`.
 fn drain(mft: &IMFTransform, mut on_change: impl FnMut() -> Result<()>) -> Result<Vec<IMFSample>> {
     let mut out = Vec::new();
     loop {
@@ -123,19 +116,15 @@ fn begin(mft: &IMFTransform) -> Result<()> {
 pub struct Encoder {
     mft: IMFTransform,
     codec: ICodecAPI,
-    /// A GPU encoder runs on its own and says by event when it wants a frame or has one ready.
     events: Option<IMFMediaEventGenerator>,
-    /// Frames it asked for that we haven't given it yet.
     wants: u32,
     pub name: String,
     frame_time: i64,
     next: i64,
-    /// Held while the encoder reads textures from this device.
     _manager: Option<IMFDXGIDeviceManager>,
 }
 
 impl Encoder {
-    /// The GPU's encoder when the machine has one, Windows' software encoder when it doesn't.
     pub fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Encoder> {
         match Self::hardware(width, height, fps, bitrate) {
             Ok(Some(e)) => Ok(e),
@@ -149,12 +138,10 @@ impl Encoder {
         Self::set_up(mft, None, "Microsoft H.264 (software)".into(), width, height, fps, bitrate)
     }
 
-    /// NVENC, AMF or Quick Sync, through the same transform interface. None on a machine without one.
     pub fn hardware(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
         Self::hardware_with(None, width, height, fps, bitrate)
     }
 
-    /// The GPU's encoder reading NV12 textures straight from `device`, for `encode_texture`.
     pub fn hardware_on(device: &ID3D11Device, width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
         start()?;
         let (mut token, mut manager) = (0, None);
@@ -199,7 +186,6 @@ impl Encoder {
         }
     }
 
-    /// Width and height even. Constrained baseline, so there are no B-frames to wait for.
     fn set_up(
         mft: IMFTransform,
         events: Option<IMFMediaEventGenerator>,
@@ -218,7 +204,6 @@ impl Encoder {
             // Not CBR: AMF pads every frame to the bitrate with filler, and the decoder lost the first IDR.
             let _ = codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32));
             let _ = codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(bitrate * 2));
-            // Keyframes come when a viewer asks; this is only the longest gap between two.
             let _ = codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(fps * 10));
             let out = video_type(&MFVideoFormat_H264)?;
             out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
@@ -248,7 +233,6 @@ impl Encoder {
         self.encode_sample(sample, keyframe)
     }
 
-    /// An NV12 texture on the device given to `hardware_on`, encoded where it is.
     pub fn encode_texture(&mut self, texture: &ID3D11Texture2D, keyframe: bool) -> Result<Vec<Encoded>> {
         let sample = unsafe {
             let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, texture, 0, false)?;
@@ -282,8 +266,6 @@ impl Encoder {
             .collect()
     }
 
-    /// Gives the encoder this frame once it asks for one, and returns once a frame comes back.
-    /// Measured on AMF: it asks, then answers, then asks again, one for one.
     fn encode_async(&mut self, events: &IMFMediaEventGenerator, sample: &IMFSample) -> Result<Vec<IMFSample>> {
         let mut fed = false;
         let mut out = Vec::new();
@@ -319,9 +301,7 @@ impl Encoder {
 
 pub struct Decoder {
     mft: IMFTransform,
-    /// The D3D11 device the GPU decoder works on, held for as long as the decoder lives.
     gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>,
-    /// Rows and bytes per row of what the decoder hands back, and the part of it that's picture.
     stride: u32,
     rows: u32,
     width: u32,
@@ -329,7 +309,6 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Software: at 1080p on an RX 9070 XT it answered in 1.3 ms where the GPU path took 6.0 ms, at the same CPU.
     pub fn new() -> Result<Decoder> {
         Self::software()
     }
@@ -340,8 +319,6 @@ impl Decoder {
         Self::set_up(mft, None)
     }
 
-    /// Windows' own decoder handed a D3D11 device, which makes it decode on the GPU. Slower to hand back a
-    /// frame in CPU memory; it's here for drawing straight from the GPU, which GPUI can't yet.
     pub fn hardware() -> Result<Decoder> {
         start()?;
         unsafe {
@@ -412,7 +389,6 @@ impl Decoder {
         unreachable!()
     }
 
-    /// One access unit in, Annex B. Out come the pictures it finished, cropped to what's shown.
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
         let sample = sample_of(data, 0, 0)?;
         if let Err(e) = unsafe { self.mft.ProcessInput(0, &sample, 0) } {
@@ -445,7 +421,6 @@ mod tests {
     use super::*;
     use gryt_core::video_pixels::{bgra_to_nv12, nv12_to_bgra};
 
-    /// A gradient with a square that moves 4px a frame, so every frame differs from the last.
     fn picture(w: usize, h: usize, n: usize) -> Vec<u8> {
         let mut bgra = vec![255; w * h * 4];
         for y in 0..h {
@@ -458,14 +433,12 @@ mod tests {
         bgra
     }
 
-    /// The software encoder, and the GPU's too when this machine has one.
     fn encoders(w: u32, h: u32) -> Vec<Encoder> {
         let mut all = vec![Encoder::software(w, h, 30, 2_000_000).unwrap()];
         all.extend(Encoder::hardware(w, h, 30, 2_000_000).unwrap());
         all
     }
 
-    /// Every encoder this machine has against every decoder it has, each pair fresh.
     fn pairs(w: u32, h: u32) -> Vec<(Encoder, Decoder)> {
         let decoders = || [Some(Decoder::software().unwrap()), Decoder::hardware().ok()].into_iter().flatten();
         let mut out = Vec::new();
@@ -517,7 +490,6 @@ mod tests {
         }
     }
 
-    /// `GRYT_CLIP=path cargo test write_clip -- --ignored` writes three seconds for `gryt-connect --video-send`.
     #[test]
     #[ignore]
     fn write_clip() {

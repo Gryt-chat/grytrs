@@ -1,6 +1,3 @@
-//! `<video>` and `<audio>` on macOS: AVPlayer through objc2. The sound goes through the
-//! system, and frames come out as CoreVideo buffers that GPUI's surface element draws.
-
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::ptr::NonNull;
@@ -34,9 +31,7 @@ unsafe extern "C" {
     static kCVPixelBufferIOSurfacePropertiesKey: &'static AnyObject;
 }
 
-/// GPUI's Metal surface draws only this: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`.
 const FORMAT_420F: u32 = 0x3432_3066;
-/// `kCVPixelFormatType_32BGRA`, for frames read back as an image.
 const FORMAT_BGRA: u32 = 0x4247_5241;
 
 #[repr(C)]
@@ -96,29 +91,24 @@ pub enum Status {
     Failed,
 }
 
-/// One file's player. Not `Send`: it lives on the UI thread.
 pub struct Player {
     player: Retained<AnyObject>,
     item: Retained<AnyObject>,
     output: Option<Retained<AnyObject>>,
-    /// The output only hands over a frame once, so the last one is kept to draw again.
     last: RefCell<Option<CFRetained<CVPixelBuffer>>>,
 }
 
 impl Player {
-    /// A file path or an http(s) address. `video` asks for frames as well as sound.
     pub fn open(source: &str, video: bool) -> Option<Player> {
         Self::open_as(source, video.then_some(FORMAT_420F))
     }
 
-    /// Frames in BGRA for `frame_bgra`, where they're drawn as images rather than a surface.
     pub fn open_bgra(source: &str) -> Option<Player> {
         Self::open_as(source, Some(FORMAT_BGRA))
     }
 
     fn open_as(source: &str, format: Option<u32>) -> Option<Player> {
-        // SAFETY: every message below is sent to the class or object it's documented on, with
-        // the argument and return types AVFoundation and Foundation declare for it.
+        // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
         unsafe {
             let s = NSString::from_str(source);
             let url: Option<Retained<AnyObject>> = if source.starts_with("http://") || source.starts_with("https://") {
@@ -173,7 +163,6 @@ impl Player {
         rate > 0.0
     }
 
-    /// To the exact frame, as dragging the bar wants.
     pub fn seek(&self, to: f64) {
         // SAFETY: AVPlayer's `seekToTime:toleranceBefore:toleranceAfter:` takes three CMTimes.
         unsafe {
@@ -182,7 +171,6 @@ impl Player {
         }
     }
 
-    /// 0 to 1, as `HTMLMediaElement.volume`.
     pub fn set_volume(&self, volume: f32, muted: bool) {
         // SAFETY: AVPlayer's float `volume` and BOOL `muted` properties.
         unsafe {
@@ -197,14 +185,12 @@ impl Player {
         seconds(t).max(0.0)
     }
 
-    /// Seconds, or 0 until it's known.
     pub fn duration(&self) -> f64 {
         // SAFETY: AVPlayerItem's `duration` returns a CMTime.
         let d: CMTime = unsafe { msg_send![&*self.item, duration] };
         Some(seconds(d)).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(0.0)
     }
 
-    /// The end of the loaded stretch the playhead is in, as `bufferedEnd` reads `buffered`.
     pub fn buffered_end(&self) -> f64 {
         let now = self.time();
         // SAFETY: `loadedTimeRanges` is an NSArray of NSValues holding CMTimeRanges.
@@ -223,24 +209,20 @@ impl Player {
         0.0
     }
 
-    /// The picture's size once it's known.
     pub fn size(&self) -> Option<(f64, f64)> {
         // SAFETY: AVPlayerItem's `presentationSize` returns a CGSize.
         let s: CGSize = unsafe { msg_send![&*self.item, presentationSize] };
         (s.width > 0.0 && s.height > 0.0).then_some((s.width, s.height))
     }
 
-    /// The frame to draw now, or the last one while no new one is due.
     pub fn frame(&self) -> Option<CFRetained<CVPixelBuffer>> {
         self.pull();
         self.last.borrow().clone()
     }
 
-    /// Takes the frame due now, if there's a new one, into `last`. True when there was.
     fn pull(&self) -> bool {
         let Some(output) = self.output.as_ref() else { return false };
-        // SAFETY: AVPlayerItemVideoOutput's documented time and copy messages. The copy hands
-        // over a +1 buffer, which `CFRetained::from_raw` takes ownership of.
+        // SAFETY: AVPlayerItemVideoOutput's documented messages; the copy is +1, and `CFRetained::from_raw` takes ownership.
         unsafe {
             let t: CMTime = msg_send![&**output, itemTimeForHostTime: CACurrentMediaTime()];
             let fresh: Bool = msg_send![&**output, hasNewPixelBufferForItemTime: t];
@@ -257,7 +239,6 @@ impl Player {
 }
 
 impl Player {
-    /// A new frame since last asked, as tightly packed BGRA, for an output opened with `open_bgra`.
     pub fn frame_bgra(&self) -> Option<(u32, u32, Vec<u8>)> {
         if !self.pull() {
             return None;

@@ -1,13 +1,9 @@
-//! `screenItems.ts`: which windows a member shares, and the tile ids the voice view keys them by.
-
 use crate::protocol::{PublicClient, ScreenShare};
 
-/// `screenItemId`: `screen:<id>` for the first window, `screen:<id>#<n>` for the rest.
 pub fn screen_item_id(client_id: &str, index: usize) -> String {
     if index == 0 { format!("screen:{client_id}") } else { format!("screen:{client_id}#{index}") }
 }
 
-/// `parseScreenItem`: the client id and window index, or None for an id that isn't a screen.
 pub fn parse_screen_item(id: &str) -> Option<(&str, usize)> {
     let rest = id.strip_prefix("screen:")?;
     match rest.rfind('#') {
@@ -19,7 +15,6 @@ pub fn parse_screen_item(id: &str) -> Option<(&str, usize)> {
     }
 }
 
-/// `shareOf`: window `i` of what `client` shares. The first is the old single pair plus the list's name.
 pub fn share_of(client: &PublicClient, i: usize) -> ScreenShare {
     if i > 0 {
         return client.screen_shares.get(i).cloned().unwrap_or_default();
@@ -31,7 +26,6 @@ pub fn share_of(client: &PublicClient, i: usize) -> ScreenShare {
     }
 }
 
-/// `shareCount`: none unless sharing with a stream id, then every window in the list, at least one.
 pub fn share_count(client: &PublicClient) -> usize {
     if !client.screen_share_enabled || client.screen_share_video_stream_id.is_empty() {
         return 0;
@@ -39,8 +33,6 @@ pub fn share_count(client: &PublicClient) -> usize {
     client.screen_shares.len().max(1)
 }
 
-/// The own transport's track for window `i`. The sender names each stream `gryt-video:<track>`, so a
-/// window keeps its track when one before it stops; any other id falls back to its place in the list.
 pub fn track_of(share: &ScreenShare, i: usize) -> u8 {
     share.video_stream_id.strip_prefix("gryt-video:").and_then(|t| t.parse().ok()).filter(|t| *t > 0).unwrap_or((i + 1).min(255) as u8)
 }

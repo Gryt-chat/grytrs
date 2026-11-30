@@ -1,6 +1,3 @@
-//! The words, the guest key and the DM key against `@gryt/crypto` and the client's
-//! `identity-seed.ts`, run by `scripts/crypto-fixtures.ts`.
-
 use gryt_core::seed;
 use serde_json::Value;
 

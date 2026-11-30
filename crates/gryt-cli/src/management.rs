@@ -1,5 +1,3 @@
-//! internal/management: a server's local management API, on loopback with a bearer token.
-
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -30,7 +28,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// settingsErrorText.
     pub fn text(&self) -> String {
         match self {
             Error::Unsupported => "This server has no management API. Run gryt pull to move it onto a newer image.".into(),
@@ -40,7 +37,6 @@ impl Error {
     }
 }
 
-/// GET, or PATCH with one key, against /management/settings.
 pub fn call(p: &Profile, patch: Option<serde_json::Value>, limit: Duration) -> Result<Settings, Error> {
     if p.admin_port == 0 || p.admin_token.is_empty() {
         return Err(Error::Unsupported);

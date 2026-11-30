@@ -13,7 +13,6 @@ pub fn check(name: &'static str, ok: bool, detail: impl Into<String>, fix: impl 
     Check { name, ok, detail: detail.into(), fix: fix.into() }
 }
 
-/// doctor.Exec: success or not, with nothing attached to this terminal.
 pub fn probe(name: &str, args: &[&str]) -> bool {
     Command::new(name)
         .args(args)
@@ -24,7 +23,6 @@ pub fn probe(name: &str, args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// exec.LookPath for a bare name.
 pub fn look_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).map(|dir| dir.join(name)).find(|p| is_executable(p))
@@ -42,7 +40,6 @@ fn is_executable(p: &Path) -> bool {
     }
 }
 
-/// doctor.Docker: installed, the Compose plugin, and a daemon that answers.
 pub fn docker_checks() -> Vec<Check> {
     let linux = cfg!(target_os = "linux");
     let installed = match look_path("docker") {
@@ -77,7 +74,6 @@ pub fn docker_checks() -> Vec<Check> {
     vec![installed, compose, daemon]
 }
 
-/// runtime.Docker.Available: the first thing in the way, as "detail. fix".
 pub fn available() -> Result<(), String> {
     match docker_checks().into_iter().find(|c| !c.ok) {
         None => Ok(()),
@@ -86,7 +82,6 @@ pub fn available() -> Result<(), String> {
     }
 }
 
-/// `docker inspect -f <format> <name>`, trimmed; None when it fails or says nothing.
 pub fn inspect(name: &str, format: &str) -> Option<String> {
     let out = Command::new("docker").args(["inspect", "-f", format, name]).stderr(Stdio::null()).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -114,8 +109,6 @@ fn compose_args(dir: &Path, args: &[&str]) -> Vec<String> {
     all
 }
 
-/// composeCommand: stdout and stderr into one buffer, and the line worth showing on failure.
-// shortcut: no 90 s deadline on the docker call as Go's context has; add one if a hung daemon shows up.
 pub fn compose(dir: &Path, args: &[&str]) -> Result<(), String> {
     let (mut reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
     let mut cmd = Command::new("docker");
@@ -132,7 +125,6 @@ pub fn compose(dir: &Path, args: &[&str]) -> Result<(), String> {
     Err(format!("docker compose: {}", compose_reason(&output, &exit_text(status))))
 }
 
-/// composeStream: compose's own output straight to stdout, since a pull takes minutes.
 pub fn compose_stream(dir: &Path, arg: &str) -> Result<(), String> {
     let _ = std::io::Write::flush(&mut std::io::stdout());
     let status = Command::new("docker")
@@ -144,7 +136,6 @@ pub fn compose_stream(dir: &Path, arg: &str) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("docker compose {arg}: {}", exit_text(status))) }
 }
 
-/// What Go's *exec.ExitError prints.
 pub fn exit_text(status: std::process::ExitStatus) -> String {
     #[cfg(unix)]
     if let Some(sig) = std::os::unix::process::ExitStatusExt::signal(&status) {

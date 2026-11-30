@@ -1,7 +1,3 @@
-//! `utils/safePreviewFetch.ts` with `previewUrlSafety.ts` and `publicOnlyAgent.ts`: a GET that
-//! only reaches public addresses. Every hop is checked, and the connection goes to the address
-//! that was checked, so a name can't answer one way to the check and another to the connect.
-
 use std::io::Read;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -33,7 +29,6 @@ impl Reply {
     }
 }
 
-/// How a 2xx body is held to a size: refused past it, or read that far and kept.
 #[derive(Clone, Copy)]
 pub(crate) enum Limit {
     Refuse(usize),
@@ -45,8 +40,6 @@ fn literal(host: &str) -> Option<&str> {
     bare.parse::<std::net::IpAddr>().is_ok().then_some(bare)
 }
 
-/// `isBlockedPreviewHost`: the names that mean this machine or its network, and literal
-/// addresses that aren't public.
 pub(crate) fn blocked_host(hostname: &str) -> bool {
     let host = hostname.to_lowercase();
     if BLOCKED_HOSTS.contains(&host.as_str()) || host.ends_with(".localhost") || host.ends_with(".internal") {
@@ -55,7 +48,6 @@ pub(crate) fn blocked_host(hostname: &str) -> bool {
     literal(&host).is_some_and(|ip| !crate::address::is_public(ip))
 }
 
-/// `checkPreviewUrl` on its own, for the routes that say why: "invalid_url" or "blocked_host".
 pub(crate) async fn check(raw: &str) -> Result<(), &'static str> {
     let url = url::Url::parse(raw).map_err(|_| "invalid_url")?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -64,7 +56,6 @@ pub(crate) async fn check(raw: &str) -> Result<(), &'static str> {
     resolve(&url).await.map(drop).map_err(|_| "blocked_host")
 }
 
-/// `checkPreviewUrl` and the pinned lookup in one: the address to connect to, or a refusal.
 async fn resolve(url: &url::Url) -> Result<SocketAddr, Failure> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(Failure::Blocked);
@@ -78,7 +69,6 @@ async fn resolve(url: &url::Url) -> Result<SocketAddr, Failure> {
         return ip.parse().map(|ip| SocketAddr::new(ip, port)).map_err(|_| Failure::Blocked);
     }
     let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| Failure::Blocked)?.collect();
-    // Every answer has to pass, not only the one that gets used.
     if found.is_empty() || found.iter().any(|a| !crate::address::is_public(&a.ip().to_string())) {
         return Err(Failure::Blocked);
     }
@@ -112,8 +102,6 @@ async fn read_head<S: AsyncRead + Unpin>(s: &mut S, buf: &mut Vec<u8>) -> Result
     }
 }
 
-/// The body as sent, up to `cap` bytes. The request asked for `connection: close`, so the
-/// close is the end whatever the framing; then it's unchunked or cut to `content-length`.
 async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize, cut: bool) -> Result<Vec<u8>, Failure> {
     let header = |k: &str| head.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
@@ -161,8 +149,6 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
     }
 }
 
-/// fetch's decoders for the codings this allows, applied last first. Brotli and the rest are
-/// refused before a byte is decoded, as `onlyGzipOrDeflate` does.
 fn codings(coding: Option<&str>) -> Result<Vec<String>, Failure> {
     let codings: Vec<String> = coding.unwrap_or("").to_lowercase().split(',').map(|c| c.trim().to_string()).collect();
     match codings.iter().find(|c| !matches!(c.as_str(), "" | "identity" | "gzip" | "x-gzip" | "deflate")) {
@@ -177,12 +163,10 @@ fn decode(body: Vec<u8>, codings: &[String], max: usize, cut: bool) -> Result<Ve
         let mut out = Vec::new();
         let read = match c.as_str() {
             "gzip" | "x-gzip" => flate2::read::MultiGzDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
-            // A zlib header when there is one, raw deflate when not, as undici reads it.
             "deflate" if data.first().is_some_and(|b| b & 0x0f == 8) => flate2::read::ZlibDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
             "deflate" => flate2::read::DeflateDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
             _ => continue,
         };
-        // A body cut short ends mid-stream; what decoded before that is kept.
         if let Err(e) = read
             && !cut
         {
@@ -211,7 +195,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, li
     if !cut && declared.is_some_and(|n| n > max) {
         return Err(Failure::TooLarge);
     }
-    // Compressed bytes are fewer than what they decode to, so this cap can't cut a body short.
     let raw = read_body(&mut s, buf, &head, if cut { max } else { max + HEAD_MAX }, cut).await?;
     let body = decode(raw, &codings, max, cut)?;
     if !cut && body.len() > max {
@@ -220,13 +203,10 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, li
     Ok((head, body))
 }
 
-/// `fetchFollowingSafely`: up to five redirects, each one checked before it's followed.
-/// A `Content-Length` over a refusing limit is refused unread.
 pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply, Failure> {
     get_as(start, accept, limit, USER_AGENT).await
 }
 
-/// `get` under another user agent, for the sites that answer a browser and not a bot.
 pub(crate) async fn get_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
     let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
     for _ in 0..=MAX_REDIRECTS {

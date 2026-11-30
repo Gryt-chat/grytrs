@@ -1,23 +1,11 @@
-//! `ServerUserReplaceTab.tsx`: hand an existing membership to a different
-//! account, keeping its server user id, messages and roles.
-//!
-//! Both fields are the same member combobox. In the second, labelled "New
-//! Gryt User ID", picking a member fills it with that member's server user
-//! id, which is not a Gryt user id. `findings/user-replace.md` has what the
-//! server then does with it.
-
-/// One member, as far as the combobox needs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Member {
     pub server_user_id: String,
     pub nickname: String,
 }
 
-/// How many the dropdown shows, with or without a query.
 pub const MAX_SHOWN: usize = 12;
 
-/// `filterMembers`: the first twelve with nothing typed, else the first
-/// twelve whose name or server user id contains the text, ignoring case.
 pub fn filter<'a>(members: &'a [Member], query: &str) -> Vec<&'a Member> {
     if query.is_empty() {
         return members.iter().take(MAX_SHOWN).collect();
@@ -32,8 +20,6 @@ pub fn filter<'a>(members: &'a [Member], query: &str) -> Vec<&'a Member> {
         .collect()
 }
 
-/// What the field shows. A value that is some member's server user id
-/// shows their name instead, in either field.
 pub fn display_value<'a>(value: &'a str, members: &'a [Member]) -> &'a str {
     members
         .iter()
@@ -42,13 +28,10 @@ pub fn display_value<'a>(value: &'a str, members: &'a [Member]) -> &'a str {
         .unwrap_or(value)
 }
 
-/// Whether the "New Gryt User ID" field holds a member's server user id,
-/// which is what picking from its dropdown puts there.
 pub fn holds_server_user_id(value: &str, members: &[Member]) -> bool {
     members.iter().any(|m| m.server_user_id == value.trim())
 }
 
-/// The guard before the emit, in the order the tab checks.
 pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str) -> Option<&'static str> {
     if !connected {
         return Some(crate::moderation::NOT_CONNECTED);
@@ -65,8 +48,6 @@ pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str) -> Opti
     None
 }
 
-/// The button opens the confirmation only once both fields hold something,
-/// and not while a replace is out.
 pub fn can_submit(submitting: bool, target: &str, new_id: &str) -> bool {
     !submitting && !target.is_empty() && !new_id.trim().is_empty()
 }
@@ -75,15 +56,12 @@ pub fn button_label(submitting: bool) -> &'static str {
     if submitting { REPLACING } else { REPLACE }
 }
 
-/// How long the button stays on "Replacing…" with no answer. Any
-/// `server:error` clears it sooner, from whatever caused it.
 pub const SUBMIT_TIMEOUT_MS: i64 = 10_000;
 
 pub fn still_submitting(since_ms: Option<i64>, now_ms: i64) -> bool {
     since_ms.is_some_and(|since| now_ms - since < SUBMIT_TIMEOUT_MS)
 }
 
-/// The toast. It names the server user id rather than the member.
 pub fn success_toast(target: &str, owner_updated: bool) -> String {
     format!(
         "Replaced identity for {target}.{}",
@@ -91,7 +69,6 @@ pub fn success_toast(target: &str, owner_updated: bool) -> String {
     )
 }
 
-/// The confirmation's sentence, around the bold name.
 pub const CONFIRM_BEFORE: &str = "This will permanently re-bind ";
 pub const CONFIRM_AFTER: &str = "\u{2019}s server identity to a new Keycloak account. The old account will lose access and any active sessions will be revoked.";
 
@@ -111,7 +88,6 @@ pub const REPLACING: &str = "Replacing\u{2026}";
 pub const CONFIRM_TITLE: &str = "Replace user identity?";
 pub const MENU_ITEM: &str = "Replace with another account";
 
-/// The dialog a member's menu opens.
 pub fn dialog_title(nickname: &str) -> String {
     format!("Replace {nickname}\u{2019}s account")
 }
@@ -163,12 +139,9 @@ mod tests {
 
     #[test]
     fn picking_in_the_new_id_field_puts_a_server_user_id_there() {
-        // The dropdown's onSelect passes `member.serverUserId` in both fields,
-        // and `MemberInfo` carries no Gryt user id at all.
         let list = vec![m("u-kari", "Kari")];
         assert!(holds_server_user_id("u-kari", &list));
         assert!(holds_server_user_id("  u-kari ", &list));
-        // A pasted subject id is not one.
         assert!(!holds_server_user_id("9f2c1e44-0b7d-4f1a-a2d3-5c6b7e8f9a01", &list));
     }
 

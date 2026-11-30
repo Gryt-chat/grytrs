@@ -1,11 +1,3 @@
-//! The message list and one message row: avatar, header, reply quote, the
-//! Markdown body, attachments, reactions and the action row.
-//!
-//! `gpui::list` rather than `uniform_list`, because a row's height depends on
-//! how long the message is, whether it quotes another one and how many
-//! reactions it has. `uniform_list` wants one height for every row and draws
-//! the wrong thing the moment that stops being true.
-
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, InteractiveText, MouseButton,
     StyledText, Window,
@@ -18,29 +10,21 @@ use crate::images;
 use crate::previews;
 use crate::markdown::{self, Kind};
 
-/// `--chat-font-size`, which the slider moves and which defaults to 16. Every
-/// gap in a message is a multiple of it, so the rhythm follows the size rather
-/// than staying 8px at 10px text and at 24px text.
 const MD_BODY: f32 = 16.0;
 const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
 
-/// The reactions the picker offers. Gryt's own picker is the full Unicode set
-/// plus the server's custom emoji; this is the row people actually use.
 pub const EMOJI: &[&str] = &[
     "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
     "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
 ];
 
-/// `getSenderAvatarUrl`. The picture and the look come from the member list
-/// first, since a message carries the avatar its sender had then.
 fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
     let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
     let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
     let name = member.map(|r| r.name.clone()).or_else(|| m.sender_nickname.clone()).unwrap_or_default();
-    // A generated face is wrong for something that isn't a person.
     if m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:")) {
         let frame = crate::ui::avatar_frame(size);
         return match picture {
@@ -52,12 +36,6 @@ fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size).into_any_element()
 }
 
-/// One Markdown block, at `MarkdownRenderer`'s own numbers.
-///
-/// `--chat-font-size` defaults to 16 and `--md-unit` follows it, so every gap
-/// here is a multiple of 16: a block takes `0.5` above and below, a paragraph
-/// after a paragraph takes `1.5`, and a heading takes `1.25`, `1` or `0.75`
-/// above with `0.25` below. Headings are ems of the body size.
 fn block(
     ix: usize,
     b: usize,
@@ -67,7 +45,6 @@ fn block(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    // `--chat-font-size`, which the headings and code are ems of.
     let em = crate::display::chat_font();
     let size = match blk.kind {
         Kind::Heading(1) => em * 1.4,
@@ -77,13 +54,10 @@ fn block(
         _ => em,
     };
     match blk.kind {
-        // `.markdown-message hr`: a 1px `--gryt-neutral-6` rule, a unit above and below.
         Kind::Rule => {
             return div().w_full().h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
         }
         Kind::Table => return table(ix, b, blk, message, actions, em),
-        // `.markdown-image-wrap` at most 420px, the picture at most 300px tall at
-        // `--gryt-radius-md`, opening in the browser on a click.
         Kind::Image => {
             let src = blk.line.text.clone();
             let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
@@ -107,9 +81,7 @@ fn block(
     let mut row = div()
         .text_size(px(size))
         .text_color(rgb(colour))
-        // `.md-p` and the list items: `line-height: 1.5`.
         .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)))
-        // `.markdown-message :is(h1, h2, h3)`: `line-height: 1.3`.
         .when(matches!(blk.kind, Kind::Heading(_)), |d| d.line_height(gpui::relative(1.3)));
     row = match blk.kind {
         Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD),
@@ -118,8 +90,6 @@ fn block(
     };
 
     match blk.kind {
-        // `CodeBlockPre`: `--gryt-neutral-2` behind a `--gryt-neutral-5`
-        // border at `--gryt-radius-md`, `10px 12px`.
         Kind::Code => div()
             .w_full()
             .px(px(12.0))
@@ -131,7 +101,6 @@ fn block(
             .font_family(t::font_mono())
             .child(row.child(body))
             .into_any_element(),
-        // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
         Kind::Quote => div()
             .flex()
             .child(div().w(px(3.0)).flex_none().bg(rgb(t::ACCENT_9)))
@@ -143,7 +112,6 @@ fn block(
                     .child(row.text_color(rgb(t::NEUTRAL_11)).child(body)),
             )
             .into_any_element(),
-        // `padding-left: 20px` with a disc outside it.
         Kind::Bullet => div()
             .flex()
             .pl(px(20.0))
@@ -163,9 +131,6 @@ fn block(
     }
 }
 
-/// `MarkdownRenderer`'s `table`, `th` and `td`: collapsed 1px `--gryt-neutral-6` borders,
-/// `4px 8px` cells at 0.9em, the header on `--gryt-neutral-3` at 600. Drawn as columns, so
-/// each is as wide as its widest cell. Cells don't wrap, which keeps the rows level.
 fn table(
     ix: usize,
     b: usize,
@@ -204,22 +169,16 @@ fn table(
     grid.into_any_element()
 }
 
-/// The mention pills' tints behind a line, as `pillStyle` has them: `--gryt-radius-sm`
-/// corners and 2px past each side. The text's layout lags no frame, since it's read in paint.
 struct Pills {
     child: AnyElement,
     layout: gpui::TextLayout,
     pills: Vec<(std::ops::Range<usize>, gpui::Hsla)>,
     emoji: Vec<(std::ops::Range<usize>, String)>,
-    /// A custom emoji's height in ems: 1.4 in a line, 1.0 on its own.
     emoji_em: f32,
-    /// How far past each side the tint reaches, and its corners.
     pad: f32,
     radius: f32,
 }
 
-/// `text` with `marks` tinted behind it as rounded spans, the way a `<mark>` with a radius and side
-/// padding draws: one text element, so a `line_clamp` above it still clamps.
 pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
     let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
     let layout = styled.layout().clone();
@@ -275,7 +234,6 @@ impl gpui::Element for Pills {
             let Some(font) = layout.line_layout_for_index(range.start).map(|l| f32::from(l.font_size())) else { continue };
             let (Some(a), Some(b)) = (layout.position_for_index(range.start), layout.position_for_index(range.end)) else { continue };
             let Some(picture) = emoji_picture(url, cx) else { continue };
-            // A run that wrapped across two rows has no one place to draw.
             if a.y != b.y {
                 continue;
             }
@@ -290,7 +248,6 @@ impl gpui::Element for Pills {
     }
 }
 
-/// A custom emoji's first frame, decoded once per address.
 fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::RenderImage>> {
     static HELD: std::sync::Mutex<Option<std::collections::HashMap<String, Option<std::sync::Arc<gpui::RenderImage>>>>> = std::sync::Mutex::new(None);
     let image = images::cache().get(url)?;
@@ -298,8 +255,6 @@ fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::R
     held.get_or_insert_with(Default::default).entry(url.to_string()).or_insert_with(|| image.to_image_data(cx.svg_renderer()).ok()).clone()
 }
 
-/// Where a pill sits on each row it covers, from its stops' positions in order. A row
-/// that wraps ends at its last stop and the next row starts at the text's left edge.
 fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
     let mut rows: Vec<(f32, f32, f32)> = Vec::new();
     for &(_, x, y) in stops {
@@ -313,15 +268,11 @@ fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
     rows
 }
 
-/// An inline span's background is Atkinson's ascender and descender, 1.047em, centred in
-/// the line box. The text is lifted by `TEXT_LIFT_EM`, and the line box with it, so that goes back.
 fn pill_band(row_top: f32, line_height: f32, font: f32) -> (f32, f32) {
     let height = font * (796.0 + 251.0) / 1000.0;
     (row_top + (line_height - height) / 2.0 + font * t::TEXT_LIFT_EM, height)
 }
 
-/// The line's highlights, with bold and italic as weight and slant when a theme's own face
-/// is in use. A heading or header cell is bold throughout.
 fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> {
     if !t::body_themed() || (line.weights.is_empty() && !heavy) {
         return line.highlights.clone();
@@ -338,8 +289,6 @@ fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, 
     gpui::combine_highlights(line.highlights.clone(), marks).collect()
 }
 
-/// One line of Markdown as text, with its links clickable. `heavy` is the face a
-/// heading or a header cell puts on its plain runs, and on its italic ones in bold.
 fn line_element(
     id: u64,
     line: &markdown::Line,
@@ -397,9 +346,6 @@ fn line_text(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
                 move |hit, window, cx| {
                     let Some(url) = targets.get(hit) else { return };
-                    // `BlurredWord`'s toggle and `openChannelLink`. Both need
-                    // the whole client, so they go round through the action
-                    // channel and land on the next frame.
                     if let Some(n) = url.strip_prefix("blur:") {
                         let _ = actions.send(crate::debug::Request::Reveal {
                             message: message.clone(),
@@ -411,9 +357,6 @@ fn line_text(
                     if let Some(gryt_core::mentions::Target::Channel { id, host }) =
                         gryt_core::mentions::target(url)
                     {
-                        // Another server's channel would mean switching
-                        // server too, which this port does not do from a
-                        // link yet.
                         if host.is_none() {
                             let _ = actions.send(crate::debug::Request::Open(id));
                             window.refresh();
@@ -427,7 +370,6 @@ fn line_text(
     }
 }
 
-/// `FileCard.tsx`'s icon, by media type.
 pub(crate) fn file_glyph(mime: &str) -> &'static str {
     if mime.starts_with("image/") {
         icons::IMAGE_FILL
@@ -452,15 +394,10 @@ pub(crate) fn file_glyph(mime: &str) -> &'static str {
     }
 }
 
-/// `AttachmentGrid.tsx`: two or more pictures as 180px squares at a 4px gap,
-/// each cropped to fill, with the last one saying how many more there are
-/// past eight.
 const SQUARE: f32 = 180.0;
 const GRID_GAP: f32 = 4.0;
 const SHOWN: usize = 8;
 
-/// One tile of that grid: `--gryt-neutral-3` behind the picture, rounded to
-/// `--gryt-radius-md`, the whole square clickable.
 fn grid_tile(
     ix: usize,
     a: usize,
@@ -492,7 +429,6 @@ fn grid_tile(
         .cursor_pointer()
         .child(crate::probe::probe(format!("thumb-fill:{}", file.file_id)))
         .children(picture.map(|image| {
-            // `object-fit: cover` on a square.
             img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
         }))
         .children((more > 0).then(|| {
@@ -527,10 +463,6 @@ fn grid_tile(
         .into_any_element()
 }
 
-/// `.chat-file-card`: `10px 14px` on `--gryt-neutral-2` behind a
-/// `--gryt-neutral-5` border at `--gryt-radius-md`, between 220 and 340 wide,
-/// a 40px icon tile in `--gryt-accent-9` on `--gryt-neutral-4`, the name at
-/// 14px medium over the size at 12px muted, and a 32px download square.
 pub(crate) fn file_card(
     ix: usize,
     a: usize,
@@ -610,14 +542,11 @@ pub(crate) fn file_card(
         .into_any_element()
 }
 
-/// `galleryOf`: what the lightbox pages through, pictures and videos.
 pub fn message_gallery(files: &[gryt_core::protocol::Attachment], has_host: bool) -> Vec<String> {
     let ids: Vec<String> = files.iter().map(|f| f.file_id.clone()).collect();
     gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().map(|g| g.file_id).collect()
 }
 
-/// The gallery and where this file sits in it. A file the gallery left out, a
-/// sealed one say, opens on its own.
 pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
     match gallery.iter().position(|g| g == file_id) {
         Some(at) => (gallery.to_vec(), at),
@@ -625,13 +554,10 @@ pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
     }
 }
 
-/// A picture's cap either way: 480, or 620 from a 1500px window.
 fn image_cap(view: &Shared) -> f32 {
     if view.window_width() >= 1500 { 620.0 } else { 480.0 }
 }
 
-/// `.chat-attachment-image-wrapper`: one picture, capped either way and
-/// rounded to `--gryt-radius-md`.
 fn single_image(
     ix: usize,
     file: &gryt_core::protocol::Attachment,
@@ -676,15 +602,12 @@ fn single_image(
     )
 }
 
-/// What a message's files look like: one picture on its own, two or more as
-/// the grid, and anything that is not a picture as a card.
 fn attachment_elements(
     ix: usize,
     m: &Message,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Vec<AnyElement> {
-    // The right-click menu on a picture is about the message it is in.
     let message = m.message_id.as_str();
     let files = m.files();
     let mut out: Vec<AnyElement> = Vec::new();
@@ -728,7 +651,6 @@ fn attachment_elements(
             if let Some(el) = single_image(ix, pictures[0], &gallery, message, view, cx) {
                 out.push(el);
             } else {
-                // Gryt keeps the box while the picture loads and when it never does.
                 out.push(crate::skeletons::picture(pictures[0].width, pictures[0].height, image_cap(view)));
             }
         }
@@ -760,7 +682,6 @@ fn attachment_elements(
     out
 }
 
-/// `MessageAttachment`'s players, where there's one: a server's video or audio, on macOS.
 fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     #[cfg(target_os = "macos")]
     {
@@ -778,13 +699,6 @@ fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Cl
     None
 }
 
-/// The line above a reply, naming who is being answered and quoting the start
-/// of it. Nothing when the quoted message is not in the page on screen, which
-/// is honest: making one up would be worse.
-/// `getReplyPreview`: the quoted message's own words, cut to 100 characters
-/// with an ellipsis. No sender name — the real one shows the text alone — and
-/// mentions read as `@name` rather than as a link, which is what
-/// `toPlainNotificationText` does to them.
 fn reply_preview(
     quoted: Option<&Message>,
     channels: &[(String, String)],
@@ -801,16 +715,12 @@ fn reply_preview(
     };
     let text = gryt_core::mentions::plain_text(q.body(), &name);
     if !text.is_empty() {
-        // Counted in characters, which is what `String.prototype.slice` does
-        // to a string of BMP text and what a cut has to respect here anyway.
         let mut cut: String = text.chars().take(max).collect();
         if cut.chars().count() < text.chars().count() {
             cut.push_str("...");
         }
-        // `ReplyPreviewText`: smileys drawn the way the message draws them.
         return crate::emoji::shortcodes(&crate::smiley_prefs::convert(&cut)).into_owned();
     }
-    // `getAttachmentPreview`: the file names, else the word.
     let names: Vec<String> = q
         .files()
         .iter()
@@ -823,8 +733,6 @@ fn reply_preview(
     }
 }
 
-/// `MessageRow.tsx`'s reply line: a 2px `--gryt-accent-8` rule, 8px of
-/// indent, 2px under it, 12px italic at 0.6 opacity on one line.
 fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> Option<AnyElement> {
     let id = m.reply_to.as_deref()?;
     let quoted = page.iter().find(|q| q.message_id == id);
@@ -850,9 +758,6 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> 
     )
 }
 
-/// One small square button in the action row.
-/// `ChatView`'s header buttons and `MessageHoverToolbar`'s are the same shape:
-/// a Phosphor icon in a `p-1` hit area, muted until hovered.
 fn action(
     id: impl Into<gpui::ElementId>,
     label: &'static str,
@@ -884,17 +789,6 @@ fn action(
         .into_any_element()
 }
 
-/// The chips under a message, from `MessageRow.tsx`: `3px 8px` at a 28px
-/// minimum, 14px text, `--gryt-radius-md`, and a different fill and border
-/// when the reaction is yours. The row sits at gap 4.
-///
-/// The real client hangs these off the row's bottom edge with `translateY`
-/// and gives the row `marginBottom: 30` to make room. Here they are in the
-/// flow, because `gpui::list` measures a row's real height and a chip hanging
-/// outside it would overlap the next one.
-/// `MessageRow`'s thread line: nothing until somebody replies, then "N replies".
-/// Gryt tints it with the accent when the thread has news; the port has no
-/// per-thread unread count yet, so it's always `--gryt-neutral-11`.
 fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
     let id = m.message_id.clone();
@@ -929,8 +823,6 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
     )
 }
 
-/// `ReactionBar`: a chip pops in from 0.6 and out again on `BOUNCY`, drawn smaller round its
-/// middle, and the row makes room for them on its own spring. `None` once nothing is left to draw.
 fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = m.message_id.clone();
     let chips = crate::chat_motion::chips(&id, m.reactions());
@@ -947,9 +839,7 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
         .items_center()
         .gap_1()
         .child(crate::probe::probe(probe.clone()))
-        // Under a tenth it's gone to the eye, and a text size near 0 lays out as the default.
         .children(chips.into_iter().filter(|(_, a, live)| *live || *a > 0.1).enumerate().map(|(i, (r, a, live))| {
-            // One going shrinks all the way, so its neighbours close the gap as it goes.
             let k = if live { 0.6 + 0.4 * a } else { a };
             let mine = r.users.iter().any(|u| u == me);
             let src = r.src.clone();
@@ -988,15 +878,6 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
     Some(if room != 1.0 { div().h(px(full * room.max(0.0))).overflow_hidden().child(row).into_any_element() } else { row.into_any_element() })
 }
 
-/// `EmojiPicker` in `@gryt/ui`, at its own numbers: a 440x520 popup surface,
-/// a 34px category rail down the left, eight 44px cells to a row, 28px
-/// glyphs, and a 56px footer that names whatever you point at.
-///
-/// The catalogue is `emoji.rs`, generated from the same `gemoji` dataset the
-/// TypeScript imports, so this offers the same 1870 in the same nine groups
-/// rather than a hand-picked few.
-/// A cell in the picker's grid: a glyph from the catalogue, or one of this
-/// server's own, which is a picture rather than a character.
 #[derive(Clone)]
 enum Cell {
     Glyph(&'static crate::emoji::Emoji),
@@ -1004,7 +885,6 @@ enum Cell {
 }
 
 impl Cell {
-    /// `pickedText`: `:name:` for this server's own, the character otherwise.
     fn src(&self) -> String {
         match self {
             Cell::Glyph(e) => e.emoji.to_string(),
@@ -1013,9 +893,6 @@ impl Cell {
     }
 }
 
-/// One cell in the picker's grid: 44px square at the pill radius, a 28px
-/// glyph, and the reaction it sends. A custom one is a 28px picture in the
-/// same box, `h-7 w-7 object-contain` there.
 fn emoji_cell(
     n: usize,
     item: &Cell,
@@ -1042,7 +919,6 @@ fn emoji_cell(
         .rounded(px(t::radius_control()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        // `leading-none`: the 28px glyph in a 28px line, centred in the cell.
         .children(glyph.map(|g| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g)))
         .children(picture.map(|image| {
             gpui::img(image)
@@ -1060,7 +936,6 @@ fn emoji_cell(
                     };
                     this.card_edit.draft.card_style.p_emoji = Some(id);
                 } else if on == COMPOSER_EMOJI {
-                    // `handlePickerEmojiSelect`: the emoji and a space at the caret.
                     let text = format!("{src} ");
                     this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx));
                 } else {
@@ -1072,11 +947,7 @@ fn emoji_cell(
         )
 }
 
-/// `EmojiPicker` in "above" mode: right-aligned to the message box, 6px above it when
-/// there's room or more room than below, else 6px under it, and kept 8px inside the window.
-/// `picking_for` while the picker chooses the card's pattern emoji rather than a reaction.
 pub const CARD_EMOJI: &str = "card-emoji";
-/// `picking_for` while the picker inserts into the channel's composer; also the emoji button's probe.
 pub const COMPOSER_EMOJI: &str = "composer-emoji";
 
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1124,11 +995,9 @@ fn picker(
     let id = message_id.to_string();
     let card = message_id == CARD_EMOJI;
     let customs = crate::custom_emoji::cache().get(&view.http_base());
-    // `filterEmojiItems`: with a query the grid is the hits under one heading.
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
     let sections: Vec<(&str, &str, Vec<Cell>)> = if searching {
-        // This server's hits come first, because its group is the first one searched.
         let hits = crate::custom_emoji::filter(&customs, &query)
             .into_iter()
             .cloned()
@@ -1137,12 +1006,10 @@ fn picker(
             .collect();
         vec![("Search results", icons::SPARKLE_BOLD, hits)]
     } else {
-        // `availableGroups` drops an empty group, which keeps "This server" out until it has emoji.
         let mut all = Vec::new();
         if !customs.is_empty() {
             all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
         }
-        // `getRecentReactions(16)`, keeping what this server or the emoji set still has.
         let recent = crate::reactions::recent(&view.host, 16)
             .iter()
             .filter_map(|src| match customs.iter().find(|c| format!(":{}:", c.name) == *src) {
@@ -1157,14 +1024,12 @@ fn picker(
         all
     };
     let count: usize = sections.iter().map(|s| s.2.len()).sum();
-    // Each section is a heading then its rows, so this is where each heading sits among the grid's children.
     let mut starts = Vec::with_capacity(sections.len());
     let mut at = 0;
     for s in &sections {
         starts.push(at);
         at += 1 + s.2.len().div_ceil(8);
     }
-    // The rail follows the scroll: the last section whose heading has reached the top.
     let grid_top = scroll.bounds().top();
     let active = starts
         .iter()
@@ -1183,9 +1048,6 @@ fn picker(
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
-        // The search field: `p-3` around a `h-10 pl-9 pr-3 text-[15px]`
-        // control on `--gryt-surface-raised` at `--gryt-radius-field`. The
-        // field is the composer's own text handling in `Role::Field`.
         .child(
             div()
                 .flex_none()
@@ -1199,7 +1061,6 @@ fn picker(
                 .flex()
                 .flex_1()
                 .min_h(px(0.0))
-                // The category rail.
                 .child(
                     div()
                         .id("emoji-rail")
@@ -1233,7 +1094,6 @@ fn picker(
                                 ))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    // Scrolls that section's heading to the top, as `scrollToGroup` does.
                                     cx.listener(move |_, _, _, cx| {
                                         if let Some(b) = jump.bounds_for_item(start) {
                                             let content_top = jump.bounds().top() + jump.offset().y;
@@ -1244,7 +1104,6 @@ fn picker(
                                 )
                         })),
                 )
-                // The grid, eight to a row.
                 .child(div().relative().flex().flex_1().min_w(px(0.0)).child(
                     div()
                         .id("emoji-grid")
@@ -1284,7 +1143,6 @@ fn picker(
                                 }
                             }
                             if searching && count == 0 {
-                                // `emptyMessage`, in the same words.
                                 children.push(
                                     div()
                                         .flex()
@@ -1303,7 +1161,6 @@ fn picker(
                     ).children(crate::ui::scrollbar(scroll)),
                 ),
         )
-        // "Names whatever you point at, or counts what is there."
         .child(
             div()
                 .flex()
@@ -1329,8 +1186,6 @@ fn picker(
         .into_any_element()
 }
 
-/// `BAR_BUTTON`: 36px square at radius 8, no fill until hovered, when it takes
-/// `--gryt-neutral-5`.
 fn bar_button(
     id: impl Into<gpui::ElementId>,
     cx: &mut Context<Client>,
@@ -1350,16 +1205,8 @@ fn bar_button(
         .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
 }
 
-/// A joined or left row, from `MessageRow.tsx`'s system branch: `flex gap-3
-/// items-baseline`, `3px 6px` with 4 above, a 13px glyph centred in a 51px
-/// column so it lines up with where an avatar would be, and the text at 14px
-/// in `--gryt-neutral-11` with the time beside it at 0.75 opacity.
-/// `COMPACT_TIME_WIDTH`: 8.5ch of Atkinson Hyperlegible Next at 11px,
-/// measured on app.gryt.chat in en-US.
 const COMPACT_TIME_W: f32 = 60.578125;
 
-/// The compact row's time: `toLocaleTimeString` with a two-digit hour and minute, in the user's
-/// language on macOS and en-US elsewhere, like the rest of this port's times.
 fn compact_time(m: &Message, align_right: bool) -> AnyElement {
     let text = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
     div()
@@ -1373,11 +1220,8 @@ fn compact_time(m: &Message, align_right: bool) -> AnyElement {
 }
 
 fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
-    // The server writes "X joined" and "X left"; the glyph follows the verb.
     let left = m.body().contains(" left");
     let glyph = if left { icons::DOOR_OPEN_BOLD } else { icons::SIGN_IN_BOLD };
-    // Compact: the time in the messages' column and the icon where their
-    // names start, so the line sits on the same grid.
     if crate::message_style::style() == gryt_core::message_style::Style::Compact {
         return div()
             .id(ix)
@@ -1394,7 +1238,6 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
             .child(div().flex().flex_col().min_w(px(0.0)).children(text))
             .into_any_element();
     }
-    // `mt-1` as padding: a list item's root margin is lost to the next row.
     let probe_id = m.message_id.clone();
     div()
         .id(ix)
@@ -1445,22 +1288,6 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// `PollCard.tsx` and `.poll-*` in `style.css`: options to pick before you
-/// vote, bars after (GRYT-1732).
-///
-/// 460px wide on `--gryt-neutral-3` behind a `--gryt-neutral-6` border at 16,
-/// 14px of padding, gap 10. An option is 44px tall at radius 12 on
-/// `--gryt-neutral-2`, its border `--gryt-accent-9` when you picked it. The
-/// bar behind the text is `--gryt-neutral-5`, or `--gryt-accent-5` for a pick
-/// and for a winner.
-///
-/// Three gaps. Who picked an option is a tooltip there and this client has
-/// none, so a named poll's voters are not shown. The "ends in" line is
-/// computed per frame rather than on a thirty-second timer, which comes to
-/// the same thing while the window is drawing. And a poll this reader may not
-/// answer is decided by `add_reactions` and the role list: the role check is
-/// here, the per-channel permission is not, because nothing in this client
-/// reads channel overrides yet.
 fn poll_card(
     ix: usize,
     m: &Message,
@@ -1473,8 +1300,6 @@ fn poll_card(
     let now = crate::now_ms();
     let mine: Vec<usize> = poll.mine.clone().unwrap_or_default();
     let ended = polls::ended(poll, now);
-    // `allowed_roles` against this reader's roles. One role per member here,
-    // by name, which is what the member list carries.
     let role_ok = match poll.allowed_roles.as_deref() {
         None => true,
         Some(roles) => roles.iter().any(|r| *r == view.role),
@@ -1535,7 +1360,6 @@ fn poll_card(
                     .relative()
                     .w_full()
                     .min_h(px(44.0))
-                    // `.poll-option` sets it, so a right-aligned message doesn't move the options.
                     .text_left()
                     .rounded(px(12.0))
                     .border_1()
@@ -1585,8 +1409,6 @@ fn poll_card(
                         );
                     }
                 } else {
-                    // The unfilled control: a circle for one answer, a rounded
-                    // square for many.
                     inner = inner.child(
                         div()
                             .flex_none()
@@ -1688,18 +1510,6 @@ fn poll_card(
     Some(card.into_any_element())
 }
 
-/// `@gryt/ui`'s `WebhookCard`, drawn by `MessageCards`: what a webhook posted.
-///
-/// The app background inside a hairline box, so the row's hover stops at the
-/// border. `--gryt-radius-sm`, `px-3 py-2.5`, gap 2, 512px wide at most. The
-/// payload colour is one 8px dot beside the author or the title and never
-/// behind text, which is the whole point of the shape. Fields sit on
-/// `--gryt-surface-raised` at `px-2 py-1 text-xs`, a non-inline one taking a
-/// row of its own. The big picture is 1.91:1 and 288px tall at most.
-///
-/// One gap. `url` makes the whole card a link there; here the title is the
-/// click target, because a card-wide handler would eat the clicks on the
-/// author link and the picture.
 fn webhook_cards(
     ix: usize,
     m: &Message,
@@ -1717,7 +1527,6 @@ fn webhook_cards(
             .flex_col()
             .gap_2()
             .mt(px(4.0))
-            // A width of its own: a card-only message has no text to size it.
             .w(px(512.0))
             .max_w_full()
             .children(
@@ -1730,7 +1539,6 @@ fn webhook_cards(
     )
 }
 
-/// `#rrggbb` and nothing else, which is what `HEX_COLOR` allows.
 fn card_colour(colour: Option<&str>) -> Option<u32> {
     let hex = colour?.strip_prefix('#')?;
     (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
@@ -1738,15 +1546,12 @@ fn card_colour(colour: Option<&str>) -> Option<u32> {
         .flatten()
 }
 
-/// `openableUrl`: only http(s) becomes a link.
 fn openable(url: Option<&str>) -> Option<String> {
     let url = url?.trim();
     (url.starts_with("http://") || url.starts_with("https://"))
         .then(|| url.to_string())
 }
 
-/// The 8px dot that carries the payload colour, which is the only place it
-/// goes.
 fn card_dot(colour: u32) -> AnyElement {
     div()
         .flex_none()
@@ -1955,31 +1760,11 @@ fn webhook_card(
     body.into_any_element()
 }
 
-/// `defaultTimestamp`: a medium date and a short time, or nothing when the
-/// string does not parse.
 fn card_time(iso: &str) -> Option<String> {
     let ms = gryt_core::protocol::iso_to_ms(iso)?;
     Some(crate::clock_at(ms))
 }
 
-/// `LinkPreviewCard.tsx` and `.link-embed-card` in `style.css`: a link drawn
-/// as a card, in the shape the page gave us rather than one fixed template.
-///
-/// `--gryt-neutral-2` behind a `--gryt-neutral-5` border at
-/// `--gryt-radius-md`, capped at 420px wide, with a 4px accent rule down the
-/// left in the site's own brand colour. The body is `10px 14px` at gap 4;
-/// a thumbnail is 80px square with `10px 14px 10px 0` of margin; a large
-/// image goes under both, 200px tall at most on `--gryt-neutral-3`.
-///
-/// The site's logo is SVG path data in `@gryt/core`'s `logos.ts`, which this
-/// port has not vendored, so the line above the title is the brand colour and
-/// the name rather than the mark.
-/// `renderEmbed` with `AskFirst` around it: what one URL under a message
-/// draws, and whether the reader is asked first.
-///
-/// A link is the preview card, a picture is the picture, and the eight iframe
-/// players are a frame that opens the page. Video and audio files fall through to
-/// the preview card — see `embeds.rs`.
 fn embed(
     ix: usize,
     n: usize,
@@ -1993,7 +1778,6 @@ fn embed(
         return None;
     }
     let kind = embed_type(url);
-    // `URL.host` keeps the port, and the dev servers are told apart by it.
     let here = view.host.to_lowercase();
     let provider = asks_first(kind, url, &here);
     if kind != Embed::Image {
@@ -2026,7 +1810,6 @@ fn link_card(
         view.host
     );
     let Some(data) = previews::cache().get(&base, &view.token, url) else {
-        // Refused is nothing to draw. Not yet asked is the skeleton.
         if previews::cache().refused(url) {
             return None;
         }
@@ -2038,8 +1821,6 @@ fn link_card(
     let failure = links::describe_failure(data.status);
     let layout = links::layout(&data);
 
-    // Nothing came back and nothing can be said about why. A page that is
-    // merely quiet does not earn a card, unless we recognise the site.
     if layout == Layout::Bare && failure.is_none() && provider.is_none() {
         return None;
     }
@@ -2054,10 +1835,6 @@ fn link_card(
             d.clone()
         }
     });
-    // The server's own copy where it kept one, so the card's picture does not
-    // tell the linked site who is reading. `autoLoadEmbeds` and the trusted
-    // host list decide that there; here the remote URL is simply the
-    // fallback, which is what a server that kept no copy leaves.
     let picture = data
         .image_id
         .as_deref()
@@ -2084,7 +1861,6 @@ fn link_card(
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::ACCENT_11))
-                // Measured against Gryt on the Mac: the title lands on its rows unlifted there.
                 .child(if cfg!(target_os = "macos") { title.into_any_element() } else { crate::ui::lift(title).into_any_element() }),
         );
     }
@@ -2169,7 +1945,6 @@ fn link_card(
     Some(div().relative().max_w(px(420.0)).child(card).child(crate::embeds::dismiss(n, url, cx)).into_any_element())
 }
 
-/// `.link-embed-card-detail`: 12.5px `--gryt-neutral-11` on one line.
 fn card_detail(text: String) -> gpui::Div {
     div()
         .text_size(px(12.5))
@@ -2180,9 +1955,6 @@ fn card_detail(text: String) -> gpui::Div {
         .child(text)
 }
 
-/// `CardSite`: the line above the title. The real one draws the site's own
-/// mark from `logos.ts`; without that path data this is the brand colour on a
-/// link glyph, then the name.
 fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
     let label = gryt_core::links::provider_for(url)
         .map(|p| p.label.to_string())
@@ -2205,13 +1977,9 @@ fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// `LinkPreviewSkeleton`: the card's shape while the server unfurls the page,
-/// with `@gryt/ui`'s `Skeleton` bars at 70%, 90% and 60%.
 fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
     let _ = view;
     let accent = gryt_core::links::accent(url, None).unwrap_or(t::ACCENT_9);
-    // `@gryt/ui`'s own `Skeleton` wash rather than a surface colour: four
-    // points of luminance is invisible on a laptop at an angle.
     let bar = |w: f32, h: f32| {
         div()
             .w(gpui::relative(w))
@@ -2245,19 +2013,6 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
         .into_any_element()
 }
 
-/// `MediaContextMenu.tsx`, over `@gryt/ui`'s `ContextMenu`: the right-click
-/// menu on a message, and on a picture inside one.
-///
-/// `Menu.Popup` is `min-w-44` at `--gryt-radius-popup` with `p-2`, on
-/// `--gryt-surface` behind a `--gryt-border` border; `MessageContextMenu`
-/// widens it to `min-w-45`. An item is `px-3 py-2 text-sm` at
-/// `--gryt-radius-md` with `gap-2`, and `--gryt-surface-raised` under the
-/// pointer. A separator is `my-1 h-px bg-gryt-border`. The positioner sits
-/// 2px off the pointer rather than Menu's 8, because it anchors to the
-/// cursor.
-///
-/// The emoji submenu is a whole picker nested in the menu, so the smiley opens
-/// this client's own picker instead.
 const MENU_ITEM_ICON: f32 = 14.0;
 
 fn menu_item(
@@ -2272,8 +2027,6 @@ fn menu_item(
         .id(id)
         .flex()
         .items_center()
-        // `gap-2` from `menuItem`, then `gap-1` inside its own flex row. The
-        // icon and the label are that inner row, so they sit 4px apart.
         .gap_1()
         .px_3()
         .py_2()
@@ -2296,7 +2049,6 @@ fn menu_item(
         .into_any_element()
 }
 
-/// The picture as a PNG on the clipboard, first frame only, whatever format it arrived in.
 fn png_clipboard(image: &gpui::Image, cx: &mut gpui::App) -> Option<gpui::ClipboardItem> {
     let frame = image.to_image_data(cx.svg_renderer()).ok()?;
     let size = frame.size(0);
@@ -2336,7 +2088,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
 
     let mut items: Vec<AnyElement> = Vec::new();
 
-    // Media first, the way `MediaItems` comes before the message actions.
     if let Some(url) = url.clone() {
         let save = url.clone();
         items.push(menu_item(
@@ -2348,7 +2099,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
         let copy = url.clone();
-        // A sealed file's address means nothing outside this app.
         if !copy.starts_with(crate::sealed_files::PREFIX) {
             items.push(menu_item(
                 "menu-copy-link",
@@ -2361,7 +2111,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                 cx,
             ));
         }
-        // Only once the picture's bytes are here, so the row is never a dead one.
         let picture = menu.file.as_deref().and_then(|f| m.files().iter().find(|a| a.file_id == f)).is_some_and(|a| a.is_image());
         if let Some(image) = picture.then(|| images::cache().get(&url)).flatten() {
             items.push(menu_item(
@@ -2407,7 +2156,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         move |this, _, _| this.reply_to(&reply_id),
         cx,
     ));
-    // `onOpenThread` once it has one, else `onStartThread` where you may post.
     let replies = view.thread_summaries.reply_count(&id);
     if replies.is_some() || view.may_here("send_messages") {
         let label = match replies {
@@ -2425,7 +2173,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    // `mayPin`: a server channel pins with `manage_messages`, the same as deleting anyone's.
     if may_moderate {
         items.push(menu_item(
             "menu-pin",
@@ -2490,7 +2237,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             .child(
                 div()
                     .absolute()
-                    // `sideOffset: 2` from the pointer.
                     .left(menu.at.x + px(2.0))
                     .top(menu.at.y - px(crate::titlebar::HEIGHT) + px(2.0))
                     .flex()
@@ -2502,8 +2248,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .border_1()
                     .border_color(rgb(t::BORDER))
                     .text_color(rgb(t::TEXT))
-                    // `QuickReactions`: the same four as the hover bar, 36px
-                    // square at `--gryt-radius-sm`, then the picker. Only with `add_reactions`.
                     .when(can_react, |d| d.child(
                         div()
                             .flex()
@@ -2524,7 +2268,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                                    // `EmojiText`'s 22px is for the emoji it draws as pictures; a plain one is the menu's 14px.
                                     .text_size(px(t::TEXT_SM))
                                     .child(src.clone())
                                     .on_mouse_down(
@@ -2547,7 +2290,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                                    // A submenu trigger: Base UI adds the caret, and the 20px smiley shrinks to 16 beside it.
                                     .gap_2()
                                     .child(icons::icon(icons::SMILEY_WINK_FILL, 16.0, t::NEUTRAL_10))
                                     .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
@@ -2561,7 +2303,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     ),
                             ),
                     )
-                    // `QuickReactions` ends with a separator of its own.
                     .child(menu_rule()))
                     .children(items),
             )
@@ -2569,7 +2310,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
-/// `.rml-button`: a round, bordered control on the backdrop, 18px icon.
 pub(crate) fn rml_button(
     id: &'static str,
     glyph: &'static str,
@@ -2585,17 +2325,13 @@ pub(crate) fn rml_button(
         .size(px(36.0))
         .rounded(px(t::radius_control()))
         .border_1()
-        // --rml-border.
         .border_color(rgba(0xffffff33))
         .cursor_pointer()
         .hover(|d| d.bg(rgba(0xffffff1a)))
         .child(icons::icon(glyph, 18.0, 0xf2f2f5))
 }
 
-/// `CollapsibleText.tsx` folds by rendered height; this counts lines, since `gpui::list`
-/// wants a row's height before layout and a measured fold would change it afterwards.
 const COLLAPSED_MAX_LINES: usize = 20;
-/// Folding only pays once it hides as much as it shows.
 const WORTH_FOLDING_LINES: usize = 20;
 
 fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -2620,7 +2356,6 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .map(|d| if open {
             d.child("Show less")
         } else {
-            // Three flex items, so the 5px gap is the space between the words.
             d.child("Show")
                 .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
                 .child(if hidden == 1 { "more line" } else { "more lines" })
@@ -2640,10 +2375,6 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .into_any_element()
 }
 
-/// `NameTag.tsx`: the `#1` after a name somebody else here also uses
-/// (GRYT-1674). Mono at 0.85em and weight 500 in `--gryt-neutral-10`, so the
-/// name still reads first.
-///
 pub fn name_tag(tag: &str, em: f32) -> AnyElement {
     div()
         .id("name-tag")
@@ -2658,16 +2389,11 @@ pub fn name_tag(tag: &str, em: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// `BotTag.tsx`: the mark that says a bot wrote this. `--gryt-neutral-6`
-/// behind a `--gryt-border` border at `--gryt-radius-sm`, 0.62rem at weight
-/// 700, uppercase. Derived by the server from the identity, so a person
-/// cannot spell their way into it and a bot cannot spell its way out.
 fn bot_tag() -> AnyElement {
     div()
         .flex()
         .flex_none()
         .items_center()
-        // 0.16em 0.36em of a 9.92px font.
         .px(px(3.6))
         .py(px(1.6))
         .rounded(px(t::radius_sm()))
@@ -2682,11 +2408,6 @@ fn bot_tag() -> AnyElement {
         .into_any_element()
 }
 
-/// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
-/// gap to the column, 12px above a first-in-group row, 63px of indent on a
-/// continuation (the avatar plus the gap), 8px of padding on the hovered part
-/// with `calc(--gryt-radius-md + 8px)` of radius, and `--gryt-neutral-4` under
-/// the cursor.
 pub fn row(
     ix: usize,
     view: &Shared,
@@ -2696,9 +2417,6 @@ pub fn row(
     row_of(&view.messages, ix, view, actions, cx)
 }
 
-/// The same row over a list that is not the channel's. `ThreadPanel` takes
-/// `renderMessage` from its caller there for the same reason: the row needs
-/// a dozen things the chat view already holds.
 pub fn row_of(
     messages: &[Message],
     ix: usize,
@@ -2709,8 +2427,6 @@ pub fn row_of(
     let Some(m) = messages.get(ix).cloned() else {
         return div().into_any_element();
     };
-    // `dayBreak`: the first message of each local day, the first loaded one
-    // included, gets a `DateSeparator` above it.
     let day = m.created_at_ms().and_then(crate::local_day);
     let prev_day = ix
         .checked_sub(1)
@@ -2720,7 +2436,6 @@ pub fn row_of(
     let divider = (day.is_some() && day != prev_day)
         .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
         .flatten();
-    // The first message after an imported run gets the line above it.
     let discord_ends = ix.checked_sub(1).and_then(|p| messages.get(p)).is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
     let ends = discord_ends.then(|| {
         let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::NEUTRAL_5));
@@ -2745,8 +2460,6 @@ pub fn row_of(
     }
 }
 
-/// `DateSeparator`: `LabelledDivider` at `py-2`, a 1px `--gryt-border` rule
-/// either side of an `xs` muted label at weight 500.
 fn date_separator(label: &str) -> AnyElement {
     let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER));
     div()
@@ -2755,7 +2468,6 @@ fn date_separator(label: &str) -> AnyElement {
         .items_center()
         .gap_3()
         .py_2()
-        // Inside `MessageRow`'s 14px right padding in Gryt, like the row under it.
         .pr(px(14.0))
         .relative()
         .child(crate::probe::probe(format!("date-sep:{label}")))
@@ -2774,7 +2486,6 @@ fn date_separator(label: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The sender's role colour, through `readableRoleColor` for the dark theme.
 fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
     let role = &view.members.iter().find(|r| Some(r.id.as_str()) == sender)?.role;
     let hex = view.roles.iter().find(|r| &r.id == role)?.color.clone()?;
@@ -2802,8 +2513,6 @@ fn row_inner(
     let may_moderate = view.may_here("manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
-    // The tag is the member list's, so a sender who has left this server has
-    // none — which is right: there is nobody left to tell them apart from.
     let sender_tag = m.sender_id.as_deref().and_then(|id| {
         view.members
             .iter()
@@ -2812,20 +2521,12 @@ fn row_inner(
     });
 
     let open = view.unfolded.contains(&m.message_id);
-    // One element per line either way. `remarkBreaks` is in the renderer's
-    // plugin list, so a newline is a hard break — and the fold counts lines,
-    // which it cannot do if the whole body is one element.
-    // `MarkdownRenderer` is handed the flagged ranges and puts its markers in
-    // before parsing, so a flagged word survives emphasis or a link around it.
-    // `blurProfanity`, on unless it's been turned off.
     let flagged: Vec<(usize, usize)> = if !crate::prefs::get(&crate::prefs::BLUR_PROFANITY) {
         Vec::new()
     } else {
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
     let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
-    // What `channelName` resolves against: the channels this reader can see.
-    // One that is not in the list draws as `#private-channel`.
     let seen: Vec<(String, String)> = view
         .channels
         .iter()
@@ -2840,16 +2541,11 @@ fn row_inner(
         server_base: &server_base,
         members: &view.members,
     };
-    // `drawsMessageText`: a fallback line is the summary the server wrote for
-    // a client that cannot draw the cards, so a client that can draws the
-    // cards instead. (The poll and system cases join it in their own rows.)
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let lines: Vec<AnyElement> = if !draws_text {
         Vec::new()
     } else if crate::emoji::is_emoji_only(m.body()) {
-        // `.emoji-only`: the whole message at the standalone emoji size.
         let size = crate::display::emoji_size();
-        // A custom emoji can't be a glyph, so it goes through the line painter at the full size.
         let jumbo = markdown::parse_with(&marked, &ctx).into_iter().next().filter(|b| !b.line.emoji.is_empty());
         let row = div().text_size(px(size)).line_height(px(size * 1.25));
         vec![match jumbo {
@@ -2871,7 +2567,6 @@ fn row_inner(
             .collect()
     } else {
         let mut blocks = markdown::parse_with(&marked, &ctx);
-        // A picture still loading draws nothing, so it takes no space between its neighbours.
         blocks.retain(|b| b.kind != markdown::Kind::Image || images::cache().get(&b.line.text).is_some());
         let em = crate::display::chat_font();
         blocks
@@ -2884,8 +2579,6 @@ fn row_inner(
             })
             .collect()
     };
-    // A system line has its own row: no avatar, no name, no toolbar. Its
-    // text is Markdown like any message's, so a mention draws as a pill.
     if system {
         return system_row(ix, &m, lines);
     }
@@ -2896,7 +2589,6 @@ fn row_inner(
     } else {
         lines.into_iter().take(COLLAPSED_MAX_LINES).collect()
     };
-    // `.message-body > :first-child { margin-top: 0 }`: a poll with nothing above it.
     let poll_first = body.is_empty() && m.files().is_empty();
 
     let id_reply = m.message_id.clone();
@@ -2909,10 +2601,6 @@ fn row_inner(
     let attachments = m.attachment_count();
     let edited = m.was_edited();
 
-    // `MessageHoverToolbar` in `ChatMessage.tsx`: `--gryt-neutral-3` behind a
-    // `--gryt-neutral-6` border at radius 12, `3px 5px`, gap 2, with a drop
-    // shadow. Reactions first, then a 1px divider, then reply and the rest -
-    // the Teams order, which GRYT-1722 settled.
     let mut toolbar = div()
         .relative()
         .flex()
@@ -2929,7 +2617,6 @@ fn row_inner(
             let src = src.to_string();
             let on = id_react.clone();
             bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
-                // 21px, from the GRYT-1722 drafts.
                 .child(div().text_size(px(21.0)).child(src.clone()))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2974,7 +2661,6 @@ fn row_inner(
                     }),
                 )
         });
-    // A held message isn't sent yet, so there's nothing to edit.
     if mine && !m.waiting {
         let on = id_edit.clone();
         toolbar = toolbar.child(
@@ -3034,8 +2720,6 @@ fn row_inner(
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
                         .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
-                        // Role colour first, then the accent for your own and
-                        // `neutral-12` for everyone else.
                         .text_color(rgb(role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine {
                             t::ACCENT_11
                         } else {
@@ -3049,7 +2733,6 @@ fn row_inner(
                 )
                 .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
                 .children(m.sender_is_bot.then(bot_tag))
-                // `MessageTimestamp`: 12px `neutral-11`, the AA-readable step.
                 .child(
                     div()
                         .text_size(px(12.0))
@@ -3079,13 +2762,7 @@ fn row_inner(
                         .child(crate::ui::lift("(edited)"))
                 }))
         });
-    // `MessageContent`: the hover box wraps the content only, not the avatar
-    // or the name, and hugs it. 8px of padding and -8px of margin, so the text
-    // stays put and the highlight reaches into the gap. A bubble is 10px in,
-    // at most 85% of the row or 680px, in accent-4 for yours and neutral-4
-    // for everyone else's, a step up while it's hovered.
     let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
-    // `restingBg`: a message that names the reader rests on accent-a3 until it's hovered.
     let roles: Vec<String> = (!view.role.is_empty()).then(|| view.role.clone()).into_iter().collect();
     let mentioned = gryt_core::mentions::mentions_viewer(
         m.body(),
@@ -3095,7 +2772,6 @@ fn row_inner(
         Some((crate::notify_prefs::suppress_everyone(&view.host), roles.as_slice())),
     );
     let probe_id = m.message_id.clone();
-    // `.gryt-jump-mark`: a 2px accent-9 outline 2px outside the content box, its radius grown to match.
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
     let inner = div()
@@ -3121,13 +2797,9 @@ fn row_inner(
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
         })
         .child({
-            // `hoverBarPlacement`: just above the highlight's far end, or its start when a
-            // message on the left is narrower than the bar. Widths are last frame's.
             let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-            // Before a first measure, the start: the far end can push the bar off the pane.
             let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
             let short = !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
-            // `HoverBar`: opacity and y 4 on `BOUNCY`; the 0.9 scale isn't drawn.
             let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
             let bar_id = probe_id.clone();
             div()
@@ -3143,7 +2815,6 @@ fn row_inner(
                 .child(toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}"))))
         })
         .children(reply_quote(&m, messages, &seen))
-        // `.message-body` is as wide as its widest child, which the fade spans.
         .map(|d| {
             if hidden == 0 {
                 return d.children(body);
@@ -3158,7 +2829,6 @@ fn row_inner(
                         .flex()
                         .flex_col()
                         .children(body)
-                        // A row around it: the toggle is `inline-flex`, so the column mustn't stretch it.
                         .child(div().flex().child(fold_toggle(ix, hidden, open, cx)))
                         .when(!open, |d| {
                             d.child(div().absolute().left_0().right_0().bottom(px(25.6)).h(px(48.0)).bg(fade))
@@ -3166,7 +2836,6 @@ fn row_inner(
                 ),
             )
         })
-        // `messageActions.pinned`: 10px neutral-9 under the text.
         .when(m.pinned_at.is_some(), |d| {
             d.child(
                 div()
@@ -3183,8 +2852,6 @@ fn row_inner(
             d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(box_radius + 4.0)).border_2().border_color(rgb(t::ACCENT_9)))
         })
         .children((attachments > 0 && m.files().is_empty()).then(|| {
-            // A server that does not enrich sends ids only, so the count is
-            // all there is to say.
             div()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::SECONDARY_11))
@@ -3202,13 +2869,8 @@ fn row_inner(
                 .children(attachment_elements(ix, &m, view, cx))
         }))
         .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
-        // `PollCard`, which sits where the text would be.
         .children(poll_card(ix, &m, poll_first, view, cx))
-        // `MessageCards`: what a webhook posted, before the link cards.
         .children(webhook_cards(ix, &m, actions, view, cx))
-        // `LinkEmbed` mounts one per link, under the text and the
-        // attachments. Four, because that is where a wall of cards starts
-        // being worse than the message.
         .children({
             let cards: Vec<AnyElement> = gryt_core::links::extract_urls(m.body())
                 .iter()
@@ -3221,16 +2883,11 @@ fn row_inner(
             })
         })
         .children(reaction_pills(&m, &view.me, cx))
-        // Inside the message's own box, as `MessageRow` has it.
         .children(thread_button(&m, view, cx));
-    // The outer half stretches across the row and lines the box up on its
-    // side, so the bubble's 85% is of the row rather than of the bubble.
     let content = div()
         .flex()
         .flex_col()
         .self_stretch()
-        // Gryt's bubble sits -6px out and 6px back in, which GPUI would take
-        // out of the text's width, so a bubble just has neither.
         .when(!bubbles, |d| d.mx(px(-8.0)))
         .when(align_right, |d| d.items_end())
         .when(!align_right, |d| d.items_start())
@@ -3246,10 +2903,7 @@ fn row_inner(
 
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let has_text = !m.body().trim().is_empty();
-    // One element, drawn by whichever layout is on.
     let mut content = Some(content);
-    // The column beside the avatar, or the whole row on a continuation.
-    // Bubbles hug their text, so the column lines them up on their side.
     let column = div()
         .flex()
         .flex_col()
@@ -3260,8 +2914,6 @@ fn row_inner(
         .children(name_line.filter(|_| !compact))
         .children(if compact { None } else { content.take() });
 
-    // Compact: time in a column so times scan down one line, then the name,
-    // then the message, on the text's baseline or the top when there's none.
     let compact_row = compact.then(|| {
         div()
             .flex()
@@ -3285,9 +2937,6 @@ fn row_inner(
             .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
     });
 
-    // The first of a group has the avatar, on your side when yours sit on the
-    // right, and no avatar for your own bubbles. A continuation indents by
-    // the avatar plus the gap, the 63 the TSX writes down.
     let cozy_row = (!compact).then(|| {
         if first_in_group {
             div()
@@ -3323,10 +2972,8 @@ fn row_inner(
         .flex_col()
         .w_full()
         .pr(px(14.0))
-        // The box's -2px margin pokes out below; Gryt's scroller counts that, `list` doesn't.
         .when(!bubbles && ix + 1 == messages.len(), |d| d.pb(px(2.0)))
-        // Padding, not margin: `list` measures an item without its root's margin,
-        // so a margin here pushed the row 12px into the one after it.
+        // Padding, not margin: `list` measures an item without its root's margin.
         .pt(px(match (compact, first_in_group, bubbles) {
             (true, ..) => 0.0,
             (false, true, true) => 14.0,
@@ -3335,9 +2982,6 @@ fn row_inner(
             (false, false, false) => 0.0,
         }))
         .child(hovered)
-        // `ContextMenu.Trigger` around the row. A picture inside stops the
-        // event first and adds its own half, the way `media && e.stopPropagation()`
-        // does there.
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
@@ -3348,13 +2992,6 @@ fn row_inner(
         .into_any_element()
 }
 
-/// `ChatView.tsx`'s "Jump to present": a pill floating over the last messages
-/// on a zero-height anchor, so it does not push them up. `rounded-full border
-/// px-3.5 py-1.5 text-xs shadow-lg` on `--gryt-neutral-3`, with the count in
-/// `--gryt-accent-11` at weight 600 and a `\u{b7}` between.
-///
-/// There is no "New messages" line in the list. This port had one; the real
-/// client marks unread with this pill and the channel row's badge instead.
 fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     if new_below == 0 && !window {
         return None;
@@ -3410,9 +3047,6 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
     )
 }
 
-/// `WelcomeMessage` in `ChatMessage.tsx`: an 11px tinted square with the
-/// channel's glyph, a 30px bold line, the muted line under it, then a rule and
-/// a small monospace note.
 fn welcome(view: &Shared) -> AnyElement {
     let channel = view
         .channels
@@ -3422,7 +3056,6 @@ fn welcome(view: &Shared) -> AnyElement {
         .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
-    // `WelcomeMessage` with `conversationKind="dm"`, which here is always on MLS.
     let dm = open_dm_title(view).map(|n| crate::emoji::shortcodes(&n).into_owned());
     let (title, line, history) = match &dm {
         Some(peer) => (
@@ -3503,10 +3136,6 @@ fn welcome(view: &Shared) -> AnyElement {
         .into_any_element()
 }
 
-/// `ChatView.tsx`'s header: `flex min-w-0 items-center gap-2`, 16px of margin
-/// under it, 12px of padding above that, and a 1px `--gryt-neutral-6` rule.
-/// The title is `text-lg font-bold` in `--gryt-neutral-12`.
-/// The open DM's name, when the messages space shows one in the middle.
 fn open_dm_title(view: &Shared) -> Option<String> {
     if view.panel != Panel::Messages || view.mls.is_none() {
         return None;
@@ -3516,7 +3145,6 @@ fn open_dm_title(view: &Shared) -> Option<String> {
     Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
 }
 
-/// `ServerChip`: the server a conversation is on, its rail icon and name, in a neutral chip.
 fn server_chip(name: &str) -> AnyElement {
     div()
         .flex()
@@ -3536,15 +3164,12 @@ fn server_chip(name: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The other person in the open one-to-one DM.
 fn dm_peer(view: &Shared) -> Option<String> {
     let id = view.dm_open.as_deref()?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
     (!c.is_group()).then(|| c.other.map(|o| o.server_user_id)).flatten()
 }
 
-/// Board 1's DM header: the face where a channel has its icon, and under the name where the
-/// conversation lives and that it's encrypted (`dmHeaderIcon`, `dmHeaderSubtitle`).
 fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElement, AnyElement)> {
     let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
@@ -3673,7 +3298,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(title)
                 .into_any_element(),
         })
-        // `ChannelDescription`, which takes the room the title used to.
         .children(crate::create_channel::beside_the_name(&description))
         .child(div().flex_1().min_w(px(0.0)))
         .child(
@@ -3682,7 +3306,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .items_center()
                 .gap_1()
-                // Search, then `PinsButton`, then More, as `ChatView` orders them.
                 .child(action(
                     "search-panel",
                     "Search",
@@ -3719,7 +3342,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             icons::DOTS_THREE_BOLD,
                             t::NEUTRAL_11,
                             |this, _, _| {
-                                // A press on ⋯ with the menu out is also a press outside it, which just shut it.
                                 if crate::now_ms() - MORE_CLOSED.load(std::sync::atomic::Ordering::Relaxed) < 100 {
                                     return;
                                 }
@@ -3742,7 +3364,6 @@ pub(crate) fn close_more(c: &Client) {
     crate::sidebar_menu::close_sub();
 }
 
-/// `channelMoreMenu`, behind ⋯: both side lists, then this channel's notifications.
 fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     use crate::side_fold::Side;
     let side_item = |id: &'static str, glyph: &'static str, side: Side, pinned: bool, hide: &str, keep: &str, cx: &mut Context<Client>| {
@@ -3764,7 +3385,6 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id("chat-more-menu")
         .absolute()
-        // Under the 24px trigger at Base UI's 8px side offset, right edges level.
         .top(px(32.0))
         .right_0()
         .flex()
@@ -3784,20 +3404,6 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `MentionAutocomplete.tsx`: the `@` and `#` lists over the composer.
-///
-/// The same card as the shortcode list \u2014 `--gryt-neutral-2` behind a
-/// `--gryt-neutral-6` border at `--gryt-radius-lg`, 4px of padding, 280px
-/// tall at most \u2014 with a `6px 10px` row at `--gryt-radius-md` and
-/// `--gryt-neutral-4` under the highlighted one. The 24px disc in front is
-/// `--gryt-accent-5` under `--gryt-accent-11`, carrying the avatar where
-/// there is one and the first letter where there is not.
-///
-/// Two gaps. A role never appears, because this client reads one role per
-/// member off the member list rather than a role registry, so there is
-/// nothing to offer that is not already a member or a channel. And a member
-/// with no avatar gets the letter rather than their generated face, which is
-/// the same `fallbackAvatarUrl` gap the rest of this port has.
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
@@ -3833,8 +3439,6 @@ fn mention_suggestions(
             .border_1()
             .border_color(rgb(t::NEUTRAL_6))
             .shadow_lg()
-            // The heading shows before anything is typed, and goes once the
-            // list is a set of hits rather than the whole thing.
             .children(query.is_empty().then(|| {
                 div()
                     .pt_1()
@@ -3918,17 +3522,6 @@ fn mention_suggestions(
     )
 }
 
-/// `EmojiAutocomplete.tsx`: the shortcode list over the composer.
-/// `--gryt-neutral-2` behind a `--gryt-neutral-6` border at
-/// `--gryt-radius-lg`, 4px of padding, 280px tall at most, with a row of
-/// `6px 10px` at `--gryt-radius-md` and `--gryt-neutral-4` under the
-/// highlighted one.
-///
-/// Two things are not here. Custom and server emoji, which are images at
-/// `/api/emojis/img/:id` and need the emoji protocol first, so no row carries
-/// the "custom" chip. And the recents list the real one shows for an empty
-/// query, which has nothing to read recents from yet. `emojiQueryAt` refuses
-/// a name under two characters, so the composer never asks for that list.
 fn emoji_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
@@ -3958,7 +3551,6 @@ fn emoji_suggestions(
             .border_1()
             .border_color(rgb(t::NEUTRAL_6))
             .shadow_lg()
-            // This server's own, with the chip that says so.
             .children(customs.iter().enumerate().map(|(ix, hit)| {
                 let composer = composer.clone();
                 let picture = images::cache().get(&hit.url);
@@ -4061,13 +3653,6 @@ fn emoji_suggestions(
     )
 }
 
-/// `ChatEditorBar.tsx`: what is being replied to, or that a message is being
-/// edited. `6px 12px` on `--gryt-neutral-4` behind a 3px left rule \u2014
-/// `--gryt-accent-9` for a reply, `--gryt-warning-9` for an edit \u2014 square on
-/// that side and `--gryt-radius-md` on the other, with 4px under it.
-///
-/// Both are cancelled with Escape, which the composer binds, and with the
-/// ghost button on the right.
 fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (rule, lead, who, tail) = if view.editing.is_some() {
         (
@@ -4086,8 +3671,6 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             t::ACCENT_9,
             "Replying to",
             Some(m.who().to_string()),
-            // `getReplyPreview(replyingTo, 80)`: eighty here, where the row
-            // above a message gets a hundred.
             Some(reply_preview(Some(m), &channels, 80)),
         )
     } else {
@@ -4166,18 +3749,6 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
-/// `ComposerFormatBar`: shows while text is selected, at the box's top left
-/// so it never jumps around.
-///
-/// `--gryt-neutral-4` behind a `--gryt-neutral-7` border at the pill radius,
-/// 4px of padding, gap 2, with a drop shadow. A button is 30px square, its
-/// glyph `--gryt-neutral-11`, and `--gryt-accent-a4` under `--gryt-accent-11`
-/// when the selection already carries that format. Groups sit 4px apart
-/// behind a `--gryt-neutral-6` rule.
-///
-/// Two gaps. There is no link field: the real bar opens one over itself to
-/// type the address into, and this inserts `https://` as a placeholder with
-/// the caret on it.
 fn format_bar(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
@@ -4191,7 +3762,6 @@ fn format_bar(
     let v = crate::chat_motion::amount("format-bar", open, gryt_core::spring::SNAPPY);
     let (text, selection) = FORMAT_BAR.with(|g| g.hold(open.then_some((text, selection)), v))?;
 
-    // `y: 6` to 0; the 0.94 scale is left out, since GPUI can't scale a div.
     let mut bar = div()
         .absolute()
         .bottom(px(8.0 - 6.0 * (1.0 - v)))
@@ -4250,9 +3820,6 @@ fn format_bar(
     }
 
     Some(
-        // `.chat-editor-format-anchor`: a zero-sized box at the top left, so
-        // the bar above it sits in one place rather than following the caret.
-        // It's inside `.chat-editor-wrapper`, which starts after the attach button, past its 1px border.
         div()
             .absolute()
             .top(px(1.0))
@@ -4269,8 +3836,6 @@ thread_local! {
     static TYPING: crate::chat_motion::Ghost<(String, Option<(String, String)>)> = const { crate::chat_motion::Ghost::new() };
 }
 
-/// `TypingIndicator`: above the composer, and no height at all while nobody types. Height and
-/// opacity come and go over 0.15s; `2px 12px 4px`, a 16px avatar of the first typer, 13px `neutral-11`.
 fn typing_line(view: &Shared) -> Option<AnyElement> {
     let now = view.typing_line().map(|label| (label, view.typing.first().cloned()));
     let v = crate::chat_motion::amount("typing-line", now.is_some(), gryt_core::spring::QUICK);
@@ -4296,8 +3861,6 @@ fn typing_line(view: &Shared) -> Option<AnyElement> {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// `ChatView`'s root: a `--gryt-neutral-3` card at `--gryt-radius-lg`, with
-/// the `flex min-w-0 grow flex-col p-3` column inside.
 fn card() -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
@@ -4314,7 +3877,6 @@ fn card() -> gpui::Stateful<gpui::Div> {
         .bg(rgb(t::NEUTRAL_3))
 }
 
-/// ChatView's `muteLine`, over the composer while a server mute holds.
 fn mute_line(view: &Shared) -> Option<AnyElement> {
     let now = crate::now_ms();
     let mute = view.text_mutes.mute_for(&view.host, now as f64)?;
@@ -4335,7 +3897,6 @@ fn mute_line(view: &Shared) -> Option<AnyElement> {
     )
 }
 
-/// `LocalHistoryProblem`, compact, above a DM's composer. Try again never deletes anything.
 fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::mls_notice as mn;
     view.dm_open.as_ref().filter(|_| view.dm_archive_failed && view.panel == crate::Panel::Messages)?;
@@ -4377,7 +3938,6 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
     )
 }
 
-/// `ConfirmDialog` for clearing local history, which can't be undone.
 pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::mls_notice as mn;
     if !view.clear_history_confirm {
@@ -4400,7 +3960,6 @@ pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<
     Some(crate::confirm_dialog::confirm(c))
 }
 
-/// `MlsNoticeLine`: what MLS says about the open DM, above the composer, with its button.
 fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::mls_notice::{self as mn, Action, Lost};
     let id = view.dm_open.as_ref().filter(|_| view.panel == crate::Panel::Messages && view.mls.is_some())?;
@@ -4409,7 +3968,6 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
         problems.lost = Some(Lost::DeviceRemoved);
     }
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
-    // shortcut: guests only, so a removed device is set up again from the recovery words.
     let other = dm_peer(view);
     let key_changed = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));
     let text = mn::notice(None, &problems, &peer, key_changed, false)?;
@@ -4459,8 +4017,6 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     )
 }
 
-/// The thread box's placeholder and lock: "Reply to thread…" where the channel takes posts, and
-/// shut by a mute as the channel's is.
 pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) {
     let Some(open) = view.thread.as_ref() else { return };
     let channel = view.channels.iter().find(|c| c.id == open.thread.conversation_id);
@@ -4478,7 +4034,6 @@ pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::comp
     }
 }
 
-/// `placeholderFor`, pushed into the composer when it changes.
 fn set_placeholder(
     view: &Shared,
     channel: Option<&crate::ChannelRow>,
@@ -4487,7 +4042,6 @@ fn set_placeholder(
 ) {
     let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
     let offline = gryt_core::chat_view::connection_line(false, view.failed, &name);
-    // A mute is on top of the channel's answer, and server-wide.
     let may_send = view.may_here("send_messages") && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
     let may_read = view.may_here("read_messages");
     let dm = open_dm_title(view);
@@ -4524,7 +4078,6 @@ pub fn pane(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
-    // A forum channel lists topics where a chat channel has a stream. An open DM is neither.
     let channel = view
         .channels
         .iter()
@@ -4545,8 +4098,6 @@ pub fn pane(
     }
     set_placeholder(view, channel, composer, cx);
     card()
-        // `SecurityNoticeBanner`: Gryt talking about the server, so it sits
-        // above the server's own view.
         .children(crate::notices::banner(view, cx))
         .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
@@ -4559,8 +4110,6 @@ pub fn pane(
                 .justify_center()
                 .h(px(26.0))
                 .cursor_pointer()
-                // `ChatView.tsx` draws this as `text-xs text-gryt-muted` in
-                // a `py-2` row, with its own copy.
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
@@ -4627,7 +4176,6 @@ pub fn pane(
                         }),
                     )
                     .flex_1()
-                    // `::-webkit-scrollbar` takes its 6px from the content once there's something to scroll.
                     .pr(px(room)),
                 )
                 .children(bar)
@@ -4639,15 +4187,12 @@ pub fn pane(
                 .flex()
                 .flex_col()
                 .gap_1()
-                // `.chat-scroll-container` ends 12px above the composer.
                 .pt_3()
                 .children(composing_banner(view, cx))
                 .children(mute_line(view))
                 .children(local_history_line(view, cx))
                 .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
                 .children(crate::storage_full::banner(view, cx))
-                // `TypingIndicator`: above the composer, and no height at all while nobody types.
-                // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
                 .children(typing_line(view))
                 .child(
                     div()
@@ -4656,12 +4201,7 @@ pub fn pane(
                         .child(crate::probe::probe("composer"))
                         .child(composer.clone())
                         .children(emoji_suggestions(composer, cx))
-                        // One list at a time: a `#` or an `@` at the caret
-                        // closes the shortcode one, which is what
-                        // `updateQueries` does by asking in that order.
                         .children(mention_suggestions(composer, view, cx))
-                        // `ComposerFormatBar` anchors to the box's top left,
-                        // so it goes in the same relative wrapper.
                         .children(format_bar(composer, cx)),
                 ),
         )
@@ -4686,7 +4226,6 @@ mod gallery_tests {
         let gallery = message_gallery(&files, true);
         assert_eq!(gallery, ["a", "clip", "b", "c"]);
         assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "clip".into(), "b".into(), "c".into()], 2));
-        // Left out of the gallery, so it opens on its own.
         assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
         assert!(message_gallery(&files, false).is_empty());
     }
@@ -4704,7 +4243,6 @@ mod pill_tests {
 
     #[test]
     fn a_wrapped_pill_starts_its_second_row_at_the_left_edge() {
-        // The wrap's own index reports the end of the first row, as GPUI's layout does.
         let stops = [(0, 300.0, 100.0), (1, 312.0, 100.0), (2, 330.0, 100.0), (3, 9.0, 122.0), (4, 20.0, 122.0)];
         assert_eq!(pill_rows(&stops, 0.0), vec![(300.0, 330.0, 100.0), (0.0, 20.0, 122.0)]);
         assert!(pill_rows(&[(0, 5.0, 1.0)], 0.0).is_empty(), "nothing to cover");

@@ -1,5 +1,3 @@
-//! `discord/match.ts`: suggested matches between Discord channels and the ones here, by name.
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -13,7 +11,6 @@ pub(crate) struct Side {
 
 const FILLER: [&str; 6] = ["chat", "channel", "text", "voice", "general-chat", "the"];
 
-/// Lowercase, emoji and separators gone, filler words dropped: "💬・general-chat" and "General" meet.
 fn normalize(name: &str) -> String {
     static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").expect("a fixed pattern"));
     let nfkd: String = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd().normalize(&name.to_lowercase()).into_owned();
@@ -21,7 +18,6 @@ fn normalize(name: &str) -> String {
     crate::js::trim(&spaced).split(' ').filter(|w| !w.is_empty() && !FILLER.contains(w)).collect::<Vec<_>>().join(" ")
 }
 
-/// Pairs of UTF-16 units, as `slice(i, i + 2)` takes them.
 fn bigrams(s: &str) -> HashMap<(u16, u16), usize> {
     let t: Vec<u16> = s.encode_utf16().filter(|u| *u != u16::from(b' ')).collect();
     let mut m = HashMap::new();
@@ -31,7 +27,6 @@ fn bigrams(s: &str) -> HashMap<(u16, u16), usize> {
     m
 }
 
-/// Dice similarity of the normalised names, 0 to 1; a short name inside a longer one is close.
 fn similarity(a: &str, b: &str) -> f64 {
     let (x, y) = (normalize(a), normalize(b));
     if x.is_empty() || y.is_empty() {
@@ -49,7 +44,6 @@ fn similarity(a: &str, b: &str) -> f64 {
     if total == 0 { 0.0 } else { 2.0 * overlap as f64 / total as f64 }
 }
 
-/// Best pairs first, one channel here per Discord one, same kind only. The owner confirms.
 pub(crate) fn suggest(discord: &[Side], gryt: &[Side]) -> HashMap<String, String> {
     let mut pairs = Vec::new();
     for d in discord {
@@ -63,7 +57,6 @@ pub(crate) fn suggest(discord: &[Side], gryt: &[Side]) -> HashMap<String, String
             }
         }
     }
-    // A stable sort, as `Array.prototype.sort` is.
     pairs.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
     let (mut out, mut taken) = (HashMap::new(), Vec::new());
     for (d, g, _) in pairs {

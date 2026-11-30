@@ -1,6 +1,3 @@
-//! `muted_rows_fixtures.jsonl` is what the client's own `hiddenMutedRows` gives for 200
-//! random sidebars, run in Gryt's dev Electron through a dynamic import over CDP.
-
 use gryt_core::notification_prefs::{hidden_muted_rows, Level, Prefs, ServerPrefs};
 use gryt_core::sidebar::Item;
 use serde_json::Value;

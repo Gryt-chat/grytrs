@@ -1,8 +1,3 @@
-//! `approver.ts` from `@gryt/core`: the side that already has the identity. It claims the
-//! session by QR or code, shows the new device and the emoji, and on Approve seals the envelope,
-//! approves the new device's sign-in, and hands its devices to the app to add to each DM.
-//! History chunks come in a later change.
-
 use std::future::Future;
 use std::pin::Pin;
 
@@ -24,12 +19,9 @@ pub enum State {
     Waiting,
     Confirming { device: DeviceInfo, location: Option<String>, your_location: Option<String>, emoji: [(&'static str, &'static str); 4], deadline_ms: i64 },
     SigningIn { device: DeviceInfo },
-    /// No extension on this Keycloak: the app opens Keycloak's own device page for the same code.
     Browser { device: DeviceInfo, url: String },
     WaitingReady { device: DeviceInfo },
-    /// The new device is on each server; the app adds it to every DM there.
     Adding { device: DeviceInfo, devices: Vec<ServerDevice> },
-    /// N is in every DM; the older messages are still going.
     Sending { device: DeviceInfo },
     Done { device: DeviceInfo },
     Ended { reason: String },
@@ -42,44 +34,31 @@ pub enum Claim {
 
 pub struct Approval {
     pub envelope: Envelope,
-    /// A fresh access token for the extension, which refuses one over 60 seconds old.
     pub access_token: Option<Box<dyn FnOnce() -> BoxFuture<Option<String>> + Send>>,
 }
 
-/// This device's archive, for the history a new device gets.
 pub struct HistorySource {
-    /// Every DM message on the servers here, as records under each server's scope.
     pub records: Box<dyn FnOnce() -> BoxFuture<Vec<crate::history_chunks::Record>> + Send>,
-    /// `chooseHistoryServer`: a server both devices are on that holds it, and its store.
     pub choose: Box<dyn FnOnce(Vec<crate::pairing_envelope::Server>) -> BoxFuture<Option<(String, ServerStore)>> + Send>,
     pub on_progress: Box<dyn Fn(&HistoryProgress) + Send + Sync>,
-    /// Starts noting every MLS message archived here, then reads where each group is. Noting
-    /// starts first, so nothing lands between the two unseen.
     pub positions: Box<dyn FnOnce() -> BoxFuture<crate::pairing_history::Snap> + Send>,
-    /// What's been noted since the last call.
     pub noted: Box<dyn Fn() -> Vec<crate::pairing_history::Noted> + Send + Sync>,
 }
 
-/// `HISTORY_LATE_WINDOW_MS`: how long after the adds old-epoch messages are still collected.
 const LATE_WINDOW_MS: u64 = 60_000;
 
 pub struct Options {
     pub relay: Relay,
-    /// A's own relay origin. A QR naming any other is refused.
     pub relay_origin: String,
     pub claim: Claim,
     pub approval_ms: i64,
     pub on_state: Box<dyn Fn(&State) + Send + Sync>,
-    /// Set to "cancelled" (Deny, Cancel) or "mismatch" to stop.
     pub stop: watch::Receiver<Option<&'static str>>,
     pub approve: oneshot::Receiver<Approval>,
-    /// Adds N's device on each server to every DM there, and says where it went into each.
     pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<crate::pairing_history::Added> + Send>,
-    /// Without it, no history goes across.
     pub history: Option<HistorySource>,
 }
 
-/// auth#46's codes that get a named reason; anything else is `approve:<code>`.
 fn approve_reason(code: &str) -> String {
     match code {
         "code_used" => "code_used",
@@ -102,7 +81,6 @@ async fn or_stop<T>(stop: &mut watch::Receiver<Option<&'static str>>, f: impl Fu
     }
 }
 
-/// The extension's approve call: true when it took the code, false when there's no extension.
 async fn approve_extension(issuer: &str, user_code: &str, binding: &str, token: &str) -> Result<bool, Stop> {
     let url = format!("{}/gryt-pairing/approve", issuer.trim_end_matches('/'));
     let body = json!({ "user_code": user_code, "binding": binding }).to_string().into_bytes();
@@ -120,7 +98,6 @@ async fn approve_extension(issuer: &str, user_code: &str, binding: &str, token: 
 struct Live {
     mailbox: Mailbox,
     session: Option<Session>,
-    /// History went across: N closes the session once it has every chunk.
     sent_history: bool,
 }
 
@@ -178,7 +155,6 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
     let deadline_ms = now_ms() + o.approval_ms;
     (o.on_state)(&State::Confirming { device: device.clone(), location: claimed.location.clone(), your_location: claimed.your_location.clone(), emoji: session.emoji, deadline_ms });
 
-    // N sends nothing more until A approves, so a message or a close here means something's off.
     let (_, gone) = oneshot::channel();
     let approve_rx = std::mem::replace(&mut o.approve, gone);
     let mailbox = &mut l.mailbox;
@@ -188,7 +164,6 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
             m = mailbox.next(relay, Some(deadline_ms)) => match m {
                 Ok(Some(_)) => Err(ended("tampered")),
                 Ok(None) => Err(ended("timed_out")),
-                // N's clock started a moment before ours, so its timeout close can land just before ours fires.
                 Err(e) => {
                     let stop = Stop::Relay(e);
                     Err(if reason_for(&stop) == "cancelled_by_other" && now_ms() >= deadline_ms - 5000 { ended("timed_out") } else { stop })
@@ -206,7 +181,6 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
         return Err(ended("cancelled"));
     }
     (o.on_state)(&if envelope.account.is_some() { State::SigningIn { device: device.clone() } } else { State::WaitingReady { device: device.clone() } });
-    // History up to the envelope's budget goes in it; the rest is listed after N is ready.
     let mut history: Option<(Sender, Box<dyn Fn(&HistoryProgress) + Send + Sync>, _, crate::pairing_history::Snap)> = None;
     if let Some(h) = o.history.take() {
         if let Some((host, store)) = (h.choose)(envelope.servers.clone()).await {
@@ -251,7 +225,6 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
     if let Some((mut sender, on_progress, noted, snap)) = history {
         (o.on_state)(&State::Sending { device: device.clone() });
         let mut finished = false;
-        // The tail so far, then after the late window the last of it, which ends the transfer.
         for last in [false, true] {
             if last && added.values().any(|g| !g.is_empty()) {
                 or_stop(&mut o.stop, async {
@@ -286,7 +259,6 @@ mod tests {
         assert_eq!(approve_reason("weird"), "approve:weird");
     }
 
-    /// Against a running relay and Gryt's new device: `RELAY=… CODE_FILE=… cargo test -- --ignored`.
     #[tokio::test(flavor = "current_thread")]
     #[ignore]
     async fn approves_through_a_relay() {

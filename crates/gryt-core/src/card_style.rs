@@ -1,7 +1,3 @@
-//! `@gryt/ui`'s `memberCard/cardStyle.ts` and `patterns.ts`: a member's card
-//! style and the words on their card, checked again on the way in, and the
-//! style codes people share. The tests are `scripts/check-member-card.ts`'s.
-
 use crate::js::{form_decode, form_encode, is_space as js_space, number as js_number};
 use crate::card_patterns_data::TILES;
 use serde_json::{json, Map, Value};
@@ -29,10 +25,8 @@ pub struct CardStyle {
     pub c2: Option<String>,
     pub angle: i64,
     pub pattern: String,
-    /// "card" when the colour covers the card rather than only the banner.
     pub cover_card: bool,
     pub fade: Fade,
-    /// "banner" when the colour fills only the banner.
     pub colours_banner: bool,
     pub p_scale: i64,
     pub p_rotate: i64,
@@ -53,7 +47,6 @@ pub const BIO_MAX: usize = 190;
 pub const PRONOUNS_MAX: usize = 40;
 pub const STATUS_LINE_MAX: usize = 80;
 
-/// `TUNING`: the ranges the server keeps, as (min, max, default).
 pub const P_SCALE: (i64, i64, i64) = (50, 300, 100);
 pub const P_ROTATE: (i64, i64, i64) = (0, 359, 0);
 pub const P_OPACITY: (i64, i64) = (3, 40);
@@ -62,7 +55,6 @@ pub const P_STROKE: (i64, i64, i64) = (40, 300, 100);
 pub const EDGE: (i64, i64, i64) = (0, 6, 1);
 
 impl Default for CardStyle {
-    /// `DEFAULT_CARD_STYLE`.
     fn default() -> Self {
         CardStyle {
             fill: Fill::Owl,
@@ -89,10 +81,8 @@ impl Default for CardStyle {
     }
 }
 
-/// `CARD_PATTERNS`' built-in ids, before the tiles.
 pub const BUILTIN_PATTERNS: [&str; 10] = ["none", "gradient", "dots", "contours", "weave", "dusk", "gryt-faces", "my-owl", "icon", "emoji"];
 
-/// `patternId`: the id as stored, or "none" for one this build doesn't know.
 pub fn pattern_id(value: &Value) -> String {
     match value.as_str() {
         Some(id) if BUILTIN_PATTERNS.contains(&id) || TILES.iter().any(|t| t.0 == id) => id.to_string(),
@@ -100,12 +90,10 @@ pub fn pattern_id(value: &Value) -> String {
     }
 }
 
-/// `Math.round`, which rounds halves up rather than away from zero.
 fn js_round(n: f64) -> i64 {
     (n + 0.5).floor() as i64
 }
 
-/// `intIn`: a number, or a numeric string that isn't blank.
 fn int_in(value: Option<&Value>, (min, max): (i64, i64)) -> Option<i64> {
     let n = match value? {
         Value::Number(n) => n.as_f64()?,
@@ -116,7 +104,6 @@ fn int_in(value: Option<&Value>, (min, max): (i64, i64)) -> Option<i64> {
     (n.is_finite() && r >= min && r <= max).then_some(r)
 }
 
-/// `String(value ?? "")`, as far as a colour can come out of it.
 fn js_string(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -130,7 +117,6 @@ fn js_string(value: Option<&Value>) -> String {
     }
 }
 
-/// `hexColour`: `#rrggbb` in lower case, with or without the hash.
 pub fn hex_colour(value: Option<&Value>) -> Option<String> {
     let s = js_string(value);
     let h = s.trim();
@@ -150,7 +136,6 @@ fn valid_emoji_id(s: &str) -> bool {
     })
 }
 
-/// `readTuning`: each key on its own, so one bad value drops only itself.
 fn read_tuning(r: &Map<String, Value>, out: &mut CardStyle) {
     out.p_scale = int_in(r.get("pScale"), (P_SCALE.0, P_SCALE.1)).unwrap_or(P_SCALE.2);
     out.p_rotate = int_in(r.get("pRotate"), (P_ROTATE.0, P_ROTATE.1)).unwrap_or(P_ROTATE.2);
@@ -184,14 +169,11 @@ fn read_tuning(r: &Map<String, Value>, out: &mut CardStyle) {
     }
 }
 
-/// `normalizeCardStyle`: whatever the server sent, each bad field back at
-/// its default.
 pub fn normalize(raw: &Value) -> CardStyle {
     let mut out = CardStyle::default();
     let Some(r) = raw.as_object() else { return out };
     let (c1, c2) = (hex_colour(r.get("c1")), hex_colour(r.get("c2")));
     let fill = r.get("fill").and_then(Value::as_str);
-    // A gradient missing its second colour is still a colour somebody picked.
     match (fill, c1, c2) {
         (Some("gradient"), Some(a), Some(b)) => (out.fill, out.c1, out.c2) = (Fill::Gradient, Some(a), Some(b)),
         (Some("solid" | "gradient"), Some(a), _) => (out.fill, out.c1, out.c2) = (Fill::Solid, Some(a.clone()), Some(a)),
@@ -216,7 +198,6 @@ pub fn normalize(raw: &Value) -> CardStyle {
 }
 
 impl CardStyle {
-    /// Every field under its wire name, for reading back through `normalize`.
     fn to_json(&self) -> Value {
         let mut m = Map::new();
         m.insert("fill".into(), json!(match self.fill { Fill::Owl => "owl", Fill::Solid => "solid", Fill::Gradient => "gradient" }));
@@ -252,8 +233,6 @@ impl CardStyle {
     }
 }
 
-/// `cardStyleForWire`: the style as the server stores it, defaults left
-/// out, so the default card is None.
 pub fn for_wire(style: &CardStyle) -> Option<Value> {
     let s = normalize(&style.to_json());
     let mut out = Map::new();
@@ -304,8 +283,6 @@ pub fn same(a: &CardStyle, b: &CardStyle) -> bool {
     for_wire(a) == for_wire(b)
 }
 
-/// `encodeCardStyle`: only what differs, bare hex, never a banner, bio or
-/// pronouns.
 pub fn encode(style: &CardStyle) -> String {
     let st = normalize(&style.to_json());
     let mut q: Vec<(&str, String)> = vec![("card", "b4b".into())];
@@ -376,11 +353,8 @@ pub fn encode(style: &CardStyle) -> String {
     q.iter().map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v))).collect::<Vec<_>>().join("&")
 }
 
-/// The mockup's card ids. Every code names one; the client draws B4b
-/// whatever it says.
 const TEMPLATES: [&str; 11] = ["b4a", "b4b", "b4c", "b4d", "b1", "b1cut", "b2", "b3", "a", "c", "d"];
 
-/// `decodeCardStyle`: a code, a link ending in one, or the JSON form.
 pub fn decode(input: &str) -> Option<CardStyle> {
     let text = input.trim();
     if text.is_empty() {
@@ -396,7 +370,6 @@ pub fn decode(input: &str) -> Option<CardStyle> {
         let mut m = Map::new();
         for pair in query.split('&').filter(|p| !p.is_empty()) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            // `Object.fromEntries` keeps the last of a repeated key.
             m.insert(form_decode(k), Value::String(form_decode(v)));
         }
         m
@@ -443,13 +416,10 @@ pub fn decode(input: &str) -> Option<CardStyle> {
     present.then_some(out)
 }
 
-/// Bidi overrides and every control character, so a bio can't reorder the
-/// name beside it.
 fn unsafe_char(c: char) -> bool {
     matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
 }
 
-/// `cardText`: one line, trimmed, cut to `max` characters. Empty is None.
 pub fn card_text(value: &Value, max: usize) -> Option<String> {
     let s = value.as_str()?;
     let swapped: String = s.chars().map(|c| if unsafe_char(c) { ' ' } else { c }).collect();
@@ -473,7 +443,6 @@ pub struct CardProfile {
     pub status_line: Option<String>,
 }
 
-/// `cardProfileOf`: a member-list entry that may predate cards.
 pub fn card_profile_of(member: &Value) -> CardProfile {
     let get = |k: &str| member.get(k).unwrap_or(&Value::Null);
     CardProfile {

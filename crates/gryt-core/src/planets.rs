@@ -1,10 +1,3 @@
-//! DiceBear's Planets (CC0), which Gryt draws for a server with no icon:
-//! `generatedServerIconUrl` is `new Avatar(planets, { seed })`. This is the
-//! part of `@dicebear/core` 10 that Planets uses: its PRNG, resolver and
-//! renderer, over the style exported into `planets_data.rs`. The output
-//! matches the real library byte for byte for the fixtures in
-//! `tests/planets_fixtures.tsv`.
-
 use crate::planets_data as data;
 
 pub enum Attr {
@@ -42,7 +35,6 @@ fn component(name: &str) -> Option<&'static Component> {
     data::COMPONENTS.iter().find(|c| c.name == name)
 }
 
-/// An alias takes everything but its name from the component it extends.
 fn source(c: &'static Component) -> &'static Component {
     c.extends.and_then(component).unwrap_or(c)
 }
@@ -129,7 +121,6 @@ impl Prng<'_> {
     }
 }
 
-/// `Number.format`: five decimals at most, trailing zeros dropped.
 fn num(v: f64) -> String {
     let scaled = js_round(v * 100000.0);
     let sign = if scaled < 0.0 { "-" } else { "" };
@@ -147,7 +138,6 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('\'', "&apos;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// `Color.toHex`, for the six-digit values Planets carries.
 fn to_hex(c: &str) -> String {
     format!("#{}", c.trim_start_matches('#').to_lowercase())
 }
@@ -268,7 +258,6 @@ impl Renderer<'_> {
     }
 }
 
-/// `License.text` and `License.xml` for this style's meta.
 fn metadata() -> String {
     let mut title = format!("\u{201c}{}\u{201d}", data::SOURCE_NAME);
     if !data::SOURCE_URL.is_empty() {
@@ -296,7 +285,6 @@ fn metadata() -> String {
     )
 }
 
-/// `new Avatar(planets, { seed }).toString()`.
 pub fn svg(seed: &str) -> String {
     let hash = format!("{:08x}", fnv1a(&format!("{}:{seed}", data::SOURCE_NAME)));
     let mut r = Renderer { prng: Prng(seed), hash: hash.clone(), defs: Vec::new() };

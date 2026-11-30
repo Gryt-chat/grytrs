@@ -1,5 +1,3 @@
-//! `src/admin/setIcon.ts`: the owner's icon upload, from a file on disk.
-
 use super::consola;
 
 const USAGE: &str = "Set the server icon from a PNG, JPEG or WebP file, the same way the owner's upload does.
@@ -7,7 +5,6 @@ const USAGE: &str = "Set the server icon from a PNG, JPEG or WebP file, the same
 Usage:
   node dist/admin/setIcon.js --file /path/to/icon.png";
 
-/// Eight seconds at 60fps, as in `server_icon.rs`.
 const MAX_FRAMES: u64 = 480;
 const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 
@@ -33,7 +30,6 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-/// `setIcon` and `saveRasterServerIcon`. shortcut: always re-encoded in-process, never through the image worker, since there's no server running to settle its job.
 fn run(file: &str) -> Result<String, String> {
     let data_dir = super::data_dir();
     let db = super::open().map_err(|e| format!("Failed to set the icon {e}"))?;
@@ -58,7 +54,6 @@ fn run(file: &str) -> Result<String, String> {
     Ok(key)
 }
 
-/// Node's `readFileSync` messages for the two failures that happen; the stack trace after it isn't copied.
 fn node_error(e: &std::io::Error, file: &str) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => format!("ENOENT: no such file or directory, open '{file}'"),

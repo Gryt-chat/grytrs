@@ -1,15 +1,10 @@
-//! `phosphorIcons.ts` and `cardIconPicker.tsx`: every Phosphor icon's regular weight, for the
-//! card's icon pattern. `scripts/card-icons.mjs` writes the data from the same defs Gryt reads.
-
 use std::sync::OnceLock;
 
 use crate::card_pattern::Mark;
 
 static DATA: &str = include_str!("../data/phosphor_regular.txt");
 
-/// The icon a card with the icon pattern and no pick of its own strews.
 pub const DEFAULT_ICON: &str = "star";
-/// How many matches the chooser draws at once.
 pub const SHOWN: usize = 48;
 
 pub const TITLE: &str = "Pattern icon";
@@ -34,19 +29,14 @@ fn body(name: &str) -> Option<&'static str> {
     list.binary_search_by(|(n, _)| n.cmp(&name)).ok().map(|i| list[i].1)
 }
 
-/// `loadIconMark`: the icon at 256 units, drawn in the pattern's ink. None for a name this
-/// build lacks.
 pub fn mark(name: &str) -> Option<Mark> {
     Some(Mark { view_box: "0 0 256 256".into(), body: body(name)?.into(), clip: None, mono: true, tint: true })
 }
 
-/// The icon as a standalone SVG in one colour, for the chooser's cells.
 pub fn svg(name: &str, size: u32, fill: &str) -> Option<String> {
     Some(format!("<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}' viewBox='0 0 256 256' fill='{fill}'>{}</svg>", body(name)?))
 }
 
-/// What the chooser shows: the current icon first, then the names holding the query, with
-/// spaces read as the hyphens the names use.
 pub fn matches(query: &str, current: &str) -> Vec<&'static str> {
     let q = query.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
     let current = all().iter().find(|(n, _)| *n == current).map(|(n, _)| *n);

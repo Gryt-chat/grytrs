@@ -1,6 +1,3 @@
-//! OpenMLS against ts-mls as `@gryt/crypto` drives it, live: `scripts/mls-peer.ts` is the
-//! other member. Needs bun and the crypto source; the script's header says how to set it up.
-
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -120,7 +117,6 @@ fn rust_joins_a_group_made_in_ts_and_messages_go_both_ways() {
     assert_eq!(ts.ok(json!({"op": "process", "message": hex(&sent)}))["text"], "hei fra rust");
     let back = ts.ok(json!({"op": "encrypt", "text": "og tilbake fra ts"}));
     assert_eq!(application(me.process(&mut group, &unhex(&back["message"])).unwrap()), "og tilbake fra ts");
-    // A second round, so the sender ratchets have moved on both sides.
     let sent = me.encrypt(&mut group, &[0xf0, 0x9f, 0xa6, 0x89]).unwrap();
     assert_eq!(ts.ok(json!({"op": "process", "message": hex(&sent)}))["text"], "🦉");
 }
@@ -166,7 +162,6 @@ fn each_side_refuses_a_device_whose_person_it_does_not_trust() {
     let mut group = me.create_group(None).unwrap();
     assert_eq!(me.add(&mut group, &[ts_kp], now()).err().unwrap(), "A device in that group has no certificate we trust.");
 
-    // TS trusts Rust again and adds it to a group it shares with nobody Rust trusts.
     ts.ok(json!({"op": "trust"}));
     ts.ok(json!({"op": "create"}));
     let added = ts.ok(json!({"op": "add", "keyPackages": [hex(&kp)]}));
@@ -199,7 +194,6 @@ fn key_packages_are_read_the_same_way_on_both_sides() {
     assert_eq!(me.read_key_package(&broken, now()).err().unwrap(), "That KeyPackage's signature does not check out.");
 }
 
-/// A TS member (person `a`) and a Rust member (person `b`) in a group TS made.
 fn pair(a: &[u8; 32], b: &[u8; 32]) -> (Peer, Mls, openmls::prelude::MlsGroup) {
     let mut ts = Peer::start(a);
     let me = rust(b, vec![person(a), person(b)]);
@@ -262,7 +256,6 @@ fn a_second_device_of_a_member_joins_by_itself_both_ways() {
     let (a, b) = (seed(15), seed(16));
     let (mut ts, me, mut group) = pair(&a, &b);
 
-    // Rust's second device joins from TS's GroupInfo; TS and Rust's first device take it.
     let info = unhex(&ts.ok(json!({"op": "group_info"}))["groupInfo"]);
     let second = rust(&b, vec![person(&a), person(&b)]);
     let (mut g2, commit) = second.join_external(&info).unwrap();
@@ -270,7 +263,6 @@ fn a_second_device_of_a_member_joins_by_itself_both_ways() {
     assert!(!handshake(me.process(&mut group, &commit).unwrap()));
     say(&mut ts, &second, &mut g2);
 
-    // TS's second device joins from Rust's GroupInfo.
     let info = me.group_info_for_joining(&group).unwrap();
     let mut ts2 = Peer::start(&a);
     let commit = unhex(&ts2.ok(json!({"op": "join_external", "groupInfo": hex(&info)}))["commit"]);
@@ -280,7 +272,6 @@ fn a_second_device_of_a_member_joins_by_itself_both_ways() {
     say(&mut ts2, &me, &mut group);
     assert_eq!(me.members(&group).unwrap().len(), 4);
 
-    // A stranger is turned away before sending anything.
     let stranger = rust(&seed(17), vec![person(&a), person(&b), person(&seed(17))]);
     let info = me.group_info_for_joining(&group).unwrap();
     assert_eq!(stranger.join_external(&info).err().unwrap(), "None of your devices is in this DM any more, so a member has to add this one.");

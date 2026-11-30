@@ -1,19 +1,13 @@
-//! `CompareCodesDialog` with `usePeerKeyCheck`: the code two people read to each other to
-//! check nobody is in between, from a DM's header or its notice line.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use crate::theme::rgb;
 use crate::{theme as t, ui, Client, Shared};
 
-/// The open dialog: whose key, and where it stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Compare {
     pub peer: String,
     pub name: String,
-    /// "Not the same" was pressed.
     pub different: bool,
-    /// Their new key was trusted, so sending them your copy is offered.
     pub offer: bool,
 }
 
@@ -21,7 +15,6 @@ pub fn open(this: &Client, peer: &str, name: &str) {
     this.shared.lock().expect("ui state").compare = Some(Compare { peer: peer.into(), name: name.into(), different: false, offer: false });
 }
 
-/// "known", "changed" or nothing, and their side of the code.
 fn theirs(view: &Shared, peer: &str) -> Option<(&'static str, String, String, Option<i64>)> {
     use gryt_core::peer_pins::Decision;
     match &view.key_states.get(peer)?.decision {
@@ -31,7 +24,6 @@ fn theirs(view: &Shared, peer: &str) -> Option<(&'static str, String, String, Op
     }
 }
 
-/// The comparison code with them, and when it was last compared.
 pub fn code(view: &Shared, peer: &str) -> Option<(String, Option<i64>)> {
     use gryt_core::comparison_code::{comparison_code, Side};
     let (own_thumb, own_dm) = view.own_compare.as_ref()?;

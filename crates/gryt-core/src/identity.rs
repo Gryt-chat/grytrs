@@ -1,7 +1,3 @@
-//! Identity: a P-256 key, a self-signed certificate, and an assertion bound to
-//! one server's challenge. Mirrors `@gryt/bot`'s `identity.ts` and what
-//! `server/src/auth/identity.ts` accepts.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use p256::ecdsa::signature::Signer;
@@ -10,16 +6,9 @@ use p256::elliptic_curve::sec1::ToEncodedPoint;
 use rand_core::OsRng;
 use sha2::{Digest, Sha256};
 
-/// A person's self-signed identity. `gryt:bot` and `gryt:delegated` are the
-/// other two tiers the server dispatches on.
 pub const SELF_ISSUER: &str = "gryt:self";
 pub const BOT_ISSUER: &str = "gryt:bot";
 
-/// Every self-signed subject is prefixed, and a bare thumbprint is not one.
-/// `server/src/auth/identity.ts` reads the tier off the prefix alone: `key:` is
-/// `local`, `BOT_` is `bot`, and no prefix means `account`, which is the CA's
-/// namespace. Getting this wrong puts a self-signed id where bans, roles and
-/// ownership key on a CA id, and it would inherit whatever was left there.
 pub const LOCAL_SUB_PREFIX: &str = "key:";
 pub const BOT_SUB_PREFIX: &str = "BOT_";
 
@@ -70,7 +59,6 @@ fn now() -> Result<u64, Error> {
         .map_err(|_| Error::Time)
 }
 
-/// The public half, as the certificate carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicJwk {
     pub crv: String,
@@ -80,9 +68,6 @@ pub struct PublicJwk {
 }
 
 impl PublicJwk {
-    /// RFC 7638: SHA-256 over the required members, lexicographic, no
-    /// whitespace. Written by hand rather than serialised, because a serialiser
-    /// that reorders or pretty-prints changes every id the server ever filed.
     pub fn thumbprint(&self) -> String {
         let canonical = format!(
             r#"{{"crv":"{}","kty":"{}","x":"{}","y":"{}"}}"#,
@@ -115,7 +100,6 @@ impl Identity {
         Self::from_signing_key(SigningKey::random(&mut OsRng), BOT_ISSUER)
     }
 
-    /// The 32-byte private scalar, as stored. Restores the same identity.
     pub fn from_secret(secret: &[u8], issuer: &'static str) -> Result<Self, Error> {
         let key = SigningKey::from_slice(secret).map_err(|e| Error::Key(e.to_string()))?;
         Ok(Self::from_signing_key(key, issuer))
@@ -140,7 +124,6 @@ impl Identity {
         Self { key, public, subject, issuer }
     }
 
-    /// The same key under another id: an account key is known by its certificate's `sub`.
     pub fn with_subject(mut self, subject: String) -> Self {
         self.subject = subject;
         self
@@ -150,7 +133,6 @@ impl Identity {
         self.key.to_bytes().into()
     }
 
-    /// The id this identity is known by on every server.
     pub fn subject(&self) -> &str {
         &self.subject
     }
@@ -159,7 +141,6 @@ impl Identity {
         &self.public
     }
 
-    /// A certificate that vouches for itself, carrying the public JWK.
     pub fn certificate(&self) -> Result<String, Error> {
         let iat = now()?;
         let claims = format!(
@@ -173,13 +154,10 @@ impl Identity {
         self.sign_jws(&claims)
     }
 
-    /// Proof that this identity holds the key, bound to one server's challenge
-    /// so it cannot be replayed at another.
     pub fn assertion(&self, audience: &str, nonce: &str) -> Result<String, Error> {
         self.bound_assertion(audience, nonce, None)
     }
 
-    /// `assertion` that also names the server key this connection proved, as `server_key`.
     pub fn bound_assertion(&self, audience: &str, nonce: &str, server_key: Option<&str>) -> Result<String, Error> {
         let iat = now()?;
         let bound = match server_key {
@@ -198,7 +176,6 @@ impl Identity {
         self.sign_jws(&claims)
     }
 
-    /// `signIdentityLink`: this guest key vouching that `account_sub` is the same person.
     pub fn identity_link(&self, audience: &str, nonce: &str, account_sub: &str) -> Result<String, Error> {
         let iat = now()?;
         let claims = format!(
@@ -213,19 +190,15 @@ impl Identity {
         self.sign_jws(&claims)
     }
 
-    /// ES256 over any signing input, as the 64-byte r||s a JWS carries.
     pub fn sign_es256(&self, input: &[u8]) -> [u8; 64] {
         let sig: Signature = self.key.sign(input);
         sig.to_bytes().into()
     }
 
-    /// ES256 over `header.payload`. The signature is the fixed 64-byte r||s
-    /// form JWS wants, not DER.
     fn sign_jws(&self, claims: &str) -> Result<String, Error> {
         Ok(self.sign_jws_with_header(r#"{"alg":"ES256","typ":"JWT"}"#, claims))
     }
 
-    /// ES256 over `header.payload` with a header of the caller's, such as one carrying our JWK.
     pub fn sign_jws_with_header(&self, header: &str, claims: &str) -> String {
         let signing_input = format!("{}.{}", b64url(header.as_bytes()), b64url(claims.as_bytes()));
         let sig: Signature = self.key.sign(signing_input.as_bytes());
@@ -233,7 +206,6 @@ impl Identity {
     }
 }
 
-/// The three parts of a JWS, for tests and for reading what we produced.
 pub fn jws_parts(token: &str) -> Result<(String, String, Vec<u8>), Error> {
     let mut it = token.split('.');
     let (h, p, s) = (
@@ -253,8 +225,6 @@ mod tests {
     use super::*;
     use p256::ecdsa::signature::Verifier;
 
-    /// RFC 7638's own worked example is RSA, so this pins the EC shape instead:
-    /// the canonical form must be exactly these four members in this order.
     #[test]
     fn thumbprint_is_over_the_canonical_four_members() {
         let jwk = PublicJwk {
@@ -269,8 +239,6 @@ mod tests {
         assert_eq!(jwk.thumbprint(), expected);
     }
 
-    /// A bare thumbprint is the CA's namespace, which is tier `account`. A
-    /// self-signed id must never land there, so both tiers are prefixed.
     #[test]
     fn every_self_signed_subject_is_prefixed() {
         let person = Identity::generate();
@@ -308,7 +276,6 @@ mod tests {
         assert!(payload.contains(r#""iss":"gryt:self""#));
         assert!(payload.contains(&format!(r#""sub":"{}""#, id.subject())));
         assert!(payload.contains(r#""kty":"EC""#));
-        // `d` would hand the server this identity's signing material.
         assert!(!payload.contains(r#""d""#));
         assert_eq!(sig.len(), 64, "JWS wants fixed r||s, not DER");
     }

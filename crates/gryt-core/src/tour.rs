@@ -1,6 +1,3 @@
-//! `OnboardingTour`'s steps, its clock and where its card goes. The drawing
-//! and the cursor are the desktop crate's.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Right,
@@ -10,12 +7,10 @@ pub enum Side {
 #[derive(Debug, Clone, Copy)]
 pub struct Step {
     pub id: &'static str,
-    /// The `data-tour` name of the control it points at.
     pub target: &'static str,
     pub title: &'static str,
     pub body: &'static str,
     pub side: Side,
-    /// Controls the cursor presses on the way, in order.
     pub via: &'static [&'static str],
 }
 
@@ -77,9 +72,7 @@ pub const TARGET_WAIT_MS: i64 = 2500;
 pub const FADE_MS: i64 = 260;
 pub const TRAVEL_MS: i64 = 675;
 pub const SETTLE_MS: i64 = 650;
-/// `--gryt-dur-spring`, which the card and the spotlight fade on.
 pub const SPRING_MS: i64 = 500;
-/// After the focus comes in, before the cursor withdraws.
 pub const WITHDRAW_MS: i64 = 200;
 
 pub const SKIP: &str = "Skip";
@@ -104,13 +97,10 @@ impl Rect {
     }
 }
 
-/// The spotlight: the target with `HALO` all round.
 pub fn cut(target: Rect) -> Rect {
     Rect { left: target.left - HALO, top: target.top - HALO, width: target.width + HALO * 2.0, height: target.height + HALO * 2.0 }
 }
 
-/// Where the card's top-left corner goes. Right of the target flips to the
-/// left when it won't fit; above is clamped into the window.
 pub fn card_at(cut: Rect, side: Side, window_w: f32, window_h: f32) -> (f32, f32) {
     match side {
         Side::Right => {
@@ -127,19 +117,13 @@ pub fn card_at(cut: Rect, side: Side, window_w: f32, window_h: f32) -> (f32, f32
     }
 }
 
-/// When a step starts looking for its target. The route's presses aren't
-/// walked here, so it's the fade and the settle.
 pub const LOOK_AT_MS: i64 = FADE_MS + SETTLE_MS;
 
-/// What a step shows `elapsed` ms after it began, given when its target turned
-/// up. `focus` is the card and spotlight's opacity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
     pub focus: f32,
     pub cursor_shown: bool,
-    /// How far the cursor is along its trip to the target, 0 to 1.
     pub travel: f32,
-    /// The target never came: move on.
     pub give_up: bool,
 }
 

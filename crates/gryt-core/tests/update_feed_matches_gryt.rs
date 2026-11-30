@@ -1,6 +1,3 @@
-//! npm's `semver` 7.7.4 and Gryt's own `updateFeedPin.ts`, run under node, against
-//! `semver.rs` and `update_feed.rs`.
-
 use gryt_core::semver::{self, Ident};
 use gryt_core::update_feed::{self as uf, Choice, Release};
 use serde_json::Value;

@@ -1,6 +1,3 @@
-//! `triage.ts`: a model sorts each new report, and the one place its answer takes an action is
-//! the auto-ban of whoever keeps sending noise.
-
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -71,7 +68,6 @@ fn duplicate_context(rows: &[Obj], exclude: &[u16]) -> JsStr {
     cat(&[&json::u("\n\nReports already in the inbox, most recent first:\n"), &others.join(&[10u16][..])])
 }
 
-/// What the model said, as JS values: `None` is `undefined`.
 pub struct Triaged {
     verdict: Option<Value>,
     priority: Option<Value>,
@@ -82,7 +78,6 @@ pub struct Triaged {
     model: String,
 }
 
-/// One report through the model, with no database.
 async fn classify(st: &State, report: &Obj, recent: &[Obj]) -> Result<Triaged, String> {
     let id = text(report, "id").unwrap_or_default();
     let prompt = cat(&[&describe(report), &duplicate_context(recent, &id)]);
@@ -99,7 +94,7 @@ async fn classify(st: &State, report: &Obj, recent: &[Obj]) -> Result<Triaged, S
         }
     };
     let (verdict, priority, summary, area) = (get("verdict")?, get("priority")?, get("summary")?, get("area")?);
-    // A nullable type in a JSON schema is not something every local runtime converts to a grammar, and the ones that struggle answer with an empty string.
+    // Not every local runtime converts a nullable JSON-schema type to a grammar; the ones that struggle answer with an empty string.
     let duplicate_of = match get("duplicate_of")?.as_ref() {
         None | Some(Value::Null) => Value::Null,
         Some(Value::Str(s)) if json::trim(s).is_empty() => Value::Null,
@@ -109,7 +104,6 @@ async fn classify(st: &State, report: &Obj, recent: &[Obj]) -> Result<Triaged, S
     Ok(Triaged { verdict, priority, summary, area, duplicate_of, reasoning: get("reasoning")?, model: st.model.name.clone() })
 }
 
-/// What node:sqlite does with a JS value as a bound parameter.
 fn bind(v: &Option<Value>, n: usize) -> Result<Sql, String> {
     match v {
         Some(Value::Str(s)) => Ok(Sql::Text(json::utf8(s))),
@@ -157,7 +151,6 @@ async fn triage_one(st: &Arc<State>, report: Obj) {
 }
 
 impl Triaged {
-    /// `saveTriage`, and the row fields the notification is built from.
     fn save(self, st: &State, id: &str) -> Result<Vec<(&'static str, Value)>, String> {
         let args = [
             bind(&self.verdict, 1)?,
@@ -208,7 +201,6 @@ fn base36(mut n: u64) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether this report's sender has earned a ban. Only `noise` counts, and the ban expires.
 fn auto_ban(st: &State, report: &Obj) {
     let c = &st.cfg.auto_ban;
     if c.threshold <= 0 || report.get("triage_verdict") != Some(&json::s("noise")) {
@@ -219,7 +211,6 @@ fn auto_ban(st: &State, report: &Obj) {
     let now = time::now_ms();
     let now_iso = time::iso(now);
     let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-    // Already banned, so leave the existing one alone rather than stacking a fresh expiry on it.
     if matches!(db::find_ban(&db, kind, &value, &now_iso), Ok(Some(_))) {
         return;
     }
@@ -239,7 +230,6 @@ fn auto_ban(st: &State, report: &Obj) {
     }
 }
 
-/// Run one pass over whatever is pending. Safe to call while one is running.
 pub async fn tick(st: Arc<State>) {
     if !st.cfg.triage.enabled || st.triaging.swap(true, Ordering::SeqCst) {
         return;

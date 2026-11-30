@@ -1,7 +1,3 @@
-//! Write a Gryt client addon in Rust. Build it for `wasm32-unknown-unknown`, put the `.wasm` next to a
-//! `manifest.json` in the addons folder, and end the crate with `gryt_addon::export!(activate);`.
-//! ADDONS.md in the client-rs repository has the ABI this wraps.
-
 use std::cell::RefCell;
 
 pub use serde_json::{self, Value, json};
@@ -23,7 +19,6 @@ mod sys {
     pub unsafe fn take(_: u32) {}
 }
 
-/// One request to Gryt. A refusal is `Err` with the reason, as a rejected promise is in TS.
 pub fn call(req: &Value) -> Result<Value, String> {
     let bytes = serde_json::to_vec(req).unwrap();
     let n = unsafe { sys::call(bytes.as_ptr() as usize as u32, bytes.len() as u32) };
@@ -41,12 +36,10 @@ fn strings(v: Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect()
 }
 
-/// `{"id", "version", "theme"}`: this addon's folder name, Gryt's version, and `gryt.theme`.
 pub fn info() -> Value {
     call(&json!({ "op": "info" })).unwrap_or_default()
 }
 
-/// To Gryt's log, prefixed with the addon id.
 pub mod log {
     fn log(level: &str, message: &str) {
         let _ = super::call(&super::json!({ "op": "log", "level": level, "message": message }));
@@ -63,48 +56,40 @@ pub mod log {
 }
 
 type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
-// Boxed twice so a handler stays put while the list grows under it.
 
 thread_local! {
     static HANDLERS: RefCell<Vec<Box<Handler>>> = RefCell::new(Vec::new());
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// Kept only when Gryt said yes, so the handler list stays in step with Gryt's.
 fn subscribe(req: Value, handler: Handler) -> Result<(), String> {
     call(&req)?;
     HANDLERS.with(|h| h.borrow_mut().push(Box::new(handler)));
     Ok(())
 }
 
-/// `gryt.on`: `themeChange` with the new theme, or `cleanup` when this addon is turned off.
 pub fn on(event: &str, handler: impl FnMut(Value) -> Result<(), String> + 'static) -> Result<(), String> {
     subscribe(json!({ "op": "on", "event": event }), Box::new(handler))
 }
 
-/// Run `handler` once, `ms` from now. There's no clock in here, so this is how to poll.
 pub fn after(ms: u64, handler: impl FnOnce() -> Result<(), String> + 'static) -> Result<(), String> {
     let mut once = Some(handler);
     subscribe(json!({ "op": "timer", "ms": ms }), Box::new(move |_| once.take().map_or(Ok(()), |f| f())))
 }
 
-/// `gryt.setActivity`: your status line on every server you're on. Needs `status`. Empty clears it.
 pub fn set_activity(activity: &str) -> Result<(), String> {
     done(json!({ "op": "setActivity", "activity": activity }))
 }
 
-/// Messages to and from the server half of this addon, the plugin with the same id. Needs `messaging`.
 pub mod messaging {
     use super::{Value, call, done, json};
 
-    /// What the server half sent. `data` is written by whoever runs that server, so check it.
     pub struct Message {
         pub host: String,
         pub topic: String,
         pub data: Value,
     }
 
-    /// To every server running the other half, or to `host` alone.
     pub fn send(topic: &str, data: &Value, host: Option<&str>) -> Result<(), String> {
         done(json!({ "op": "messaging.send", "topic": topic, "data": data, "host": host }))
     }
@@ -117,17 +102,14 @@ pub mod messaging {
         super::subscribe(json!({ "op": "messaging.subscribe", "topic": topic }), Box::new(handler))
     }
 
-    /// Which servers run the other half.
     pub fn servers() -> Result<Vec<String>, String> {
         call(&json!({ "op": "messaging.servers" })).map(super::strings)
     }
 }
 
-/// A panel beside the member list. Needs `display`. Calling it again replaces this addon's one panel.
 pub mod ui {
     use super::{Value, done, json};
 
-    /// `{"title": …, "rows": [{"label": …, "value": …}]}`. Text only; Gryt strips and cuts it.
     pub fn panel(panel: &Value) -> Result<(), String> {
         done(json!({ "op": "ui.panel", "panel": panel }))
     }
@@ -136,20 +118,17 @@ pub mod ui {
     }
 }
 
-/// Which of the programs you listed on the Profile page are running. Needs `processes`.
 pub mod processes {
     use super::{Value, call, json};
 
     pub fn running() -> Result<Vec<String>, String> {
         call(&json!({ "op": "processes.running" })).map(super::strings)
     }
-    /// Called when that answer changes.
     pub fn on(mut handler: impl FnMut(Vec<String>) -> Result<(), String> + 'static) -> Result<(), String> {
         super::subscribe(json!({ "op": "processes.subscribe" }), Box::new(move |p: Value| handler(super::strings(p))))
     }
 }
 
-/// What your media controls say is playing, or null. Needs `media`.
 pub mod media {
     use super::{Value, call, json};
 
@@ -161,11 +140,9 @@ pub mod media {
     }
 }
 
-/// A card on your profile, like "Listening to". Needs `activity`.
 pub mod activity {
     use super::{Value, done, json};
 
-    /// `{"type": "listening", "name", "details", "state", "startedAt"}`.
     pub fn set(card: &Value) -> Result<(), String> {
         done(json!({ "op": "activity.set", "card": card }))
     }
@@ -202,7 +179,6 @@ pub fn __deliver(ptr: u32, len: u32) -> u64 {
     let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as usize as *mut u8, len as usize)) };
     let Ok(delivery) = serde_json::from_slice::<Value>(&bytes) else { return fail("Gryt sent a delivery that is not JSON".into()) };
     let n = delivery["handler"].as_u64().unwrap_or(u64::MAX) as usize;
-    // No borrow is held while it runs: it may subscribe again, and a trap mid-handler unwinds nothing.
     let Some(handler) = HANDLERS.with(|h| h.borrow_mut().get_mut(n).map(|b| &mut **b as *mut Handler)) else {
         return fail(format!("no handler {n}"));
     };
@@ -210,7 +186,6 @@ pub fn __deliver(ptr: u32, len: u32) -> u64 {
     result.err().map_or(0, fail)
 }
 
-/// The three exports Gryt calls. `activate` runs once when the addon is turned on.
 #[macro_export]
 macro_rules! export {
     ($activate:path) => {

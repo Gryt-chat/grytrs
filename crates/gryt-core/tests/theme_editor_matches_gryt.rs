@@ -1,9 +1,3 @@
-//! `theme_editor_fixtures.jsonl` is what `@gryt/ui`'s theme editor logic gives:
-//! 20 generated themes from a seeded `Math.random`, the 47 presets and three
-//! broken links, each checked, repaired and shared; plus `ensureContrast`,
-//! `readableOn` and `importTheme`. Long outputs are compared by SHA-256.
-//! Ratios go to ten places: JavaScriptCore's `pow` and the CRT's differ by an ulp on some inputs.
-
 use gryt_core::card_colour::to_fixed;
 use gryt_core::card_pattern::random;
 use gryt_core::js::number_to_string;
@@ -53,8 +47,6 @@ fn checks(draft: &GrytTheme, a: Appearance, want: &Value, label: &str) {
     assert_eq!(count_failures(&list) as u64, want["failures"].as_u64().unwrap());
 }
 
-/// Keys sorted at every level. `Value`'s own order is sorted only while serde_json's
-/// `preserve_order` is off, and GPUI turns it on when the desktop is built alongside.
 fn sorted(v: Value) -> Value {
     match v {
         Value::Object(m) => {
@@ -84,7 +76,6 @@ fn editor_matches_gryt() {
                 } else {
                     decode_gryt_theme(f["link"].as_str().unwrap()).unwrap().0
                 };
-                // A preset's key order is how it was built, so it's compared sorted.
                 let json = if f["seed"].is_u64() {
                     theme_json(&draft)
                 } else {

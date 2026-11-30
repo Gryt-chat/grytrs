@@ -7,7 +7,6 @@ pub fn lookup_disabled() -> bool {
     std::env::var("GRYT_NO_PUBLIC_LOOKUP").is_ok_and(|v| !v.trim().is_empty())
 }
 
-/// config.PublicAddress: a public interface address if there is one, else a STUN binding.
 pub fn public_address(server: &str, limit: Duration) -> Result<String, String> {
     if let Some((ip, _)) = crate::create::local_addresses().into_iter().find(|(ip, _)| {
         ip.parse::<std::net::Ipv4Addr>().is_ok_and(|a| !a.is_private())
@@ -20,7 +19,6 @@ pub fn public_address(server: &str, limit: Duration) -> Result<String, String> {
     binding(server, true, limit).or_else(|_| binding(server, false, limit))
 }
 
-/// One RFC 5389 binding request, and the XOR-MAPPED-ADDRESS out of the reply.
 fn binding(server: &str, v4_only: bool, limit: Duration) -> Result<String, String> {
     const MAGIC: u32 = 0x2112_A442;
     let addr = server

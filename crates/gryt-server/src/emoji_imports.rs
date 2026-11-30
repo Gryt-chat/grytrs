@@ -1,7 +1,3 @@
-//! `routes/emojiBttvImport.ts` and `routes/emojiEmojiGgImport.ts`: looking up and importing
-//! BetterTTV and emoji.gg emotes. Open to anyone except the import itself, as in TS (GRYT-2316).
-//! shortcut: an import is processed only through the image worker.
-
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -21,7 +17,6 @@ const FFZ_ROOM_API: &str = "https://api.frankerfacez.com/v1/room";
 const GG: &str = "https://emoji.gg";
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36";
 const USER_PAGES: usize = 40;
-/// TS reads a reply whole; this bounds one from somebody else's server.
 const BODY_MAX: usize = 64 * 1024 * 1024;
 
 struct Got {
@@ -30,7 +25,6 @@ struct Got {
     content_type: Option<String>,
 }
 
-/// TS's plain `fetch`, which throws on a network error; the route answers that with a 500.
 async fn fetch(url: &str, accept: &str) -> Result<Got, Res> {
     match crate::safe_fetch::get(url, accept, Limit::Refuse(BODY_MAX)).await {
         Ok(r) => Ok(Got { status: r.status, content_type: r.header("content-type").map(String::from), body: r.body }),
@@ -54,7 +48,6 @@ pub(crate) fn emoji_max(state: &State) -> i64 {
     state.db.as_ref().and_then(|db| db.lock().unwrap().query_row("SELECT emoji_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get::<_, Option<i64>>(0)).ok().flatten()).unwrap_or(2 * 1024 * 1024)
 }
 
-/// A CDN file passed through, refused past the emoji limit.
 fn file(got: Got, max: i64, error: &str) -> Res {
     if !ok(got.status) {
         return json(status(got.status), &json!({ "error": error, "message": format!("CDN returned {}", got.status) }));
@@ -72,7 +65,6 @@ fn file(got: Got, max: i64, error: &str) -> Res {
 }
 
 fn listing(data: &Value) -> Value {
-    // A key the emote lacks is left out, as `undefined` is.
     let pick = |list: &Value| -> Vec<Value> {
         list.as_array().into_iter().flatten().map(|e| Value::Object(["id", "code", "imageType", "animated"].iter().filter_map(|k| e.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect())).collect()
     };
@@ -86,7 +78,6 @@ fn listing(data: &Value) -> Value {
     Value::Object(m)
 }
 
-/// `encodeURIComponent`.
 pub(crate) fn encode_component(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -130,7 +121,6 @@ fn slug_ok(s: &str) -> bool {
     (1..=100).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `toEmote`: the name from `alt`, else from the file, `<id><-|_><name>.<ext>`.
 fn to_emote(url: &str, alt: Option<&str>) -> Option<Value> {
     let filename = url.rsplit('/').next()?.split('?').next()?;
     let dot = filename.rfind('.').filter(|&d| d > 0)?;
@@ -154,7 +144,6 @@ async fn page(url: &str) -> Result<Option<String>, Res> {
     }
 }
 
-/// The lookups. None when the path isn't one of them.
 pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>) -> Option<Res> {
     let seg: Vec<&str> = segments.iter().map(String::as_str).collect();
     Some(match seg.as_slice() {
@@ -244,7 +233,6 @@ pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>)
                 {
                     expected = Some(crate::polls::js_number(&Value::String(c[1].replace(',', ""))));
                 }
-                // Filtered against what came before this page only, so a page's own repeats stay, as in TS.
                 let fresh: Vec<Value> = r.user_card.captures_iter(&html).filter_map(|c| to_emote(&decode_entities(&c[1]), Some(&c[2]))).filter(|e| !seen.iter().any(|s| e["id"] == *s.as_str())).collect();
                 let added = fresh.len();
                 for e in fresh {
@@ -319,7 +307,6 @@ pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>)
     })
 }
 
-/// `POST /api/emojis/bttv/import`: each emote fetched from the CDN and stored as an emoji.
 pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incoming) -> Res {
     let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(String::from);
     let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };

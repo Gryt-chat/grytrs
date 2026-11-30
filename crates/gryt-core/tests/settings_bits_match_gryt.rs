@@ -1,7 +1,3 @@
-//! `settings_bits_fixtures.jsonl` is what the client's own small settings
-//! modules give, run under bun: the rail's order, voice presets, the last view,
-//! hosted servers, `normalizeHost`, and moving a channel between folders.
-
 use gryt_core::hosted_servers::{hosted_server_at, manage_server_tab, server_to_manage};
 use gryt_core::invites::normalize_host;
 use gryt_core::last_view::{last_view_from, last_view_host, last_view_value};

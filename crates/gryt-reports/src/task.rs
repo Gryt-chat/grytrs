@@ -1,6 +1,3 @@
-//! `task.ts`: a report into a task on the board. The model drafts and does not file: nothing here
-//! creates anything until `create_task` is called with a body somebody has seen.
-
 use std::time::Duration;
 
 use gryt_core::http;
@@ -59,7 +56,6 @@ fn bad_draft(message: &str) -> HttpError {
     HttpError::new(502, "bad_draft", message)
 }
 
-/// Ask the model for a task. Nothing is created.
 pub async fn draft(st: &State, report: &Obj) -> Result<Value, HttpError> {
     let said = match st.model.classify(SYSTEM, &describe(report), &schema(), Purpose::Draft).await {
         Ok(t) => t,
@@ -92,7 +88,6 @@ pub async fn draft(st: &State, report: &Obj) -> Result<Value, HttpError> {
     Ok(obj(&[("title", Value::Str(cut(title, 250))), ("description", Value::Str(cut(description, 8000)))]))
 }
 
-/// File a task, and say where the report came from: a task nobody can trace back is one somebody rewrites.
 pub async fn create(st: &State, report: &Obj, title: &JsStr, description: &JsStr) -> Result<(Value, String), HttpError> {
     let cfg = &st.cfg;
     let (Some(url), Some(token)) = (&cfg.vikunja.url, &cfg.vikunja.token) else {

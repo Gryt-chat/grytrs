@@ -1,5 +1,3 @@
-//! `import/discord/content.ts`: Discord's text and embeds as Gryt shows them.
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -16,7 +14,6 @@ fn display_name(user: Option<&Value>) -> Option<String> {
     name.and_then(Value::as_str).map(js::trim).filter(|n| !n.is_empty()).map(String::from)
 }
 
-/// `toISOString`, with the six-digit years JS writes outside 0 to 9999.
 fn js_iso(ms: i64) -> String {
     let s = crate::time::iso(ms);
     let (year, rest) = s.split_at(s.len() - 20);
@@ -28,8 +25,6 @@ fn js_iso(ms: i64) -> String {
     }
 }
 
-/// DCE flattens mentions and emoji unless run with `--markdown false`, which keeps Discord's raw
-/// forms. Those are turned into what the flattened export would say.
 pub(crate) fn rewrite_markup(content: &str, mentions: Option<&Value>, channel_names: &HashMap<String, String>) -> String {
     static RES: LazyLock<[Regex; 5]> = LazyLock::new(|| {
         ["<@!?([0-9]{1,20})>", "<@&([0-9]{1,20})>", "<#([0-9]{1,20})>", "<a?:([A-Za-z0-9_~-]{1,64}):[0-9]{1,20}>", "<t:(-?[0-9]{1,13})(?::[tTdDfFR])?>"].map(|r| Regex::new(r).expect("a fixed pattern"))
@@ -52,12 +47,10 @@ pub(crate) fn rewrite_markup(content: &str, mentions: Option<&Value>, channel_na
         .into_owned()
 }
 
-/// The imported author's name as Gryt shows it. Never empty, since the row needs one.
 pub(crate) fn author_name(user: Option<&Value>) -> String {
     js::slice(&display_name(user).unwrap_or_else(|| "Discord user".into()), 64).to_string()
 }
 
-/// Link previews come back as embeds. Gryt draws its own from the URL in the text, so those are skipped.
 pub(crate) fn is_link_preview(embed: &Value, content: &str) -> bool {
     let canonical = |k: &str| embed.get(k).and_then(|i| i.get("canonicalUrl"));
     let url = [embed.get("url"), canonical("image"), canonical("video")].into_iter().flatten().find(|v| !v.is_null());
@@ -79,19 +72,16 @@ pub(crate) fn http_url(v: Option<&Value>) -> Option<String> {
     url::Url::parse(s).ok().filter(|u| u.scheme() == "https" || u.scheme() == "http").map(String::from)
 }
 
-/// `clip`: trimmed, cut to `max` UTF-16 units, and nothing when it's empty.
 pub(crate) fn clip(v: Option<&Value>, max: usize) -> Option<String> {
     let t = js::trim(v?.as_str()?);
     (!t.is_empty()).then(|| js::slice(t, max).to_string())
 }
 
-/// The message text with notes about what didn't come across, within the cap.
 pub(crate) fn compose_text(content: &str, notes: &[String]) -> Option<String> {
     let parts: Vec<&str> = std::iter::once(js::trim(content)).chain(notes.iter().map(String::as_str)).filter(|p| !p.is_empty()).collect();
     (!parts.is_empty()).then(|| js::slice(&parts.join("\n"), MESSAGE_MAX).to_string())
 }
 
-/// Only what Gryt's emoji names allow. The JS regex works on UTF-16 units, so a pair is two.
 pub(crate) fn emoji_name(name: Option<&Value>) -> Option<String> {
     let clean: String = name?.as_str()?.chars().flat_map(|c| if c.is_ascii_alphanumeric() || c == '_' { vec![c] } else { vec!['_'; c.len_utf16()] }).take(32).collect();
     (clean.len() >= 2).then_some(clean)

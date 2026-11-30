@@ -1,8 +1,3 @@
-//! `useThreads`' summaries: the thread hanging off each message, keyed by its
-//! root message, which is where a row reads "2 replies" from. Kept as the
-//! server's objects, because `thread:updated` carries only what changed and
-//! Gryt spreads it over what it had.
-
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
@@ -24,7 +19,6 @@ impl Summaries {
         }
     }
 
-    /// `onChannelHistory`: every page carries the threads hanging off it, for any channel.
     pub fn on_channel_history(&mut self, threads: &Value) {
         for t in threads.as_array().into_iter().flatten() {
             let (Some(root), Some(obj)) = (str_field(t, "root_message_id").filter(|r| !r.is_empty()), t.as_object()) else { continue };
@@ -32,7 +26,6 @@ impl Summaries {
         }
     }
 
-    /// `onCreated`: replaces, for the open channel only.
     pub fn on_created(&mut self, t: &Value, open: &str) {
         if str_field(t, "conversation_id") != Some(open) {
             return;
@@ -42,7 +35,6 @@ impl Summaries {
         }
     }
 
-    /// `onUpdated`: merged over what was there, for the open channel only.
     pub fn on_updated(&mut self, t: &Value, open: &str) {
         if str_field(t, "conversation_id") != Some(open) {
             return;
@@ -52,7 +44,6 @@ impl Summaries {
         }
     }
 
-    /// `onDeleted`, for the open channel only.
     pub fn on_deleted(&mut self, p: &Value, open: &str) {
         if str_field(p, "conversation_id") != Some(open) {
             return;
@@ -62,7 +53,6 @@ impl Summaries {
         }
     }
 
-    /// `threadSummary?.reply_count`, as a number the row can test against 0.
     pub fn reply_count(&self, root: &str) -> Option<u64> {
         self.by_root.get(root).map(|t| t.get("reply_count").and_then(Value::as_f64).map_or(0, |n| n.max(0.0) as u64))
     }
@@ -72,7 +62,6 @@ impl Summaries {
     }
 }
 
-/// "1 reply", "2 replies".
 pub fn replies_label(n: u64) -> String {
     format!("{n} {}", if n == 1 { "reply" } else { "replies" })
 }
@@ -87,11 +76,9 @@ mod tests {
         let mut s = Summaries::default();
         s.on_channel_history(&json!([{ "thread_id": "t1", "root_message_id": "m1", "conversation_id": "other", "reply_count": 2, "title": "Poll" }, { "thread_id": "x" }]));
         assert_eq!(s.reply_count("m1"), Some(2));
-        // A partial update keeps the title it didn't send.
         s.on_updated(&json!({ "thread_id": "t1", "root_message_id": "m1", "conversation_id": "other", "reply_count": 3 }), "other");
         assert_eq!(s.reply_count("m1"), Some(3));
         assert_eq!(s.by_root["m1"]["title"], json!("Poll"));
-        // Another channel's update is ignored, as `onUpdated` returns early for it.
         s.on_updated(&json!({ "thread_id": "t1", "root_message_id": "m1", "conversation_id": "other", "reply_count": 9 }), "general");
         assert_eq!(s.reply_count("m1"), Some(3));
     }

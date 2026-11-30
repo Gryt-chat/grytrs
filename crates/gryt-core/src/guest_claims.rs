@@ -1,17 +1,12 @@
-//! `guest-history.ts` and `identity-claims.ts`: which servers this device was a guest on, and
-//! whether the signed-in account may take that guest over. Both live in local storage as JSON.
-
 use serde_json::{Map, Value};
 
 pub const HISTORY_KEY: &str = "gryt_guest_history";
 pub const CLAIMS_KEY: &str = "gryt_identity_claims";
 
-/// `getGuestVisit`: `Some(last used)` for a known scope; the date is `None` when nothing says when.
 pub fn visit(history: Option<&str>, scope: &str) -> Option<Option<i64>> {
     read_history(history).remove(scope)
 }
 
-/// Both shapes: a bare array of scopes from before the date was added, or `{ scope: { lastUsed } }`.
 fn read_history(raw: Option<&str>) -> std::collections::BTreeMap<String, Option<i64>> {
     match raw.and_then(|r| serde_json::from_str::<Value>(r).ok()) {
         Some(Value::Array(a)) => a.into_iter().filter_map(|s| s.as_str().map(|s| (s.to_string(), None))).collect(),
@@ -29,14 +24,12 @@ fn write_history(h: std::collections::BTreeMap<String, Option<i64>>) -> String {
     Value::Object(map).to_string()
 }
 
-/// `rememberGuestScope`: written on every guest join, since the date reads as "last used".
 pub fn remember(history: Option<&str>, scope: &str, now_ms: i64) -> String {
     let mut h = read_history(history);
     h.insert(scope.to_string(), Some(now_ms));
     write_history(h)
 }
 
-/// `forgetGuestScope`. `None` when there was nothing to drop.
 pub fn forget(history: Option<&str>, scope: &str) -> Option<String> {
     let mut h = read_history(history);
     h.remove(scope)?;
@@ -49,7 +42,6 @@ pub enum Decision {
     No,
 }
 
-/// `getClaimDecision`. Unreadable is unanswered, which proves nothing to anybody.
 pub fn decision(claims: Option<&str>, scope: &str) -> Option<Decision> {
     let v: Value = serde_json::from_str(claims?).ok()?;
     match v.as_object()?.get(scope)?.as_str()? {
@@ -59,7 +51,6 @@ pub fn decision(claims: Option<&str>, scope: &str) -> Option<Decision> {
     }
 }
 
-/// `setClaimDecision`. Anything that isn't a yes or no is dropped on the way, as `read` does.
 pub fn set_decision(claims: Option<&str>, scope: &str, d: Decision) -> String {
     let mut map: Map<String, Value> = claims
         .and_then(|c| serde_json::from_str::<Value>(c).ok())
@@ -72,17 +63,14 @@ pub fn set_decision(claims: Option<&str>, scope: &str, d: Decision) -> String {
     Value::Object(map).to_string()
 }
 
-/// `answerChallenge`'s link rule: only on an explicit yes, and only where this device was a guest.
 pub fn signs_link(claims: Option<&str>, history: Option<&str>, scope: &str) -> bool {
     decision(claims, scope) == Some(Decision::Yes) && visit(history, scope).is_some()
 }
 
-/// `IdentityClaimPrompt`'s ask: been a guest here and nobody has said either way.
 pub fn should_ask(claims: Option<&str>, history: Option<&str>, scope: &str) -> Option<Option<i64>> {
     visit(history, scope).filter(|_| decision(claims, scope).is_none())
 }
 
-/// `canClaim`: still on the table unless a yes already happened.
 pub fn can_claim(claims: Option<&str>, scope: &str) -> bool {
     decision(claims, scope) != Some(Decision::Yes)
 }

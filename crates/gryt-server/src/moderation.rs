@@ -1,5 +1,3 @@
-//! Timed mutes: `moderation/spamTimeout.ts` and `announceMute` in `moderation/timeout.ts`.
-
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
@@ -8,7 +6,6 @@ use crate::spam::{STRIKE_MEMORY_MS, Verdict, timeout_minutes};
 
 const SPAM_AUDIT_ACTION: &str = "spam_timeout";
 
-/// A number as `JSON.stringify` writes it: 13 and not 13.0.
 pub(crate) fn js_number(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9.0e15 { json!(n as i64) } else { json!(n) }
 }
@@ -17,8 +14,6 @@ fn rounded(n: f64) -> f64 {
     (n * 10.0).round() / 10.0
 }
 
-/// The member's sockets learn the mute and its end, and the SFU drops their audio. The row is
-/// written first, or a reconnect clears it.
 pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, until_ms: Option<i64>, spam: bool) {
     let mut clients = state.clients.lock().unwrap();
     let mut sockets: Vec<crate::socket::Conn> = state.sockets.lock().unwrap().values().cloned().collect();
@@ -39,7 +34,6 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, un
     }
 }
 
-/// `pushSfuAudioState`.
 pub(crate) fn push_audio(state: &State, c: &crate::http::Client) {
     let (Some(sfu), Some(sid)) = (state.sfu.get(), c.server_user_id.as_deref()) else { return };
     if c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty() {
@@ -47,8 +41,6 @@ pub(crate) fn push_audio(state: &State, c: &crate::http::Client) {
     }
 }
 
-/// The row lapses by itself, but the sockets only learn on a reconnect, so this tells them when.
-/// A newer mute leaves the row muted, so an older timer firing finds it so and does nothing.
 fn schedule_lift(state: &State, server_user_id: &str, until_ms: i64) {
     let Some(weak) = state.this.get().cloned() else { return };
     let wait = (until_ms - crate::time::now_ms()).max(0) as u64 + 250;
@@ -66,8 +58,6 @@ fn schedule_lift(state: &State, server_user_id: &str, until_ms: i64) {
     });
 }
 
-/// `timeOutSpammer`: the same timeout a moderator gives, one step longer per strike this week.
-/// Returns when it ends. The caller announces the member list once its lock is gone.
 pub(crate) fn time_out_spammer(state: &State, db: &Connection, sid: &str, verdict: &Verdict, sensitivity: &str, place: &str, now: i64) -> rusqlite::Result<i64> {
     let prior: i64 = db.query_row(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND target = ? AND created_at >= ?",
@@ -100,7 +90,6 @@ pub(crate) fn time_out_spammer(state: &State, db: &Connection, sid: &str, verdic
     Ok(until)
 }
 
-/// `textMuteFor` and `textMuteError`: named, with the expiry, so the composer can say when it lifts.
 pub(crate) fn text_mute_error(user: &crate::db::members::User, now: i64) -> Option<Value> {
     if !user.moderation(now).0 {
         return None;
@@ -110,13 +99,11 @@ pub(crate) fn text_mute_error(user: &crate::db::members::User, now: i64) -> Opti
     Some(json!({ "error": "muted", "expiresAt": until, "message": message }))
 }
 
-/// `spamRefusal`.
 pub(crate) fn spam_refusal(until: i64) -> Value {
     let iso = crate::time::iso(until);
     json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" })
 }
 
-/// `insertServerAudit`: logged and dropped on failure, as TS does.
 pub(crate) fn audit(db: &Connection, actor: Option<&str>, action: &str, target: Option<&str>, meta: Option<Value>) {
     let meta = meta.map(|m| crate::js::slice(&m.to_string(), 4000).to_string());
     let written = db.execute(
@@ -128,7 +115,6 @@ pub(crate) fn audit(db: &Connection, actor: Option<&str>, action: &str, target: 
     }
 }
 
-/// `resolveGrytUserId`: a connected socket's first, then the member row.
 pub(crate) fn gryt_of(state: &State, db: &Connection, server_user_id: &str) -> rusqlite::Result<Option<String>> {
     let mut clients: Vec<crate::http::Client> = state.clients.lock().unwrap().values().cloned().collect();
     clients.sort_by_key(|c| c.seq);
@@ -138,7 +124,6 @@ pub(crate) fn gryt_of(state: &State, db: &Connection, server_user_id: &str) -> r
     Ok(crate::db::members::user_by_server_id(db, server_user_id)?.map(|u| u.gryt_user_id))
 }
 
-/// `banUser`. The row goes in before the eviction, so a reconnect can't land in the gap.
 pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, expires_at: Option<&str>) -> rusqlite::Result<()> {
     db.execute(
         "INSERT OR REPLACE INTO bans (gryt_user_id, banned_by_server_user_id, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -147,7 +132,6 @@ pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, e
     .map(drop)
 }
 
-/// `evictUser`: inactive, refresh tokens gone, and every socket told and dropped.
 pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: &str, action: &str, reason: Option<&str>) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [server_user_id])?;
     db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [server_user_id])?;
@@ -172,7 +156,6 @@ pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: 
         s
     };
     for c in targets {
-        // Before the socket goes: disconnecting doesn't touch the media path.
         crate::voice::remove_from_voice(state, &c.id);
         c.emit("server:kicked", json!({ "action": action, "reason": message, "moderatorReason": trimmed }));
         c.disconnect();

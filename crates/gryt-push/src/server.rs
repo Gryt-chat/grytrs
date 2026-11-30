@@ -1,5 +1,3 @@
-//! `index.ts`: the listener, housekeeping and shutdown.
-
 use std::convert::Infallible;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -16,15 +14,12 @@ use crate::app::{App, REQUEST_TIMEOUT};
 
 const DAY: i64 = 86_400_000;
 
-/// Node's limits: 16 KiB of headers and 2000 of them. Half-close on, as Node answers a client
-/// that has shut its write side.
 fn builder() -> http1::Builder {
     let mut b = http1::Builder::new();
     b.timer(TokioTimer::new()).header_read_timeout(REQUEST_TIMEOUT).max_buf_size(16 * 1024).max_headers(2000).half_close(true);
     b
 }
 
-/// When the current request's first byte came in, so headers and body share Node's one `requestTimeout`.
 #[derive(Default)]
 struct Started {
     at: Option<Instant>,
@@ -62,7 +57,6 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Clocked<S> {
     }
 }
 
-/// `Date.now() - idleDays * DAY`, which JS works out in floats: a huge IDLE_DAYS prunes nothing.
 fn idle_cutoff(now: i64, idle_days: u64) -> i64 {
     now.saturating_sub(i64::try_from(idle_days).unwrap_or(i64::MAX).saturating_mul(DAY))
 }
@@ -105,7 +99,6 @@ pub async fn serve(listener: tokio::net::TcpListener, app: Arc<App>, metrics: bo
     }
 }
 
-/// Runs until SIGTERM or SIGINT. shortcut: requests in flight are dropped there, where Node lets them finish.
 pub async fn run(app: Arc<App>) -> std::io::Result<()> {
     let cfg = &app.cfg;
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;

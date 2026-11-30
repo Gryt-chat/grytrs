@@ -1,6 +1,3 @@
-//! Every query in `settings_search_fixtures.tsv` was run through Gryt's own
-//! `matchSettings` by `scripts/settings-index.ts`, and its result order kept.
-
 #[test]
 fn every_fixture_query_matches_gryt() {
     for line in include_str!("settings_search_fixtures.tsv").lines().filter(|l| !l.is_empty()) {

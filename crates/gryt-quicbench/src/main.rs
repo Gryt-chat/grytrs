@@ -1,6 +1,3 @@
-//! Today's sealed UDP against QUIC datagrams, through gryt-sfu's own hub, on loopback with loss,
-//! delay, jitter and a bandwidth cap added in the relay process. QUIC-BENCH.md says how to run it.
-
 mod e2e;
 mod relay;
 
@@ -20,8 +17,7 @@ use tokio::net::UdpSocket;
 pub const RELAY_UDP: u16 = 5350;
 pub const RELAY_QUIC: u16 = 5351;
 pub const PROXY_A: u16 = 5352;
-pub const PROXY_B: u16 = 5354; // 5353 is mDNS
-/// 510 kbps stereo in 2.5 ms frames: the engine's top setting (GV_FRAME 120, OPUS_MAX_BITRATE).
+pub const PROXY_B: u16 = 5354;
 const OPUS_BYTES: usize = 159;
 const FRAME: Duration = Duration::from_micros(2500);
 pub const AUDIO: usize = 0;
@@ -30,7 +26,6 @@ pub const HEADER: [usize; 2] = [8, 16];
 const PIECE: usize = 1100;
 
 static T0: OnceLock<Instant> = OnceLock::new();
-/// 0.0.0.0 when another machine takes part (bind=any), loopback otherwise.
 pub static BIND_ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static SEND_FAIL: AtomicU64 = AtomicU64::new(0);
 static LINK_LOST: AtomicU64 = AtomicU64::new(0);
@@ -90,8 +85,6 @@ impl Cfg {
     }
 }
 
-// ── the link: loss, delay ± jitter, and a tail-drop queue in front of a rate cap ──
-
 #[derive(Clone, Copy, Default)]
 pub struct Link {
     pub loss: f64,
@@ -99,7 +92,6 @@ pub struct Link {
     pub jitter: f64,
     pub cap_mbps: f64,
     pub queue_ms: f64,
-    /// Jitter per packet, so packets pass each other; off, the link keeps their order.
     pub reorder: bool,
 }
 
@@ -132,7 +124,6 @@ impl Shaper {
         (self.rng >> 11) as f64 / (1u64 << 53) as f64
     }
 
-    /// When a datagram of len bytes comes out the far end, or None when the link loses it.
     fn when(&mut self, len: usize, now: Instant) -> Option<Instant> {
         if self.rand() * 100.0 < self.l.loss {
             LINK_LOST.fetch_add(1, Relaxed);
@@ -160,8 +151,6 @@ impl Shaper {
 
 type Job = (Instant, Box<dyn FnOnce() + Send>);
 
-/// One direction of a link. Its own task sends in order, since tokio's timers due in the same
-/// millisecond fire in any order, and that reordering alone collapses QUIC's window.
 struct Pipe {
     sh: Mutex<Shaper>,
     tx: tokio::sync::mpsc::UnboundedSender<Job>,
@@ -196,8 +185,6 @@ impl Pipe {
     }
 }
 
-/// One client's access link: everything it sends from any local port shares the uplink. The cap
-/// is on the uplink only, so there is one bottleneck.
 pub fn proxy(port: u16, relay: SocketAddr, link: Link, seed: u64) {
     let front = udp_sock(port);
     tokio::spawn(proxy_run(front, relay, link, seed));
@@ -233,7 +220,6 @@ async fn proxy_run(front: std::net::UdpSocket, relay: SocketAddr, link: Link, se
     }
 }
 
-/// Loopback with 8 MB buffers, as the SFU sets its own, so the bench's sockets never drop first.
 pub fn udp_sock(port: u16) -> std::net::UdpSocket {
     use socket2::{Domain, Socket, Type};
     let s = Socket::new(Domain::IPV4, Type::DGRAM, None).unwrap();
@@ -244,8 +230,6 @@ pub fn udp_sock(port: u16) -> std::net::UdpSocket {
     s.set_nonblocking(true).unwrap();
     s.into()
 }
-
-// ── packets, byte for byte as packet.h and the video piece header write them ──
 
 fn stamp(b: &mut [u8], seq: u32) {
     b[..8].copy_from_slice(&now_ns().to_be_bytes());
@@ -275,14 +259,12 @@ pub fn video_piece(frame: u16, piece: u16, pieces: u16, key: bool, seq: u32, len
     p
 }
 
-/// A layers request for "all": joins the video hub without sending a piece.
 pub fn video_join() -> Vec<u8> {
     let mut b = vec![3, 3, 0, 0, 0, 0, 0, 0, 0xff];
     b.resize(16, 0);
     b
 }
 
-/// 60 fps, a keyframe every 2 s at 8x a delta frame; 10.2 Mbit/s of pieces at vmbps=10.
 pub async fn send_video(secs: f64, mbps: f64, sent: Arc<AtomicU64>, send: impl Fn(&[u8])) {
     let mut iv = tokio::time::interval(Duration::from_secs_f64(1.0 / 60.0));
     let mut seq = 0u32;
@@ -306,7 +288,6 @@ pub struct Rx {
     first_audio: Option<u64>,
 }
 
-/// A forwarded packet: sender id, then the packet as sent.
 pub fn on_forwarded(rx: &Mutex<Rx>, b: &[u8]) {
     let t = now_ns();
     let Some(p) = b.get(4..) else { return };
@@ -330,8 +311,6 @@ pub fn on_forwarded(rx: &Mutex<Rx>, b: &[u8]) {
         r.video.push((seq, sent, t));
     }
 }
-
-// ── sessions and the sealed-UDP client, as net.c does it ──
 
 pub struct Sess {
     pub id: u32,
@@ -357,7 +336,6 @@ impl Sess {
     }
 }
 
-/// A packet from the SFU opened with whichever session it names: (kind, sender id + packet).
 pub fn open_forwarded(sess: &[Arc<Sess>], b: &[u8]) -> Option<(usize, Vec<u8>)> {
     let id = u32::from_be_bytes(b.get(..4)?.try_into().ok()?);
     let kind = sess.iter().position(|s| s.id == id)?;
@@ -421,7 +399,6 @@ impl UdpClient {
         }
     }
 
-    /// A new local port, as a phone gets on a new network; the old one is gone.
     fn rebind(self: &Arc<Self>) {
         let n = self.socks.lock().unwrap().len();
         for i in 0..n {
@@ -432,12 +409,9 @@ impl UdpClient {
     }
 }
 
-// ── QUIC ──
-
 #[derive(Debug)]
 struct AnyCert(Arc<rustls::crypto::CryptoProvider>);
 
-// shortcut: accepts any certificate; a real client pins the SFU's hash. Fine for a loopback bench.
 impl rustls::client::danger::ServerCertVerifier for AnyCert {
     fn verify_server_cert(
         &self,
@@ -462,7 +436,6 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
 
 const ALPN: &[u8] = b"gryt/1";
 
-/// No congestion window and so no pacer: quinn turns pacing off above u32::MAX.
 struct NoCc;
 impl quinn::congestion::Controller for NoCc {
     fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
@@ -537,8 +510,6 @@ pub async fn quic_connect(to: SocketAddr, t: Arc<quinn::TransportConfig>) -> (qu
     (ep, conn)
 }
 
-/// The SFU's QUIC front: datagrams into the same hubs udp.rs feeds. With the seal on, the packet
-/// is the sealed one, unchanged; with it off, the version byte says which hub.
 pub struct QuicRelay {
     pub hubs: [Arc<Hub>; 2],
     pub seal: bool,
@@ -736,7 +707,6 @@ pub fn pct(v: &[f64], p: f64) -> f64 {
     v[((v.len() - 1) as f64 * p).round() as usize]
 }
 
-/// First arrivals only, by seq: (seq, sent ns, received ns).
 fn unique(v: &[(u32, u64, u64)]) -> Vec<(u32, u64, u64)> {
     let mut seen = HashSet::new();
     v.iter().filter(|x| seen.insert(x.0)).cloned().collect()
@@ -850,7 +820,6 @@ async fn bench(cfg: Cfg, args: &[String]) {
 }
 
 fn main() {
-    // --listen x and --connect x are listen=x and connect=x.
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let mut args = vec![];
     let mut it = raw.into_iter();

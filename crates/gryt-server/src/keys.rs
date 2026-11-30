@@ -1,7 +1,3 @@
-//! Key bindings and device approval: `socket/handlers/dmKeys.ts`, `mlsPersonKey.ts` and
-//! `services/personKeyBinding.ts`. The binding checks are gryt-core's, which the client makes too.
-//! 
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -12,7 +8,6 @@ use crate::socket::Conn;
 const MAX_BINDING_BYTES: usize = 4096;
 const SEEN_WRITE_EVERY_MS: i64 = 60 * 60 * 1000;
 
-/// Three non-empty base64url segments. A shape, not a verification.
 fn compact_jwt(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
@@ -26,12 +21,10 @@ fn claimed_scope(jwt: &str) -> Option<String> {
     claims(jwt)?.get("scope")?.as_str().map(String::from)
 }
 
-/// `dmBindingIdentity`: which identity key signed a DM key binding, or None when it doesn't verify.
 fn dm_binding_identity(binding: &str) -> Option<String> {
     gryt_core::dm_binding::verify(binding, &claimed_scope(binding)?).ok().map(|v| v.identity_thumbprint)
 }
 
-/// `checkPersonKeyBinding`: signed by the identity that signed this member's DM key, for the same scope.
 fn check_person_binding(binding: &str, dm_binding: Option<&str>) -> Result<(), (&'static str, String)> {
     let refuse = |e: &'static str, m: &str| Err((e, m.to_string()));
     if binding.len() > MAX_BINDING_BYTES || !compact_jwt(binding) {
@@ -54,7 +47,6 @@ fn check_person_binding(binding: &str, dm_binding: Option<&str>) -> Result<(), (
     Ok(())
 }
 
-/// `provesAccountKey`: signed by the account key this device's certificate names, over this binding.
 fn proves_account_key(proof: Option<&Value>, binding: &str, account_key: Option<&str>) -> bool {
     let (Some(account_key), Some(proof)) = (account_key.filter(|k| !k.is_empty()), proof.and_then(Value::as_str)) else { return false };
     if proof.len() > MAX_BINDING_BYTES {
@@ -88,8 +80,6 @@ fn socket_user(state: &State, conn: &Conn) -> Option<String> {
     state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty())
 }
 
-/// Publish, replace or (with null) withdraw the DM key binding. Nothing here reads it:
-/// verifying would vouch for what every member has to check themselves.
 pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     let reply = |v: Value| {
         if let Some(id) = ack {
@@ -119,7 +109,6 @@ pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
                 reply(json!({ "ok": true, "changed": false }));
                 return Ok(false);
             }
-            // One identity per account: only a device proving the account key replaces another key.
             if let (Some(b), Some(old)) = (binding, user.dm_key_binding.as_deref().filter(|o| !o.is_empty())) {
                 let (had, sent) = (dm_binding_identity(old), dm_binding_identity(b));
                 if had.is_some() && sent != had {
@@ -151,7 +140,6 @@ pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
     }
 }
 
-/// Publish, replace or (with null) withdraw the MLS person key binding.
 pub(crate) fn person_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     let reply = |v: Value| {
         if let Some(id) = ack {
@@ -207,12 +195,10 @@ pub(crate) fn person_publish(state: &State, conn: &Conn, p: &Value, ack: Option<
     }
 }
 
-/// The ticket's own expiry. Read, not verified: devices verify it.
 fn ticket_expires_at(ticket: &str) -> i64 {
     claims(ticket).and_then(|c| c.get("exp")?.as_f64()).map_or(0, |e| (e * 1000.0) as i64)
 }
 
-/// `openApproveAsks`: the asks whose device is still connected and whose ticket hasn't run out.
 fn open_asks(state: &State, sid: &str) -> Vec<(String, String)> {
     let clients = state.clients.lock().unwrap();
     let mut asks = state.approve_asks.lock().unwrap();
@@ -226,7 +212,6 @@ fn open_asks(state: &State, sid: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Drops an answered ask and tells the account's devices, so their cards go away.
 fn close_ask(state: &State, sid: &str, ask_id: &str) {
     let removed = state.approve_asks.lock().unwrap().get_mut(sid).is_some_and(|l| {
         let before = l.len();
@@ -240,7 +225,6 @@ fn close_ask(state: &State, sid: &str, ask_id: &str) {
     }
 }
 
-/// A device waiting to be approved: your other devices here show a prompt.
 pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
     let Some(sid) = socket_user(state, conn) else { return };
     let Some(ticket) = p.get("ticket").and_then(Value::as_str).filter(|t| t.len() <= 2048 && compact_jwt(t)) else { return };
@@ -267,7 +251,6 @@ pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
     crate::push::notify(state, &db, std::slice::from_ref(&sid), &push);
 }
 
-/// The asks still waiting, for a device that wasn't connected when they were made.
 pub(crate) fn approve_pending(state: &State, conn: &Conn, ack: Option<u64>) {
     let Some(id) = ack else { return };
     let asks = socket_user(state, conn).map(|sid| open_asks(state, &sid)).unwrap_or_default();
@@ -275,7 +258,6 @@ pub(crate) fn approve_pending(state: &State, conn: &Conn, ack: Option<u64>) {
     conn.ack(id, json!(list));
 }
 
-/// "Not me": tells the waiting device, which must be on the same account.
 pub(crate) fn approve_deny(state: &State, conn: &Conn, p: &Value) {
     let Some(sid) = socket_user(state, conn) else { return };
     let Some(ask_id) = p.get("askId").and_then(Value::as_str) else { return };

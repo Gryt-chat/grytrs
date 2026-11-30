@@ -1,6 +1,3 @@
-//! `internal/room`: which servers registered with which secret, their rooms, who's in each, and
-//! the server's own connection for `peer_joined` and `peer_left`.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -19,7 +16,6 @@ struct Peer {
 
 struct Room {
     server_id: String,
-    /// By client id, in join order.
     peers: Vec<(String, Peer)>,
     deafened: HashSet<String>,
     hidden: HashMap<String, HashSet<String>>,
@@ -47,12 +43,10 @@ pub struct Manager {
     allowlist: Option<String>,
 }
 
-/// `subtle.ConstantTimeCompare`.
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// `allowed`: the allowlist file, one `server_id secret` a line.
 fn allowed(path: &str, server_id: &str, secret: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("the server allowlist can't be read: {e}"))?;
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -65,7 +59,6 @@ fn allowed(path: &str, server_id: &str, secret: &str) -> Result<(), String> {
     Err(format!("server {server_id} is not on this SFU's allowlist"))
 }
 
-/// `IsCallRoom`: a DM call's room, which ends when somebody sits in it alone.
 pub fn is_call_room(room_id: &str, server_id: &str) -> bool {
     static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new("^dm_g?[0-9a-f]{32}$").expect("a fixed pattern"));
     !server_id.is_empty() && room_id.strip_prefix(&format!("{server_id}_")).is_some_and(|c| CALL.is_match(c))
@@ -91,18 +84,15 @@ impl Manager {
         self.state.lock().unwrap().rooms.values().map(|r| r.peers.len()).sum()
     }
 
-    /// `GetRoomStats`: rooms with somebody in them, and everybody.
     pub fn stats(&self) -> (usize, usize) {
         let s = self.state.lock().unwrap();
         (s.rooms.values().filter(|r| !r.peers.is_empty()).count(), s.rooms.values().map(|r| r.peers.len()).sum())
     }
 
-    /// `ServerOfRoom`.
     pub fn server_of_room(&self, room_id: &str) -> Option<String> {
         self.state.lock().unwrap().rooms.get(room_id).map(|r| r.server_id.clone())
     }
 
-    /// `GetConnectionsInRoom`, with each peer's user: (client id, user id, connection).
     pub fn connections(&self, room_id: &str) -> Vec<(String, String, Conn)> {
         let s = self.state.lock().unwrap();
         s.rooms.get(room_id).map(|r| r.peers.iter().map(|(c, p)| (c.clone(), p.user_id.clone(), p.conn.clone())).collect()).unwrap_or_default()
@@ -133,8 +123,6 @@ impl Manager {
         Ok(())
     }
 
-    /// `ValidateClientJoin`: a token signed with the server's secret, or, only when tokens
-    /// aren't required, the secret itself. Makes the room if the server hasn't yet.
     pub fn validate_join(&self, room_id: &str, server_id: &str, password: &str, user_token: &str, user_id: &str, now_ms: i64) -> Result<Claims, String> {
         let mut s = self.state.lock().unwrap();
         let Some(secret) = s.servers.get(server_id).cloned() else { return Err(format!("server {server_id} not registered")) };
@@ -161,7 +149,6 @@ impl Manager {
         Ok(claims)
     }
 
-    /// `AddPeerToRoom`: the same user joining again takes the place of their old connection.
     pub fn add_peer(&self, room_id: &str, client_id: &str, user_id: &str, conn: Conn, claims: Claims) -> Result<(), String> {
         let (server_id, evicted) = {
             let mut s = self.state.lock().unwrap();
@@ -213,7 +200,6 @@ impl Manager {
         ok && s.rooms.get(room_id).is_some_and(|r| r.server_id == server_id)
     }
 
-    /// `DisconnectUser`: their connection is closed bare, and the handler's cleanup does the rest.
     pub fn disconnect_user(&self, room_id: &str, user_id: &str) {
         let conn = self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(_, p)| p.user_id == user_id).map(|(_, p)| p.conn.clone()));
         if let Some(c) = conn {
@@ -221,7 +207,6 @@ impl Manager {
         }
     }
 
-    /// `GetRoomPeersForServer`, for `sync_response`: only rooms with somebody in them.
     pub fn sync_rooms(&self, server_id: &str) -> serde_json::Value {
         let s = self.state.lock().unwrap();
         let rooms: Vec<_> = s
@@ -256,7 +241,6 @@ impl Manager {
         }
     }
 
-    /// `livePeers.set`: every connection of that user in that room takes the new capabilities.
     pub fn set_capabilities(&self, room_id: &str, user_id: &str, caps: Vec<String>) -> usize {
         let mut s = self.state.lock().unwrap();
         let Some(room) = s.rooms.get_mut(room_id) else { return 0 };
@@ -268,7 +252,6 @@ impl Manager {
         n
     }
 
-    /// `StillHere`: a DM call's alone timer starts over.
     pub fn still_here(&self, room_id: &str) -> bool {
         let mut s = self.state.lock().unwrap();
         let is_call = s.rooms.get(room_id).is_some_and(|r| is_call_room(room_id, &r.server_id));
@@ -278,7 +261,6 @@ impl Manager {
         is_call
     }
 
-    /// `EndAbandonedCalls`: a DM call with one person in it past `timeout` is hung up on.
     pub fn end_abandoned_calls(&self, timeout: Duration) {
         if timeout.is_zero() {
             return;
@@ -306,7 +288,6 @@ impl Manager {
         }
     }
 
-    /// `CleanupEmptyRooms`: rooms nobody has been in for `idle`.
     pub fn cleanup_empty(&self, idle: Duration) {
         let mut s = self.state.lock().unwrap();
         let gone: Vec<(String, String)> = s.rooms.iter().filter(|(_, r)| r.peers.is_empty() && r.last_activity.elapsed() > idle).map(|(id, r)| (id.clone(), r.server_id.clone())).collect();

@@ -1,9 +1,5 @@
-//! "Programs you add", from `processWatcher.ts` and `watchedPrograms.tsx`: the programs somebody
-//! listed, which of them are running, and the line servers are told while one is.
-
 use serde_json::{json, Value};
 
-/// Global store keys, as Gryt's `gryt-global.json` has them.
 pub const CONSENT_KEY: &str = "processScanConsent";
 pub const LIST_KEY: &str = "watchedPrograms";
 
@@ -38,7 +34,6 @@ pub struct Watched {
     pub name: String,
 }
 
-/// `normaliseExecutable`: the last path segment, `.exe` off, lowercased.
 pub fn normalise_executable(raw: &str) -> String {
     let trimmed = raw.trim().replace('\\', "/");
     let base = trimmed.trim_end_matches('/').rsplit('/').next().unwrap_or("");
@@ -52,12 +47,10 @@ fn strip_exe(name: &str) -> &str {
     }
 }
 
-/// The label a program gets when nobody typed one: `Factorio.exe` becomes `Factorio`.
 pub fn default_name(picked: &str) -> String {
     strip_exe(picked.trim()).to_string()
 }
 
-/// `matchWatched`: the watched names that are running, in list order, one per executable.
 pub fn match_watched(running: &[String], watched: &[Watched]) -> Vec<String> {
     let open: std::collections::HashSet<String> = running.iter().map(|r| normalise_executable(r)).filter(|k| !k.is_empty()).collect();
     let mut seen = std::collections::HashSet::new();
@@ -79,7 +72,6 @@ fn cut(s: &str, max: usize) -> String {
     s.chars().take(max).collect::<String>().trim().to_string()
 }
 
-/// `readWatchList`: off disk, so anything malformed makes the list shorter rather than failing.
 pub fn read_watch_list(value: Option<&Value>) -> Vec<Watched> {
     let Some(entries) = value.and_then(Value::as_array) else { return Vec::new() };
     let mut out = Vec::new();
@@ -103,8 +95,6 @@ pub fn to_json(list: &[Watched]) -> Value {
     Value::Array(list.iter().map(|w| json!({ "match": w.r#match, "name": w.name })).collect())
 }
 
-/// Chromium and Electron helpers, `HELPER` in `processWatcher.ts`: somebody picking wants Discord,
-/// not "Discord Helper (Renderer)".
 fn is_helper(name: &str) -> bool {
     let lower = name.to_lowercase();
     if ["(renderer)", "(plugin)", "(gpu)"].iter().any(|p| lower.contains(p)) {
@@ -125,8 +115,6 @@ const WINDOWS_NOISE: [&str; 22] = [
     "system idle process", "system",
 ];
 
-/// `listRunningPrograms` on Windows: what a person might have opened, one per executable,
-/// spelled as Windows spells it and sorted without regard to case.
 pub fn programs_for_picking(running: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashMap::new();
     for raw in running {
@@ -144,8 +132,6 @@ pub fn programs_for_picking(running: &[String]) -> Vec<String> {
     out
 }
 
-/// `effectiveActivity`: a game's card first, then the first watched program running, then the
-/// line somebody typed.
 pub fn effective_activity(card: Option<&str>, playing: &[String], typed: &str) -> String {
     card.map(String::from).or_else(|| playing.first().cloned()).unwrap_or_else(|| typed.to_string())
 }

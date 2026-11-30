@@ -1,6 +1,3 @@
-//! `audioSettings.tsx`: the voice preset, the input mode, then the input,
-//! voice processing and output sections. Devices and the level meter aren't here.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
@@ -8,7 +5,6 @@ use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
 use crate::user_settings::{container, group, toggle_with};
 use crate::{icons, theme as t, ui, Client};
 
-/// `PRESETS`: the label in the select and the line under the title.
 fn labels(p: VoicePreset) -> (&'static str, &'static str) {
     match p {
         VoicePreset::Quality => ("Best quality \u{b7} about 36 ms", "Noise reduction and the compressor are on. Together they add about 36 ms before your voice is sent."),
@@ -21,7 +17,6 @@ fn labels(p: VoicePreset) -> (&'static str, &'static str) {
 const INPUT_MODE_TEXT: &str = "Voice activity transmits whenever you speak above the noise gate. Push to talk only transmits while you hold a key, and hides the gate below.";
 
 impl Client {
-    /// eSports takes the input mode over, so push to talk is on while it is.
     pub(crate) fn push_to_talk_now(&self) -> bool {
         self.esports_mode || self.push_to_talk
     }
@@ -36,7 +31,6 @@ impl Client {
         })
     }
 
-    /// `choosePreset`: Custom is a state, not a choice, and leaving eSports puts the input mode back.
     fn choose_preset(&mut self, next: VoicePreset) {
         if next == VoicePreset::Custom || next == self.preset_now() {
             return;
@@ -58,7 +52,6 @@ impl Client {
     }
 }
 
-/// `Select`: a 44px field with the value and an up-down caret, and the list under it while open.
 fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> AnyElement {
     let open = c.audio_select_open;
     let trigger = div()
@@ -81,7 +74,6 @@ fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> 
             this.audio_select_open = !this.audio_select_open;
             cx.notify();
         }));
-    // Custom is listed only while it's what you have.
     let options = [VoicePreset::Quality, VoicePreset::LowLatency, VoicePreset::Esports, VoicePreset::Custom]
         .into_iter()
         .filter(|p| *p != VoicePreset::Custom || current == VoicePreset::Custom);
@@ -132,7 +124,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let vp_max = gryt_core::voice_effects::MAX_VOLUME_PERCENT as u32;
     let mode = |id: &'static str, label: &'static str, on: bool, to_ptt: bool, cx: &mut Context<Client>| {
         ui::tab(id, label, on).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-            // eSports holds push to talk, so choosing voice activity leaves it.
             if !to_ptt && this.esports_mode {
                 this.esports_mode = false;
                 this.apply_audio();
@@ -164,8 +155,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             |c, v| c.set_effect(0, v as f64),
             cx,
         ))
-        // Push to talk hides the gate, since nothing opens it then.
-        // The gate is its own block in Gryt, at body size rather than a setting group's.
         .when(!ptt, |d| {
             d.child(
                 div()
@@ -223,7 +212,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             |c, on| c.set_effect(4, if on { 1.0 } else { 0.0 }),
             cx,
         ))
-        // The slider is in whole dB from -30 to -5, carried 30 up because it counts from zero.
         .when(a.auto_gain, |d| {
             d.child(slider_setting(
                 "agc-target",
@@ -253,7 +241,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 cx,
             ))
         })
-        // The stored flag says dismissed, so the switch shows its opposite.
         .child(crate::user_settings::toggle(
             "mic-silent-warning",
             gryt_core::mic_silence::SETTING_TITLE,
@@ -275,8 +262,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The Devices section's two blocks: the name with a refresh button, then the `Select`. The
-/// engine names its devices, so a name is the value.
 fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Client>) -> AnyElement {
     use crate::call_devices::Menu;
     use gryt_core::call_devices as cd;
@@ -287,7 +272,6 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             "Select microphone device",
             "audio-mic",
             view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()))).collect(),
-            // Gryt stores the first device when none is; the port shows it and leaves the engine alone.
             cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).map(str::to_string),
         ),
         Menu::Speaker => (
@@ -297,7 +281,6 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             cd::speaker_options(&view.speaker_devices),
             Some(if view.speaker_name.is_empty() { cd::DEFAULT.to_string() } else { view.speaker_name.clone() }),
         ),
-        // The Audio page has no camera block.
         Menu::Camera => return div().into_any_element(),
     };
     drop(view);
@@ -382,8 +365,6 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
         .into_any_element()
 }
 
-/// The gate's slider with the meter over it: an 8px fill under the track up to the level and a
-/// 3px marker on it, green once the gate would open. Then the readout and the gate's word.
 fn gate_meter(c: &Client, threshold: f32, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::audio_levels as al;
     let view = c.shared.lock().expect("ui state");
@@ -431,7 +412,6 @@ fn gate_meter(c: &Client, threshold: f32, cx: &mut Context<Client>) -> AnyElemen
                 .items_center()
                 .justify_between()
                 .child(muted_owned(al::readout(raw, processed)))
-                // `color` on a plain span does nothing in Gryt, so the word is in the text colour.
                 .child(medium(al::gate_label(al::gate(raw, threshold)).to_string())),
         )
         .into_any_element()
@@ -453,7 +433,6 @@ fn rule() -> gpui::Div {
     div().h(px(1.0)).w_full().bg(rgb(t::BORDER))
 }
 
-/// `font-bold text-gryt-muted` on its own: a section's name, 16px on a 24px line.
 fn section(label: &'static str) -> gpui::Div {
     div()
         .text_size(px(t::TEXT_BASE))
@@ -464,7 +443,6 @@ fn section(label: &'static str) -> gpui::Div {
         .child(ui::lift(label))
 }
 
-/// `SliderSetting`: the group with the value in its title, then the slider.
 fn slider_setting(
     id: &'static str,
     title: String,

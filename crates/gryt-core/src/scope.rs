@@ -1,9 +1,3 @@
-//! `permissions/channelRules.ts` and `permissions/folderRules.ts` from
-//! `@gryt/core`, plus the two sentences the client keeps beside them.
-//!
-//! Inherit is the absence of a row, so a cell has three states and only two
-//! are ever written.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,7 +7,6 @@ pub enum Effect {
     Deny,
 }
 
-/// What one cell in the matrix is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cell {
     Inherit,
@@ -29,18 +22,12 @@ pub struct Rule {
     pub effect: Effect,
 }
 
-/// The dropdown value that means "this channel has its own rules".
 pub const CUSTOM_VALUE: &str = "custom";
 
-/// "no rules at all". A word rather than an empty string: the `Select` reads
-/// `""` as "nothing chosen" and paints its placeholder over the label.
 pub const EVERYONE_VALUE: &str = "everyone";
 
-/// "whatever the folder says", for a channel inside one.
 pub const FOLLOW_FOLDER_VALUE: &str = "follow-folder";
 
-/// `cellState`. The TypeScript keys a map on NUL; a linear find over a
-/// handful of rules is the same answer without the key.
 pub fn cell_state(rules: &[Rule], role_id: &str, permission: &str) -> Cell {
     match rules
         .iter()
@@ -52,8 +39,6 @@ pub fn cell_state(rules: &[Rule], role_id: &str, permission: &str) -> Cell {
     }
 }
 
-/// `nextCellState`: inherit, deny, allow, inherit. Deny first, because
-/// taking something away is what people open this to do.
 pub fn next_cell(current: Cell) -> Cell {
     match current {
         Cell::Inherit => Cell::Deny,
@@ -62,8 +47,6 @@ pub fn next_cell(current: Cell) -> Cell {
     }
 }
 
-/// `withCell`: set one cell, dropping the row entirely when it goes back to
-/// inherit.
 pub fn with_cell(rules: &[Rule], role_id: &str, permission: &str, state: Cell) -> Vec<Rule> {
     let mut out: Vec<Rule> = rules
         .iter()
@@ -83,7 +66,6 @@ pub fn with_cell(rules: &[Rule], role_id: &str, permission: &str, state: Cell) -
     }
 }
 
-/// The choice in the dropdown, before any matrix is drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
     Everyone,
@@ -91,9 +73,6 @@ pub enum Choice {
     Custom,
 }
 
-/// `scopeChoiceValue`: which value a channel is showing. A scope that is not
-/// a template is this channel's own, which is Custom; no scope at all is
-/// Everyone.
 pub fn choice_value(scope_id: Option<&str>, is_template: bool) -> String {
     match scope_id {
         None => EVERYONE_VALUE.to_string(),
@@ -102,7 +81,6 @@ pub fn choice_value(scope_id: Option<&str>, is_template: bool) -> String {
     }
 }
 
-/// `scopeChoiceFromValue`.
 pub fn choice_from_value(value: &str) -> Choice {
     match value {
         CUSTOM_VALUE => Choice::Custom,
@@ -111,8 +89,6 @@ pub fn choice_from_value(value: &str) -> Choice {
     }
 }
 
-/// `scopeSetPayload`. A template deliberately carries no rules: editing one
-/// from a channel would change every other channel using it.
 pub fn set_payload(choice: &Choice, rules: &[Rule]) -> serde_json::Value {
     match choice {
         Choice::Custom => serde_json::json!({ "custom": true, "rules": rules }),
@@ -121,8 +97,6 @@ pub fn set_payload(choice: &Choice, rules: &[Rule]) -> serde_json::Value {
     }
 }
 
-/// `scopeOptions`: Everyone, then each template, then Custom. Custom last,
-/// because it is the escape hatch and reaching for it is the uncommon choice.
 pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> {
     let mut out = vec![("Everyone".to_string(), EVERYONE_VALUE.to_string())];
     for (id, name) in templates {
@@ -134,7 +108,6 @@ pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> 
     out
 }
 
-/// "a, b and c", which both descriptions use for the roles shut out.
 fn listed(names: &[String]) -> String {
     match names.len() {
         0 => String::new(),
@@ -164,8 +137,6 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// `describeRules`. Reading is called out on its own: a role denied
-/// `read_messages` is shown nothing at all rather than a locked channel.
 pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
     if rules.is_empty() {
         return "Everyone on the server can see and use this channel.".into();
@@ -185,8 +156,6 @@ pub fn describe_rules(rules: &[Rule], role_names: &[(String, String)]) -> String
     format!("{} will not see this channel at all{rest}.", listed(&hidden))
 }
 
-/// `describeFolderRules`: reading denied here hides the folder along with
-/// every channel in it that follows it.
 pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) -> String {
     if rules.is_empty() {
         return "Everyone on the server can see and use the channels in this folder.".into();
@@ -209,7 +178,6 @@ pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) ->
     )
 }
 
-/// `folderPhrase`: "the X folder", or "its folder" when nothing is named.
 pub fn folder_phrase(name: Option<&str>) -> String {
     match name {
         Some(name) => format!("the {name} folder"),
@@ -217,12 +185,10 @@ pub fn folder_phrase(name: Option<&str>) -> String {
     }
 }
 
-/// `folderFollowNote`: shown once a channel has permissions of its own.
 pub fn folder_follow_note(name: Option<&str>) -> String {
     format!("Has its own permissions instead of {}'s.", folder_phrase(name))
 }
 
-/// `followFolderLabel`: the first option in a folder's channel's picker.
 pub fn follow_folder_label(name: Option<&str>) -> String {
     match name {
         Some(name) => format!("Follow the {name} folder"),
@@ -230,8 +196,6 @@ pub fn follow_folder_label(name: Option<&str>) -> String {
     }
 }
 
-/// `folderMoveAction`: moving a channel into another folder. Follow when it has
-/// no permissions of its own, ask when it has, nothing when there's nothing to decide.
 pub fn folder_move_action(from: Option<&str>, to: Option<&str>, scope: Option<(Option<&str>, Option<bool>)>) -> &'static str {
     let from = from.filter(|f| !f.is_empty());
     let Some(to) = to.filter(|t| !t.is_empty()) else { return "none" };
@@ -240,14 +204,11 @@ pub fn folder_move_action(from: Option<&str>, to: Option<&str>, scope: Option<(O
     }
     let Some((scope_id, Some(follows))) = scope else { return "none" };
     match from {
-        // Following one folder already means following the next.
         Some(_) => if follows { "none" } else { "ask" },
         None => if scope_id.is_some_and(|s| !s.is_empty()) { "ask" } else { "follow" },
     }
 }
 
-/// `followingFolderDescription`. `template_name` is set when the folder uses
-/// a template, and then its rules are not the point.
 pub fn following_folder_description(
     folder_name: Option<&str>,
     rules: &[Rule],
@@ -265,7 +226,6 @@ pub fn following_folder_description(
     }
 }
 
-/// The sentence under a channel's dropdown, for whatever is picked.
 pub fn channel_line(choice: &str, rules: &[Rule], role_names: &[(String, String)]) -> String {
     if choice == EVERYONE_VALUE {
         return "Everyone on the server can see and use this channel.".into();
@@ -277,7 +237,6 @@ pub fn channel_line(choice: &str, rules: &[Rule], role_names: &[(String, String)
         .into()
 }
 
-/// The same for a folder.
 pub fn folder_line(choice: &str, rules: &[Rule], role_names: &[(String, String)]) -> String {
     if choice == EVERYONE_VALUE {
         return "Everyone on the server can see and use the channels in this folder.".into();

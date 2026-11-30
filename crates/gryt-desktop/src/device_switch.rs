@@ -1,31 +1,10 @@
-//! `DeviceSwitchModal.tsx`: the server says you have been dropped from voice
-//! because the same account joined from somewhere else.
-//!
-//! Only one device can be in voice at a time. `voice:stream:set` on the
-//! server looks for another client with the same `serverUserId` already in a
-//! channel, and if it finds one it tears that one down and sends it this.
-//!
-//! `Dialog.Popup` at `w-[28.125rem]` — 450px — with the body a `p-4` column
-//! at `gap-4`, centred: a 24px orange warning glyph beside "Device Switch
-//! Detected" at 18px weight 700 on `--gryt-warning`, the line about being
-//! disconnected at 16px on `--gryt-muted`, the note about one device at a
-//! time at 14px, and Got it. The ✕ sits at `top: 12, right: 12`.
-//!
-//! Two things in here cannot happen, and they are in
-//! `findings/device-switch.md`: the "New connection from" panel is filled
-//! from `newDevice`, which the server never sends, and `message` is read off
-//! the event and then never drawn.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-/// What the event carries. `new_device` is here because the TypeScript has
-/// it; nothing fills it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Switch {
-    /// The server's own wording. The modal does not draw it.
     pub message: String,
     pub new_device: Option<String>,
 }
@@ -59,8 +38,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .items_center()
                 .gap_3()
                 .mb_2()
-                // `color="orange"`, written out rather than themed: the one
-                // place in the client that does not take a theme step.
                 .child(icons::icon(icons::WARNING_FILL, 24.0, 0xffa500))
                 .child(
                     div()

@@ -1,5 +1,3 @@
-//! `@gryt/theme`'s `oklch.ts`: sRGB and OKLCH, and the scale generator.
-
 use crate::card_colour::to_fixed;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,7 +19,6 @@ fn clamp01(v: f64) -> f64 {
     v.max(0.0).min(1.0)
 }
 
-/// `Math.round`.
 fn round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
@@ -68,7 +65,6 @@ pub fn oklch_to_hex(k: Oklch) -> String {
 const HUE_L: [f64; 8] = [0.195, 0.24, 0.27, 0.3, 0.33, 0.37, 0.43, 0.52];
 const HUE_C: [f64; 8] = [0.014, 0.026, 0.04, 0.052, 0.062, 0.072, 0.084, 0.1];
 
-/// `hueScale`: twelve dark steps for a hue, with `solid` and `solid_hover` as 9 and 10.
 pub fn hue_scale(solid: &str, solid_hover: &str) -> Vec<String> {
     let h = hex_to_oklch(solid).h;
     let mut steps: Vec<String> = HUE_L.iter().zip(HUE_C).map(|(&l, c)| oklch_to_hex(Oklch { l, c, h })).collect();
@@ -82,7 +78,6 @@ pub fn hue_scale(solid: &str, solid_hover: &str) -> Vec<String> {
     steps
 }
 
-/// The six neutrals an app names directly. `neutral_scale` keeps them exactly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchors {
     pub bg: String,
@@ -113,17 +108,14 @@ fn neutrals(a: &Anchors, ls: &[f64; 12], cs: &[f64; 12]) -> Vec<String> {
         .collect()
 }
 
-/// `neutralScale`: twelve dark neutral steps around the anchors.
 pub fn neutral_scale(a: &Anchors) -> Vec<String> {
     neutrals(a, &NEUTRAL_L, &NEUTRAL_C)
 }
 
-/// `neutralScaleLight`. Step 1 is a light grey page and step 2 white, so it isn't monotonic.
 pub fn neutral_scale_light(a: &Anchors) -> Vec<String> {
     neutrals(a, &LIGHT_NEUTRAL_L, &LIGHT_NEUTRAL_C)
 }
 
-/// `alphaScale`: each step as the faintest overlay on `background` that lands on it.
 pub fn alpha_scale(scale: &[String], background: &str) -> Vec<String> {
     let bg = hex_to_rgb(background);
     scale
@@ -152,13 +144,11 @@ pub fn alpha_scale(scale: &[String], background: &str) -> Vec<String> {
 const LIGHT_HUE_L: [f64; 8] = [0.975, 0.955, 0.93, 0.905, 0.878, 0.845, 0.795, 0.72];
 const LIGHT_HUE_C: [f64; 8] = [0.012, 0.024, 0.038, 0.05, 0.062, 0.074, 0.09, 0.11];
 
-/// `hueScaleLight`: step 9 stays the brand colour, 10 is darker for hover.
 pub fn hue_scale_light(solid: &str) -> Vec<String> {
     let k = hex_to_oklch(solid);
     let mut steps: Vec<String> = LIGHT_HUE_L.iter().zip(LIGHT_HUE_C).map(|(&l, c)| oklch_to_hex(Oklch { l, c, h: k.h })).collect();
     steps.push(solid.into());
     steps.push(oklch_to_hex(Oklch { l: (k.l - 0.07).max(0.0), c: k.c, h: k.h }));
-    // 0.46: at 0.5 the secondary hue's text measured 4.48:1 on its own step 3.
     steps.push(oklch_to_hex(Oklch { l: 0.46, c: 0.15, h: k.h }));
     steps.push(oklch_to_hex(Oklch { l: 0.33, c: 0.1, h: k.h }));
     steps
@@ -169,7 +159,6 @@ fn luminance(hex: &str) -> f64 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/// WCAG contrast ratio.
 pub fn contrast(a: &str, b: &str) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)

@@ -4,14 +4,12 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// `new Date().toISOString()`, milliseconds and all.
 pub fn iso_now() -> String {
     iso(now_ms())
 }
 
 pub fn iso(ms: i64) -> String {
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -25,9 +23,6 @@ pub fn iso(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:{s:02}.{milli:03}Z")
 }
 
-/// `new Date(s).getTime()` for ISO 8601 text, which V8 rolls over: 02-31 is 3 March: a date, or a date and time with optional
-/// fraction and zone. shortcut: no zone reads as UTC where JS uses local time, and JS's
-/// other formats read as invalid.
 pub fn parse_iso(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let num = |r: std::ops::Range<usize>| -> Option<i64> { s.get(r).filter(|t| t.bytes().all(|c| c.is_ascii_digit())).and_then(|t| t.parse().ok()) };
@@ -71,7 +66,6 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     Some(days_from_civil(y, mo, d) * 86_400_000 + ms)
 }
 
-/// Howard Hinnant's days_from_civil.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -81,7 +75,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// `fromIso(s).toISOString()`: stored text as TS sends it. Unparseable text stays as it was.
 pub fn reiso(s: &str) -> String {
     parse_iso(s).map_or_else(|| s.to_string(), iso)
 }

@@ -1,8 +1,3 @@
-//! `gallery_fixtures.json` is what the client's own `lightboxGallery.ts` and
-//! `memberInvite.ts` give, in Gryt's dev Electron through a dynamic import over
-//! CDP: 200 messages with pictures, videos, SVGs and other files, some still
-//! processing, refused or sealed, and 200 invites revoked, live or deleted.
-
 use gryt_core::gallery::{gallery_of, invite_state, MemberInvite};
 use gryt_core::protocol::Attachment;
 use serde_json::Value;

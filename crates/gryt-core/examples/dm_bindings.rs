@@ -1,7 +1,3 @@
-//! DM key bindings signed here, one JSON line each, for `scripts/crypto-fixtures.ts`
-//! to check with `@gryt/crypto`:
-//!   cargo run -q -p gryt-core --example dm_bindings > /tmp/rust.jsonl
-
 use gryt_core::identity::b64url;
 use gryt_core::{dm_binding, seed};
 use sha2::{Digest, Sha256};

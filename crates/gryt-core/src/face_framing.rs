@@ -1,19 +1,11 @@
-//! `faceFraming` and `useVideoFraming`'s numbers: where a face sits in a camera, as fractions of
-//! width and height, and when a new look is trusted enough to move everyone's crop.
-
 pub const CENTRED: (f64, f64) = (0.5, 0.5);
-/// Below this a detection isn't trusted to move anyone's crop.
 pub const MIN_CONFIDENCE: f64 = 0.5;
-/// How many of a look's frames must find a face before the crop may move.
 pub const MIN_SAMPLES: usize = 3;
 pub const SAMPLE_COUNT: usize = 10;
 pub const SAMPLE_INTERVAL_MS: u64 = 180;
-/// Cameras open dark and settle over the first few hundred milliseconds.
 pub const WARMUP_MS: u64 = 300;
 pub const FOLLOW_MS: u64 = 5000;
-/// Sent again this often, unchanged, so whoever joins late doesn't see a centred crop.
 pub const REPUBLISH_MS: u64 = 15000;
-/// Below this the crop stays put, so breathing and small shifts don't make the tile drift.
 pub const FOLLOW_DEADZONE: f64 = 0.06;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,7 +15,6 @@ pub struct Sample {
     pub score: f64,
 }
 
-/// `combineSamples`: the median of the frames that found a face, or None if too few did.
 pub fn combine(samples: &[Sample]) -> Option<(f64, f64)> {
     let usable: Vec<&Sample> = samples
         .iter()
@@ -41,7 +32,6 @@ fn median(mut values: Vec<f64>) -> f64 {
     if values.len() % 2 == 1 { values[mid] } else { (values[mid - 1] + values[mid]) / 2.0 }
 }
 
-/// Whether a follow-up look moved far enough to send.
 pub fn moved(found: (f64, f64), now: (f64, f64)) -> bool {
     (found.0 - now.0).hypot(found.1 - now.1) >= FOLLOW_DEADZONE
 }

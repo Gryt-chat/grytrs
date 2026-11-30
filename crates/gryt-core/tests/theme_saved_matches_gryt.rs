@@ -1,16 +1,9 @@
-//! `theme_saved_fixtures.jsonl` is what the client's own `useCustomThemes` does,
-//! run under bun with `localStorage` and React's hooks stood in for: ten stored
-//! lists read back, then twelve saves, renames, picks and deletes in a row.
-//! Plus the editor's `primaryFamily` and font list.
-
 use gryt_core::theme::document::{theme_from_json, GrytTheme};
 use gryt_core::theme::fonts::{primary_family, FONT_CHOICES};
 use gryt_core::theme::saved::{read_themes, SavedTheme, SavedThemes};
 use gryt_core::theme::share::theme_json;
 use serde_json::Value;
 
-/// Keys sorted at every level. `Value`'s own order is sorted only while serde_json's
-/// `preserve_order` is off, and GPUI turns it on when the desktop is built alongside.
 fn sorted(v: Value) -> Value {
     match v {
         Value::Object(m) => {

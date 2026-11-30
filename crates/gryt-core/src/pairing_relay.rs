@@ -1,19 +1,14 @@
-//! `relayClient.ts` and `channel.ts` from `@gryt/core`: the pairing relay's HTTP API under
-//! `{origin}/api/v1/pairing`, the long-polled mailbox, and why a pairing stopped.
-
 use base64::Engine as _;
 use serde_json::{json, Value};
 
 use crate::pairing_crypto::Session;
 
-/// A refusal from the relay: its status and the `error` it sent, or "network" when nothing came.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayError {
     pub status: u16,
     pub code: String,
 }
 
-/// Why a pairing stopped: one of `PairingEndReason`'s strings, which `pairing::new_device_end_text` reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     Ended(String),
@@ -34,7 +29,6 @@ pub fn ended(reason: &str) -> Stop {
     Stop::Ended(reason.into())
 }
 
-/// `reasonFor`.
 pub fn reason_for(stop: &Stop) -> String {
     match stop {
         Stop::Ended(r) => r.clone(),
@@ -138,7 +132,6 @@ impl Relay {
         self.call("POST", &format!("{}/messages", Self::path(id)), Some(message), Some(token), 0).await.map(drop)
     }
 
-    /// The other side's messages after `after`, waiting up to `wait` seconds. Asking past one acks it.
     pub async fn poll(&self, id: &str, token: &str, after: u64, wait: u64) -> Result<Vec<Message>, RelayError> {
         let v = self.call("GET", &format!("{}/messages?after={after}&wait={wait}", Self::path(id)), None, Some(token), wait).await?;
         let opt = |m: &Value, k: &str| m.get(k).and_then(Value::as_str).map(str::to_string);
@@ -165,7 +158,6 @@ impl Relay {
 
 const MAX_NETWORK_RETRIES: u32 = 5;
 
-/// The other side's messages in order, long-polling the relay.
 pub struct Mailbox {
     pub id: String,
     pub token: String,
@@ -178,7 +170,6 @@ impl Mailbox {
         Mailbox { id: id.into(), token: token.into(), after: 0, queue: Default::default() }
     }
 
-    /// The next message, or None once `deadline_ms` passes.
     pub async fn next(&mut self, relay: &Relay, deadline_ms: Option<i64>) -> Result<Option<Message>, RelayError> {
         let mut failures = 0;
         loop {
@@ -213,7 +204,6 @@ pub fn seal_json(session: &mut Session, value: &Value) -> Result<String, Stop> {
     session.seal(value.to_string().as_bytes()).map(|b| b64(&b)).map_err(|_| ended("tampered"))
 }
 
-/// The next sealed message as JSON with a `t`, or the pairing ends as tampered.
 pub fn open_json(session: &mut Session, message: Option<&Message>, t: Option<&str>) -> Result<Value, Stop> {
     let opened = message
         .filter(|m| m.kind == "sealed")

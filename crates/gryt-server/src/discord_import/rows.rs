@@ -1,6 +1,3 @@
-//! `import/discord/rows.ts`: one Discord message turned into a Gryt row, its files stored once
-//! per run.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -10,7 +7,6 @@ use super::content::{author_name, clip, compose_text, emoji_name, has_card_conte
 use super::store::{Media, Outcome, Progress, Row};
 use super::{IMPORTED_TYPES, imported_id, sender_id, snowflake, text};
 
-/// Where a message's files come from: an export folder, or Discord's CDN fetched beforehand.
 pub(crate) enum Assets<'a> {
     Folder { folder: &'a super::folder::ExportFolder, json_dir: String },
     Cdn(&'a super::cdn::Cdn),
@@ -24,7 +20,6 @@ impl Assets<'_> {
         }
     }
 
-    /// The file, and the key that names one with no id of its own.
     fn resolve(&self, reference: Option<&Value>) -> Option<(PathBuf, String)> {
         match self {
             Assets::Folder { folder, json_dir } => {
@@ -37,7 +32,6 @@ impl Assets<'_> {
     }
 }
 
-/// `asDate`: falsy is none, and a number is milliseconds as `new Date` takes it.
 pub(crate) fn as_date(v: Option<&Value>) -> Option<i64> {
     match v? {
         Value::String(s) if !s.is_empty() => crate::time::parse_iso(s),
@@ -61,8 +55,6 @@ impl<'a> RowBuilder<'a> {
         Self { media, stored: HashMap::new(), emojis: Vec::new() }
     }
 
-    /// Stored once per run under a derived id, keyed by its path when `key` is none. The id, or
-    /// a note saying why it's absent.
     #[allow(clippy::too_many_arguments)]
     fn store(&mut self, p: &mut Progress, warn: &mut dyn FnMut(String), key: Option<&str>, kind: &str, reference: Option<&Value>, assets: &Assets, name: &str, by: &str, image_only: bool) -> Result<String, String> {
         let Some((path, found)) = assets.resolve(reference) else {
@@ -90,7 +82,6 @@ impl<'a> RowBuilder<'a> {
         }
     }
 
-    /// A Discord person's current picture, stored like the ones on their messages.
     pub(crate) fn avatar(&mut self, p: &mut Progress, url: &str, author_id: &str, assets: &Assets) -> Option<String> {
         self.store(p, &mut |w| eprintln!("[DiscordBridge] {w}"), None, "avatar", Some(&Value::from(url)), assets, &format!("{author_id}.png"), &sender_id(author_id), true).ok()
     }

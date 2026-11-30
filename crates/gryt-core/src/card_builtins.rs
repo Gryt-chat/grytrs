@@ -1,6 +1,3 @@
-//! `@gryt/ui`'s `memberCard/builtinStyles.ts`: the ready-made card styles,
-//! the swatch beside a style's name, and Surprise me.
-
 use crate::card_patterns_data::TILES;
 use crate::card_style::{CardStyle, Fade, Fill, BUILTIN_PATTERNS, DEFAULT_ANGLE, PATTERN_FADES};
 
@@ -14,7 +11,6 @@ fn colours(fill: Fill, c1: &str, c2: &str, angle: i64, pattern: &str) -> CardSty
     CardStyle { fill, c1: Some(c1.into()), c2: Some(c2.into()), angle, pattern: pattern.into(), ..Default::default() }
 }
 
-/// `BUILTIN_CARD_STYLES`, in the order the settings page lists them.
 pub fn builtins() -> Vec<Builtin> {
     vec![
         Builtin { id: "owl", name: "Owl", style: CardStyle::default() },
@@ -25,7 +21,6 @@ pub fn builtins() -> Vec<Builtin> {
     ]
 }
 
-/// What `styleSwatch` draws: one colour, a gradient, or the app's accent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Swatch {
     Solid(String),
@@ -42,7 +37,6 @@ pub fn style_swatch(style: &CardStyle) -> Swatch {
 }
 
 impl Swatch {
-    /// As the CSS `styleSwatch` returns, for the tests.
     pub fn css(&self) -> String {
         match self {
             Swatch::Solid(c) => c.clone(),
@@ -52,7 +46,6 @@ impl Swatch {
     }
 }
 
-/// A colour from a hue, saturation and lightness, as `#rrggbb`.
 fn hsl(h: f64, sat: f64, light: f64) -> String {
     let a = sat * light.min(1.0 - light);
     let f = |n: f64| {
@@ -63,14 +56,10 @@ fn hsl(h: f64, sat: f64, light: f64) -> String {
     format!("#{}{}{}", f(0.0), f(8.0), f(4.0))
 }
 
-/// Icons the `icon` pattern can land on; all are in Phosphor.
 const RANDOM_ICONS: [&str; 15] = [
     "star", "heart", "moon", "lightning", "leaf", "fire", "music-note", "game-controller", "paw-print", "planet", "skull", "ghost", "flower", "crown", "sparkle",
 ];
 
-/// `randomCardStyle`, for Surprise me: every field rolled, colours kept in a
-/// range that reads. `random` is drawn in the order the original draws it,
-/// so the same numbers give the same card.
 pub fn random_card_style(random: &mut dyn FnMut() -> f64) -> CardStyle {
     let patterns: Vec<&str> = BUILTIN_PATTERNS[1..].iter().copied().chain(TILES.iter().map(|t| t.0)).collect();
     fn pick<T: Clone>(random: &mut dyn FnMut() -> f64, list: &[T]) -> T {
@@ -81,15 +70,12 @@ pub fn random_card_style(random: &mut dyn FnMut() -> f64) -> CardStyle {
     }
     let hue = (random() * 360.0).floor();
     let fill = pick(random, &[Fill::Owl, Fill::Solid, Fill::Solid, Fill::Gradient, Fill::Gradient, Fill::Gradient]);
-    // The owl with no pattern is the default card, which is no surprise. Drawn
-    // before the angle: it's a const there, ahead of the style object.
     let pattern = if fill == Fill::Owl || random() < 0.85 { pick(random, &patterns).to_string() } else { "none".into() };
     let angle = if fill == Fill::Gradient { (random() * 360.0).floor() as i64 } else { DEFAULT_ANGLE };
     let colours_banner = random() >= 0.7;
     let cover_card = random() < 0.5;
     let fade = pick(random, &[Fade::Bottom, Fade::Bottom, Fade::Banner, Fade::Banner, Fade::None]);
     let p_scale = int(random, 70, 200);
-    // The array is built before `pick` runs, so its last entry draws first.
     let any = int(random, 0, 359);
     let p_rotate = pick(random, &[0, 0, 15, 30, 45, 90, any]);
     let p_fade = if random() < 0.5 { "none" } else { pick(random, &PATTERN_FADES) };

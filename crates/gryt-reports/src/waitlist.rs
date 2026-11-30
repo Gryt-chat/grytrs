@@ -1,6 +1,3 @@
-//! `waitlist.ts` and `waitlistMail.ts`: the Gryt Cloud waitlist. A public POST that always
-//! answers the same, joined or not, so the form can't be used to test who is on the list.
-
 use std::sync::Arc;
 
 use base64::Engine;
@@ -19,7 +16,6 @@ use crate::time;
 
 const PER_HOUR_PER_IP: usize = 5;
 
-/// `cleanEmail`: `/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>".]{2,}$/` on the trimmed, lower-cased address, at most 254 units.
 pub fn clean_email(v: &Value) -> Option<String> {
     let Value::Str(s) = v else { return None };
     let e = json::lower(json::trim(s));
@@ -45,7 +41,6 @@ pub fn hash_token(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// False when the address is already on the list, so nobody gets the email twice.
 fn join_list(db: &Connection, email: &str, news: bool, plan: Option<&str>, token_hash: &str, at: &str) -> rusqlite::Result<bool> {
     Ok(db.execute("INSERT OR IGNORE INTO waitlist (email, news, plan, token_hash, joined_at) VALUES (?, ?, ?, ?, ?)", params![email, i64::from(news), plan, token_hash, at])? == 1)
 }
@@ -125,7 +120,6 @@ fn page(body: &str) -> String {
     )
 }
 
-/// GET only shows a button: mail scanners open every link, and a GET that deleted would take people off the list.
 pub fn leave(st: &State, post: bool, token: &str) -> Result<String, HttpError> {
     let ok = (20..=64).contains(&token.len()) && token.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
     if !ok {

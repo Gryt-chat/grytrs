@@ -1,7 +1,3 @@
-//! `pairing.ts` from `@gryt/crypto`: the one-off X25519 keys of a device link, the commitment,
-//! the key schedule, the sealed channel both ways, the four emoji, the QR and the short code.
-//! docs/pairing-design.md in Gryt-chat/crypto is the protocol.
-
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use hkdf::Hkdf;
@@ -14,10 +10,8 @@ pub const SESSION_ID_BYTES: usize = 16;
 const LABEL: &str = "gryt-pair-v1";
 const N_TO_A: u8 = 1;
 const A_TO_N: u8 = 2;
-/// The counter sits in the nonce's last four bytes, so it stops rather than wraps.
 const MAX_MESSAGES: u32 = u32::MAX;
 
-/// Matrix's 64 SAS emoji with their English names. The index is what the bits pick: never reorder.
 pub const EMOJI: [(&str, &str); 64] = [
     ("🐶", "Dog"),
     ("🐱", "Cat"),
@@ -85,7 +79,6 @@ pub const EMOJI: [(&str, &str); 64] = [
     ("📌", "Pin"),
 ];
 
-/// One session's X25519 key. `take` hands the secret out once, so a key can't seed two sessions.
 pub struct PairingKey {
     secret: Option<StaticSecret>,
     pub public: [u8; KEY_BYTES],
@@ -96,7 +89,6 @@ impl PairingKey {
         Self::from_secret(StaticSecret::random_from_rng(rand_core::OsRng))
     }
 
-    /// Known-answer tests only: two sides reusing a secret with one session id reuse every nonce.
     pub fn from_bytes(secret: [u8; KEY_BYTES]) -> PairingKey {
         Self::from_secret(StaticSecret::from(secret))
     }
@@ -117,15 +109,12 @@ impl Default for PairingKey {
     }
 }
 
-/// What N sends the relay in place of its key: `SHA-256("gryt-pair-v1 commit" || pkN)`.
 pub fn commitment(new_device_public: &[u8; KEY_BYTES]) -> [u8; 32] {
     Sha256::new().chain_update(format!("{LABEL} commit")).chain_update(new_device_public).finalize().into()
 }
 
-/// The sealed channel. Messages go out and are opened strictly in order; one bad open closes it.
 pub struct Session {
     pub emoji: [(&'static str, &'static str); 4],
-    /// `kc`, base64url: the device authorization's `nonce` and the extension's `binding`.
     pub keycloak_nonce: String,
     th: [u8; 32],
     send_key: [u8; 32],
@@ -137,14 +126,12 @@ pub struct Session {
     closed: bool,
 }
 
-/// N's side, once the relay has passed on `pkA`. Uses up `key`.
 pub fn start_new_device(key: &mut PairingKey, session_id: &[u8], approver_public: &[u8; KEY_BYTES]) -> Result<Session, String> {
     let sk = key.take()?;
     let pk_n = key.public;
     derive(sk, approver_public, Side::NewDevice, session_id, &commitment(&pk_n), &pk_n, approver_public)
 }
 
-/// A's side, once N has revealed. Uses up `key`, even when the checks fail.
 pub fn start_approver(key: &mut PairingKey, session_id: &[u8], commit: &[u8], new_device_public: &[u8; KEY_BYTES], scanned_public: Option<&[u8]>) -> Result<Session, String> {
     let sk = key.take()?;
     if commitment(new_device_public)[..] != *commit {
@@ -163,7 +150,6 @@ enum Side {
     Approver,
 }
 
-/// `lp`: a two-byte big-endian length, then the bytes.
 fn lp(h: &mut Sha256, bytes: &[u8]) {
     h.update((bytes.len() as u16).to_be_bytes());
     h.update(bytes);
@@ -222,7 +208,6 @@ impl Session {
         [&self.th[..], &[direction], nonce].concat()
     }
 
-    /// Seals the next message to the other side. There's no nonce to pass, on purpose.
     pub fn seal(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
         self.usable(self.sent)?;
         // Counted before sealing, so no failure path can hand the same nonce out twice.
@@ -232,7 +217,6 @@ impl Session {
         Aes256Gcm::new(&self.send_key.into()).encrypt(&nonce.into(), Payload { msg: plaintext, aad: &aad }).map_err(|_| "A pairing message didn't seal.".into())
     }
 
-    /// Opens the other side's next message, in order.
     pub fn open(&mut self, sealed: &[u8]) -> Result<Vec<u8>, String> {
         self.usable(self.opened)?;
         let nonce = nonce_for(self.opened);
@@ -249,7 +233,6 @@ impl Session {
         }
     }
 
-    /// Wipes the keys. Every later call fails.
     pub fn close(&mut self) {
         self.closed = true;
         self.send_key.zeroize();
@@ -263,11 +246,8 @@ impl Drop for Session {
     }
 }
 
-/* ── Crockford base32, the QR and the short code ───────────────────── */
-
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// Upper case, no spaces or dashes, and Crockford's forgiving reads for typed text.
 pub fn normalize_crockford(text: &str) -> String {
     text.to_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| match c {
         'O' => '0',
@@ -276,7 +256,6 @@ pub fn normalize_crockford(text: &str) -> String {
     }).collect()
 }
 
-/// Big-endian, padded with zero bits at the end.
 pub fn crockford_encode(bytes: &[u8]) -> String {
     let (mut out, mut buffer, mut bits) = (String::new(), 0u32, 0u32);
     for &byte in bytes {
@@ -294,7 +273,6 @@ pub fn crockford_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Exactly `len` bytes from canonical text, or None. Padding bits must be zero: one spelling each.
 pub fn crockford_decode(text: &str, len: usize) -> Option<Vec<u8>> {
     if text.len() != (len * 8).div_ceil(5) {
         return None;
@@ -320,11 +298,9 @@ const QR_VERSION: u32 = 1;
 pub struct Qr {
     pub session_id: Vec<u8>,
     pub public_key: Vec<u8>,
-    /// Only for a server with its own auth server. The caller checks it against A's own.
     pub relay_origin: Option<String>,
 }
 
-/// `https` anywhere, `http` only on this machine, lower case, no path.
 fn relay_origin(value: &str) -> Option<String> {
     let origin = value.to_lowercase();
     let (host_port, local) = match (origin.strip_prefix("https://"), origin.strip_prefix("http://")) {
@@ -341,7 +317,6 @@ fn relay_origin(value: &str) -> Option<String> {
     ok.then_some(origin)
 }
 
-/// Why a QR wasn't taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QrRefusal {
     NotPairing,
@@ -349,7 +324,6 @@ pub enum QrRefusal {
     Malformed,
 }
 
-/// `*GRYT*1*<session>*<pkN>[*<relay origin>]`, all upper case for QR's alphanumeric mode.
 pub fn format_qr(qr: &Qr) -> Result<String, String> {
     let mut parts = vec![QR_PREFIX.to_string(), QR_VERSION.to_string(), crockford_encode(&qr.session_id), crockford_encode(&qr.public_key)];
     if let Some(origin) = &qr.relay_origin {
@@ -358,7 +332,6 @@ pub fn format_qr(qr: &Qr) -> Result<String, String> {
     Ok(format!("*{}", parts.join("*")))
 }
 
-/// Strict: a scanner reads exactly what was drawn, so nothing is forgiven.
 pub fn parse_qr(text: &str) -> Result<Qr, QrRefusal> {
     let Some(rest) = text.strip_prefix('*') else { return Err(QrRefusal::NotPairing) };
     let parts: Vec<&str> = rest.split('*').collect();
@@ -387,13 +360,11 @@ pub fn parse_qr(text: &str) -> Result<Qr, QrRefusal> {
 
 const CODE_BYTES: usize = 5;
 
-/// Typed text to the canonical eight-character code, or None. Case, dashes, O, I and L are forgiven.
 pub fn parse_code(text: &str) -> Option<String> {
     let clean = normalize_crockford(text);
     crockford_decode(&clean, CODE_BYTES).map(|_| clean)
 }
 
-/// `XXXX-XXXX`, for the screen.
 pub fn format_code(code: &str) -> Option<String> {
     parse_code(code).map(|c| format!("{}-{}", &c[..4], &c[4..]))
 }
@@ -412,7 +383,6 @@ mod tests {
         hex(v).try_into().unwrap()
     }
 
-    /// Written by Gryt's own `pairing.ts` under bun with fixed keys.
     fn fixtures() -> Value {
         serde_json::from_str(include_str!("../tests/pairing_fixtures.json")).unwrap()
     }

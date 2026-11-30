@@ -1,6 +1,3 @@
-//! The plain HTML pages of `admin.ts`: the inbox, one report and the people list. Built from the
-//! TS templates with the same whitespace, since the check is the bytes.
-
 use crate::admin::{Actor, esc, truthy};
 use crate::http::HttpError;
 use crate::json::{self, Obj, Value};
@@ -34,7 +31,6 @@ const STYLE: &str = r####"
   form.decide input { flex: 1 1 16rem; font: inherit; padding: .3rem .5rem; }
 "####;
 
-/// `String(value ?? "")`, as `esc` is handed it.
 fn txt(v: Option<&Value>) -> String {
     match v {
         Some(Value::Str(s)) => json::utf8(s),
@@ -44,7 +40,6 @@ fn txt(v: Option<&Value>) -> String {
     }
 }
 
-/// `${value}` in a template literal.
 fn interp(v: Option<&Value>) -> String {
     match v {
         None => "undefined".into(),
@@ -57,7 +52,6 @@ fn get<'a>(o: &'a Obj, k: &str) -> Option<&'a Value> {
     o.get(k)
 }
 
-/// `a ?? b`: absent and null both fall through.
 fn nn<'a>(o: &'a Obj, k: &str) -> Option<&'a Value> {
     o.get(k).filter(|v| **v != Value::Null)
 }
@@ -86,12 +80,10 @@ fn page(title: &str, body: &str) -> String {
 <body>{}</body></html>"####, esc(title), STYLE, body)
 }
 
-/// `[platform, os_version, device_model].filter(Boolean).join(" ")`.
 fn device(o: &Obj) -> String {
     ["platform", "os_version", "device_model"].iter().filter(|k| on(o, k)).map(|k| txt(o.get(k))).collect::<Vec<_>>().join(" ")
 }
 
-/// `new Date(received_at).toISOString().replace("T", " ").slice(0, 16)`; anything but a stored ISO time throws.
 fn when(at: &str) -> Result<String, HttpError> {
     let b = at.as_bytes();
     let shape = b.len() == 24 && b[10] == b'T' && b[23] == b'Z' && b[..10].iter().chain(&b[11..23]).all(|c| c.is_ascii_digit() || matches!(c, b'-' | b':' | b'.'));
@@ -101,14 +93,12 @@ fn when(at: &str) -> Result<String, HttpError> {
     Ok(format!("{} {}", &at[..10], &at[11..16]))
 }
 
-/// `pageLink`: the request's path with its query re-serialised and `page` set.
 fn page_link(path: &str, q: &[(String, String)], page: f64) -> String {
     let mut pairs = q.to_vec();
     crate::oidc::set_pair(&mut pairs, "page", &json::number(page));
     format!("{path}?{}", url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs).finish())
 }
 
-/// `listPage`.
 pub fn list(rows: &[Obj], total: i64, path: &str, q: &[(String, String)], offset: f64, actor: &Actor, base: &str, stats: &[(&'static str, Value)]) -> Result<String, HttpError> {
     let n = |k: &str| stats.iter().find(|(n, _)| *n == k).map(|(_, v)| interp(Some(v))).unwrap_or_default();
     let links: String = [
@@ -170,7 +160,6 @@ pub fn list(rows: &[Obj], total: i64, path: &str, q: &[(String, String)], offset
         whoami(actor), n("open"), n("unread"), n("pending"), n("total"), n("bugs"), n("feedback"), links, items, pages.join(" · "))))
 }
 
-/// `peoplePage`.
 pub fn people(people: &[Obj], actor: &Actor, oidc: bool) -> String {
     let rows = if people.is_empty() {
         r#"<tr><td colspan="4" class="muted">Nobody yet.</td></tr>"#.to_string()
@@ -220,7 +209,6 @@ pub fn people(people: &[Obj], actor: &Actor, oidc: bool) -> String {
      about an account nobody can change.</p>"####, whoami(actor), intro, rows))
 }
 
-/// `detailPage`.
 pub fn detail(r: &Obj, actor: &Actor, base: &str) -> Result<String, HttpError> {
     let payload = match get(r, "payload") {
         Some(Value::Str(s)) => json::parse(s).ok_or_else(HttpError::internal)?,

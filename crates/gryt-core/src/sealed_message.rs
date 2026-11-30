@@ -1,7 +1,3 @@
-//! DMs sealed before MLS: `@gryt/crypto`'s `message-keys.ts` and
-//! `conversation-encryption.ts`. One random content key per message under AES-256-GCM,
-//! wrapped for each recipient with the DM shared secret. Old conversations still open with it.
-
 use std::collections::BTreeMap;
 
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
@@ -43,7 +39,6 @@ pub struct SealedMessage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
     pub text: String,
-    /// `SealedAttachmentKey`s, as the sender wrote them, until attachments are ported.
     pub attachments: BTreeMap<String, Value>,
 }
 
@@ -135,7 +130,6 @@ pub fn seal(
     })
 }
 
-/// `openForConversation`: `None` when the message wasn't sealed for this member.
 pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) -> Result<Option<Opened>, String> {
     let value: Value = serde_json::from_str(sealed).map_err(|_| "That message is not a sealed envelope.".to_string())?;
     if value.get("type").and_then(Value::as_str) != Some(SEALED_MESSAGE_TYPE) || value.get("version").and_then(Value::as_u64) != Some(1) {
@@ -178,7 +172,6 @@ pub enum SealDecision {
     Plaintext(Vec<(String, Blocked)>),
 }
 
-/// `decideSealing`: sealed for everyone with a pinned key, or plain if anyone can't be.
 pub fn decide_sealing(members: &[(String, Option<&Decision>)], me: Option<&Recipient>) -> SealDecision {
     let Some(me) = me else { return SealDecision::Plaintext(Vec::new()) };
     let mut recipients = vec![me.clone()];

@@ -1,7 +1,3 @@
-//! H.264 on macOS with VideoToolbox. Decoding goes into the biplanar full-range CVPixelBuffers the
-//! presenter shows; encoding takes screen frames and gives Annex B, constrained baseline, no
-//! reordering, with the SPS and PPS in front of every keyframe.
-
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::{Condvar, Mutex};
@@ -94,7 +90,6 @@ unsafe extern "C" {
 
 type EncodedCallback = extern "C" fn(*mut c_void, *mut c_void, OSStatus, u32, CFRef);
 
-/// `'420f'`, the only layout GPUI's Metal surface path accepts.
 const BIPLANAR_FULL_RANGE: u32 = u32::from_be_bytes(*b"420f");
 const CF_NUMBER_SINT32: isize = 3;
 const BLOCK_ASSURE_MEMORY_NOW: u32 = 1;
@@ -103,7 +98,6 @@ fn check(what: &str, status: OSStatus) -> Result<()> {
     if status == 0 { Ok(()) } else { Err(format!("{what}: OSStatus {status}")) }
 }
 
-/// The NAL units of an Annex B stream, start codes stripped.
 fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     let mut starts = Vec::new();
     let mut i = 0;
@@ -128,7 +122,6 @@ fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     units
 }
 
-/// What the output callback hands back for one frame.
 struct Output {
     picture: Option<Picture>,
     status: OSStatus,
@@ -177,8 +170,7 @@ impl Decoder {
         self.close();
         let sets = [self.sps.as_ptr(), self.pps.as_ptr()];
         let sizes = [self.sps.len(), self.pps.len()];
-        // SAFETY: plain CoreFoundation/CoreMedia/VideoToolbox calls on pointers that outlive them;
-        // every object made here is either released below or owned by self.
+        // SAFETY: CoreFoundation/CoreMedia/VideoToolbox calls on live pointers; every object made here is released below or owned by self.
         unsafe {
             let mut format = ptr::null();
             check("format", CMVideoFormatDescriptionCreateFromH264ParameterSets(ptr::null(), 2, sets.as_ptr(), sizes.as_ptr(), 4, &mut format))?;
@@ -201,7 +193,6 @@ impl Decoder {
         Ok(())
     }
 
-    /// One access unit in, its picture out. Nothing comes out until the first SPS and PPS.
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Picture>> {
         let mut avcc = Vec::with_capacity(data.len() + 16);
         let mut sets_changed = false;
@@ -226,8 +217,7 @@ impl Decoder {
             return Err("no SPS and PPS yet".into());
         }
         let mut out = Output { picture: None, status: 0 };
-        // SAFETY: the block and sample are released before return; the slot outlives the
-        // synchronous decode, and WaitForAsynchronousFrames makes sure the callback has run.
+        // SAFETY: the block and sample are released before return, and WaitForAsynchronousFrames ensures the callback ran while the slot lives.
         unsafe {
             let mut block = ptr::null();
             check("block", CMBlockBufferCreateWithMemoryBlock(ptr::null(), ptr::null_mut(), avcc.len(), ptr::null(), ptr::null(), 0, avcc.len(), BLOCK_ASSURE_MEMORY_NOW, &mut block))?;
@@ -256,7 +246,6 @@ impl Drop for Decoder {
     }
 }
 
-/// One encoded frame, Annex B.
 pub struct Encoded {
     pub data: Vec<u8>,
     pub keyframe: bool,
@@ -264,15 +253,13 @@ pub struct Encoded {
 
 const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
 
-/// Where the output callback leaves a frame: None for one the rate control dropped.
 type Slot = (Mutex<Option<Result<Option<Encoded>>>>, Condvar);
 
 extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: u32, sample: CFRef) {
     if slot.is_null() {
         return;
     }
-    // SAFETY: slot is the encoder's boxed Slot, which outlives the session; the sample is
-    // VideoToolbox's and only read here.
+    // SAFETY: slot is the encoder's boxed Slot, which outlives the session; the sample is VideoToolbox's and only read.
     unsafe {
         let (out, ready) = &*slot.cast::<Slot>();
         let got = match (status, sample.is_null()) {
@@ -285,7 +272,6 @@ extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _:
     }
 }
 
-/// The sample's AVCC NAL units as Annex B, with the SPS and PPS first when it's a keyframe.
 unsafe fn annex_b(sample: CFRef) -> Result<Encoded> {
     // SAFETY: Core Media reads on a live sample buffer; every pointer read is bounded by its length.
     unsafe {
@@ -319,7 +305,6 @@ unsafe fn annex_b(sample: CFRef) -> Result<Encoded> {
     }
 }
 
-/// H.264 for a screen share: hardware, real time, low-latency rate control, no B-frames.
 pub struct Encoder {
     session: CFRef,
     frame: i64,
@@ -364,8 +349,6 @@ impl Encoder {
         }
     }
 
-    /// One frame in, its Annex B out, or None if the rate control dropped it to stay in budget.
-    /// Waits on the output callback, which comes about 0.3 ms before CompleteFrames would return.
     pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
         let small = keyframe && self.frame > 0;
         if small {
@@ -410,7 +393,6 @@ impl Encoder {
         got.take().unwrap_or_else(|| Err("the encoder gave nothing back".into()))
     }
 
-    /// A new average bitrate, from the next frame on.
     pub fn set_kbps(&mut self, kbps: u32) -> Result<()> {
         self.set_rate(kbps)?;
         self.kbps = kbps;

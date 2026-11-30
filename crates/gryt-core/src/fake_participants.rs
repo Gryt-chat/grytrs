@@ -1,14 +1,5 @@
-//! `dev/fakeParticipants.ts`: fake voice participants, for looking at the
-//! grid at counts we cannot reach. Dev only there and here.
-//!
-//! The grid's row search changes shape at counts a two-person test server
-//! never reaches, so this is how `VoiceView` gets checked at nine and at
-//! twenty.
-
 const FAKE_PREFIX: &str = "fake-";
 
-/// **Ordered so the first eighteen owls are eighteen different colours**,
-/// which `check-fake-participants` asserts. Do not tidy this alphabetically.
 pub const NAMES: [&str; 24] = [
     "Astrid",
     "Bj\u{f8}rn",
@@ -28,7 +19,6 @@ pub const NAMES: [&str; 24] = [
     "Vidar",
     "\u{d8}ystein",
     "Sindre",
-    // From here on, each shares a colour with somebody above.
     "Fr\u{f8}ya",
     "Magnus",
     "Sigrid",
@@ -37,18 +27,13 @@ pub const NAMES: [&str; 24] = [
     "Leif",
 ];
 
-/// The most of each the name list can cover, given they do not share names.
-/// The split is deliberate rather than even: a call is small, a member list
-/// is not.
 pub const MAX_PARTICIPANTS: usize = 12;
 pub const MAX_MEMBERS: usize = NAMES.len() - MAX_PARTICIPANTS;
 
-/// The id a fake participant is known by, everywhere.
 pub fn participant_id(index: usize) -> String {
     format!("{FAKE_PREFIX}{index}")
 }
 
-/// Their audio stream, which is what a stream source is keyed by.
 pub fn audio_stream_id(id: &str) -> String {
     format!("{id}-audio")
 }
@@ -57,14 +42,10 @@ pub fn participant_name(index: usize) -> &'static str {
     NAMES[index % NAMES.len()]
 }
 
-/// A member in the server but not in the call. Named from the back of the
-/// list and given ids in their own range, so the two cannot be confused.
 pub fn member_id(index: usize) -> String {
     format!("{FAKE_PREFIX}member-{index}")
 }
 
-/// Whether an id belongs to the call and member fakes rather than to the
-/// conversation ones, which share the prefix and are cleared separately.
 pub fn is_participant_id(id: &str) -> bool {
     let Some(rest) = id.strip_prefix(FAKE_PREFIX) else {
         return false;
@@ -77,9 +58,6 @@ pub fn member_name(index: usize) -> &'static str {
     NAMES[NAMES.len() - 1 - (index % NAMES.len())]
 }
 
-/// How a member who is not in voice is doing. Fixed by index rather than
-/// random, so the list does not reshuffle on every render, and weighted to
-/// look real.
 pub fn member_status(index: usize) -> &'static str {
     match index % 5 {
         3 => "afk",
@@ -90,22 +68,14 @@ pub fn member_status(index: usize) -> &'static str {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Options {
-    /// People in the voice channel with you.
     pub count: usize,
-    /// People in the server who are not in voice. A real server is mostly
-    /// this.
     pub members: usize,
     pub muted: usize,
     pub share: bool,
-    /// The last participant is deafened, which also mutes them.
     pub deafened: bool,
-    /// Everyone who is not muted or deafened talks on and off.
     pub speak: bool,
 }
 
-/// The options as the Developer panel builds them, with the same caps. Either
-/// count alone is a reasonable thing to ask for: a call with nobody else in
-/// the server, or a full server with an empty call.
 pub fn options(count: usize, members: usize, muted: usize, share: bool, deafened: bool, speak: bool) -> Option<Options> {
     if count < 1 && members < 1 {
         return None;
@@ -195,11 +165,6 @@ mod tests {
     }
 }
 
-/// `dev/fakeDms.ts`: fake conversations for looking at the messages space
-/// without nine real accounts (GRYT-1741). Dev only there and here.
-///
-/// A fresh server refuses every `dm:open` — contact preferences default to
-/// friends — so this is how the list gets rows at all on a dev box.
 pub mod dms {
     use crate::dm::{Conversation, Participant};
 
@@ -233,7 +198,6 @@ pub mod dms {
         }
     }
 
-    /// The people on the boards, in the order and the ages the boards draw.
     pub fn conversations(now_ms: i64) -> Vec<Conversation> {
         let group = Conversation {
             conversation_id: "fake-group-saturday-raid".into(),
@@ -245,8 +209,6 @@ pub mod dms {
             members: vec![participant("Al"), participant("Justin"), participant("Carlo")],
             other: Some(participant("Al")),
         };
-        // Two others and you, which is the layout `GroupFace` does not
-        // split evenly: two on top and one across the bottom.
         let pair = Conversation {
             conversation_id: "fake-group-lunch".into(),
             kind: "group".into(),
@@ -267,10 +229,6 @@ pub mod dms {
         ]
     }
 
-    /// The people the fake conversations are with, as member rows. A DM on
-    /// a server means the other side is a member of it, and the info panel
-    /// looks them up there; without this they read as somebody who has
-    /// never been seen here.
     pub fn people() -> Vec<(String, &'static str, &'static str)> {
         [
             ("Al", "online"),
@@ -284,7 +242,6 @@ pub mod dms {
         .collect()
     }
 
-    /// What each fake conversation's last line was.
     pub fn preview(conversation_id: &str) -> Option<&'static str> {
         Some(match conversation_id {
             "fake-group-lunch" => "Ole: tomorrow instead?",

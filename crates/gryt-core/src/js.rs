@@ -1,9 +1,5 @@
-//! JavaScript's own conversions, for ports whose output has to match Gryt's
-//! to the character: `Number()`, `String()`, `trim()` and `URLSearchParams`.
-
 use serde_json::Value;
 
-/// JS `WhiteSpace` and `LineTerminator`: Rust's set without U+0085, plus U+FEFF.
 pub fn is_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
@@ -12,7 +8,6 @@ pub fn trim(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// `Number(string)`: the `StringNumericLiteral` grammar, NaN for anything else.
 pub fn string_to_number(s: &str) -> f64 {
     let t = trim(s);
     if t.is_empty() {
@@ -37,7 +32,6 @@ pub fn string_to_number(s: &str) -> f64 {
     body.parse::<f64>().map_or(f64::NAN, |n| sign * n)
 }
 
-/// `StrUnsignedDecimalLiteral`: digits with an optional point and exponent.
 fn decimal_literal(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
@@ -69,7 +63,6 @@ fn decimal_literal(s: &str) -> bool {
     i == b.len()
 }
 
-/// `String(number)`: no exponent between 1e-6 and 1e21, and -0 as "0".
 pub fn number_to_string(v: f64) -> String {
     if v.is_nan() {
         return "NaN".into();
@@ -90,7 +83,6 @@ pub fn number_to_string(v: f64) -> String {
     format!("{v}")
 }
 
-/// What `Array.prototype.join` writes for an element.
 fn join_part(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
@@ -102,7 +94,6 @@ fn join_part(v: &Value) -> String {
     }
 }
 
-/// `String(value)` for anything JSON can hold.
 pub fn string(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
@@ -110,7 +101,6 @@ pub fn string(v: &Value) -> String {
     }
 }
 
-/// `Number(value)` for anything JSON can hold. An array goes through its join.
 pub fn number(v: &Value) -> f64 {
     match v {
         Value::Null => 0.0,
@@ -122,13 +112,10 @@ pub fn number(v: &Value) -> f64 {
     }
 }
 
-/// `Math.round`: halves go up, not away from zero.
 pub fn round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-/// `URLSearchParams`' serializer: `*-._` and alphanumerics as they are,
-/// space as `+`, the rest as percent-encoded UTF-8.
 pub fn form_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -162,7 +149,6 @@ pub fn form_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `new URLSearchParams(query)`, in order, repeats kept. A leading `?` is dropped.
 pub fn search_params(query: &str) -> Vec<(String, String)> {
     let query = query.strip_prefix('?').unwrap_or(query);
     query
@@ -175,24 +161,20 @@ pub fn search_params(query: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `URLSearchParams.toString()`.
 pub fn search_string(params: &[(String, String)]) -> String {
     params.iter().map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v))).collect::<Vec<_>>().join("&")
 }
 
 
-/// Names every object answers `in` for, through `Object.prototype`.
 pub const OBJECT_PROTOTYPE: [&str; 12] = [
     "constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
     "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString",
 ];
 
-/// `Date.prototype.toISOString`, for years 0 to 9999.
 pub fn iso_string(ms: i64) -> String {
     let (secs, rem) = (ms.div_euclid(1000), ms.rem_euclid(1000));
     let (days, time) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     let (h, m, s) = (time / 3600, (time % 3600) / 60, time % 60);
-    // Civil-from-days, Howard Hinnant's algorithm.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -205,8 +187,6 @@ pub fn iso_string(ms: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{rem:03}Z")
 }
 
-/// `Date.parse` for the ISO form `toISOString()` writes and the shorter ones V8
-/// reads the same way. Its legacy forms are NaN here, and a time with no offset reads as UTC.
 pub fn date_parse(s: &str) -> f64 {
     parse_iso(s).unwrap_or(f64::NAN)
 }
@@ -264,7 +244,6 @@ fn parse_iso(s: &str) -> Option<f64> {
                 if i == start {
                     return None;
                 }
-                // Past the third digit is ignored.
                 let kept = &s[start..i.min(start + 3)];
                 ms = kept.parse::<i64>().ok()? * 10i64.pow(3 - kept.len() as u32);
             }
@@ -293,13 +272,11 @@ fn parse_iso(s: &str) -> Option<f64> {
     if h == 24 && (mi, sec, ms) != (0, 0, 0) {
         return None;
     }
-    // A day past the month's end rolls into the next, as `MakeDay` does.
     let days = days_from_civil(year, month) + day - 1;
     let t = (((days * 24 + h) * 60 + mi - offset) * 60_000 + sec * 1000 + ms) as f64;
     (t.abs() <= 8.64e15).then_some(t)
 }
 
-/// Days from 1970-01-01 to the first of the month. Howard Hinnant's algorithm.
 fn days_from_civil(year: i64, month: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -308,7 +285,6 @@ fn days_from_civil(year: i64, month: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// JS truthiness for a JSON value: `null`, `false`, `0`, `NaN` and `""` are false.
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,

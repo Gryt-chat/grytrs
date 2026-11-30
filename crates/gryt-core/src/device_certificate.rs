@@ -1,7 +1,3 @@
-//! `@gryt/crypto`'s `mls-device-certificate.ts` and `mls-authentication.ts`: the person
-//! key's signature over one device's MLS leaf key. It's the identity bytes of that leaf's
-//! `basic` credential, and a leaf whose certificate doesn't hold up is refused.
-
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::identity::b64url;
@@ -110,8 +106,6 @@ pub fn read(bytes: &[u8], expected_scope: &str) -> Result<DeviceCertificate, Str
     Ok(DeviceCertificate { scope, person_public_key, leaf_signature_key, device_id, device_name, signed_at })
 }
 
-/// `createMlsAuthenticationService`'s check: a `basic` credential whose identity is a
-/// certificate for this server, for this leaf's signature key, from a person key we trust.
 pub fn credential_trusted(identity: &[u8], signature_public_key: &[u8], scope: &str, trust: impl Fn(&DeviceCertificate) -> bool) -> bool {
     read(identity, scope).is_ok_and(|c| c.leaf_signature_key.as_slice() == signature_public_key && trust(&c))
 }

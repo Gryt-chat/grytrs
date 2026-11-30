@@ -1,7 +1,3 @@
-//! `notificationPrefs.ts`: how loud each server, folder and channel is, on
-//! this device. Local and never sent; most-specific wins, under a global
-//! level that can only quieten.
-
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -39,17 +35,14 @@ impl Level {
     }
 }
 
-/// `quieterOf`. The global ceiling is applied with this.
 pub fn quieter_of(a: Level, b: Level) -> Level {
     if a.loudness() <= b.loudness() { a } else { b }
 }
 
-/// `isDmConversation`: a DM keeps its own level and never takes its server's or a folder's.
 pub fn is_dm_conversation(id: &str) -> bool {
     id.starts_with("dm_")
 }
 
-/// A message just arrived, as `shouldNotifyForMessage` is asked about it.
 pub struct Arrival<'a> {
     pub sender: Option<&'a str>,
     pub me: Option<&'a str>,
@@ -59,23 +52,19 @@ pub struct Arrival<'a> {
     pub mentions_me: bool,
 }
 
-/// `shouldNotifyForMessage`: whether it badges, sounds and notifies, at the conversation's level under the ceiling.
 pub fn should_notify(level: Level, a: &Arrival) -> bool {
     if a.me.is_some() && a.sender == a.me {
         return false;
     }
-    // On screen in a focused window: in view, or one click away.
     if a.viewing_this_server && a.window_focused {
         return false;
     }
     if a.mentions_me {
         return level != Level::None;
     }
-    // A plain thread reply is news about the thread, and the thread tracker holds it.
     !a.in_thread && level == Level::All
 }
 
-/// `globalOverrules`: whether the global level is what decides here.
 pub fn global_overrules(global: Level, resolved: Level) -> bool {
     global.loudness() < resolved.loudness()
 }
@@ -99,8 +88,6 @@ pub struct Prefs {
     pub servers: BTreeMap<String, ServerPrefs>,
 }
 
-/// Where a channel sits: its folder, and what the server says it's heard at
-/// until this person decides.
 #[derive(Debug, Clone, Default)]
 pub struct Placement {
     pub channel_id: String,
@@ -116,8 +103,6 @@ pub enum Scope {
 }
 
 impl Prefs {
-    /// `resolveInheritedLevel`: the folder or the server, quietened by the
-    /// channel's default. The default only ever quietens.
     pub fn inherited(&self, host: &str, placement: Option<&Placement>) -> Level {
         let scope = self.servers.get(host);
         let mut level = scope.and_then(|s| s.server).unwrap_or_default();
@@ -130,18 +115,15 @@ impl Prefs {
         }
     }
 
-    /// `resolveLevel`: this person's own answer for the channel, else inherited.
     pub fn level(&self, host: &str, placement: Option<&Placement>) -> Level {
         let own = placement.and_then(|p| self.servers.get(host)?.channels.get(&p.channel_id));
         own.copied().unwrap_or_else(|| self.inherited(host, placement))
     }
 
-    /// `resolveAnnounceLevel`: the level once the ceiling is applied.
     pub fn announce_level(&self, host: &str, placement: Option<&Placement>) -> Level {
         quieter_of(self.global, self.level(host, placement))
     }
 
-    /// `conversationLevel` under the ceiling: what a message in `id` is announced at.
     pub fn conversation_level(&self, host: &str, id: &str, placement: Option<&Placement>) -> Level {
         let own = if is_dm_conversation(id) {
             self.servers.get(host).and_then(|s| s.channels.get(id)).copied().unwrap_or(Level::All)
@@ -150,13 +132,10 @@ impl Prefs {
         };
         quieter_of(self.global, own)
     }
-    /// `isChannelMuted`: "Nothing", set or inherited. Not the ceiling, which
-    /// quietens everything for a different reason.
     pub fn is_muted(&self, host: &str, placement: Option<&Placement>) -> bool {
         self.level(host, placement) == Level::None
     }
 
-    /// `getOwnLevel`: what a scope is set to outright.
     pub fn own_level(&self, host: &str, scope: &Scope) -> Option<Level> {
         let entry = self.servers.get(host)?;
         match scope {
@@ -166,8 +145,6 @@ impl Prefs {
         }
     }
 
-    /// `setNotificationLevel`. `None` clears it so it inherits again, which
-    /// isn't the same as "all": a cleared channel follows its folder.
     pub fn set_level(&mut self, host: &str, scope: &Scope, level: Option<Level>) {
         let entry = self.servers.entry(host.to_string()).or_default();
         match scope {
@@ -190,7 +167,6 @@ impl Prefs {
     }
 }
 
-/// `parseStored`: the `gryt_notification_prefs` value, or the old flat map of hosts.
 pub fn parse_stored(raw: &str) -> Prefs {
     use serde_json::Value;
     let Ok(Value::Object(outer)) = serde_json::from_str::<Value>(raw) else { return Prefs::default() };
@@ -214,7 +190,6 @@ pub fn parse_stored(raw: &str) -> Prefs {
     Prefs { global, servers }
 }
 
-/// What `persist` writes, in the nested shape.
 pub fn stored_json(p: &Prefs) -> String {
     use serde_json::{json, Map, Value};
     let bag = |b: &BTreeMap<String, Level>| Value::Object(b.iter().map(|(id, l)| (id.clone(), json!(l.as_str()))).collect());
@@ -253,10 +228,8 @@ pub const DESKTOP_TEXT: &str = "Show a notification when a message arrives somew
 pub const BADGE_TITLE: &str = "Unread message badge";
 pub const BADGE_TEXT: &str = "Show an unread message count on the taskbar icon when the app is not focused.";
 
-/// `MAX_BODY`: how much of a message goes in a notification before it is cut.
 const MAX_BODY: usize = 140;
 
-/// `notificationBody`, from the text already made plain.
 pub fn notification_body(plain: &str, attachments: usize) -> String {
     let text = plain.trim();
     if !text.is_empty() {
@@ -271,14 +244,12 @@ pub fn notification_body(plain: &str, attachments: usize) -> String {
         n => format!("Sent {n} attachments"),
     }
 }
-/// The select's options; `None` is Default.
 pub const CHOICES: &[(&str, Option<Level>)] = &[("Default", None), ("Everything", Some(Level::All)), ("Only mentions", Some(Level::Mentions)), ("Nothing", Some(Level::None))];
 
 pub fn choice_label(level: Option<Level>) -> &'static str {
     CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or("Default")
 }
 
-/// `LEVEL_WORDS`, for "Default (only mentions)".
 pub fn level_words(level: Level) -> &'static str {
     match level {
         Level::All => "everything",
@@ -287,8 +258,6 @@ pub fn level_words(level: Level) -> &'static str {
     }
 }
 
-/// `NotificationLevelMenu`'s four choices, "Default" last and saying what it
-/// comes out as.
 pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
     vec![
         ("Everything".into(), Some(Level::All)),
@@ -298,18 +267,14 @@ pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
     ]
 }
 
-/// What the menu says when the ceiling beats the scope's own level.
 pub fn menu_overruled(global: Level) -> &'static str {
     if global == Level::None { "Everything is muted in settings" } else { "Settings limits this to mentions" }
 }
 
-/// `OVERRULED_BY`, under a server whose own level the ceiling beats.
 pub fn overruled_by(global: Level) -> &'static str {
     if global == Level::None { "Muted by your global level" } else { "Limited to mentions by your global level" }
 }
 
-/// `hiddenMutedRows`: the item ids the sidebar leaves out while muted channels are hidden, and
-/// how many channels that is. Muted means "nothing"; `keep` holds channel ids drawn regardless.
 pub fn hidden_muted_rows(
     prefs: &Prefs,
     host: &str,
@@ -320,7 +285,6 @@ pub fn hidden_muted_rows(
     use crate::sidebar::Kind;
     let folders: std::collections::HashSet<&str> =
         items.iter().filter(|i| i.kind == Kind::Folder).map(|i| i.id.as_str()).collect();
-    // A later entry wins, as a `Map` built from the list does.
     let defaults: std::collections::HashMap<&str, Option<Level>> =
         defaults.iter().map(|(id, level)| (id.as_str(), *level)).collect();
     let mut rows = std::collections::BTreeSet::new();
@@ -329,7 +293,6 @@ pub fn hidden_muted_rows(
     let mut count = 0;
     for item in items.iter().filter(|i| i.kind == Kind::Channel) {
         let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
-        // A parent that isn't a real folder is the top level, as the sidebar draws it.
         let parent = item.parent_item_id.clone().filter(|p| folders.contains(p.as_str()));
         let placement = Placement {
             default_level: defaults.get(channel_id.as_str()).copied().flatten(),
@@ -349,7 +312,6 @@ pub fn hidden_muted_rows(
             }
         }
     }
-    // Only a folder that had channels and lost them all. An empty one isn't muted.
     for folder in hidden_in {
         if !shown_in.contains(&folder) {
             rows.insert(folder);

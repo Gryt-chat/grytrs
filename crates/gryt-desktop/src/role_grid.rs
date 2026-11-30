@@ -1,16 +1,3 @@
-//! `RolePermissionGrid.tsx`: every role's permissions at once, in its own
-//! Surface under the role editor.
-//!
-//! A toolbar (the filter, the "only where they differ" comparison and a
-//! count), then either a matrix or a ladder. The matrix is roles across and
-//! permissions down, in groups. The ladder is one role at a time, each
-//! showing what it adds to the rank below. Which one is decided by the
-//! container's width.
-//!
-//! Two gaps. The filter draws its text rather than taking the caret, and
-//! the two role `Select`s draw their current option, with the menus their
-//! own row. The info mark has no tooltip, because GPUI here has none.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -65,7 +52,6 @@ pub fn section(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let compare = if view.grid_compare { pair.as_ref().map(|(l, r)| (l.as_str(), r.as_str())) } else { None };
     let visible = rg::visible(&groups, &view.grid_query, &roles, compare);
     let shown = rg::shown(&visible);
-    // The Surface's padding and border come off the page width.
     let width = crate::server_settings::page_width(view) - 2.0 * 16.0 - 2.0;
     let as_matrix = rg::has_room_for_matrix(width, roles.len());
 
@@ -173,8 +159,6 @@ fn toolbar(
     .into_any_element()
 }
 
-/// Roles across, permissions down. The only thing here allowed to scroll
-/// sideways, so the overflow lives on this container.
 fn matrix(
     groups: &[rg::Group],
     roles: &[rg::GridRole],
@@ -258,8 +242,6 @@ fn matrix(
                 .border_t_1()
                 .border_color(rgba((t::BORDER << 8) | 0x80))
                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                // `inset 3px 0 0 var(--gryt-danger)`: a stripe over the left
-                // edge. Its own child, because a border colour is every side's.
                 .children(danger.then(|| {
                     div().absolute().left_0().top_0().bottom_0().w(px(3.0)).bg(rgb(t::DANGER_9))
                 }))
@@ -315,9 +297,6 @@ fn matrix(
     table.into_any_element()
 }
 
-/// The same state one role at a time, for a container too narrow for the
-/// grid. Each role shows what it adds to the rank below, which is what a
-/// role is.
 fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>) -> AnyElement {
     let ids: Vec<String> = groups.iter().flat_map(|g| g.permissions.iter().map(|p| p.id.clone())).collect();
     let label = |id: &str| {
@@ -427,7 +406,6 @@ fn dot(colour: Option<&str>) -> AnyElement {
     div().flex_none().size(px(8.0)).rounded(px(4.0)).bg(rgb(fill)).into_any_element()
 }
 
-/// `Checkbox`, with the danger tone for a destructive row.
 fn checkbox(checked: bool, disabled: bool, danger: bool) -> AnyElement {
     let tone = if danger { t::DANGER_9 } else { t::ACCENT_9 };
     div()
@@ -445,7 +423,6 @@ fn checkbox(checked: bool, disabled: bool, danger: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `Select size="small"`, drawing its current option.
 fn select(current: &str) -> AnyElement {
     div()
         .flex()

@@ -1,6 +1,3 @@
-//! `userStorage.ts`'s per-user store and `useAudioSettings`' `loadAudioFromCache`: settings as
-//! one JSON object, read key by key with a fallback, and written back whole.
-
 use serde_json::{json, Map, Value};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -18,7 +15,6 @@ impl UserStore {
         Value::Object(self.0.clone()).to_string()
     }
 
-    /// `getUserValue`: what's stored, whatever it is, and the fallback only when nothing is.
     pub fn get(&self, key: &str, fallback: Value) -> Value {
         self.0.get(key).cloned().unwrap_or(fallback)
     }
@@ -28,7 +24,6 @@ impl UserStore {
     }
 }
 
-/// `AUDIO_DEFAULTS`, a non-beta build's.
 pub fn audio_defaults() -> Map<String, Value> {
     let v = json!({
         "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 1, "noiseGateRelease": 200,
@@ -46,7 +41,6 @@ pub fn audio_defaults() -> Map<String, Value> {
     }
 }
 
-/// `loadAudioFromCache`. `micID` is dropped when it's empty, blank or the word "undefined".
 pub fn load_audio(store: &UserStore) -> Map<String, Value> {
     let mut out = Map::new();
     let mic = store.get("micID", Value::Null);
@@ -61,8 +55,6 @@ pub fn load_audio(store: &UserStore) -> Map<String, Value> {
     out
 }
 
-/// The engine's effect settings from what `load_audio` gave. A value of the wrong type is
-/// taken as the default here, where Gryt would carry it on.
 pub fn audio_effects(audio: &Map<String, Value>) -> crate::voice_effects::Audio {
     let d = crate::voice_effects::DEFAULTS;
     let num = |k: &str, or: f64| audio.get(k).and_then(Value::as_f64).unwrap_or(or);
@@ -78,12 +70,10 @@ pub fn audio_effects(audio: &Map<String, Value>) -> crate::voice_effects::Audio 
     }
 }
 
-/// `voiceBitrateKbps` as the slider reads it. A stored value that isn't a number is the default.
 pub fn voice_bitrate_kbps(audio: &Map<String, Value>) -> u32 {
     audio.get("voiceBitrateKbps").and_then(Value::as_f64).map_or(510, |v| v.max(0.0).round() as u32)
 }
 
-/// `setUserValue` for each of the engine's settings, under the keys Gryt saves them as.
 pub fn save_audio_effects(store: &mut UserStore, a: &crate::voice_effects::Audio) {
     store.set("micVolume", json!(a.volume));
     store.set("noiseGate", json!(a.noise_gate));

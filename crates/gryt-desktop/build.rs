@@ -1,6 +1,3 @@
-// Embeds the app icon and version text on Windows with the SDK's own rc.exe, so
-// no crate is needed for it. Without rc.exe the build still works, iconless.
-
 use std::path::PathBuf;
 use std::process::Command;
 

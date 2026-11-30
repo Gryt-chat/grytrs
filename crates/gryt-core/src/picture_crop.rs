@@ -1,6 +1,3 @@
-//! `pictureCrop.ts`: the box `PictureCropDialog` keeps of a still picture, in the picture's
-//! own pixels, `w` wide and `w / aspect` tall.
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Box {
     pub x: f64,
@@ -22,11 +19,9 @@ pub struct Shape {
     pub aspect: f64,
     pub out_w: u32,
     pub name: &'static str,
-    /// The avatar's circle, where the others keep a box.
     pub round: bool,
 }
 
-/// 256 square: twice the biggest the app draws an avatar.
 pub const AVATAR: Shape = Shape {
     title: "Frame your picture",
     hint: "Drag the circle to move it, pull a corner to resize. The circle is what everyone sees.",
@@ -45,7 +40,6 @@ pub const SERVER_ICON: Shape = Shape {
     round: false,
 };
 
-/// `bannerCrop.ts`: the card's banner band at 960 by 492, or a whole-card banner at 960 by 1260.
 pub const BANNER: Shape = Shape {
     title: "Frame your banner",
     hint: "Drag the box to move it, pull a corner to resize. The box is exactly what your card shows.",
@@ -70,12 +64,10 @@ pub fn best_size(s: &Shape) -> String {
     format!("Best at {} × {} px or bigger.", s.out_w, (s.out_w as f64 / s.aspect).round())
 }
 
-/// The frame's scale for a `w` by `h` picture, fitted whole inside `frame` less `pad` a side.
 pub fn fit(w: f64, h: f64, frame: (f64, f64), pad: f64) -> f64 {
     ((frame.0 - 2.0 * pad) / w).min((frame.1 - 2.0 * pad) / h)
 }
 
-/// Under 24 frame pixels, the box would be too thin to see or grab.
 pub fn too_narrow(w: f64, h: f64, aspect: f64, frame: (f64, f64), pad: f64) -> bool {
     w.min(h * aspect) * fit(w, h, frame, pad) < 24.0
 }
@@ -89,7 +81,6 @@ pub fn move_box(b: Box, dx: f64, dy: f64, w: f64, h: f64, aspect: f64) -> Box {
     Box { w: b.w, x: (b.x + dx).max(0.0).min(w - b.w), y: (b.y + dy).max(0.0).min(h - b.w / aspect) }
 }
 
-/// Pulled by one corner while the opposite one stays put, no narrower than `min`.
 pub fn resize_box(b: Box, corner: Corner, dx: f64, dy: f64, w: f64, h: f64, aspect: f64, min: f64) -> Box {
     let sx = if matches!(corner, Corner::Ne | Corner::Se) { 1.0 } else { -1.0 };
     let sy = if matches!(corner, Corner::Sw | Corner::Se) { 1.0 } else { -1.0 };
@@ -101,7 +92,6 @@ pub fn resize_box(b: Box, corner: Corner, dx: f64, dy: f64, w: f64, h: f64, aspe
     Box { w: nw, x: if sx > 0.0 { ax } else { ax - nw }, y: if sy > 0.0 { ay } else { ay - nw / aspect } }
 }
 
-/// Grown or shrunk about its centre, for the keyboard.
 pub fn scale_box(b: Box, by: f64, w: f64, h: f64, aspect: f64, min: f64) -> Box {
     let most = w.min(h * aspect);
     let nw = min.min(most).max(most.min(b.w + by));
@@ -127,9 +117,7 @@ mod tests {
     #[test]
     fn a_corner_resizes_about_the_opposite_one() {
         let b = Box { x: 100.0, y: 0.0, w: 200.0 };
-        // Dragging the top-left in by 40,40 shrinks it by 40 and keeps the bottom-right.
         assert_eq!(resize_box(b, Corner::Nw, 40.0, 40.0, 400.0, 200.0, 1.0, 20.0), Box { x: 140.0, y: 40.0, w: 160.0 });
-        // Out past the picture it stops at the edge, and never under min.
         assert_eq!(resize_box(b, Corner::Se, 900.0, 900.0, 400.0, 200.0, 1.0, 20.0).w, 200.0);
         assert_eq!(resize_box(b, Corner::Se, -900.0, -900.0, 400.0, 200.0, 1.0, 20.0).w, 20.0);
     }

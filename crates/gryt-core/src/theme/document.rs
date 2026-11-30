@@ -1,7 +1,3 @@
-//! `@gryt/theme`'s `theme.ts`: a whole theme as a thing you can hand to
-//! somebody, and the link and JSON it travels as. Dark and light don't derive
-//! from each other, so a theme carries both and only the differences travel.
-
 use super::create::{light_surface_hover, light_token, token, Appearance, Curve, Motion, ThemeOptions, LIGHT_ACCENT_LIGHT, RADIUS};
 use crate::js;
 use serde_json::{Map, Value};
@@ -28,17 +24,14 @@ pub type Palette = BTreeMap<String, String>;
 pub struct GrytTheme {
     pub name: Option<String>,
     pub hue: Palette,
-    /// `None` when light borrows the hues above.
     pub light_hue: Option<Palette>,
     pub dark: Palette,
     pub light: Palette,
     pub radius: BTreeMap<String, f64>,
-    /// `None` is the library's own, as is every theme from before fonts.
     pub fonts: Option<Palette>,
     pub motion: Option<Motion>,
 }
 
-/// `grytFonts`.
 pub fn default_fonts() -> Palette {
     [("body", BODY_FONT), ("display", BODY_FONT), ("mono", MONO_FONT)].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
@@ -47,7 +40,6 @@ fn palette(keys: &[&str], value: impl Fn(&str) -> String) -> Palette {
     keys.iter().map(|k| (k.to_string(), value(k))).collect()
 }
 
-/// `grytTheme`: what the library ships, as a document.
 pub fn gryt_theme() -> &'static GrytTheme {
     static THEME: OnceLock<GrytTheme> = OnceLock::new();
     THEME.get_or_init(|| {
@@ -65,15 +57,12 @@ pub fn gryt_theme() -> &'static GrytTheme {
     })
 }
 
-/// `isValidBezier`: x inside 0..1, or CSS drops the declaration; y within ±10.
 pub fn is_valid_bezier(parts: &[f64]) -> Option<[f64; 4]> {
     let [x1, y1, x2, y2] = <[f64; 4]>::try_from(parts).ok()?;
     let fine = [x1, y1, x2, y2].iter().all(|n| n.is_finite()) && (0.0..=1.0).contains(&x1) && (0.0..=1.0).contains(&x2);
     (fine && y1.abs() <= 10.0 && y2.abs() <= 10.0).then_some([x1, y1, x2, y2])
 }
 
-/// `isFontStack`: safe in a stylesheet. Anything that could close the
-/// declaration is refused rather than escaped.
 pub fn is_font_stack(value: &str) -> bool {
     let t = js::trim(value);
     if t.is_empty() || t.encode_utf16().count() > FONT_STACK_MAX {
@@ -83,7 +72,6 @@ pub fn is_font_stack(value: &str) -> bool {
     !refused
 }
 
-/// `normalizeThemeName`: one line, cut to 60 UTF-16 units.
 pub fn normalize_theme_name(value: &str) -> String {
     let mut out = String::new();
     let mut gap = false;
@@ -119,7 +107,6 @@ pub fn normalize_hex_color(value: &str) -> String {
     hex
 }
 
-/// `grytThemeHues`: light borrows the dark hues unless it has its own.
 pub fn theme_hues(theme: &GrytTheme, appearance: Appearance) -> &Palette {
     match (&theme.light_hue, appearance) {
         (Some(light), Appearance::Light) => light,
@@ -127,7 +114,6 @@ pub fn theme_hues(theme: &GrytTheme, appearance: Appearance) -> &Palette {
     }
 }
 
-/// `grytThemeToOptions`: what `create_gryt_theme` takes for one appearance.
 pub fn theme_to_options(theme: &GrytTheme, appearance: Appearance) -> ThemeOptions {
     let neutrals = if appearance == Appearance::Light { &theme.light } else { &theme.dark };
     ThemeOptions {
@@ -164,7 +150,6 @@ fn get<'a>(p: &'a Palette, key: &str) -> &'a str {
     p.get(key).map_or("undefined", String::as_str)
 }
 
-/// `encodeGrytTheme`: only what differs from the library's, as link parameters.
 pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> Vec<(String, String)> {
     let base = gryt_theme();
     let mut out: Vec<(String, String)> = Vec::new();
@@ -220,8 +205,6 @@ pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> V
     out
 }
 
-/// `decodeGrytTheme`: a link, a bare query or JSON, back into a theme. Anything
-/// it doesn't recognise costs that value only. Nothing recognised is `None`.
 pub fn decode_gryt_theme(input: &str) -> Option<(GrytTheme, Appearance)> {
     let text = js::trim(input);
     if text.is_empty() {
@@ -319,7 +302,6 @@ fn named_curve(s: &str) -> Option<Curve> {
     }
 }
 
-/// `typeof value === "object" && value !== null`, as a map of its own entries.
 fn object(value: Option<&Value>) -> Option<Map<String, Value>> {
     match value? {
         Value::Object(m) => Some(m.clone()),
@@ -341,7 +323,6 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
         for (key, raw) in entries {
             let Value::String(raw) = raw else { continue };
             if is_hex_color(&raw) && (target.contains_key(&key) || crate::js::OBJECT_PROTOTYPE.contains(&key.as_str())) {
-                // `__proto__`'s setter ignores a string; anything else is stored.
                 if key != "__proto__" {
                     target.insert(key, normalize_hex_color(&raw));
                 }
@@ -412,8 +393,6 @@ fn palette_json(v: &Value) -> Option<Palette> {
     v.as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
 }
 
-/// A theme as `JSON.stringify` writes a `GrytTheme`, which is how the presets
-/// are stored. Not a decoder: nothing is checked or normalised.
 pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
     let motion = v.get("motion").and_then(Value::as_object).and_then(|m| {
         let curve = match m.get("curve")? {

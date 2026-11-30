@@ -1,5 +1,3 @@
-//! `actions.ts` and `reach.ts`: a plugin's kick, ban and delete, through the same code a moderator's go through.
-
 use std::sync::Weak;
 
 use serde_json::{Value, json};
@@ -8,13 +6,10 @@ use crate::http::State;
 use crate::permissions::Standing;
 use crate::rate::Rule;
 
-/// `PLUGIN_ACTION_RULE`: a ceiling on a loop.
 const RULE: Rule = Rule { limit: 20, window_ms: 60_000, ban_ms: None, score_per_action: 2.0, max_score: 10.0, score_decay_ms: 5_000 };
 
-/// `PROTECTED_PERMISSIONS`: each one can remove or silence a member, or hand that out.
 const PROTECTED: [&str; 5] = ["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles"];
 
-/// `pluginMayActOn`.
 fn reach(s: &Standing) -> Result<(), String> {
     if s.is_owner {
         return Err("that member owns this server".into());
@@ -33,7 +28,6 @@ fn limited(state: &State, id: &str, action: &str) -> bool {
     refused
 }
 
-/// `kick`, `ban` and `deleteMessage`. A refusal is an answer, not a trap, so it doesn't count as a failure.
 pub(super) fn run(state: &Weak<State>, id: &str, action: &str, req: &Value) -> Value {
     let outcome = match state.upgrade() {
         None => Err("the server is not accepting connections yet".to_string()),
@@ -71,7 +65,6 @@ fn act(state: &State, id: &str, action: &str, req: &Value) -> Result<(), String>
     drop(db);
     crate::members::sync_all_clients(state);
     crate::members::broadcast_member_list(state);
-    // "baned" is TS's own spelling, copied as it is (GRYT-2409).
     println!("plugin {id} {action}ed {target}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
     Ok(())
 }

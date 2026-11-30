@@ -1,8 +1,3 @@
-//! `tile_tint_fixtures.jsonl` is what the client's own `speakingIndicator.ts`
-//! gives for 305 members, run in Gryt's dev Electron through a dynamic import
-//! over CDP: random ids, avatar colours good and bad, and owls with and
-//! without a designed look, plus blank ids for the hashed-hue fallback.
-
 use gryt_core::tile_tint::{hue_from_id, tile_gradient_from, tile_tint, tint_from_avatar_color, TileTint};
 use serde_json::Value;
 

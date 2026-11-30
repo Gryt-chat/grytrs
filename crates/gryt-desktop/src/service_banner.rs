@@ -1,18 +1,11 @@
-//! `ServiceStatusBanner` and `UpdateAnnouncement`. Gryt watches the status
-//! page only for a signed-in account or after a bad launch check, which the
-//! port has neither of, so the strip comes from the debug socket. The toast
-//! comes from `updater.rs` on macOS.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::service_status::{self as ss, Banner, Glyph, Tone};
 use gryt_core::update_toast::{self as ut, Phase};
 
-/// `py-1` round an extra-small icon button, and the border under it.
 pub const HEIGHT: f32 = t::ICON_XS + 8.0 + 1.0;
 
-/// The strip, if there is one the user hasn't dismissed.
 pub fn shown(view: &Shared) -> Option<&Banner> {
     let banner = view.service_banner.as_ref()?;
     let (message, ..) = ss::content(banner);
@@ -23,8 +16,6 @@ fn with_alpha(colour: u32, alpha: u32) -> u32 {
     (colour << 8) | alpha
 }
 
-/// `ServiceStatusBanner`: a strip across the top, tinted with the tone's 9
-/// step at 10% and bordered at 20%.
 pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let banner = shown(view)?;
     let (message, glyph, tone, link) = ss::content(banner);
@@ -98,7 +89,6 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// The update toast, drawn in the toast stack while it's up.
 pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.update_toast.as_ref().filter(|s| !s.dismissed)?;
     let (plain, action) = ut::subtitle(shown);
@@ -198,7 +188,6 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
-/// The updater's statuses, through the same state machine Gryt's toast uses.
 pub fn feed(st: &mut Shared, status: ut::Status, now: i64) {
     if status == ut::Status::UpToDate {
         crate::toasts::push(st, crate::toasts::line("update-none", ut::UP_TO_DATE, crate::toasts::Tone::Plain, now));

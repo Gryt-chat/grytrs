@@ -1,7 +1,3 @@
-//! `message_merge_fixtures.jsonl` is what the client's own `mergeMessages`
-//! gives for 60 seeded pairs of held and incoming messages, with repeated ids,
-//! edits, pending messages, deleted ids and timestamps that don't read.
-
 use gryt_core::message_merge::merge_messages;
 use gryt_core::protocol::Message;
 use serde_json::Value;
@@ -12,7 +8,6 @@ fn merge_matches_gryt() {
     let mut checked = 0;
     for line in include_str!("message_merge_fixtures.jsonl").lines().filter(|l| !l.trim().is_empty()) {
         let f: Value = serde_json::from_str(line).unwrap();
-        // The port has no pending flag on a message, so it's kept beside them, keyed by text.
         let mut pending: HashSet<String> = HashSet::new();
         let list = |v: &Value, pending: &mut HashSet<String>| -> Vec<Message> {
             v.as_array()

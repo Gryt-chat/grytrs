@@ -13,7 +13,6 @@ pub struct Report {
     pub buffered: HashMap<u32, f32>,
     pub speaking: Vec<u32>,
     pub rtt: HashMap<u32, f32>,
-    /// `w=`, the mic before the effects and the mute, and `g=`, the gate's 0-100 level.
     pub raw_db: Option<f32>,
     pub gate_level: Option<f32>,
 }
@@ -22,11 +21,8 @@ pub struct Report {
 pub enum Line {
     Report(Report),
     Started(bool),
-    /// `device capture|playback <name>`, one per device, from `devices`.
     Device { capture: bool, name: String },
-    /// `devices <count>`, after the last of them.
     DevicesDone,
-    /// The helper's output closed: it exited or crashed.
     Exited,
 }
 
@@ -49,8 +45,6 @@ fn ids(section: &str) -> Vec<u32> {
         .collect()
 }
 
-/// Matches `report()` in native/tools/voice_helper.c and voiceHelperLines.ts on the
-/// Electron side. A missing section is absent rather than empty, so default and move on.
 pub fn parse(line: &str) -> Option<Line> {
     let line = line.trim_end();
     if let Some(rest) = line.strip_prefix("started ") {
@@ -84,24 +78,20 @@ pub fn parse(line: &str) -> Option<Line> {
     Some(Line::Report(r))
 }
 
-/// The running helper's command pipe, for the share's sound, which starts and plays outside the UI thread.
 static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std::sync::Mutex::new(None);
 
 static EXE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_START: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_SPAWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
-/// The helper path the engine was spawned from, for a restart.
 pub fn exe() -> Option<String> {
     EXE.lock().unwrap().clone()
 }
 
-/// The call's `start` line while one is up, so a restarted helper can take the call back.
 pub fn last_start() -> Option<String> {
     LAST_START.lock().unwrap().clone()
 }
 
-/// False when the helper was spawned under two seconds ago, so a crash loop stops.
 pub fn restart_allowed() -> bool {
     LAST_SPAWN.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(2))
 }
@@ -114,7 +104,6 @@ fn note(line: &str) {
     }
 }
 
-/// One line to the helper, if there is one.
 pub fn command(line: String) {
     note(&line);
     if let Some(tx) = COMMANDS.lock().unwrap().as_ref() {
@@ -122,7 +111,6 @@ pub fn command(line: String) {
     }
 }
 
-/// `sp <seq> <opus>`: a frame of the share's sound, sent straight on rather than through the UI.
 fn share_packet(line: &str) -> bool {
     let Some(rest) = line.strip_prefix("sp ") else { return false };
     use base64::Engine as _;
@@ -140,15 +128,11 @@ fn share_packet(line: &str) -> bool {
 
 pub struct Engine {
     child: Option<Child>,
-    /// Lines to write, so a thread that does not own the engine can still
-    /// drive it. The writer thread owns the pipe.
     tx: std::sync::mpsc::Sender<String>,
     pub rx: Receiver<Line>,
 }
 
 impl Engine {
-    /// Spawns the real `gryt-voice` binary. Build it with
-    /// `node native/tools/build-helper.mjs` in packages/voice.
     pub fn spawn(exe: &str) -> std::io::Result<Self> {
         let mut child = Command::new(exe)
             .stdin(Stdio::piped())
@@ -191,16 +175,11 @@ impl Engine {
         Ok(Self { child: Some(child), tx: cmd_tx, rx })
     }
 
-    /// A handle another thread can write commands through.
     pub fn commands(&self) -> std::sync::mpsc::Sender<String> {
         self.tx.clone()
     }
 
-    /// Emits the helper's own line format at its own 20Hz, so the render path is
-    /// measured on real parsing and real state churn without any signalling.
     pub fn synthetic(members: u32) -> Self {
-        // A sink, so Engine has one shape whichever half is running. Nothing
-        // reads it: the feeder takes no commands.
         let (cmd_tx, _cmd_rx) = channel::<String>();
         let (tx, rx) = channel();
         thread::spawn(move || {
@@ -222,8 +201,6 @@ impl Engine {
                     (1..=members).map(|i| format!("{i}:{:.1}", 20.0 + (i % 5) as f32 * 3.0)).collect();
                 let rtt: Vec<String> =
                     (1..=members).map(|i| format!("{i}:{:.1}", 18.0 + (i % 7) as f32 * 4.0)).collect();
-                // Route -1: the feeder has no socket, and claiming route 0
-                // would read as audio arriving.
                 let line = format!(
                     "r -1 {:.1} {} l={} b={} s={} t={}",
                     -45.0 + 30.0 * (t.sin() * 0.5 + 0.5),
@@ -244,7 +221,6 @@ impl Engine {
         Self { child: None, tx: cmd_tx, rx }
     }
 
-    /// Dropped on the floor for a synthetic engine, which has no pipe.
     pub fn send(&self, cmd: &str) {
         note(cmd);
         let _ = self.tx.send(cmd.to_string());
@@ -285,19 +261,6 @@ mod tests {
     }
 
     #[test]
-    /// Verbatim from the real `gryt-voice`, built with gcc 12.2 on Debian and
-    /// given a start it accepts but no peer to hear:
-    ///
-    /// ```text
-    /// $ printf "start 42 <key> 20 127.0.0.1:5005\nquit\n" | ./gryt-voice
-    /// started 1
-    /// r -1 -120.0 0 l= b= s= t=
-    /// ```
-    ///
-    /// Route -1 means nothing has answered yet, and -120 is the floor
-    /// `finite_db` substitutes for a silent mic. Pinned rather than
-    /// paraphrased, because this is the only place the parser meets the real
-    /// writer.
     fn parses_what_the_real_binary_emits() {
         assert_eq!(parse("started 1"), Some(Line::Started(true)));
 

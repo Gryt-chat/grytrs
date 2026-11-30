@@ -1,9 +1,3 @@
-//! `stream_quality_fixtures.jsonl` is what the client's own `streamQuality.ts` and
-//! `@gryt/voice`'s `estimateBitrate` give for 300 cases, run in Gryt's dev Electron
-//! through a dynamic import over CDP: every quality and one it doesn't know,
-//! odd frame rates, camera capabilities with and without a live track, and each codec.
-//! JSON writes NaN as null, so `bogus`, the unknown quality, is checked for NaN by name.
-
 use gryt_core::stream_quality::{
     estimate_bitrate, native_detail, native_fps, preset_detail, preset_key, quality_box, screen_preset_name, screen_send_settings, Capabilities, Mode,
     ScreenOptions,

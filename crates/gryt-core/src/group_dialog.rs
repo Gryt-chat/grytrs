@@ -1,11 +1,3 @@
-//! `GroupDialog.tsx`: a group's settings, and the picture-and-name fields
-//! the new-message dialog shares with it.
-//!
-//! There is no owner. Anybody in a group can rename it, add somebody or
-//! leave, and nobody can remove anybody else. Starting one is
-//! `NewMessageDialog`.
-
-/// `maxLength={80}` on the name field.
 pub const MAX_NAME: usize = 80;
 
 pub const TITLE: &str = "Group settings";
@@ -22,8 +14,6 @@ pub const YOUR_PICTURE: &str = "Your picture";
 pub const FROM_THE_NAME: &str = "Drawn from the name";
 pub const UPLOAD_FAILED: &str = "Could not upload that";
 
-/// The description says what you can do here, which depends on
-/// `create_groups`. Renaming never asks for it; adding somebody does.
 pub fn description(can_add: bool) -> &'static str {
     if can_add {
         "Anybody here can rename it or add people. Nobody can remove anybody else."
@@ -36,12 +26,10 @@ pub fn picture_caption(has_icon: bool) -> &'static str {
     if has_icon { YOUR_PICTURE } else { FROM_THE_NAME }
 }
 
-/// Somebody who could be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub server_user_id: String,
     pub nickname: String,
-    /// Already a member, so their row is ticked and locked.
     pub already_in: bool,
 }
 
@@ -52,12 +40,6 @@ pub struct Member {
     pub is_bot: bool,
 }
 
-/// Everybody who could be added: not you, not a bot, and nobody who would
-/// refuse you (GRYT-1815).
-///
-/// Somebody already in the group stays listed whatever `reachable` says. A
-/// contact rule they turned on after joining would otherwise drop them out
-/// of their own group's member list.
 pub fn candidates(
     members: &[Member],
     self_id: Option<&str>,
@@ -83,15 +65,10 @@ pub fn candidates(
     out
 }
 
-/// Adding is one way once picked: there is no Save to cancel out of, so a
-/// click goes straight to the server (GRYT-1350). Somebody already in, or
-/// already picked this session, cannot be clicked again.
 pub fn can_add(already_in: &std::collections::BTreeSet<String>, picked: &[String], id: &str) -> bool {
     !already_in.contains(id) && !picked.iter().any(|p| p == id)
 }
 
-/// Whether the name is worth sending. Trimmed, and empty means "unname it"
-/// rather than "no change".
 pub fn name_change(existing: Option<&str>, typed: &str) -> Option<Option<String>> {
     let trimmed = typed.trim();
     if existing.unwrap_or_default() == trimmed {
@@ -100,7 +77,6 @@ pub fn name_change(existing: Option<&str>, typed: &str) -> Option<Option<String>
     Some((!trimmed.is_empty()).then(|| trimmed.to_string()))
 }
 
-/// The same question for the picture, where `None` is the egg.
 pub fn icon_change(existing: Option<&str>, picked: Option<&str>) -> Option<Option<String>> {
     if existing == picked {
         return None;
@@ -108,7 +84,6 @@ pub fn icon_change(existing: Option<&str>, picked: Option<&str>) -> Option<Optio
     Some(picked.map(str::to_string))
 }
 
-/// What the egg is drawn from, live, so it changes as the name is typed.
 pub fn seed<'a>(typed: &'a str, title: &'a str) -> &'a str {
     let trimmed = typed.trim();
     if trimmed.is_empty() { title } else { trimmed }
@@ -143,8 +118,6 @@ mod tests {
 
     #[test]
     fn somebody_already_in_stays_listed_whatever_their_contact_rule_says() {
-        // GRYT-1815: a rule turned on after joining would otherwise drop them
-        // out of their own group's list.
         let members = vec![member("in", "In"), member("out", "Out")];
         let reachable = ids(&[]);
         let out = candidates(&members, Some("me"), Some(&reachable), &ids(&["in"]));
@@ -157,7 +130,6 @@ mod tests {
     fn a_server_that_has_not_answered_reachable_offers_everybody() {
         let members = vec![member("a", "A"), member("b", "B")];
         assert_eq!(candidates(&members, None, None, &BTreeSet::new()).len(), 2);
-        // An answered empty set offers nobody new.
         let none = ids(&[]);
         assert!(candidates(&members, None, Some(&none), &BTreeSet::new()).is_empty());
     }
@@ -177,9 +149,7 @@ mod tests {
         let already = ids(&["in"]);
         let picked = vec!["just-added".to_string()];
         assert!(can_add(&already, &picked, "new"));
-        // Already a member.
         assert!(!can_add(&already, &picked, "in"));
-        // Picked this session, so the server has it and there is no undo.
         assert!(!can_add(&already, &picked, "just-added"));
     }
 
@@ -193,8 +163,6 @@ mod tests {
 
     #[test]
     fn emptying_the_name_unnames_the_group_rather_than_doing_nothing() {
-        // `{ name: trimmed || null }` there: null is "go back to the member
-        // names", not "leave it alone".
         assert_eq!(name_change(Some("Raid"), ""), Some(None));
         assert_eq!(name_change(Some("Raid"), "   "), Some(None));
         assert_eq!(name_change(None, "Raid"), Some(Some("Raid".into())));
@@ -221,7 +189,6 @@ mod tests {
     fn the_description_only_mentions_adding_where_you_may() {
         assert!(description(true).contains("add people"));
         assert!(!description(false).contains("add people"));
-        // Both say the same thing about removing, which nobody may do.
         assert!(description(true).ends_with("Nobody can remove anybody else."));
         assert!(description(false).ends_with("Nobody can remove anybody else."));
     }

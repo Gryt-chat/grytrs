@@ -1,5 +1,3 @@
-//! The bits of JavaScript semantics the TS server's input handling leans on.
-
 use serde_json::Value;
 
 pub fn truthy(v: Option<&Value>) -> bool {
@@ -12,23 +10,19 @@ pub fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// `String.prototype.trim`: Rust's whitespace has U+0085 and lacks U+FEFF.
 pub fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
-/// `\s` in a JS regex.
 pub fn is_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
         || ('\u{2000}'..='\u{200a}').contains(&c)
 }
 
-/// `.length`, which counts UTF-16 code units.
 pub fn len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// `.slice(0, n)` in UTF-16 units. Stops short of a pair it would split, which JS keeps half of.
 pub fn slice(s: &str, n: usize) -> &str {
     let mut units = 0;
     for (i, c) in s.char_indices() {
@@ -40,7 +34,6 @@ pub fn slice(s: &str, n: usize) -> &str {
     s
 }
 
-/// `String(v)` for what JSON can hold. shortcut: numbers print Rust's way, which differs past 1e21.
 pub fn string(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -52,7 +45,6 @@ pub fn string(v: &Value) -> String {
     }
 }
 
-/// `parseInt(s, 10)`, or None where it gives NaN.
 pub fn parse_int(s: &str) -> Option<i64> {
     let t = trim(s);
     let (sign, digits) = match t.as_bytes().first() {
@@ -64,7 +56,6 @@ pub fn parse_int(s: &str) -> Option<i64> {
     digits[..end].parse::<i64>().ok().map(|n| sign * n)
 }
 
-/// Length of the longest StrDecimalLiteral at the start of `s`, sign and `Infinity` included.
 fn decimal_prefix(s: &str) -> usize {
     let b = s.as_bytes();
     let start = usize::from(matches!(b.first(), Some(b'+' | b'-')));
@@ -103,7 +94,6 @@ fn decimal(s: &str) -> f64 {
     }
 }
 
-/// `Number(s)` for a string: decimal, `Infinity`, or unsigned `0x`/`0o`/`0b`.
 pub fn number(s: &str) -> f64 {
     let t = trim(s);
     if t.is_empty() {
@@ -122,7 +112,6 @@ pub fn number(s: &str) -> f64 {
     digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap()))
 }
 
-/// `parseFloat(s)`.
 pub fn parse_float(s: &str) -> f64 {
     let t = s.trim_start_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
     match decimal_prefix(t) {
@@ -131,7 +120,6 @@ pub fn parse_float(s: &str) -> f64 {
     }
 }
 
-/// `Math.round`: halves go up, below zero too.
 pub fn round(x: f64) -> f64 {
     let r = x.floor();
     if x - r >= 0.5 { r + 1.0 } else { r }

@@ -1,11 +1,3 @@
-//! `lib/serverDoctor.ts`: what is broken between here and one server, in
-//! connection order, so the first failure is the one to act on and anything
-//! after it is reported as untested.
-//!
-//! The pure half is here — the check model, the URL rules and the summary.
-//! Running the probes is the app's, because a browser and a native client
-//! reach a server differently.
-
 pub const DOCS: &str = "https://docs.gryt.chat/docs/use/troubleshooting";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +20,6 @@ pub enum Status {
     Skipped,
 }
 
-/// Per-address findings, for the checks that try more than one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Address {
     pub address: String,
@@ -42,10 +33,8 @@ pub struct Check {
     pub id: CheckId,
     pub label: &'static str,
     pub status: Status,
-    /// One line saying what happened. Shown whether it passed or not.
     pub detail: Option<String>,
     pub addresses: Vec<Address>,
-    /// The anchor in the troubleshooting guide that covers this failure.
     pub help: Option<(&'static str, String)>,
 }
 
@@ -57,7 +46,6 @@ pub fn help_sfu() -> (&'static str, String) {
     ("SFU connection fails", format!("{DOCS}#sfu-connection-fails"))
 }
 
-/// `initialChecks`, in the order the connection runs them.
 pub fn initial_checks() -> Vec<Check> {
     [
         (CheckId::ServerHttp, "Server reachable"),
@@ -79,13 +67,6 @@ pub fn initial_checks() -> Vec<Check> {
     .collect()
 }
 
-/// One advertised address as a WebSocket URL. Not the voice engine's version,
-/// which caches and falls back — the behaviour being diagnosed.
-///
-/// The browser's rule is that an https page may open only secure connections.
-/// A native client is not a page, so `wss` here means the address asked for
-/// it, and a bare IP or localhost is downgraded the way the engine's own
-/// private-address check does.
 pub fn sfu_ws_url(raw: &str) -> String {
     let (scheme, rest) = match raw.split_once("://") {
         Some((s, rest)) => (Some(s), rest),
@@ -102,7 +83,6 @@ pub fn sfu_ws_url(raw: &str) -> String {
     format!("{out}://{rest}")
 }
 
-/// `healthUrlFor`: the same address over http, with `/health` on the end.
 pub fn health_url_for(ws_url: &str) -> String {
     let rest = ws_url
         .strip_prefix("wss://")
@@ -112,7 +92,6 @@ pub fn health_url_for(ws_url: &str) -> String {
     format!("{}/health", rest.trim_end_matches('/'))
 }
 
-/// `httpBase`: a bare host is plain http.
 pub fn http_base(host: &str) -> String {
     if host.starts_with("http://") || host.starts_with("https://") {
         host.to_string()
@@ -121,9 +100,6 @@ pub fn http_base(host: &str) -> String {
     }
 }
 
-/// Whether an advertised voice address is really the Gryt server. A server
-/// that points `SFU_PUBLIC_HOST` at itself is the one misconfiguration this
-/// catches by name.
 pub fn is_gryt_server_address(raw: &str, server_host: &str, service: Option<&str>) -> bool {
     if service.is_some_and(|s| s == "gryt-server") {
         return true;
@@ -135,7 +111,6 @@ pub fn is_gryt_server_address(raw: &str, server_host: &str, service: Option<&str
     !server_host.is_empty() && authority(raw) == authority(server_host)
 }
 
-/// `signallingDetail`.
 pub fn signalling_detail(reachable: usize, total: usize) -> String {
     if reachable == total {
         if total == 1 {
@@ -151,7 +126,6 @@ pub fn signalling_detail(reachable: usize, total: usize) -> String {
     }
 }
 
-/// `summarise`: the first failure, else the first warning.
 pub fn summarise(checks: &[Check]) -> Option<&Check> {
     checks
         .iter()
@@ -174,13 +148,9 @@ mod tests {
 
     #[test]
     fn a_private_address_is_not_kept_on_tls() {
-        // A bare IP or localhost cannot hold a certificate, so wss is dropped
-        // the way the engine's own private-address check drops it.
         assert_eq!(sfu_ws_url("wss://127.0.0.1:5005"), "ws://127.0.0.1:5005");
         assert_eq!(sfu_ws_url("wss://localhost:5005"), "ws://localhost:5005");
-        // A real hostname keeps it.
         assert_eq!(sfu_ws_url("wss://sfu.gryt.chat"), "wss://sfu.gryt.chat");
-        // And a bare address is plain ws.
         assert_eq!(sfu_ws_url("127.0.0.1:5005"), "ws://127.0.0.1:5005");
         assert_eq!(sfu_ws_url("ws://127.0.0.1:5005"), "ws://127.0.0.1:5005");
     }
@@ -209,7 +179,6 @@ mod tests {
             "127.0.0.1:5099",
             None
         ));
-        // Or by what it says it is.
         assert!(is_gryt_server_address(
             "ws://elsewhere:9000",
             "127.0.0.1:5099",

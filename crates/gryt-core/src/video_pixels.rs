@@ -1,6 +1,3 @@
-//! BGRA to NV12 and back, BT.709 limited range, which is what H.264 encoders take and decoders give.
-//! NV12 here is tight: a full-size Y plane, then interleaved U and V at half size each way.
-
 pub fn nv12_len(width: usize, height: usize) -> usize {
     width * height + width.div_ceil(2) * 2 * height.div_ceil(2)
 }

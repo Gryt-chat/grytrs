@@ -1,11 +1,3 @@
-//! `@gryt/ui`'s primitives as GPUI builders. Ported from
-//! `packages/ui/src/components/*`, so a component here can be written the way
-//! the TSX is rather than restating its geometry every time.
-//!
-//! Every number is from the source: `Button` is `min-h-9 px-4 text-sm` at
-//! `--gryt-radius-control`, `Avatar size="large"` is `h-12 w-12`, and a ghost
-//! tone is transparent with `text-gryt-muted` until it is hovered.
-
 #![allow(dead_code)]
 
 use gpui::{div, prelude::*, px, Div, Stateful};
@@ -31,7 +23,6 @@ pub enum Size {
 }
 
 impl Size {
-    /// `min-h-8 / 9 / 10 / 12`.
     pub fn min_h(self) -> f32 {
         match self {
             Size::XSmall => 32.0,
@@ -41,7 +32,6 @@ impl Size {
         }
     }
 
-    /// `px-3 / 4 / 5 / 6`.
     pub fn px(self) -> f32 {
         match self {
             Size::XSmall => 12.0,
@@ -51,7 +41,6 @@ impl Size {
         }
     }
 
-    /// `text-xs / sm / sm / base`.
     pub fn text(self) -> f32 {
         match self {
             Size::XSmall => t::TEXT_XS,
@@ -60,7 +49,6 @@ impl Size {
         }
     }
 
-    /// The line height Tailwind pairs with that size: 16, 20, 20 and 24.
     pub fn line(self) -> f32 {
         match self {
             Size::XSmall => 16.0,
@@ -70,7 +58,6 @@ impl Size {
     }
 }
 
-/// The fill and text of a tone at rest.
 fn tone_colours(tone: Tone) -> (Option<u32>, u32) {
     match tone {
         Tone::Primary => (Some(t::ACCENT), t::ON_ACCENT),
@@ -81,8 +68,6 @@ fn tone_colours(tone: Tone) -> (Option<u32>, u32) {
     }
 }
 
-/// `hover:bg-white/8` is a white overlay, not a palette step, so a ghost
-/// control lightens whatever it is sitting on.
 const WHITE_8: u32 = 0xffffff14;
 
 fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
@@ -95,8 +80,6 @@ fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     }
 }
 
-/// `Button`: a pill, `inline-flex items-center justify-center gap-2`,
-/// `font-semibold whitespace-nowrap`.
 pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
     let (fill, text) = tone_colours(tone);
     let (hover_fill, hover_text) = tone_hover(tone);
@@ -130,8 +113,6 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
     })
 }
 
-/// `IconButton`: square, a pill by radius, no padding. The sizes are their own
-/// scale — `h-8 w-8` through `h-12 w-12`.
 pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
     let side = match size {
         Size::XSmall => t::ICON_XS,
@@ -140,8 +121,6 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
         Size::Large => t::ICON_LG,
     };
     let (fill, text) = match tone {
-        // An icon button's tones are tinted rather than filled: the text takes
-        // the tone's 11 step and the hover takes its 3.
         Tone::Primary => (None, t::ACCENT_11),
         Tone::Secondary => (None, t::SECONDARY_11),
         Tone::Danger => (None, t::DANGER_11),
@@ -173,11 +152,6 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
     })
 }
 
-/// `Surface`: `rounded-(--gryt-radius-surface) border border-gryt-border p-4
-/// text-gryt-text`, on `bg-gryt-surface` unless elevated.
-/// A sentence with one bold stretch, as one text run so it wraps as a
-/// sentence. Bold is its own font family here, so the range gets
-/// `FONT_BODY_BOLD` as well as the weight, or it draws at normal weight.
 pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
     let text = format!("{before}{bold}{after}");
     let range = before.len()..before.len() + bold.len();
@@ -193,7 +167,6 @@ pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpu
         .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::font_body_bold()))])
 }
 
-/// The same with an italic stretch, which is its own family too.
 pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText {
     let text = format!("{before}{italic}{after}");
     let range = before.len()..before.len() + italic.len();
@@ -205,8 +178,6 @@ pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText 
         .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::font_body_italic()))])
 }
 
-/// `Spinner`: Phosphor's CircleNotch in bold, accent-11, turning once a
-/// second the way `animate-spin` does.
 pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
     use gpui::{percentage, Animation, AnimationExt, Transformation};
     gpui::svg()
@@ -222,9 +193,6 @@ pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// `Switch`: a 40x24 pill with a 1px border on surface-raised, and an 18px
-/// thumb in the text colour. On, the border goes, the track takes the
-/// accent and the thumb moves 16px and takes the background colour.
 pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -249,8 +217,6 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         )
 }
 
-/// `ToggleGroup`: the choices in a bordered pill on the surface, 4px apart
-/// and 4px in from the edge.
 pub fn toggle_group() -> Div {
     div()
         .flex()
@@ -264,8 +230,6 @@ pub fn toggle_group() -> Div {
         .bg(rgb(t::SURFACE))
 }
 
-/// A small `Toggle` in a group: `h-9 px-2.5 text-sm font-medium` at the pill
-/// radius, muted until pressed, then the accent.
 pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, pressed: bool, disabled: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -288,12 +252,10 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .child(label.into())
 }
 
-/// `Tabs.List`: a pill on `--gryt-surface-raised`, 4px of padding, the tabs 4px apart.
 pub fn tab_list() -> Div {
     div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED))
 }
 
-/// `Tabs.Tab`: 32px, `6px 16px`, 14px medium. The chosen one sits on the accent indicator in `--gryt-on-accent`.
 pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
     tab_base(id, on).child(lift(label.into()))
 }
@@ -318,34 +280,26 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .when(!on, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
 }
 
-/// `Tabs.Tab` with an icon before its label, `gap-2` apart.
 pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
     let ink = if on { t::ON_ACCENT } else { t::MUTED };
     tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
-/// How far an overlay drops while it opens and shuts: what 0.98 does to the top edge of a 400px dialog.
 const SETTLE_PX: f32 = 4.0;
 
-/// An overlay coming in the way @gryt/ui's dialogs and popups open, over `--gryt-dur-spring` on
-/// `--ease-spring`: opacity 0 to 1, and up from `SETTLE_PX` lower in place of the 0.98 scale.
 pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
     use gpui::AnimationExt;
     div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| settle(d, v)).into_any_element()
 }
 
-/// Opacity and drop at `v` of the way in.
 fn settle(d: Div, v: f32) -> Div {
     let dy = SETTLE_PX * (1.0 - v);
     d.opacity(v.clamp(0.0, 1.0)).top(px(dy)).bottom(px(-dy))
 }
 
-/// How long a shutting overlay is drawn: `--ease-spring` peaks at 1.12 at 7/26 of the way, where
-/// `1 - eased` is below zero, and after that it never shows more than 1.3%.
 pub const DISAPPEAR: std::time::Duration = std::time::Duration::from_millis(t::DUR_SPRING_MS * 7 / 26 + 1);
 
-/// `appear` run backwards, the way @gryt/ui's dialogs and popups shut.
 pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
     use gpui::AnimationExt;
@@ -369,8 +323,6 @@ struct Messages {
 static MESSAGES: std::sync::Mutex<Option<Messages>> = std::sync::Mutex::new(None);
 
 impl Messages {
-    /// A conversation opening counts everything in it as seen, drawn or not, as `useChatScroll` marks
-    /// every message it holds when the conversation changes.
     fn opened<'a>(&mut self, frame: u64, conversation: &str, keys: impl Iterator<Item = &'a str>) {
         if self.conversation != conversation {
             *self = Messages { conversation: conversation.to_string(), opened_on: frame, ..Default::default() };
@@ -378,8 +330,6 @@ impl Messages {
         }
     }
 
-    /// When `key` started fading in, if it still is: one of the last ten, not drawn before in this
-    /// conversation, and not there on the frame the conversation opened.
     fn entering(&mut self, frame: u64, conversation: &str, key: &str, from_end: usize, fade: std::time::Duration) -> Option<std::time::Instant> {
         if self.conversation != conversation {
             *self = Messages { conversation: conversation.to_string(), opened_on: frame, ..Default::default() };
@@ -396,14 +346,11 @@ impl Messages {
     }
 }
 
-/// Call before drawing a conversation's rows, with every message it holds.
 pub fn messages_shown<'a>(conversation: &str, keys: impl Iterator<Item = &'a str>) {
     let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
     MESSAGES.lock().unwrap().get_or_insert_with(Messages::default).opened(frame, conversation, keys);
 }
 
-/// A chat row that fades in as `.gryt-message-enter` does when the message is new: one of the last ten,
-/// not drawn before in this conversation. Whatever a conversation shows the frame it opens counts as seen.
 pub fn message_enters(conversation: &str, key: &str, from_end: usize, row: gpui::AnyElement) -> gpui::AnyElement {
     let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
     let fade = std::time::Duration::from_millis(t::MESSAGE_FADE_MS);
@@ -451,8 +398,6 @@ mod message_enter_tests {
     }
 }
 
-/// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
-/// Only the paint moves: layout, and whatever sits beside it, stay where they were.
 pub fn lift(child: impl IntoElement) -> Lift {
     Lift { child: child.into_any_element() }
 }
@@ -494,17 +439,12 @@ impl gpui::Element for Lift {
     }
 }
 
-/// `::-webkit-scrollbar`: 6px at the box's right edge, outside its padding, a thumb
-/// of `rgba(255, 255, 255, 0.1)` at 3px radius on a clear track.
 pub const SCROLLBAR: f32 = 6.0;
 
-/// Whether the content overflows, read from the last frame: the browser only
-/// draws a bar, and takes its 6px, when there's something to scroll.
 pub fn overflows(handle: &gpui::ScrollHandle) -> bool {
     handle.max_offset().y > px(0.5)
 }
 
-/// The thumb, placed absolutely in a `relative` parent the scroller fills.
 pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
     if !overflows(handle) {
         return None;
@@ -531,7 +471,6 @@ pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
     )
 }
 
-/// `scrollbar` for a `list`, which measures as it goes, so its length is the list's own estimate.
 pub fn list_scrollbar(state: &gpui::ListState) -> Option<gpui::AnyElement> {
     let max = f32::from(state.max_offset_for_scrollbar().y);
     let view = f32::from(state.viewport_bounds().size.height);
@@ -563,9 +502,6 @@ pub fn surface(elevated: bool) -> Div {
         .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
-/// `Avatar`: a circle on `bg-gryt-surface-raised` with `ring-1 ring-gryt-border`,
-/// `font-medium text-gryt-text`. The caller fills it with a picture or an
-/// initial.
 pub fn avatar_frame(side: f32) -> Div {
     div()
         .flex()
@@ -576,7 +512,6 @@ pub fn avatar_frame(side: f32) -> Div {
         .size(px(side))
         .rounded(px(t::radius_full()))
         .bg(rgb(t::SURFACE_RAISED))
-        // `ring-1` is a box-shadow outside the circle, so it takes no room from the picture.
         .shadow(vec![gpui::BoxShadow {
             color: rgb(t::BORDER).into(),
             offset: gpui::point(px(0.0), px(0.0)),
@@ -588,14 +523,10 @@ pub fn avatar_frame(side: f32) -> Div {
         .font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM)
 }
 
-/// `Avatar` filled: the uploaded picture when there is one, otherwise this
-/// person's owl, and the initial only for a blank name.
 pub fn avatar(name: &str, picture: Option<std::sync::Arc<gpui::Image>>, side: f32) -> Div {
     avatar_for(name, None, picture, side)
 }
 
-/// `resolveAvatarSrc`: the owl they designed, then their picture, then the
-/// owl their name draws.
 pub fn face(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc<gpui::Image>>) -> Option<std::sync::Arc<gpui::Image>> {
     use gryt_core::owl_avatar::Face;
     match gryt_core::owl_avatar::face(picture, name, worn)? {
@@ -613,8 +544,6 @@ pub fn avatar_for(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc
     }
 }
 
-/// The owl filling whatever round frame it's put in, or the initial for a
-/// blank name. For the places that draw their own frame.
 pub fn owl_fill(name: &str) -> gpui::AnyElement {
     owl_fill_for(name, None)
 }
@@ -626,19 +555,12 @@ pub fn owl_fill_for(name: &str, worn: Option<&str>) -> gpui::AnyElement {
     }
 }
 
-/// `Badge`: `min-w-5 rounded-full px-1.5 py-0.5 text-[0.65rem] leading-none
-/// font-semibold tabular-nums`, `bg-gryt-unread text-gryt-on-unread` for
-/// anything waiting and the accent for a message that named you. `ring-2
-/// ring-gryt-bg` when it is anchored to a corner, so it reads as sitting on
-/// top of what it overlaps.
 pub fn badge(count: usize, mentions: bool) -> Div {
     badge_with_ring(count, mentions, true)
 }
 
-/// The rail's server badge: `tone="neutral"` (`surface-hover`, text ink) unless something named you.
 pub fn server_badge(count: usize, mentions: bool) -> Div {
     let tone = if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::SURFACE_HOVER, t::TEXT) };
-    // Gryt's `ring-2` is a shadow outside `min-w-5`; a GPUI border is inside the box, so 4px more.
     toned_badge(count, tone, true).min_w(px(24.0))
 }
 
@@ -657,16 +579,13 @@ fn toned_badge(count: usize, (fill, ink): (u32, u32), ring: bool) -> Div {
         .py(px(2.0))
         .rounded(px(t::radius_full()))
         .bg(rgb(fill))
-        // 0.65rem at a 16px root.
         .text_size(px(10.4))
-        // `leading-none`, which keeps the pill 14px tall.
         .line_height(px(10.4))
         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(ink));
     if ring {
         d = d.border_2().border_color(rgb(t::BG));
     }
-    // `max = 99`.
     d.child(if count > 99 {
         "99+".to_string()
     } else {
@@ -674,7 +593,6 @@ fn toned_badge(count: usize, (fill, ink): (u32, u32), ring: bool) -> Div {
     })
 }
 
-/// `Tooltip`'s popup: raised surface at radius-md with a border, `px-2.5 py-1.5 text-xs`.
 pub struct Tip(gpui::SharedString);
 
 impl gpui::Render for Tip {
@@ -694,8 +612,6 @@ impl gpui::Render for Tip {
     }
 }
 
-/// For `.tooltip(...)` on a stateful element. GPUI places it by the pointer, where Gryt's
-/// sits 8px above the trigger.
 pub fn tip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()

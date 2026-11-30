@@ -1,11 +1,6 @@
-//! `svgSanitize.ts`: what DOMPurify's SVG profile would remove, named as `purify.removed` names it,
-//! and what it keeps, in its serialiser's form. shortcut: XML only; what HTML would repair is refused.
-
 use quick_xml::events::{BytesStart, Event};
 
-/// A vector needing more than this is an embedded raster or something built to be expensive.
 pub(crate) const MAX_SVG_BYTES: usize = 512 * 1024;
-/// TS overflows its stack a little past 2000 levels and answers "could not be read".
 const MAX_DEPTH: usize = 1024;
 
 const UNREADABLE: &str = "That SVG could not be read.";
@@ -13,11 +8,9 @@ const UNREADABLE: &str = "That SVG could not be read.";
 pub(crate) enum Svg {
     Clean { svg: String, width: f64, height: f64 },
     Refused(String),
-    /// TS throws re-parsing DOMPurify's output as XML, so the route answers 500 with this. GRYT-2364.
     Broken(&'static str),
 }
 
-// DOMPurify 3.4: `svg` and `svgFilters` tags, less `FORBID_TAGS`, lowercased as it compares them.
 const ALLOWED_TAGS: &[&str] = &[
     "svg", "altglyph", "altglyphdef", "altglyphitem", "animatecolor", "animatemotion", "animatetransform", "circle", "clippath", "defs", "desc", "ellipse", "enterkeyhint", "exportparts", "filter", "font", "g", "glyph", "glyphref", "hkern", "inputmode", "line", "lineargradient", "marker", "mask", "metadata", "mpath", "part", "path", "pattern", "polygon", "polyline", "radialgradient", "rect", "stop", "style", "switch", "symbol", "text", "textpath", "title", "tref", "tspan", "view", "vkern",
     "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite", "feconvolvematrix", "fediffuselighting", "fedisplacementmap", "fedistantlight", "fedropshadow", "feflood", "fefunca", "fefuncb", "fefuncg", "fefuncr", "fegaussianblur", "feimage", "femerge", "femergenode", "femorphology", "feoffset", "fepointlight", "fespecularlighting", "fespotlight", "fetile", "feturbulence",
@@ -28,26 +21,20 @@ const ALLOWED_ATTR: &[&str] = &[
 ];
 const FORBID_ATTR: &[&str] = &["href", "xlink:href", "formaction", "ping"];
 const URI_SAFE_ATTR: &[&str] = &["alt", "class", "for", "id", "label", "name", "pattern", "placeholder", "role", "summary", "title", "value", "style", "xmlns"];
-/// Removed with everything inside them; anything else removed has its children kept and checked.
 const FORBID_CONTENTS: &[&str] = &[
     "annotation-xml", "audio", "colgroup", "desc", "foreignobject", "head", "iframe", "math", "mi", "mn", "mo", "ms", "mtext", "noembed", "noframes", "noscript", "plaintext", "script", "selectedcontent", "style", "svg", "template", "thead", "title", "video", "xmp",
 ];
-/// The HTML parser's SVG case fixes (parse5 8), applied after it lowercases every name.
 const SVG_TAG_CASE: &[&str] = &[
     "altGlyph", "altGlyphDef", "altGlyphItem", "animateColor", "animateMotion", "animateTransform", "clipPath", "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "foreignObject", "glyphRef", "linearGradient", "radialGradient", "textPath",
 ];
 const SVG_ATTR_CASE: &[&str] = &[
     "attributeName", "attributeType", "baseFrequency", "baseProfile", "calcMode", "clipPathUnits", "diffuseConstant", "edgeMode", "filterUnits", "glyphRef", "gradientTransform", "gradientUnits", "kernelMatrix", "kernelUnitLength", "keyPoints", "keySplines", "keyTimes", "lengthAdjust", "limitingConeAngle", "markerHeight", "markerUnits", "markerWidth", "maskContentUnits", "maskUnits", "numOctaves", "pathLength", "patternContentUnits", "patternTransform", "patternUnits", "pointsAtX", "pointsAtY", "pointsAtZ", "preserveAlpha", "preserveAspectRatio", "primitiveUnits", "refX", "refY", "repeatCount", "repeatDur", "requiredExtensions", "requiredFeatures", "specularConstant", "specularExponent", "spreadMethod", "startOffset", "stdDeviation", "stitchTiles", "surfaceScale", "systemLanguage", "tableValues", "targetX", "targetY", "textLength", "viewBox", "viewTarget", "xChannelSelector", "yChannelSelector", "zoomAndPan",
 ];
-/// Start tags that end SVG content in the HTML parser, so the element is HTML.
 const BREAKOUT: &[&str] = &[
     "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var",
 ];
-/// Before any body content these go to `<head>`, which DOMPurify never sees.
 const HEAD_TAGS: &[&str] = &["base", "basefont", "bgsound", "link", "meta", "noframes", "script", "style", "template", "title"];
-/// `value in document || value in form` on jsdom 30: an `id` or `name` that would clobber either.
 const CLOBBER_NAMES: &str = include_str!("svg_clobber_names.txt");
-/// `&#128;` to `&#159;` as the HTML parser reads them (windows-1252).
 const C1: [u32; 32] = [
     0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178,
 ];
@@ -66,9 +53,7 @@ enum Ns {
 struct Frame {
     name: String,
     ns: Ns,
-    /// `desc` and `title`: what's inside is parsed as HTML.
     integration: bool,
-    /// Removed; what's inside is kept in its place unless `skip`.
     dropped: bool,
     skip: bool,
     xlink: bool,
@@ -77,7 +62,6 @@ struct Frame {
 struct Walk {
     out: String,
     removed: Vec<String>,
-    /// An HTML or MathML element: the HTML parser may have rebuilt the tree around it.
     foreign: bool,
     frames: Vec<Frame>,
     body: bool,
@@ -86,7 +70,6 @@ struct Walk {
     root_attrs: Vec<(String, String)>,
 }
 
-/// An entity or character reference as the HTML parser reads it; None for a named one XML lacks.
 fn reference(name: &str) -> Option<char> {
     let code = match name {
         "amp" => return Some('&'),
@@ -106,8 +89,6 @@ fn reference(name: &str) -> Option<char> {
     })
 }
 
-/// An attribute value with its references resolved; None for one the HTML parser would read
-/// differently (a named entity XML lacks, or a bare `&`).
 fn unescape(raw: &str) -> Option<String> {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -144,7 +125,6 @@ fn escape_attr(s: &str, out: &mut String) {
     }
 }
 
-/// `IS_ALLOWED_URI`, tested on the value with `ATTR_WHITESPACE` taken out.
 fn allowed_uri(value: &str) -> bool {
     let v: String = value.chars().filter(|&c| !(c <= ' ' || matches!(c, '\u{A0}' | '\u{1680}' | '\u{180E}' | '\u{205F}' | '\u{3000}') || ('\u{2000}'..='\u{2029}').contains(&c))).collect();
     let lower = v.to_ascii_lowercase();
@@ -159,7 +139,6 @@ fn allowed_uri(value: &str) -> bool {
     }
 }
 
-/// `_isValidAttribute` for the config TS passes.
 fn valid_attr(lc_tag: &str, lc_name: &str, value: &str) -> bool {
     if FORBID_ATTR.contains(&lc_name) || lc_name == "patchsrc" || (lc_name == "for" && lc_tag != "label" && lc_tag != "output") {
         return false;
@@ -185,7 +164,6 @@ fn valid_attr(lc_tag: &str, lc_name: &str, value: &str) -> bool {
     URI_SAFE_ATTR.contains(&lc_name) || allowed_uri(value) || value.is_empty()
 }
 
-/// The SAFE_FOR_XML check on a value: a comment or a raw-text element closing inside it.
 fn closes_markup(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     lower.contains("-->") || lower.contains("--!>") || lower.contains("]>") || ["style", "script", "title", "xmp", "textarea", "noscript", "iframe", "noembed", "noframes"].iter().any(|t| lower.contains(&format!("</{t}")))
@@ -196,7 +174,6 @@ fn xml_char(c: char) -> bool {
 }
 
 impl Walk {
-    /// Where the XML re-parse in TS would first throw, and with what.
     fn broken_at(&mut self, msg: &'static str) {
         self.broken.push((self.out.len(), msg));
     }
@@ -216,7 +193,6 @@ impl Walk {
         escape_text(s, &mut self.out);
     }
 
-    /// A comment, a processing instruction or CDATA outside SVG: in the body, a removed `#comment`.
     fn comment(&mut self) {
         if self.body && !self.frames.last().is_some_and(|f| f.skip) {
             self.removed.push("#comment".into());
@@ -254,7 +230,6 @@ impl Walk {
             return Err(());
         }
         if parent.is_some_and(|p| p.skip) || head {
-            // HTML inside a dropped subtree can still close or reopen what's around it.
             self.foreign |= !head && ns != Ns::Svg;
             if !empty {
                 self.frames.push(Frame { name: lname, ns: if head { Ns::Html } else { ns }, integration: false, dropped: true, skip: true, xlink: false });
@@ -278,7 +253,6 @@ impl Walk {
 
         let lc_tag = name.to_lowercase();
         self.foreign |= ns != Ns::Svg;
-        // `_checkValidNamespace`: only `<svg>` opens SVG from HTML, and nothing HTML is allowed.
         let removed = ns != Ns::Svg || !ALLOWED_TAGS.contains(&lc_tag.as_str()) || !(lc_tag == "svg" || parent.is_some_and(|p| p.ns == Ns::Svg));
         if removed {
             self.removed.push(name.clone());
@@ -294,7 +268,6 @@ impl Walk {
                 kept[i] = false;
             } else if trimmed.len() != v.len() {
                 *v = trimmed.to_string();
-                // `_setAttributeValue` pops `removed` after a rewrite, dropping an unrelated entry. GRYT-2363.
                 self.removed.pop();
             }
         }
@@ -408,7 +381,6 @@ fn walk(source: &str) -> Result<Svg, ()> {
                 }
             }
             Event::Comment(_) | Event::PI(_) | Event::Decl(_) => w.comment(),
-            // An internal subset's `]>` lands in the body as text.
             Event::DocType(d) if !w.body && d.contains(&b'[') => w.broken.push((0, "text data outside of root node.")),
             Event::DocType(_) => {}
         }
@@ -456,7 +428,6 @@ fn walk(source: &str) -> Result<Svg, ()> {
     Ok(Svg::Clean { svg: clean, width, height })
 }
 
-/// `split(/[\s,]+/)`, empty ends included.
 fn split_runs(s: &str) -> Vec<&str> {
     let (mut parts, mut start, mut in_sep) = (Vec::new(), 0, false);
     for (i, c) in s.char_indices() {
@@ -473,7 +444,6 @@ fn split_runs(s: &str) -> Vec<&str> {
     parts
 }
 
-/// `readDimensions`: viewBox first, since it defines the coordinate space.
 fn dimensions(view_box: Option<&str>, width: Option<&str>, height: Option<&str>) -> Option<(f64, f64)> {
     if let Some(vb) = view_box.filter(|v| !v.is_empty()) {
         let parts: Vec<f64> = split_runs(crate::js::trim(vb)).into_iter().map(crate::js::number).collect();
@@ -492,7 +462,6 @@ mod tests {
     use base64::Engine;
     use serde_json::Value;
 
-    /// `svg_corpus.json` is `sanitizeSvg` run on the TS server's own DOMPurify and jsdom.
     #[test]
     fn matches_dompurify_on_the_corpus() {
         let extra = std::env::var("SVG_CORPUS").ok().map(|p| std::fs::read_to_string(p).unwrap());
@@ -523,8 +492,6 @@ mod tests {
         assert!(diffs.is_empty(), "{} diffs:\n{}", diffs.len(), diffs.join("\n"));
     }
 
-    /// Cut and corrupted corpus files, and the worst shapes the size cap allows: no panic, and
-    /// anything kept is well-formed with nothing from the forbidden lists left in it.
     #[test]
     fn hostile_input_stays_bounded() {
         let d: Value = serde_json::from_str(include_str!("svg_corpus.json")).unwrap();

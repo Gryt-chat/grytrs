@@ -1,12 +1,6 @@
-//! `services/mentionSyntax.ts`: stored text holds the link form only for a mention that
-//! pinged. JS regex and string semantics throughout, so offsets are UTF-16 units.
-
 pub struct Rights {
-    /// @everyone, @here and every role.
     pub everyone: bool,
-    /// In `listRoleDefinitions` order: (id, name, mentionable).
     pub roles: Vec<(String, String, bool)>,
-    /// Channels the sender can see: (id, name).
     pub channels: Vec<(String, String)>,
 }
 
@@ -16,7 +10,6 @@ pub struct Canonical {
     pub everyone: bool,
     pub here: bool,
     pub role_ids: Vec<String>,
-    /// Without the role and mass links, so a role called Ada doesn't ping a member called Ada.
     pub for_nicknames: String,
 }
 
@@ -52,7 +45,6 @@ pub enum Target {
     Channel { id: String, host: Option<String> },
 }
 
-/// `mentionTarget`: what a link points at, by the rules all three apps share.
 pub fn mention_target(href: &str) -> Option<Target> {
     if let Some(id) = href.strip_prefix("mention:") {
         return match id {
@@ -77,8 +69,6 @@ fn safe_label(name: &str) -> String {
     name.chars().filter(|c| !matches!(c, '[' | ']' | '\n')).collect()
 }
 
-/// `[label](href)` with the label free of `]` and newlines and the href of `)` and spaces.
-/// The match at the lowest start wins, as a global regex scan finds it.
 fn next_link(s: &str, from: usize) -> Option<(usize, usize, &str, &str)> {
     let mut i = from;
     while let Some(off) = s[i..].find('[') {
@@ -98,7 +88,6 @@ fn next_link(s: &str, from: usize) -> Option<(usize, usize, &str, &str)> {
     None
 }
 
-/// The next code fence, inline code or bare URL, left exactly as written.
 fn next_literal(s: &str, from: usize) -> Option<(usize, usize)> {
     let mut idx = s[from..].char_indices().map(|(i, _)| from + i);
     idx.find_map(|i| {
@@ -176,7 +165,6 @@ impl Rewrite<'_> {
         }
     }
 
-    /// `replacePlain`: longest first at the earliest position, on JS word boundaries.
     fn plain(&mut self, text: &str, candidates: &[(Vec<u16>, Candidate)]) -> String {
         if candidates.is_empty() {
             return text.into();
@@ -236,8 +224,6 @@ impl Rewrite<'_> {
     }
 }
 
-/// `mentionsAsText`: links as the words they stand for, for text shown outside a message.
-/// Users by their current nickname, since a link's label can be empty or stale.
 pub fn as_text(text: &str, nickname: &mut dyn FnMut(&str) -> Option<String>) -> String {
     let mut names: Vec<(String, Option<String>)> = Vec::new();
     let mut at = 0;
@@ -289,7 +275,6 @@ pub fn as_text(text: &str, nickname: &mut dyn FnMut(&str) -> Option<String>) -> 
 
 const LINK_KINDS: [&str; 3] = ["mention:", "role:", "channel:"];
 
-/// `CUT_HEAD`: the end of a link a snippet cut through, at the very start, becomes its label.
 fn cut_head(s: &str) -> String {
     let label_end = s.find(['[', ']', '\n']).unwrap_or(s.len());
     let rest = &s[label_end..];
@@ -303,7 +288,6 @@ fn cut_head(s: &str) -> String {
     format!("{}{}", &s[..label_end], &href[end..])
 }
 
-/// `CUT_TAIL`: the start of a link a snippet cut through, at the very end, becomes its label.
 fn cut_tail(s: &str) -> String {
     for (i, _) in s.match_indices('[') {
         let rest = &s[i + 1..];
@@ -322,7 +306,6 @@ fn cut_tail(s: &str) -> String {
     s.into()
 }
 
-/// `canonicalizeMentions`.
 pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
     let mut candidates: Vec<(Vec<u16>, Candidate)> = vec![("@everyone".encode_utf16().collect(), Candidate::Everyone), ("@here".encode_utf16().collect(), Candidate::Here)];
     for (id, name, mentionable) in &rights.roles {
@@ -340,7 +323,6 @@ pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
             candidates.push((format!("#{name}").encode_utf16().collect(), Candidate::Channel(id.clone())));
         }
     }
-    // Stable, as `Array.prototype.sort` is.
     candidates.sort_by_key(|c| std::cmp::Reverse(c.0.len()));
 
     let mut r = Rewrite { rights, everyone: false, here: false, role_ids: Vec::new(), blanked: Vec::new() };
@@ -359,8 +341,6 @@ pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
     Canonical { text: result, everyone: r.everyone, here: r.here, role_ids: r.role_ids, for_nicknames }
 }
 
-/// `findMentions`: who `@nickname` names, deduplicated, in the order first named. A
-/// nickname whose first match is glued to a word is skipped for that pass, as in TS.
 pub fn find_mentions(text: &str, members: &[(String, String)]) -> Vec<String> {
     let word = |u: Option<&u16>| u.is_some_and(|&u| u < 128 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16));
     let mut sorted: Vec<&(String, String)> = members.iter().collect();
@@ -400,7 +380,6 @@ pub fn find_mentions(text: &str, members: &[(String, String)]) -> Vec<String> {
 mod tests {
     use serde_json::{Value, json};
 
-    /// Made by `scripts/server-parity/mentions-corpus.cjs`: the shared vectors and harder cases.
     #[test]
     fn canonical_text_matches_ts() {
         let d: Value = serde_json::from_str(include_str!("mentions_corpus.json")).unwrap();

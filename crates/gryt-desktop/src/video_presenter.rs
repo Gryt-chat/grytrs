@@ -1,7 +1,3 @@
-//! Puts decoded frames on screen under GPUI: each stream owns a composition swap chain that GPUI shows
-//! through the hole a `video_tile` cuts. NV12 goes up to the GPU once, and its video processor converts
-//! and scales to the tile's exact size, so nothing waits for GPUI to draw a frame.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -15,20 +11,16 @@ use windows::core::Interface;
 
 use crate::h264::Nv12;
 
-/// Each tile's size in physical pixels, from its last layout, by underlay id.
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 
-/// One layer per stream here, so no second view.
 pub fn second_view(_: u64) -> Option<u64> {
     None
 }
 
-/// A popped-out item has left the grid, so its window takes the stream's one layer.
 pub fn popout_view(id: u64) -> u64 {
     id
 }
 
-/// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     div()
         .size_full()
@@ -38,7 +30,6 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
             canvas(
                 move |bounds: Bounds<Pixels>, window, _| {
                     let scale = window.scale_factor();
-                    // Even, because video processors refuse an odd output size.
                     let size = (
                         ((f32::from(bounds.size.width) * scale) as u32 & !1).max(2),
                         ((f32::from(bounds.size.height) * scale) as u32 & !1).max(2),
@@ -67,7 +58,6 @@ pub struct Presenter {
     input: Option<Input>,
 }
 
-/// What depends on the incoming picture's size: the NV12 texture and the processor sized for it.
 struct Input {
     size: (u32, u32),
     out: (u32, u32),
@@ -77,7 +67,6 @@ struct Input {
     view: ID3D11VideoProcessorInputView,
 }
 
-/// BT.709, limited range, as `video_pixels.rs` and the encoders have it; full-range RGB out.
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
 impl Presenter {
@@ -119,7 +108,6 @@ impl Presenter {
         Ok(Presenter { id, video: device.cast()?, video_context: context.cast()?, device, context, swap, out, input: None })
     }
 
-    /// Shows one decoded frame, fitted inside the tile with bars where the shapes differ.
     pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
         let want = tile_size(self.id).unwrap_or(self.out);
         if want != self.out {
@@ -167,7 +155,6 @@ impl Presenter {
                 Format: DXGI_FORMAT_NV12,
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 Usage: D3D11_USAGE_DEFAULT,
-                // AMD refuses a video processor input view on NV12 bound for shader reads alone.
                 BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
                 ..Default::default()
             };
@@ -203,7 +190,6 @@ impl Presenter {
     }
 }
 
-/// The largest rect of the picture's shape that fits the tile, centred.
 fn fit(picture: (u32, u32), tile: (u32, u32)) -> RECT {
     let (pw, ph) = (picture.0.max(1) as f64, picture.1.max(1) as f64);
     let (tw, th) = (tile.0 as f64, tile.1 as f64);

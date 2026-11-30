@@ -1,8 +1,3 @@
-//! `services/webhookMedia.ts`: a webhook message's pictures are fetched once through the guarded
-//! fetch and stored, and the cards keep file ids in place of URLs. A picture that fails is left
-//! out with a warning; the message still posts. shortcut: with no image worker, a webhook avatar
-//! is refused until the server can re-encode pictures (GRYT-2367).
-
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -57,7 +52,6 @@ fn warning_text(code: &str) -> &'static str {
     }
 }
 
-/// `sniffImageFormat`: from the bytes, never the header. SVG and everything else is refused.
 fn sniff(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
         Some("png")
@@ -89,7 +83,6 @@ fn slots(body: &Map<String, Value>) -> Vec<Slot> {
     out
 }
 
-/// A file this webhook already sent, reused only while a message still points at it.
 fn known(db: &Connection, webhook: &str, key: &str) -> rusqlite::Result<Option<String>> {
     let Some(id) = db.query_row("SELECT file_id FROM webhook_media WHERE webhook_id = ? AND sha256 = ?", [webhook, key], |r| r.get::<_, String>(0)).optional()? else { return Ok(None) };
     let exists = db.query_row("SELECT 1 FROM files WHERE file_id = ?", [&id], |_| Ok(())).optional()?.is_some();
@@ -101,7 +94,6 @@ fn remember(db: &Connection, webhook: &str, key: &str, file: &str) -> rusqlite::
     db.execute("INSERT INTO webhook_media (webhook_id, sha256, file_id) VALUES (?, ?, ?) ON CONFLICT (webhook_id, sha256) DO UPDATE SET file_id = excluded.file_id", [webhook, key, file]).map(drop)
 }
 
-/// `storeWebhookImage`: stored as sent, and written out again in the worker's jail.
 fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str, (width, height): (Option<i64>, Option<i64>)) -> Result<(String, bool), String> {
     let sha = hex(&sha2::Sha256::digest(bytes));
     if let Some(id) = known(db, webhook, &sha).map_err(|e| e.to_string())? {
@@ -139,8 +131,6 @@ fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], form
     Ok((id, quarantined))
 }
 
-/// `storeWebhookAvatar`: the avatar pipeline, under its own key, since the same bytes as a
-/// card picture are stored as sent.
 fn store_avatar(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str) -> Result<String, String> {
     let key = format!("avatar:{}", hex(&sha2::Sha256::digest(bytes)));
     if let Some(id) = known(db, webhook, &key).map_err(|e| e.to_string())? {
@@ -163,7 +153,6 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `resolveWebhookMedia`, one download per URL and limit, under one deadline for the request.
 pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Value>) -> Resolved {
     let slots = slots(body);
     let mut entries: Vec<Entry> = Vec::new();
@@ -177,7 +166,6 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
     let until = Instant::now() + DEADLINE;
     let mut budget = TOTAL_MAX;
     let mut settle = Vec::new();
-    // Four at a time, each handled as it lands, as TS's pool does.
     let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(CONCURRENCY));
     let mut running = tokio::task::JoinSet::new();
     for (i, e) in entries.iter().enumerate() {
@@ -215,7 +203,6 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
             continue;
         }
         budget -= bytes.len();
-        // The worker decodes it where there is one; a picture it refuses is never served.
         let size = if crate::upload_post::worker_clears() {
             (None, None)
         } else {
@@ -281,7 +268,6 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
     Resolved { avatar_file_id, cards, media_file_ids, warnings }
 }
 
-/// `storedCard`: URLs out, file ids in, colour and time as stored, empty parts dropped.
 fn stored_card(c: &Value, i: usize, file_for: &mut impl FnMut(&str) -> Option<String>) -> Value {
     let mut out = Map::new();
     let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(Value::from);

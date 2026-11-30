@@ -1,14 +1,9 @@
-//! The client's `utils/signedOut.ts`: servers this device was signed out of, so
-//! a restart doesn't sign it back in. Each function takes what's stored under
-//! `KEY` and gives back what to write there, if anything.
-
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::js::{number_to_string, trim, OBJECT_PROTOTYPE};
 
 pub const KEY: &str = "gryt.signedOutServers";
 
-/// A parsed JSON value that keeps object keys in the order JS does.
 #[derive(Debug, Clone, PartialEq)]
 enum Js {
     Null,
@@ -64,7 +59,6 @@ impl<'de> Deserialize<'de> for Js {
     }
 }
 
-/// A repeated key keeps its first place and takes the new value, as in JS.
 fn set(entries: &mut Vec<(String, Js)>, key: String, value: Js) {
     match entries.iter_mut().find(|(k, _)| *k == key) {
         Some(slot) => slot.1 = value,
@@ -77,7 +71,6 @@ fn array_index(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|&n| canonical && n != u32::MAX)
 }
 
-/// Array indices first, counting up, then everything else as it was added.
 fn js_order(entries: &[(String, Js)]) -> Vec<&(String, Js)> {
     let mut indexed: Vec<_> = entries.iter().filter_map(|e| array_index(&e.0).map(|n| (n, e))).collect();
     indexed.sort_by_key(|(n, _)| *n);
@@ -85,7 +78,6 @@ fn js_order(entries: &[(String, Js)]) -> Vec<&(String, Js)> {
     indexed.into_iter().map(|(_, e)| e).chain(rest).collect()
 }
 
-/// `JSON.stringify`.
 fn stringify(v: &Js, out: &mut String) {
     match v {
         Js::Null => out.push_str("null"),
@@ -120,7 +112,6 @@ fn stringify(v: &Js, out: &mut String) {
 
 type Record = Vec<(String, Js)>;
 
-/// Anything but a plain object reads as nothing.
 fn read(stored: Option<&str>) -> Record {
     match stored.filter(|s| !s.is_empty()).and_then(|s| serde_json::from_str::<Js>(s).ok()) {
         Some(Js::Obj(entries)) => entries,
@@ -134,17 +125,14 @@ fn write(record: Record) -> String {
     out
 }
 
-/// `key in record`, which `Object.prototype`'s names pass too.
 fn has(record: &Record, key: &str) -> bool {
     record.iter().any(|(k, _)| k == key) || OBJECT_PROTOTYPE.contains(&key)
 }
 
-/// Lowercase `host[:port]`, as the rest of the client keys servers.
 pub fn normalise(host: &str) -> String {
     trim(host).to_lowercase()
 }
 
-/// `markSignedOut`. `now_iso` is `new Date().toISOString()`.
 pub fn mark_signed_out(stored: Option<&str>, host: &str, now_iso: &str) -> Option<String> {
     let key = normalise(host);
     if key.is_empty() {
@@ -160,7 +148,6 @@ pub fn is_signed_out(stored: Option<&str>, host: &str) -> bool {
     !key.is_empty() && has(&read(stored), &key)
 }
 
-/// `clearSignedOut`. Only from something a person did at this machine, never a retry.
 pub fn clear_signed_out(stored: Option<&str>, host: &str) -> Option<String> {
     let key = normalise(host);
     if key.is_empty() {

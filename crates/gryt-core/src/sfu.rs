@@ -1,18 +1,3 @@
-//! The SFU's own signalling, which is not the Gryt server's.
-//!
-//! Raw WebSocket, no Socket.IO, and a flat envelope whose `data` is a **JSON
-//! string rather than nested JSON**:
-//!
-//! ```json
-//! {"event":"client_join","data":"{\"room_id\":\"voice\",...}"}
-//! ```
-//!
-//! Getting that wrong parses as an empty object rather than failing, so the
-//! encode and decode here both go through `Envelope` and nothing hand-rolls it.
-//!
-//! What this is for: `room_joined` carries the audio transport offer, and its
-//! `udp` part is exactly what `gryt-voice` wants on its `start` line.
-
 use serde::{Deserialize, Serialize};
 
 pub mod events {
@@ -25,11 +10,9 @@ pub mod events {
     pub const PEER_JOINED: &str = "peer_joined";
     pub const PEER_LEFT: &str = "peer_left";
     pub const AUDIO_SENDERS: &str = "audio_senders";
-    /// Same shape as audio_senders, for the video hub's own sender ids.
     pub const VIDEO_SENDERS: &str = "video_senders";
 }
 
-/// `data` is a string holding JSON, which is why it is not `serde_json::Value`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Envelope {
     pub event: String,
@@ -54,8 +37,6 @@ impl Envelope {
         serde_json::from_str(frame)
     }
 
-    /// The inner JSON, parsed. Empty `data` is absent rather than an error:
-    /// the SFU sends a bare string on some events a client can ignore.
     pub fn payload<T: for<'de> Deserialize<'de>>(&self) -> Option<T> {
         if self.data.trim().is_empty() {
             return None;
@@ -64,9 +45,6 @@ impl Envelope {
     }
 }
 
-/// The whole `client_join` payload. The Gryt server builds this and hands it
-/// over as `join_token`, so a client forwards it rather than assembling one:
-/// `server_password` is the server's own SFU token and a client never knows it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct ClientJoin {
     #[serde(default)]
@@ -89,8 +67,6 @@ pub struct RoomJoined {
     pub call_alone_timeout_seconds: i64,
     #[serde(default)]
     pub max_ingest_kbps: i64,
-    /// Absent when the own voice transport is off, which older SFUs and any
-    /// SFU without AUDIO_UDP_PORT both are.
     #[serde(default)]
     pub audio_transport: Option<AudioTransport>,
 }
@@ -103,11 +79,8 @@ pub struct AudioTransport {
     pub cert_hash: String,
     #[serde(default)]
     pub ticket: String,
-    /// The plain UDP half, present only when AUDIO_UDP_PORT is set. This is
-    /// the part the native engine uses; the rest is WebTransport.
     #[serde(default)]
     pub udp: Option<AudioUdp>,
-    /// The video hub's session, only on an SFU with VIDEO_TRANSPORT on. Same shape of UDP offer, its own key.
     #[serde(default)]
     pub video: Option<VideoTransport>,
 }
@@ -120,20 +93,16 @@ pub struct VideoTransport {
     pub ticket: String,
     #[serde(default)]
     pub udp: Option<AudioUdp>,
-    /// The SFU also serves `/video-ws`, for when UDP is blocked.
     #[serde(default)]
     pub ws: bool,
 }
 
-/// Everything the video link needs: UDP and the WebSocket fallback.
 #[derive(Debug, Clone)]
 pub struct VideoOffer {
     pub udp: Option<AudioUdp>,
-    /// `/video-ws` on the SFU's own address with the video ticket in the query.
     pub ws_url: Option<String>,
 }
 
-/// `new URL(path, sfuUrl)`: the signalling URL's scheme and host, this path, the ticket.
 fn ws_url(signalling: &str, path: &str, ticket: &str) -> String {
     let host_at = signalling.find("://").map_or(0, |i| i + 3);
     let end = signalling[host_at..].find(['/', '?', '#']).map_or(signalling.len(), |i| host_at + i);
@@ -146,21 +115,15 @@ pub struct AudioUdp {
     pub addrs: Vec<String>,
     #[serde(default)]
     pub session: u32,
-    /// Base64, handed to the helper's `start` line as-is.
     #[serde(default)]
     pub key: String,
-    /// The SFU answers a keep-alive and serves `/audio-ws`, so the engine may fall back to it.
     #[serde(default)]
     pub ws: bool,
-    /// `/audio-ws` with the audio ticket, set by `join` when `ws` is.
     #[serde(skip)]
     pub ws_url: Option<String>,
 }
 
 impl AudioUdp {
-    /// The helper's start line: `start <session> <key> <period> <addr>... [<ws url>]`.
-    /// Period is frames, not milliseconds: 960 is 20ms at 48kHz, and passing
-    /// 20 asks WASAPI for 0.4ms and takes the engine down.
     pub fn start_line(&self, period_frames: u32) -> String {
         let mut line = format!("start {} {} {} {}", self.session, self.key, period_frames, self.addrs.join(" "));
         if let Some(url) = &self.ws_url {
@@ -170,7 +133,6 @@ impl AudioUdp {
     }
 }
 
-/// 20ms at 48kHz. The engine's own default and what the client should ask for.
 pub const PERIOD_FRAMES: u32 = 960;
 
 pub fn url(sfu_host: &str, secure: bool) -> String {
@@ -178,8 +140,6 @@ pub fn url(sfu_host: &str, secure: bool) -> String {
     format!("{scheme}://{sfu_host}/")
 }
 
-/// The grant's `sfu_url` already carries a scheme, so it is used as given
-/// rather than rebuilt. An operator who published `ws://host:5005` means it.
 pub fn url_from_grant(sfu_url: &str) -> String {
     if sfu_url.starts_with("ws://") || sfu_url.starts_with("wss://") {
         sfu_url.to_string()
@@ -196,10 +156,7 @@ pub fn url_from_grant(sfu_url: &str) -> String {
 pub enum Error {
     Connect(String),
     Socket(String),
-    /// The SFU answered `room_error`, or refused in words.
     Refused(String),
-    /// Joined, but the SFU offers no plain UDP. That is an SFU without
-    /// AUDIO_UDP_PORT, and the native engine has nothing to connect to.
     NoUdpOffer,
     Closed,
 }
@@ -221,9 +178,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Connects to the SFU, joins the room, and returns the UDP offer. Holds the
-/// socket open by returning it: the SFU drops a session whose signalling has
-/// gone, so the caller keeps this alive for as long as it wants voice.
 pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuLink), Error> {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -233,8 +187,6 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
         .await
         .map_err(|e| Error::Connect(format!("{url}: {e}")))?;
 
-    // Forwarded as given. Rebuilding it would drop server_password, and the
-    // SFU would refuse a join it has no way to attribute to a server.
     let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)
         .and_then(|e| e.encode())
         .map_err(|e| Error::Socket(e.to_string()))?;
@@ -276,8 +228,6 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
     Err(Error::Closed)
 }
 
-/// `parseAudioSenders`: the SFU's sender ids to user ids. An id that isn't 1 to 10 digits, or a
-/// user that isn't a string of 1 to 256 characters, is dropped.
 pub fn parse_audio_senders(data: &str) -> std::collections::HashMap<u64, String> {
     let mut out = std::collections::HashMap::new();
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(data) else {
@@ -296,28 +246,22 @@ pub fn parse_audio_senders(data: &str) -> std::collections::HashMap<u64, String>
     out
 }
 
-/// The live signalling socket. Dropping it tells the SFU we left.
 pub struct SfuLink {
     stream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
-    /// The video hub's session, when the SFU runs with VIDEO_TRANSPORT on.
     pub video: Option<VideoOffer>,
 }
 
 impl SfuLink {
-    /// Reads and discards until the socket closes, answering the keep-alives
-    /// that stop the SFU sweeping the session.
     pub async fn keep_alive(self) {
         self.keep_alive_with(|_| {}).await;
     }
 
-    /// `keep_alive`, handing on each `audio_senders` as it comes.
     pub async fn keep_alive_with(self, on_senders: impl FnMut(std::collections::HashMap<u64, String>)) {
         self.keep_alive_with_video(on_senders, |_| {}).await;
     }
 
-    /// `keep_alive_with`, handing on `video_senders` too: the video hub's own ids, in the same shape.
     pub async fn keep_alive_with_video(
         mut self,
         mut on_senders: impl FnMut(std::collections::HashMap<u64, String>),
@@ -364,8 +308,6 @@ mod tests {
         assert!(parse_audio_senders(&format!(r#"{{"senders":{{"1":"{long}"}}}}"#)).is_empty());
     }
 
-    /// `data` is a string holding JSON. Nesting it instead parses as an empty
-    /// object rather than failing, so this is pinned both ways.
     #[test]
     fn the_envelope_carries_json_as_a_string() {
         let join = ClientJoin {
@@ -378,7 +320,6 @@ mod tests {
         let frame = Envelope::new(events::CLIENT_JOIN, &join).unwrap().encode().unwrap();
         let _ = &join;
         assert!(frame.starts_with(r#"{"event":"client_join","data":"{"#));
-        // The inner JSON is escaped, which is what proves it is a string.
         assert!(frame.contains(r#"\"room_id\":\"voice\""#));
 
         let back = Envelope::decode(&frame).unwrap();
@@ -402,8 +343,6 @@ mod tests {
         );
     }
 
-    /// An SFU without AUDIO_UDP_PORT sends the transport with no `udp`, and
-    /// an older one sends no transport at all. Neither is an error.
     #[test]
     fn room_joined_without_the_udp_half() {
         let no_udp = r#"{"message":"ok","audio_transport":{"urls":[],"certHash":"","ticket":"t"}}"#;
@@ -429,8 +368,6 @@ mod tests {
         assert!(joined.audio_transport.is_none());
     }
 
-    /// The server connection gets a plain string on room_joined where a client
-    /// gets an object. Reading it as an object must not panic.
     #[test]
     fn a_bare_string_payload_is_absent_rather_than_a_crash() {
         let env = Envelope { event: "room_joined".into(), data: "joined".into() };

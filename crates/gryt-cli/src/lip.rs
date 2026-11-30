@@ -1,8 +1,5 @@
-//! The part of lipgloss the manager uses, so its screens come out byte for byte as Go's.
-
 use unicode_width::UnicodeWidthChar;
 
-/// Byte length of the escape sequence starting at `s[0] == ESC`.
 fn escape_len(s: &[u8]) -> usize {
     match s.get(1) {
         Some(b'[') => s[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map_or(s.len(), |i| i + 3),
@@ -12,7 +9,6 @@ fn escape_len(s: &[u8]) -> usize {
     }
 }
 
-/// ansi.StringWidth: cells on screen, escapes not counted.
 pub fn width(s: &str) -> usize {
     let bytes = s.as_bytes();
     let (mut i, mut w) = (0, 0);
@@ -40,7 +36,6 @@ pub const WARNING: Style = Style("33");
 pub const DANGER: Style = Style("31");
 
 impl Style {
-    /// Style.Render with no size set: every line wrapped in the SGR, then padded to the widest.
     pub fn render(self, text: &str) -> String {
         if self.0.is_empty() {
             return text.to_string();
@@ -50,7 +45,6 @@ impl Style {
     }
 }
 
-/// A plain style with Width and/or Height: wrap, pad down to the height, pad across.
 pub fn block(text: &str, w: usize, h: usize) -> String {
     let mut text = if w > 0 { wrap(text, w) } else { text.to_string() };
     let lines = text.matches('\n').count() + 1;
@@ -66,7 +60,6 @@ fn align(text: &str, w: usize) -> String {
     lines.join("\n")
 }
 
-/// lipgloss.Place(w, h, Center, Center, text).
 pub fn place_center(w: usize, h: usize, text: &str) -> String {
     let content = text.split('\n').map(width).max().unwrap_or(0);
     let mut text = text.to_string();
@@ -95,7 +88,6 @@ pub fn place_center(w: usize, h: usize, text: &str) -> String {
     text
 }
 
-/// lipgloss.Wrap: ansi.Wrap's word wrap, then a style that spans a break is closed and reopened.
 pub fn wrap(s: &str, limit: usize) -> String {
     reopen_styles(&ansi_wrap(s, limit))
 }
@@ -132,7 +124,6 @@ fn reopen_styles(s: &str) -> String {
     out
 }
 
-/// ansi.Wrap(s, limit, ""), branch for branch.
 fn ansi_wrap(s: &str, limit: usize) -> String {
     if limit < 1 {
         return s.to_string();
@@ -258,7 +249,6 @@ fn ansi_wrap(s: &str, limit: usize) -> String {
     w.buf
 }
 
-/// The manager's pad: plain cells measured first and styled after.
 pub fn pad(text: &str, w: usize) -> String {
     format!("{text}{} ", " ".repeat(w.saturating_sub(width(text))))
 }
@@ -275,7 +265,6 @@ pub fn truncate(text: &str, w: usize) -> String {
 mod tests {
     use super::*;
 
-    // Expected values are what lipgloss v2.0.5 printed for the same calls.
     #[test]
     fn matches_lipgloss() {
         assert_eq!(MUTED.render(""), "\x1b[90m\x1b[m");

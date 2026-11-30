@@ -1,6 +1,3 @@
-//! `db/sqlite/discordImports.ts` and `import/discord/media.ts`: the import's records, the rows it
-//! writes, and where its files go.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,10 +6,8 @@ use serde_json::{Value, json};
 
 use crate::http::State;
 
-/// Kept short so a run over a messy export can't grow the row without bound.
 pub(crate) const MAX_WARNINGS: usize = 200;
 
-/// Counters only. What was imported is the rows themselves, found by their derived ids.
 #[derive(Clone, Default)]
 pub(crate) struct Progress {
     pub(crate) channels_total: i64,
@@ -26,7 +21,6 @@ pub(crate) struct Progress {
     pub(crate) files_missing: i64,
     pub(crate) emojis_queued: i64,
     pub(crate) current_channel: Option<String>,
-    /// The bridge's copy only: each channel's name, its messages, and whether it's done.
     pub(crate) channels: Option<Vec<(String, i64, bool)>>,
 }
 
@@ -45,7 +39,6 @@ impl Progress {
     }
 }
 
-/// One message as the importer built it. Ids come from Discord's, so a rerun names the same rows.
 pub(crate) struct Row {
     pub(crate) conversation_id: String,
     pub(crate) message_id: String,
@@ -60,7 +53,6 @@ pub(crate) struct Row {
     pub(crate) thread_id: Option<String>,
     pub(crate) created_at: i64,
     pub(crate) edited_at: Option<i64>,
-    /// Shown without being listed, like the author's picture, so file reads and the sweep see them.
     pub(crate) media_file_ids: Vec<String>,
 }
 
@@ -68,8 +60,6 @@ fn listed<T: Into<Value> + Clone>(v: &[T]) -> Option<String> {
     (!v.is_empty()).then(|| Value::from(v.to_vec()).to_string())
 }
 
-/// One transaction that skips rows already there, so a rerun adds nothing and a crash leaves
-/// whole batches. Any other constraint failure throws. Returns how many were new.
 pub(crate) fn insert_rows(db: &Connection, rows: &[Row]) -> rusqlite::Result<usize> {
     let tx = db.unchecked_transaction()?;
     let mut inserted = 0;
@@ -105,8 +95,6 @@ pub(crate) fn message_exists(db: &Connection, conversation_id: &str, message_id:
     db.query_row("SELECT 1 FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id], |_| Ok(())).optional().ok().flatten().is_some()
 }
 
-/// Only if the root has no thread yet, since `root_message_id` is unique. Returns the id of
-/// whichever thread owns the root, which may be one written earlier.
 pub(crate) fn ensure_thread(db: &Connection, thread_id: &str, conversation_id: &str, root: &str, title: &str, created_by: &str, created_at: &str) -> rusqlite::Result<String> {
     db.execute(
         "INSERT INTO threads (thread_id, conversation_id, root_message_id, title, created_by, status, reply_count, locked, created_at, last_message_at)
@@ -116,7 +104,6 @@ pub(crate) fn ensure_thread(db: &Connection, thread_id: &str, conversation_id: &
     Ok(db.query_row("SELECT thread_id FROM threads WHERE root_message_id = ?", [root], |r| r.get(0)).optional()?.unwrap_or_else(|| thread_id.to_string()))
 }
 
-/// Counted from the rows rather than bumped per insert, so a rerun can't count a reply twice.
 pub(crate) fn refresh_thread(db: &Connection, thread_id: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE threads SET reply_count = (SELECT COUNT(*) FROM messages WHERE thread_id = ?1),
@@ -139,7 +126,6 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    /// The route's view of it.
     pub(crate) fn view(&self) -> Value {
         let parsed = |raw: &Option<String>| raw.as_deref().filter(|r| !r.is_empty()).and_then(|r| serde_json::from_str::<Value>(r).ok());
         json!({
@@ -173,12 +159,10 @@ pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<Record>> {
     db.prepare(&format!("SELECT {COLUMNS} FROM discord_imports ORDER BY created_at DESC LIMIT 20"))?.query_map([], record)?.collect()
 }
 
-/// Oldest first. Anything still `running` at boot was cut off and starts again.
 pub(crate) fn unfinished(db: &Connection) -> rusqlite::Result<Option<Record>> {
     db.query_row(&format!("SELECT {COLUMNS} FROM discord_imports WHERE status IN ('queued', 'running') ORDER BY created_at ASC LIMIT 1"), [], record).optional()
 }
 
-/// `updateDiscordImport`: only the parts given; `done` and `failed` stamp the finish.
 pub(crate) fn update(db: &Connection, import_id: &str, status: Option<&str>, progress: Option<&Progress>, warnings: Option<&[String]>, error: Option<Option<&str>>) -> rusqlite::Result<()> {
     let now = crate::time::iso_now();
     let mut sets: Vec<&str> = Vec::new();
@@ -215,13 +199,11 @@ pub(crate) enum Outcome {
     Skipped(String),
 }
 
-/// Where the bytes go: through the upload path, or nowhere on a server with uploads off.
 pub(crate) enum Media {
     Uploads(Arc<State>),
     Off,
 }
 
-/// `mime.lookup` on a path or a name.
 fn mime_of(p: &str) -> Option<&'static str> {
     let base = p.rsplit('/').next().unwrap_or(p);
     crate::uploads::lookup(&format!("x.{}", base.rsplit_once('.').map_or(base, |(_, e)| e)))
@@ -232,7 +214,6 @@ fn raster(mime: &str) -> bool {
 }
 
 impl Media {
-    /// Through the same function as `POST /api/uploads`, so the same checks, limit and image job apply.
     pub(crate) fn store_file(&self, file_id: &str, path: &Path, name: &str, by: &str, image_only: bool) -> Outcome {
         let Media::Uploads(state) = self else { return Outcome::Skipped("this server has file storage turned off".into()) };
         let Some(db) = &state.db else { return Outcome::Skipped("no database".into()) };
@@ -253,7 +234,6 @@ impl Media {
         }
     }
 
-    /// False when the name is taken or already queued: an import never replaces a server's emoji.
     pub(crate) fn queue_emoji(&self, name: &str, path: &Path, by: &str) -> bool {
         let Media::Uploads(state) = self else { return false };
         if !(2..=32).contains(&name.len()) || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {

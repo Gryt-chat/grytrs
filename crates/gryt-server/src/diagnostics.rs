@@ -1,5 +1,3 @@
-//! `diagnostics.ts`, `server:version:check` and `voiceLatency.ts`.
-
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -11,12 +9,10 @@ use crate::socket::Conn;
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
-/// `process.uptime()` counts from here.
 pub(crate) fn mark_start() {
     STARTED.get_or_init(Instant::now);
 }
 
-/// `Math.round(n * 10) / 10` for a number, null for anything else.
 fn tenth(v: &Value) -> Value {
     match v.as_f64() {
         Some(n) => {
@@ -27,9 +23,7 @@ fn tenth(v: &Value) -> Value {
     }
 }
 
-/// `voice:latency:report`: kept on the client for diagnostics, and shown to the rest of the call.
 pub(crate) fn latency(state: &State, conn: &Conn, p: &Value) {
-    // `typeof payload === "object"`, which an array passes.
     if !p.is_object() && !p.is_array() {
         return;
     }
@@ -60,14 +54,12 @@ pub(crate) fn latency(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `diagnostics:ping`: the server's clock, for the client to measure the round trip against.
 pub(crate) fn ping(conn: &Conn, p: &Value) {
     if let Some(t0) = p.get("t0").filter(|t| t.is_number()) {
         conn.emit("diagnostics:pong", json!({ "t0": t0, "serverNow": crate::time::now_ms() }));
     }
 }
 
-/// `presence:heartbeat`: a socket that isn't a member any more is told so it can rejoin.
 pub(crate) fn heartbeat(state: &State, conn: &Conn) {
     let member = state.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_")));
     if !member {
@@ -77,7 +69,6 @@ pub(crate) fn heartbeat(state: &State, conn: &Conn) {
     crate::members::broadcast_member_list(state);
 }
 
-/// Only the `gryt_sfu_*` series, summed over their labels.
 fn sfu_metrics(text: &str) -> Value {
     let mut out = Map::new();
     for line in text.split('\n') {
@@ -102,7 +93,6 @@ fn sfu_metrics(text: &str) -> Value {
     Value::Object(out)
 }
 
-/// `SFU_METRICS_URL`, or the SFU's default metrics port on the host `SFU_WS_HOST` names.
 fn metrics_url() -> Option<String> {
     if let Ok(u) = std::env::var("SFU_METRICS_URL").map(|u| u.trim().to_string()).as_deref()
         && !u.is_empty()
@@ -134,7 +124,6 @@ pub(crate) fn diagnostics(state: &State, conn: &Conn, p: &Value) {
             if !v.has_joined_channel || v.voice_channel_id.is_empty() {
                 continue;
             }
-            // TS has no `screenShares` until a share starts, so the flag answers until then.
             let shares = if v.screen_shares.is_empty() { usize::from(v.screen_share_enabled) } else { v.screen_shares.len() };
             let member = json!({
                 "nickname": c.nickname, "muted": v.is_muted, "deafened": v.is_deafened, "serverMuted": c.is_server_muted,

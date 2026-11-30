@@ -1,6 +1,3 @@
-//! A bot on one Gryt server, as `@gryt/bot`'s `GrytBot`. It joins like any other client: no
-//! bot account type and no bypass, so what it may do is what its role says.
-
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
@@ -24,28 +21,19 @@ use crate::{Error, Permission, PERMISSIONS_BEFORE_CATALOGUE};
 const DEFAULT_PREFIX: &str = "!";
 const DEFAULT_IDENTITY_PATH: &str = "./gryt-bot-identity.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-/// A little before the 15-minute access token actually expires.
 const TOKEN_REFRESH: Duration = Duration::from_secs(10 * 60);
 const WAITING_REJOIN: Duration = Duration::from_secs(15);
 
 pub struct GrytBotOptions {
-    /// `chat.example.com`, or `localhost:5001`. Scheme optional.
     pub host: String,
     pub nickname: Option<String>,
-    /// Where the key lives. The file is the bot.
     pub identity_path: Option<PathBuf>,
-    /// An already-loaded identity, if you keep the key somewhere of your own.
     pub identity: Option<BotIdentity>,
-    /// Sent the first time it turns up, and shown to whoever approves it.
     pub wants: Vec<Permission>,
     pub description: Option<String>,
-    /// A single-use token from a registration an operator set up in advance.
     pub bot_token: Option<String>,
-    /// The command prefix. `Some("")` turns the router off.
     pub prefix: Option<String>,
-    /// Whether to answer `help` with a listing.
     pub help_command: bool,
-    /// Force wss/ws rather than guessing from the host.
     pub secure: Option<bool>,
 }
 
@@ -72,30 +60,23 @@ pub enum Event {
     Message(Message),
     Members(Vec<Member>),
     Channels(Vec<Channel>),
-    /// Something the server refused. Often a permission.
     Error(Error),
-    /// Turned away pending approval. Not an error.
     Waiting(String),
     Disconnected(String),
 }
 
 pub struct CommandContext {
-    /// The message that invoked it.
     pub message: Message,
-    /// Everything after the command word, trimmed.
     pub rest: String,
-    /// `rest` split on whitespace.
     pub args: Vec<String>,
     bot: GrytBot,
 }
 
 impl CommandContext {
-    /// Reply in the channel the command came from.
     pub async fn reply(&self, text: &str) -> Result<(), Error> {
         self.bot.send(&self.message.conversation_id, text, SendOptions::default()).await.map(drop)
     }
 
-    /// React to the message that invoked it.
     pub fn react(&self, emoji: &str) -> Result<(), Error> {
         self.bot.react(&self.message.conversation_id, &self.message.message_id, emoji)
     }
@@ -115,7 +96,6 @@ pub struct SendOptions {
     pub thread_id: Option<String>,
 }
 
-/// What `history` and `thread` take: a page size and a message's ISO timestamp to read before.
 #[derive(Debug, Clone, Default)]
 pub struct Page {
     pub limit: Option<u32>,
@@ -191,11 +171,9 @@ struct Inner {
     stop: Notify,
 }
 
-/// Cheap to clone; every clone is the same bot.
 #[derive(Clone)]
 pub struct GrytBot(Arc<Inner>);
 
-/// `host` without its scheme, and whether to use TLS: on unless the host is this machine.
 fn ws_target(host: &str, secure: Option<bool>) -> (String, bool) {
     let trimmed = host.trim_end_matches('/');
     if let Some(rest) = trimmed.strip_prefix("https://") {
@@ -265,7 +243,6 @@ fn to_hit(h: &Value) -> SearchHit {
     }
 }
 
-/// This bot's own id, read unverified out of the token it was just handed.
 fn server_user_id_of(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
@@ -303,49 +280,39 @@ impl GrytBot {
         self.0.options.prefix.as_deref().unwrap_or(DEFAULT_PREFIX)
     }
 
-    /// What the server says this bot may do here. Empty until `Ready`.
     pub fn permissions(&self) -> Vec<Permission> {
         self.state().permissions.clone()
     }
 
-    /// The last member list the server sent.
     pub fn members(&self) -> Vec<Member> {
         self.state().members.clone()
     }
 
-    /// The channels this bot can see. Empty until `Ready`.
     pub fn channels(&self) -> Vec<Channel> {
         self.state().channels.clone()
     }
 
-    /// The server's own view of this bot. None until `Ready`.
     pub fn server_info(&self) -> Option<ServerInfo> {
         self.state().info.clone()
     }
 
-    /// False before `Ready`. True for a permission the server's catalogue does not have: that
-    /// is a server older than the permission, not a refusal.
     pub fn can(&self, permission: &str) -> bool {
         let s = self.state();
         s.info.is_some() && (s.permissions.iter().any(|p| p == permission) || !s.server_knows.contains(permission))
     }
 
-    /// Everything that happens from now on. Subscribe before `start` to see `Waiting`.
     pub fn events(&self) -> mpsc::UnboundedReceiver<Event> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.subscribers.lock().unwrap().push(tx);
         rx
     }
 
-    /// Every socket event as it arrives, name and first argument, for what `Event` does not cover.
-    /// The counterpart of `bot.socket` in TS.
     pub fn raw_events(&self) -> mpsc::UnboundedReceiver<(String, Value)> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.raw.lock().unwrap().push(tx);
         rx
     }
 
-    /// Register a command. A later registration of the same name replaces the earlier.
     pub fn command<F, Fut>(&self, name: &str, handler: F, options: CommandOptions) -> &Self
     where
         F: Fn(CommandContext) -> Fut + Send + Sync + 'static,
@@ -361,8 +328,6 @@ impl GrytBot {
         self
     }
 
-    /// Connect, join, and return once the server has said who this bot is. On a first run it
-    /// waits at the door until an admin approves it; `Waiting` says so.
     pub async fn start(&self) -> Result<ServerInfo, Error> {
         if self.0.identity.get().is_none() {
             let path = self.0.options.identity_path.clone().unwrap_or_else(|| DEFAULT_IDENTITY_PATH.into());
@@ -380,13 +345,11 @@ impl GrytBot {
         Err(Error::new("the bot stopped before it was ready"))
     }
 
-    /// Leave, and stop reconnecting.
     pub fn stop(&self) {
         self.state().stopped = true;
         self.0.stop.notify_one();
     }
 
-    /// Post in a channel. Fails before sending if the bot lacks `send_messages`.
     pub async fn send(&self, conversation_id: &str, text: &str, opts: SendOptions) -> Result<Message, Error> {
         self.require("send_messages")?;
         let nonce = uuid_v4();
@@ -408,13 +371,11 @@ impl GrytBot {
         self.emit_authed("chat:react", json!({ "conversationId": conversation_id, "messageId": message_id, "reactionSrc": reaction_src }))
     }
 
-    /// Its own message is `delete_own_messages`; anybody else's is `manage_messages`.
     pub fn delete(&self, conversation_id: &str, message_id: &str, own: bool) -> Result<(), Error> {
         self.require(if own { "delete_own_messages" } else { "manage_messages" })?;
         self.emit_authed("chat:delete", json!({ "conversationId": conversation_id, "messageId": message_id }))
     }
 
-    /// Shows "typing…" for about 8 seconds. Call again to keep it up.
     pub fn typing(&self, conversation_id: &str, thread_id: Option<&str>) -> Result<(), Error> {
         self.require("send_messages")?;
         self.emit_raw("chat:typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
@@ -425,7 +386,6 @@ impl GrytBot {
         self.emit_raw("chat:stop_typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
     }
 
-    /// The line under the bot's name in the member list. None clears it.
     pub fn set_activity(&self, text: Option<&str>) -> Result<(), Error> {
         if text.is_some() {
             self.require("set_activity")?;
@@ -434,7 +394,6 @@ impl GrytBot {
         Ok(())
     }
 
-    /// A page of a channel, oldest first. `before` is a message's ISO timestamp.
     pub async fn history(&self, conversation_id: &str, page: Page) -> Result<History, Error> {
         self.require("read_messages")?;
         let mut payload = json!({ "conversationId": conversation_id, "limit": page.limit.unwrap_or(50) });
@@ -453,7 +412,6 @@ impl GrytBot {
         })
     }
 
-    /// A thread's root and replies, oldest first.
     pub async fn thread(&self, conversation_id: &str, thread_id: &str, page: Page) -> Result<ThreadPage, Error> {
         self.require("read_messages")?;
         let mut payload = json!({ "conversationId": conversation_id, "threadId": thread_id, "limit": page.limit.unwrap_or(50) });
@@ -478,7 +436,6 @@ impl GrytBot {
         })
     }
 
-    /// Text channels this bot can read. Something has to narrow it, or the server returns nothing.
     pub async fn search(&self, opts: SearchOptions) -> Result<SearchResults, Error> {
         self.require("read_messages")?;
         let request_id = uuid_v4();
@@ -504,7 +461,6 @@ impl GrytBot {
         Ok(SearchResults { hits, total: raw["total"].as_u64().unwrap_or(0) })
     }
 
-    /// Start a thread on a message. Starting one that exists returns that one.
     pub async fn start_thread(&self, conversation_id: &str, root_message_id: &str, title: Option<&str>) -> Result<ThreadSummary, Error> {
         self.require("send_messages")?;
         let mut payload = json!({ "conversationId": conversation_id, "rootMessageId": root_message_id });
@@ -520,13 +476,11 @@ impl GrytBot {
         to_thread(&raw).ok_or_else(|| Error::new("the server sent a thread without an id"))
     }
 
-    /// Voice rooms, latency and SFU numbers. Needs `view_diagnostics`, which owners hold.
     pub async fn diagnostics(&self) -> Result<Value, Error> {
         self.require("view_diagnostics")?;
         self.request("server:diagnostics", &["server:error"], |_| true, || self.emit_authed("server:diagnostics", json!({}))).await
     }
 
-    /// Upload a picture as this bot's avatar, the way a person sets theirs. Gives its file id.
     pub async fn set_avatar(&self, image: &[u8], filename: &str, mime: &str) -> Result<String, Error> {
         self.require("upload_avatar_image")?;
         let token = self.state().access_token.clone().ok_or_else(|| self.not_joined())?;
@@ -546,21 +500,17 @@ impl GrytBot {
         }
     }
 
-    /// Ask for the last `limit` messages in a channel. The server answers with `chat:history`.
     pub fn fetch(&self, conversation_id: &str, limit: u32) -> Result<(), Error> {
         self.require("read_messages")?;
         self.emit_raw("chat:fetch", json!({ "conversationId": conversation_id, "limit": limit }));
         Ok(())
     }
 
-    /// Emit anything this SDK does not wrap. Dropped while not connected.
     pub fn emit_raw(&self, event: &str, payload: Value) {
         if let Some(out) = &self.state().out {
             let _ = out.send(socketio::encode_event(event, &[payload]));
         }
     }
-
-    // ── Internals ──
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.state.lock().unwrap()
@@ -594,8 +544,6 @@ impl GrytBot {
         Ok(())
     }
 
-    /// Emit, then answer with the first `reply` that `matches`. Any of `errors` fails it: the
-    /// server mostly does not say which call a refusal answers.
     async fn request(
         &self,
         reply: &'static str,
@@ -673,8 +621,6 @@ impl GrytBot {
         self.emit_raw("server:join", json!({ "nickname": nickname, "bot": bot }));
     }
 
-    /// Reconnects with a doubling delay, as socket.io-client does, until stopped or the
-    /// server itself disconnects us.
     async fn run(self) {
         let mut delay = Duration::from_secs(1);
         loop {
@@ -701,7 +647,6 @@ impl GrytBot {
         }
     }
 
-    /// One socket, until it closes. Says whether it got as far as connecting, and why it ended.
     async fn connection(&self) -> (bool, &'static str) {
         let (host, secure) = ws_target(&self.0.host, self.0.options.secure);
         let Ok((stream, _)) = tokio_tungstenite::connect_async(socketio::url(&host, secure)).await else {
@@ -795,15 +740,13 @@ impl GrytBot {
                 self.emit(Event::Members(members));
             }
             "chat:new" => {
-                // A bot answering its own messages loops.
                 let Some(message) = self.to_message(&payload).filter(|m| !m.is_own) else { return };
                 self.emit(Event::Message(message.clone()));
                 tokio::spawn(self.clone().run_command(message));
             }
             "server:error" => {
                 let code = str_of(&payload["error"]).or_else(|| str_of(&payload["code"]));
-                // Waiting to be let in is the ordinary first run. The server does not tell a
-                // waiting socket about the approval, so knock again.
+                // Waiting to be let in is the first run; the server never reports the approval to a waiting socket, so knock again.
                 if code.as_deref() == Some("bot_not_approved") {
                     let announce = {
                         let mut s = self.state();
@@ -877,7 +820,6 @@ impl GrytBot {
             self.state().channels = channels.clone();
             self.emit(Event::Channels(channels));
         }
-        // Re-sent whenever anybody's role changes, which is how a bot learns it was promoted.
         if !was_ready {
             self.emit(Event::Ready(ready));
         }
@@ -890,7 +832,6 @@ impl GrytBot {
         let Some((requires, handler)) = self.0.commands.lock().unwrap().iter().find(|c| c.name == parsed.name).map(|c| (c.options.requires.clone(), c.handler.clone())) else {
             return;
         };
-        // Skipped rather than attempted, so a command that cannot post does not look like it ran.
         let missing: Vec<String> = requires.into_iter().filter(|p| !self.can(p)).collect();
         if !missing.is_empty() {
             let err = format!("Skipped \"{}\": this bot is missing {} on {}.", parsed.name, missing.join(", "), self.0.host);

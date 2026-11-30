@@ -1,5 +1,3 @@
-//! Roles from `socket/handlers/admin.ts`: who holds which, what a role is, and where joiners land.
-
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
@@ -16,7 +14,6 @@ fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
-/// `String(v || "").trim().toLowerCase()`.
 fn id_of(v: Option<&Value>) -> String {
     v.filter(|v| crate::js::truthy(Some(v))).map(|v| crate::js::trim(&crate::js::string(v)).to_lowercase()).unwrap_or_default()
 }
@@ -34,7 +31,6 @@ pub(crate) fn to_verified(state: &State, event: &str, data: Value) {
     }
 }
 
-/// Ends a handler that may have moved somebody's standing.
 fn finish(state: &State, conn: &Conn, done: rusqlite::Result<bool>, event: &str, error: &str, message: &str) {
     match done {
         Ok(true) => crate::details::broadcast_ui_update(state),
@@ -46,7 +42,6 @@ fn finish(state: &State, conn: &Conn, done: rusqlite::Result<bool>, event: &str,
     }
 }
 
-/// `roleEditorState`: the catalogue rides along, since the editor saves the whole set.
 fn editor_state(state: &State, db: &Connection) -> rusqlite::Result<Value> {
     let mut list = Vec::new();
     for r in roles::definition_records(db)? {
@@ -73,7 +68,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         }
         let rank: std::collections::HashMap<String, i64> = roles::list_role_definitions(&db)?.into_iter().map(|d| (d.role_id, d.rank)).collect();
-        // One entry per member, in the order their first role was given; the last row's time wins.
         let rows: Vec<(String, String, String)> = db
             .prepare("SELECT server_user_id, role, updated_at FROM roles ORDER BY created_at ASC, role ASC")?
             .query_map([], |r| Ok((r.get(0)?, members::normalize_role_id(r.get::<_, Option<String>>(1)?.as_deref()), r.get(2)?)))?
@@ -104,7 +98,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `resolveRoleChange`, shared by set, add and remove: one of them a check short is an escalation.
 fn role_change(state: &State, db: &Connection, conn: &Conn, p: &Value, verb: &str) -> rusqlite::Result<Option<(String, String, String)>> {
     let Some((auth, st)) = auth_with(state, db, conn, p, Some("manage_roles"))? else { return Ok(None) };
     let role = crate::js::trim(p["role"].as_str().unwrap()).to_lowercase();
@@ -127,7 +120,6 @@ fn role_change(state: &State, db: &Connection, conn: &Conn, p: &Value, verb: &st
     Ok(Some((target, role, auth.server_user_id)))
 }
 
-/// Set replaces everything they hold, add adds one, remove takes one away (to the joiner default if it was the last).
 pub(crate) fn change(state: &State, conn: &Conn, p: &Value, kind: &str) {
     if !(p.get("serverUserId").is_some_and(Value::is_string) && p.get("role").is_some_and(Value::is_string)) {
         return fail(conn, "invalid_payload", "serverUserId and role required.");
@@ -176,7 +168,6 @@ pub(crate) fn definitions(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `normalizeRoleColor`: `#rrggbb` only, since it goes straight into a style on every client.
 fn color_of(v: Option<&Value>, fallback: Option<String>) -> Option<String> {
     match v {
         Some(Value::Null) => None,
@@ -189,7 +180,6 @@ fn color_of(v: Option<&Value>, fallback: Option<String>) -> Option<String> {
     }
 }
 
-/// `normalizeThreshold`: absent leaves it alone (None), anything not positive clears it.
 fn threshold(v: Option<&Value>) -> Option<Option<i64>> {
     let n = crate::polls::js_number(v?);
     Some((n.is_finite() && n > 0.0).then(|| n.floor().min(1_000_000.0) as i64))
@@ -202,7 +192,6 @@ fn may_edit(conn: &Conn, st: &Standing, rank: i64) -> bool {
     rank < st.rank
 }
 
-/// Create a role or edit one: the editor doesn't know which it's doing.
 pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<bool> {
@@ -218,7 +207,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
         let existing = roles::role_definition(&db, &role_id)?;
         let record = roles::definition_record(&db, &role_id)?;
         let now = crate::time::iso_now();
-        // Permissions fall back to this role, so only its colour is writable.
         if role_id == "owner" {
             let others = ["name", "rank", "permissions", "autoGrantAfterDays", "autoGrantAfterMessages", "grantableByInvite", "mentionable"];
             let colour_only = p.get("color").is_some() && others.iter().all(|k| p.get(*k).is_none());
@@ -232,7 +220,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
             }
             let color = color_of(p.get("color"), existing.color.clone());
             let old = record.unwrap_or_default();
-            // `updateRoleDefinition` writes every column back, the permissions normalised.
             db.execute(
                 "UPDATE role_definitions SET name = ?, color = ?, rank = ?, permissions = ?, auto_grant_after_days = ?, auto_grant_after_messages = ?, updated_at = ?, grantable_by_invite = ?, mentionable = ? WHERE role_id = ?",
                 params![existing.name, color, existing.rank, Value::from(existing.permissions.clone()).to_string(), old["auto_grant_after_days"].as_i64(), old["auto_grant_after_messages"].as_i64(), now, i64::from(existing.grantable_by_invite), i64::from(existing.mentionable), role_id],
@@ -254,7 +241,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
             return Ok(false);
         };
         let color = color_of(p.get("color"), existing.as_ref().and_then(|e| e.color.clone()));
-        // `Math.round`, which rounds halves up.
         let rank = match p.get("rank").and_then(Value::as_f64) {
             Some(r) => (r + 0.5).floor().clamp(0.0, 99.0) as i64,
             None => existing.as_ref().map_or(0, |e| e.rank),
@@ -283,7 +269,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
             let candidate = roles::RoleDefinition {
                 role_id: role_id.clone(), name: name.clone(), color: None, rank, grantable_by_invite: true, mentionable: false, permissions: permissions.clone(), is_system: false,
             };
-            // Only making it grantable is checked: turning that off needs nothing.
             if g && let Err(reason) = crate::invites::may_bind(Some(&candidate), st.rank) {
                 fail(conn, "role_not_bindable", &format!("Cannot make that role invite-grantable: {}.", crate::invites::refusal_text(reason)));
                 return Ok(false);
@@ -308,7 +293,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
-        // `JSON.stringify` leaves an absent threshold out of the row.
         let mut meta = Map::new();
         meta.insert("name".into(), name.into());
         meta.insert("rank".into(), rank.into());
@@ -330,7 +314,6 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:roles:definitions:save", "roles_update_failed", "Failed to save role.");
 }
 
-/// Holders move to `reassignTo`, or to the account default when that isn't a role.
 pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<bool> {
@@ -350,7 +333,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
             return Ok(false);
         }
         let cfg = members::server_config(&db)?;
-        // Can come out as the role being deleted, as in TS (GRYT-2307).
         let requested = id_of(p.get("reassignTo"));
         let reassign = if roles::role_definition(&db, &requested)?.is_some() {
             requested
@@ -358,7 +340,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
             cfg.as_ref().map(|c| c.default_role_account.clone()).filter(|d| !d.is_empty()).unwrap_or("member".into())
         };
         let now = crate::time::iso_now();
-        // Two statements: somebody can hold both, and the key is the pair.
         let tx = db.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO roles (server_user_id, role, created_at, updated_at) SELECT server_user_id, ?, created_at, ? FROM roles WHERE role = ? ON CONFLICT(server_user_id, role) DO NOTHING",
@@ -379,7 +360,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:roles:definitions:delete", "roles_update_failed", "Failed to delete role.");
 }
 
-/// Which role people land on when they join, per identity tier. Answers the editor alone.
 pub(crate) fn defaults(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {

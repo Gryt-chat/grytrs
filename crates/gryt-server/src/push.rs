@@ -1,7 +1,3 @@
-//! Waking phones through the push relay: `services/push.ts`, `services/pushPreview.ts`,
-//! `db/sqlite/pushDevices.ts` and `socket/handlers/push.ts`. The relay gets a capability and a
-//! kind, and a preview only sealed to the phone's own key.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -16,7 +12,6 @@ use crate::http::State;
 use crate::socket::Conn;
 
 pub(crate) const DEFAULT_RELAY: &str = "https://push.gryt.chat";
-/// One buzz per phone per conversation in this window, so a busy DM is one notification.
 const QUIET_MS: i64 = 15_000;
 const STALE_DAYS: i64 = 30;
 const MAX_DEVICES: i64 = 10;
@@ -24,8 +19,6 @@ const MAX_IDS: usize = 2000;
 const TITLE_MAX: usize = 64;
 const BODY_MAX: usize = 140;
 
-/// `readPushRelay`: unset is the public relay, "off" or empty turns pushes off, and anything that
-/// isn't https (or http to this machine) turns them off with a warning. Read once, as TS does.
 fn relay() -> Option<&'static str> {
     static R: OnceLock<Option<String>> = OnceLock::new();
     R.get_or_init(|| {
@@ -53,7 +46,6 @@ fn shaped(s: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `CAPABILITY_SHAPE`: what the relay hands out, and nothing else is stored.
 fn capability_shape(s: &str) -> bool {
     s.strip_prefix("p_").is_some_and(|rest| shaped(rest, 43, 43))
 }
@@ -74,7 +66,6 @@ fn ids(raw: &str) -> HashSet<String> {
     }
 }
 
-/// `listPushDevices`: only phones that checked in lately; the rest go here, one account at a time.
 fn devices(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Device>> {
     let cutoff = crate::time::iso(crate::time::now_ms() - STALE_DAYS * 86_400_000);
     db.execute("DELETE FROM push_devices WHERE server_user_id = ? AND updated_at < ?", [server_user_id, &cutoff])?;
@@ -92,7 +83,6 @@ fn devices(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Device
         .collect()
 }
 
-/// `dmPreviewKeys`: by MLS device id, the newest a phone of these accounts registered.
 pub(crate) fn dm_preview_keys(db: &Connection, people: &[String]) -> rusqlite::Result<HashMap<String, (String, String)>> {
     if people.is_empty() {
         return Ok(HashMap::new());
@@ -102,7 +92,6 @@ pub(crate) fn dm_preview_keys(db: &Connection, people: &[String]) -> rusqlite::R
     db.prepare(&sql)?.query_map(rusqlite::params_from_iter(people), |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect()
 }
 
-/// `loudPushAccounts`: whoever has a phone at "All messages" in this conversation.
 pub(crate) fn loud_accounts(db: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<String>> {
     db.prepare("SELECT DISTINCT p.server_user_id AS id FROM push_devices p, json_each(p.loud) j WHERE j.value = ?")?
         .query_map([conversation_id], |r| r.get(0))?
@@ -118,13 +107,11 @@ pub(crate) struct Preview {
     pub dm: bool,
 }
 
-/// By code point, so an emoji is never cut in half.
 fn clip(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max { text.into() } else { chars[..max - 1].iter().collect::<String>() + "…" }
 }
 
-/// `messagePreview`: "Alice", "#general · Gryt" (a DM leaves the channel out), and the body.
 pub(crate) fn message_preview(state: &State, db: &Connection, sender: Option<&str>, channel_id: Option<&str>, body: &str, conversation_id: &str, message_id: Option<&str>) -> Preview {
     let server = crate::db::members::server_config(db).ok().flatten().and_then(|c| c.display_name).filter(|n| !n.is_empty())
         .or_else(|| state.cfg.server_name.clone().filter(|n| !n.is_empty()))
@@ -140,8 +127,6 @@ pub(crate) fn message_preview(state: &State, db: &Connection, sender: Option<&st
     }
 }
 
-/// `sealPreview`: AES-256-GCM to the phone's key, `0x01 | nonce | ciphertext | tag`, with the
-/// capability's tag as the associated data, so the relay forwards it unread.
 fn seal(preview_key: &str, capability: &str, p: &Preview) -> Option<String> {
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let key = b64.decode(preview_key).ok().filter(|k| k.len() == 32)?;
@@ -172,7 +157,6 @@ fn seal(preview_key: &str, capability: &str, p: &Preview) -> Option<String> {
     Some(b64.encode(out))
 }
 
-/// `previewText`: a message's first line as it reads, a link showing its label.
 pub(crate) fn preview_text(markdown: Option<&str>, attachments: usize) -> String {
     let link = regex::Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").unwrap();
     let plain = link.replace_all(markdown.unwrap_or(""), "$1");
@@ -185,26 +169,19 @@ pub(crate) fn preview_text(markdown: Option<&str>, attachments: usize) -> String
     }
 }
 
-/// Somebody at a screen: a socket neither idle on the desktop nor a phone in a pocket.
 fn present(state: &State, server_user_id: &str) -> bool {
     state.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(server_user_id) && !c.voice.is_afk && !c.app_in_background)
 }
 
-/// Who a push goes to and how picky it is.
 pub(crate) struct Push<'a> {
     pub kind: &'static str,
     pub conversation_id: &'a str,
-    /// Which phones want this one, by their own settings. Muted is checked on top.
     pub accept: &'a dyn Fn(&Device) -> bool,
-    /// Built once, and only when a phone with a preview key is about to be pushed.
     pub preview: Option<&'a dyn Fn() -> Preview>,
-    /// Push even with a session open: a device asking to be approved is that session.
     pub even_if_present: bool,
-    /// Lines a DM sender sealed to each phone's own key, by MLS device id. Used instead of `preview`.
     pub sealed_for: Option<&'a HashMap<String, String>>,
 }
 
-/// `pushNotify`: fire and forget, after delivery.
 pub(crate) fn notify(state: &State, db: &Connection, people: &[String], push: &Push) {
     let Some(relay) = relay() else { return };
     let now = crate::time::now_ms();
@@ -251,7 +228,6 @@ pub(crate) fn notify(state: &State, db: &Connection, people: &[String], push: &P
     }
 }
 
-/// 404 is the relay forgetting it, 410 is Apple or Google saying the phone is gone.
 fn send(state: &State, url: String, capability: String, body: String) {
     let weak = state.this.get().cloned();
     tokio::spawn(async move {
@@ -283,7 +259,6 @@ fn no(conn: &Conn, ack: Option<u64>, error: &str) {
     reply(conn, ack, json!({ "ok": false, "error": error }));
 }
 
-/// `idsFrom`: conversation ids from the phone, or None when it isn't a short list of short strings.
 fn ids_from(v: Option<&Value>) -> Option<Vec<String>> {
     let Some(v) = v else { return Some(Vec::new()) };
     let list = v.as_array().filter(|a| a.len() <= MAX_IDS)?;
@@ -297,7 +272,6 @@ fn ids_from(v: Option<&Value>) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// `push:register`: the capability the relay gave this phone for this server, and its settings.
 pub(crate) fn register(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     if !enabled() {
         return no(conn, ack, "push_off");
@@ -315,7 +289,6 @@ pub(crate) fn register(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) 
     if everyone.is_some_and(|e| !e.is_boolean()) || preview_key.is_some_and(|k| !k.as_str().is_some_and(|k| shaped(k, 43, 43))) {
         return no(conn, ack, "invalid_payload");
     }
-    // An X25519 key and an Ed25519 signature. Stored only; senders verify them.
     let text = |k: &str, min, max| p.get(k).and_then(Value::as_str).filter(|v| shaped(v, min, max));
     let dm_preview = match (text("mlsDeviceId", 1, 64), text("dmPreviewKey", 43, 43), text("dmPreviewSig", 86, 86)) {
         (Some(d), Some(k), Some(s)) => Some((d, k, s)),
@@ -326,10 +299,8 @@ pub(crate) fn register(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) 
     let saved = (|| -> rusqlite::Result<bool> {
         let Some(auth) = crate::send::require_auth(&db, state, conn, p, crate::time::now_ms())? else { return Ok(false) };
         let sid = auth.server_user_id.as_str();
-        // Muted wins over All, so naming one conversation in both stays quiet.
         let loud: Vec<&String> = loud.iter().filter(|id| !muted.contains(id)).collect();
         let at = crate::time::iso_now();
-        // Only this account's own device, so a phone can't take another's DM lines.
         let own = match dm_preview {
             Some(d) => db.query_row("SELECT 1 FROM mls_devices WHERE server_user_id = ? AND device_id = ?", [sid, d.0], |_| Ok(())).optional()?.map(|_| d),
             None => None,
@@ -378,7 +349,6 @@ pub(crate) fn unregister(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
     }
 }
 
-/// Only this socket's own flag, so no token: lying about it only changes whether you get pushed.
 pub(crate) fn presence(state: &State, conn: &Conn, p: &Value) {
     if let (Some(c), Some(bg)) = (state.clients.lock().unwrap().get_mut(&conn.id), p.get("background").and_then(Value::as_bool)) {
         c.app_in_background = bg;

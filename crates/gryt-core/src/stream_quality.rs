@@ -1,12 +1,5 @@
-//! `streamQuality.ts` with the tables it reads from `@gryt/voice`: the in-call
-//! screen and camera presets, the names and details the menus show, and what a
-//! shared window's sender is told. Each preset is a ceiling the allocator may send under.
-
-/// `CAMERA_FPS_OPTIONS`, the only rates `CameraFps` and Settings know.
 pub const CAMERA_FPS_OPTIONS: [f64; 6] = [5.0, 10.0, 15.0, 24.0, 30.0, 60.0];
 
-/// `QUALITY_CONSTRAINTS` and `BASE_BITRATES_30FPS` together: the size box and the
-/// 30fps bitrate for each quality. Native has neither.
 pub const QUALITIES: [(&str, Option<(u32, u32)>, Option<f64>); 17] = [
     ("native", None, None),
     ("4k", Some((3840, 2160)), Some(20_000_000.0)),
@@ -48,22 +41,17 @@ pub const CAMERA_PRESETS: [Preset; 3] = [
     Preset { quality: "360p", fps: 15.0, hint: "Saves data", name: None },
 ];
 
-/// What a picked preset asks of the native encoder: the height it caps at, and `estimateBitrate`
-/// in kbps. Native has neither, so it keeps the source's height and the sender's own floor.
 pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
     let height = quality_box(quality).map_or(u32::MAX, |(_, h)| h);
     let kbps = estimate_bitrate(quality, fps).filter(|b| b.is_finite()).map_or(0, |b| (b / 1000.0) as u32);
     (height, kbps)
 }
 
-/// `STANDARD_FPS_OPTIONS` and `EXPERIMENTAL_FPS_OPTIONS`, except 240, which held 170 to 231 fps at 1080p here. Past 60 needs native capture, which the desktop has.
 pub const SCREEN_FPS: [u32; 5] = [30, 60, 90, 120, 240];
 pub const EXPERIMENTAL_SCREEN_FPS: [u32; 2] = [144, 165];
 
-/// `BITRATE_OPTIONS`, in Mbps; 0 is Auto.
 pub const SCREEN_BITRATES_MBPS: [u32; 11] = [0, 1, 2, 4, 6, 8, 10, 15, 20, 30, 50];
 
-/// `QUALITY_OPTIONS`' labels: the quality and the box it caps at.
 pub fn quality_label(quality: &str) -> String {
     match (quality, quality_box(quality)) {
         ("native", _) => "Native (the window's own size)".into(),
@@ -73,13 +61,10 @@ pub fn quality_label(quality: &str) -> String {
     }
 }
 
-/// The quality as the table spells it, for keeping in a preset.
 pub fn known_quality(quality: &str) -> Option<&'static str> {
     QUALITIES.iter().find(|(q, _, _)| *q == quality).map(|(q, _, _)| *q)
 }
 
-/// What the native encoder is asked for, in kbps: Bitrate when it's set, otherwise `screenSendSettings`'
-/// estimate with gaming mode's half again. Native has no estimate, so 0 leaves it to the sender's floor.
 pub fn share_kbps(quality: &str, fps: f64, gaming_mode: bool, max_bitrate_bps: f64) -> u32 {
     if max_bitrate_bps <= 0.0 && quality_box(quality).is_none() {
         return 0;
@@ -88,11 +73,8 @@ pub fn share_kbps(quality: &str, fps: f64, gaming_mode: bool, max_bitrate_bps: f
     (s.max_bitrate / 1000.0) as u32
 }
 
-/// `shareQualityByApp`'s local storage key.
 pub const SHARE_QUALITY_BY_APP: &str = "gryt:shareQualityByApp";
 
-/// `appKey`: an FNV-1a hash of the app's icon over its UTF-16 units, or the window's name where
-/// the OS gives no icon.
 pub fn share_app_key(app_icon: &str, name: &str) -> String {
     if app_icon.is_empty() {
         return format!("name:{name}");
@@ -112,29 +94,23 @@ pub fn share_app_key(app_icon: &str, name: &str) -> String {
     format!("icon:{}", digits.iter().rev().collect::<String>())
 }
 
-/// `rememberedPreset`, read out of the stored object. Anything unreadable remembers nothing.
 pub fn remembered_preset(stored: Option<&str>, key: &str) -> Option<String> {
     let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(stored?).ok()?;
     map.get(key)?.as_str().map(str::to_string)
 }
 
-/// `rememberPreset`: the stored object with this app's preset set, as the JSON to store.
 pub fn remember_preset(stored: Option<&str>, key: &str, preset: &str) -> String {
     let mut map: serde_json::Map<String, serde_json::Value> = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
     map.insert(key.to_string(), serde_json::Value::String(preset.to_string()));
     serde_json::Value::Object(map).to_string()
 }
 
-/// The value the Custom row carries, which is not a `quality@fps` pair.
 pub const CUSTOM_KEY: &str = "custom";
 
-/// Every size the capture can be pinned to, widest first, as the Custom row lists them.
 pub fn camera_quality_order() -> impl Iterator<Item = &'static str> {
     QUALITIES.iter().map(|(q, _, _)| *q)
 }
 
-/// `estimateBitrate`: the 30fps figure scaled by `(fps / 30)^0.7`, capped at 50 Mbps.
-/// None for native; NaN for a quality the table doesn't have, as `undefined * x` is.
 pub fn estimate_bitrate(quality: &str, fps: f64) -> Option<f64> {
     match QUALITIES.iter().find(|(q, _, _)| *q == quality) {
         Some((_, _, None)) => None,
@@ -143,7 +119,6 @@ pub fn estimate_bitrate(quality: &str, fps: f64) -> Option<f64> {
     }
 }
 
-/// `screenPresetName`: "Smooth · 60", or "Your default · 45" for a pair no preset is.
 pub fn screen_preset_name(quality: &str, fps: f64) -> String {
     let name = SCREEN_PRESETS.iter().find(|p| p.quality == quality && p.fps == fps).and_then(|p| p.name).unwrap_or("Your default");
     format!("{name} \u{b7} {}", crate::js::number_to_string(fps))
@@ -156,15 +131,12 @@ pub struct Mode {
     pub fps: f64,
 }
 
-/// `CameraCapabilities`: the device's three separate maxima, and what the open track produces.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Capabilities {
     pub ceiling: Option<Mode>,
     pub live: Option<Mode>,
 }
 
-/// `nativeFps`: the fastest known rate the camera reaches, with half a frame of slack,
-/// because a Cam Link reports 59.94017791748047 (GRYT-1956).
 pub fn native_fps(caps: &Capabilities) -> f64 {
     let max = caps.ceiling.or(caps.live).map_or(0.0, |m| m.fps);
     if max == 0.0 || max.is_nan() {
@@ -173,7 +145,6 @@ pub fn native_fps(caps: &Capabilities) -> f64 {
     CAMERA_FPS_OPTIONS.iter().copied().filter(|f| *f <= max + 0.5).last().unwrap_or(CAMERA_FPS_OPTIONS[0])
 }
 
-/// `nativeDetail`: what Native opened at once it's live, otherwise what it will ask for.
 pub fn native_detail(caps: &Capabilities, is_live: bool) -> Option<String> {
     use crate::js::{number_to_string as n, round};
     if let (true, Some(live)) = (is_live, caps.live) {
@@ -183,7 +154,6 @@ pub fn native_detail(caps: &Capabilities, is_live: bool) -> Option<String> {
     Some(format!("{}\u{d7}{}, {} fps", n(size.width), n(size.height), n(native_fps(caps))))
 }
 
-/// `presetDetail`: "full, 30 fps" under a camera preset's name.
 pub fn preset_detail(quality: &str, fps: f64) -> String {
     format!("{}, {} fps", if quality == "native" { "full" } else { quality }, crate::js::number_to_string(fps))
 }
@@ -192,7 +162,6 @@ pub fn preset_key(quality: &str, fps: f64) -> String {
     format!("{quality}@{}", crate::js::number_to_string(fps))
 }
 
-/// `qualityBox`: the size a quality caps at, as width and height, or None for native.
 pub fn quality_box(quality: &str) -> Option<(u32, u32)> {
     QUALITIES.iter().find(|(q, _, _)| *q == quality).and_then(|(_, b, _)| *b)
 }
@@ -202,14 +171,11 @@ pub struct ScreenOptions<'a> {
     pub fps: f64,
     pub gaming_mode: bool,
     pub codec: Option<&'a str>,
-    /// Zero or less leaves it to the estimate.
     pub max_bitrate: f64,
     pub scalability_mode: &'a str,
-    /// Frames the native encoder made skip past the encoder, so viewers can't size them (GRYT-1436).
     pub native_h264: bool,
 }
 
-/// `VideoSendSettings`. `priority` is always "high" for a screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendSettings {
     pub max_bitrate: f64,
@@ -220,12 +186,10 @@ pub struct SendSettings {
     pub follow_demand: bool,
 }
 
-/// `screenSendSettings`: what each shared window's sender is told.
 pub fn screen_send_settings(o: &ScreenOptions) -> SendSettings {
     let bitrate = if o.max_bitrate > 0.0 {
         Some(o.max_bitrate)
     } else {
-        // `bitrate && gamingMode`: a NaN or zero estimate isn't truthy, so it isn't raised.
         estimate_bitrate(o.quality, o.fps).map(|b| {
             if o.gaming_mode && b != 0.0 && !b.is_nan() { crate::js::round(b * 1.5).min(MAX_BITRATE) } else { b }
         })
@@ -241,7 +205,6 @@ pub fn screen_send_settings(o: &ScreenOptions) -> SendSettings {
     }
 }
 
-/// The tile pill's `resolutionLabel`: the usual name for a height. A window share is rarely exact, so 1032 reads as 1080p.
 pub fn resolution_label(height: u32) -> String {
     match height {
         h if h >= 2000 => "4K".into(),
@@ -253,28 +216,22 @@ pub fn resolution_label(height: u32) -> String {
     }
 }
 
-/// The least a screen share sends, in kbit/s: 0.06 bits per pixel per frame. Low-latency rate control drops
-/// frames rather than overshoot, and a fast pan at 1080p240 dropped below 24 Mbps; at 60 fps this stays under 8.
 pub fn share_kbps_floor(width: u32, height: u32, fps: u32) -> u32 {
     (width as u64 * height as u64 * fps as u64 * 6 / 100 / 1000) as u32
 }
 
-/// What a share is set to: the tallest it goes (0 is the source's own size) and its frame rate.
-/// Presets are shortcuts to a few of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShareChoice {
     pub height: u32,
     pub fps: u32,
 }
 
-/// The least the picker's resolution slider goes down to.
 pub const SHARE_MIN_HEIGHT: u32 = 144;
 
 fn table_name(height: u32) -> Option<&'static str> {
     QUALITIES.iter().find(|(_, b, _)| b.is_some_and(|(_, h)| h == height)).map(|(q, _, _)| *q)
 }
 
-/// 30 fps bitrate for any height: the table's own at its sizes, between them log-linear, past 4K by pixel count.
 fn base_bitrate(height: u32) -> f64 {
     let rows: Vec<(f64, f64)> = QUALITIES.iter().filter_map(|(_, b, base)| Some((f64::from(b.as_ref()?.1), (*base)?))).collect();
     let h = f64::from(height.max(1));
@@ -293,7 +250,6 @@ impl ShareChoice {
         ShareChoice { height: quality_box(quality).map_or(0, |(_, h)| h), fps: fps.round().max(1.0) as u32 }
     }
 
-    /// `quality@fps` as presets are stored: the table's name for a table height, `{height}p` between them.
     pub fn key(&self) -> String {
         let quality = if self.height == 0 { "native".to_string() } else { table_name(self.height).map_or_else(|| format!("{}p", self.height), str::to_string) };
         format!("{quality}@{}", self.fps)
@@ -308,13 +264,11 @@ impl ShareChoice {
         Some(ShareChoice { height, fps: fps.parse::<f64>().ok()?.round().max(1.0) as u32 })
     }
 
-    /// Held to the source's own height and the display's rate. A native choice stays native.
     pub fn clamped(self, max_height: u32, max_fps: u32) -> ShareChoice {
         let height = if self.height == 0 { 0 } else { self.height.clamp(SHARE_MIN_HEIGHT.min(max_height), max_height.max(1)) };
         ShareChoice { height, fps: self.fps.clamp(1, max_fps.max(1)) }
     }
 
-    /// The name of the preset this is, if it is one.
     pub fn preset_name(&self) -> Option<&'static str> {
         SCREEN_PRESETS.iter().find(|p| ShareChoice::of(p.quality, p.fps) == *self).and_then(|p| p.name)
     }
@@ -326,12 +280,10 @@ impl ShareChoice {
         format!("{} \u{b7} {}", if self.height == 0 { "Native".into() } else { format!("{}p", self.height) }, self.fps)
     }
 
-    /// The height the encoder caps at; the source's own when it's native.
     pub fn cap(&self) -> u32 {
         if self.height == 0 { u32::MAX } else { self.height }
     }
 
-    /// What the native encoder is asked for, in kbps: `share_kbps`, for a height the table may not have.
     pub fn kbps(&self, gaming_mode: bool, max_bitrate_bps: f64) -> u32 {
         let fps = f64::from(self.fps);
         if self.height == 0 {
@@ -346,7 +298,6 @@ impl ShareChoice {
     }
 }
 
-/// `qualityDetails`' bitrate: kbit/s under a megabit, Mbit/s to one place above.
 pub fn bitrate_label(kbps: f32) -> String {
     if kbps >= 1000.0 { format!("{:.1} Mbit/s", kbps / 1000.0) } else { format!("{} kbit/s", kbps.round() as u32) }
 }

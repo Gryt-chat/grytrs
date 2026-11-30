@@ -1,6 +1,3 @@
-//! `MessageStyleSettings`, and the choice the chat reads. Both are kept on this device, in
-//! `local_store` under Gryt's `theme.*` keys.
-
 use crate::{theme as t, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
@@ -41,7 +38,6 @@ pub fn set_side(s: Side) {
     crate::local_store::save(|t| t.set_own_message_side(if s == Side::Right { "right" } else { "left" }));
 }
 
-/// What was stored, before the first frame.
 pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
     hold_style(match t.message_style.as_str() { "compact" => Style::Compact, "bubbles" => Style::Bubbles, _ => Style::Cozy });
     hold_side(if t.own_message_side == "right" { Side::Right } else { Side::Left });
@@ -55,7 +51,6 @@ fn dot(colour: u32) -> gpui::Div {
     div().flex_none().size(px(16.0)).rounded_full().bg(rgb(colour))
 }
 
-/// `Preview`: drawn shapes, only there to show the layout.
 fn preview(style: Style, side: Side) -> AnyElement {
     let rows = [(ms::OTHERS[0], 110.0, false), (ms::MINE, 80.0, true), (ms::OTHERS[1], 130.0, false)];
     div()
@@ -93,7 +88,6 @@ fn preview(style: Style, side: Side) -> AnyElement {
         .into_any_element()
 }
 
-/// `Choice`: a radio drawn as a card, `flex: 1 1 180px`.
 fn choice(id: String, checked: bool, label: &'static str, hint: &'static str, art: AnyElement, pick: impl Fn() + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(gpui::SharedString::from(id))

@@ -1,6 +1,3 @@
-//! The smallest useful bot, as `@gryt/bot`'s examples/ping.ts. The first run knocks and waits
-//! for an admin, and writes `gryt-bot-identity.json`: that file is the bot.
-
 use gryt_bot::{CommandOptions, Event, GrytBot, GrytBotOptions};
 
 #[tokio::main]
@@ -9,10 +6,8 @@ async fn main() {
     let bot = GrytBot::new(GrytBotOptions {
         host: env("GRYT_HOST").unwrap_or_else(|| "localhost:5001".into()),
         nickname: Some(env("GRYT_NICKNAME").unwrap_or_else(|| "Pingbot".into())),
-        // Ask for the least that works.
         wants: vec!["read_messages".into(), "send_messages".into()],
         description: Some("Answers !ping. Not much else.".into()),
-        // Set when an admin made a registration in advance; unset for knocking.
         bot_token: env("GRYT_BOT_TOKEN"),
         ..Default::default()
     });
@@ -38,7 +33,6 @@ async fn main() {
     tokio::spawn(async move {
         while let Some(e) = events.recv().await {
             match e {
-                // Every refusal arrives here, including the ones the SDK makes on the server's behalf.
                 Event::Error(err) => eprintln!("[gryt] {err}"),
                 Event::Waiting(message) => println!("[gryt] {message}"),
                 Event::Disconnected(reason) => eprintln!("[gryt] disconnected: {reason}"),
@@ -52,7 +46,6 @@ async fn main() {
         }
     });
 
-    // On a first run this waits at the door, knocking every 15 seconds until an admin approves it.
     let starting = bot.clone();
     tokio::spawn(async move { let _ = starting.start().await; });
     let _ = tokio::signal::ctrl_c().await;

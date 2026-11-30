@@ -1,8 +1,3 @@
-//! `md_image_fixtures.jsonl` is `MarkdownRenderer`'s own `imageIsLocal` and
-//! `isGrytEmojiUrl`, and its custom-emoji test on alt text, run under node, so
-//! `new URL` reads each address the way the browser's does. 62 addresses against
-//! 7 server bases, the same 62 as emoji URLs with their `host`, and 13 alts.
-
 use gryt_core::md_image::{is_emoji_alt, is_gryt_emoji_url, is_local, parse};
 use serde_json::Value;
 

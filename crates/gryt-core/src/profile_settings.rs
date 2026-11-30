@@ -1,9 +1,6 @@
-//! `ProfileSettings`: what it says, and the nickname rule.
-
 pub const TITLE: &str = "Profile";
 pub const ALL_SERVERS: &str = "All Servers";
 pub const APPLIES_TO_ALL: &str = "Changes apply to all servers";
-/// Past this many servers the tabs become a select.
 pub const SERVERS_BEFORE_DROPDOWN: usize = 5;
 pub const NICKNAME: &str = "Nickname";
 pub const NICKNAME_PLACEHOLDER: &str = "Enter a nickname";
@@ -24,15 +21,12 @@ pub const REMOVE_AVATAR: &str = "Remove avatar";
 pub const ACTIVITY: &str = "What you are doing";
 pub const ACTIVITY_TEXT: &str = "Shown under your name on every server you are on. Leave it empty for nothing.";
 pub const ACTIVITY_PLACEHOLDER: &str = "What are you up to?";
-/// The server caps at 96 and cuts the rest, so the box stops there.
 pub const ACTIVITY_MAX: usize = 96;
 pub const COPY_ID: &str = "Copy User ID";
-/// `getDeviceId` when nothing can be stored, which is this port.
 pub const COPY_USER_ID: &str = "Copy User ID";
 pub const COPIED_TIP: &str = "Copied!";
 pub const EPHEMERAL_DEVICE_ID: &str = "device:ephemeral";
 
-/// `avatarHint`.
 pub fn avatar_hint(uploading: bool, removing: bool) -> &'static str {
     if uploading {
         "Uploading..."
@@ -43,7 +37,6 @@ pub fn avatar_hint(uploading: bool, removing: bool) -> &'static str {
     }
 }
 
-/// `getAvatarMaxBytes`: the smallest limit the servers state, under 5 MB.
 pub const DEFAULT_AVATAR_MAX: u64 = 5 * 1024 * 1024;
 
 pub fn avatar_max_bytes(limits: &[Option<f64>]) -> u64 {
@@ -54,7 +47,6 @@ pub fn avatar_max_bytes(limits: &[Option<f64>]) -> u64 {
         .fold(DEFAULT_AVATAR_MAX as f64, |min, v| min.min(*v)) as u64
 }
 
-/// `processAndUpload` turns away anything bigger, picture or video.
 pub const MAX_AVATAR_FILE: u64 = 25 * 1024 * 1024;
 pub const AVATAR_TOO_LARGE: &str = "Avatar file too large (max 25MB).";
 pub const NOT_AN_AVATAR: &str = "That isn't a picture or video Gryt can use.";
@@ -74,7 +66,6 @@ pub fn video_goes_to(takes: usize, of: usize) -> String {
     format!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.")
 }
 
-/// `VIDEO_AVATAR_TYPES`, told apart by their first bytes: WebM's EBML header, or an ISO `ftyp` box.
 pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
         return Some("video/webm");
@@ -86,7 +77,6 @@ pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// `mayUploadPicture`. The catalogue tells an old server from a withheld permission.
 pub fn may_upload_picture(catalogue: &[String], permissions: Option<&[String]>) -> bool {
     if !catalogue.is_empty() && !catalogue.iter().any(|p| p == "upload_avatar_image") {
         return true;
@@ -94,7 +84,6 @@ pub fn may_upload_picture(catalogue: &[String], permissions: Option<&[String]>) 
     permissions.is_none_or(|list| list.iter().any(|p| p == "upload_avatar_image"))
 }
 
-/// `uploadError`: the server's message, then its error, then the body, then the status.
 pub fn upload_error(body: &[u8], status: u16) -> String {
     let raw = String::from_utf8_lossy(body);
     let data: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
@@ -129,10 +118,8 @@ pub const REMOVED_FOR_LATER: &str = "Avatar removed. Your servers catch up next 
 pub const REMOVE_TITLE: &str = "Remove avatar?";
 pub const REMOVE: &str = "Remove";
 pub const PLAYING_TEXT: &str = "Two ways to show it: games that report it themselves, and programs you add by hand.";
-/// `bestSize(AVATAR_SHAPE)`, the avatar's tooltip.
 pub const BEST_SIZE: &str = "Best at 256 \u{d7} 256 px or bigger.";
 
-/// The confirm's line: from the server on its own tab, from nowhere in particular on All Servers.
 pub fn remove_description(server: Option<&str>) -> String {
     format!("Your avatar will be removed{}. This action cannot be undone.", server.map(|s| format!(" from {s}")).unwrap_or_default())
 }
@@ -145,7 +132,6 @@ pub fn synced(n: usize) -> String {
     format!("Profile synced to {n} {}", servers(n))
 }
 
-/// Sync's toast when some servers didn't take the picture, or didn't drop it.
 pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
     if picture {
         format!("Synced, but avatar failed on {failed}/{of} {}", servers(of))
@@ -158,13 +144,10 @@ pub fn removed_with_failures(failed: usize, of: usize) -> String {
     format!("Avatar removed, but {failed} of your {of} servers still show the old one.")
 }
 
-/// The line under Nickname on a server's own tab.
 pub fn seen_on(server: &str) -> String {
     format!("This is how other people on {server} see you.")
 }
 
-/// `handleSave`: trimmed, cut to 20 UTF-16 units the way `substring` cuts,
-/// and only when it's something new.
 pub fn nickname_to_save(draft: &str, current: &str) -> Option<String> {
     let mut units = 0;
     let cut: String = draft
@@ -178,7 +161,6 @@ pub fn nickname_to_save(draft: &str, current: &str) -> Option<String> {
     (!cut.is_empty() && cut != current).then_some(cut)
 }
 
-/// `ActivityField`'s save: trimmed, and only when it changed.
 pub fn activity_to_save(draft: &str, current: &str) -> Option<String> {
     let trimmed = draft.trim();
     (trimmed != current).then(|| trimmed.to_string())
@@ -226,7 +208,6 @@ mod tests {
         assert_eq!(nickname_to_save("   ", "Sivert"), None);
         assert_eq!(nickname_to_save("Kari", "Sivert"), Some("Kari".into()));
         assert_eq!(nickname_to_save("abcdefghijklmnopqrstuvwxyz", "x"), Some("abcdefghijklmnopqrst".into()));
-        // An emoji is two UTF-16 units, so 10 of them fill the 20.
         let owls = "\u{1f989}".repeat(11);
         assert_eq!(nickname_to_save(&owls, "x").unwrap().chars().count(), 10);
     }

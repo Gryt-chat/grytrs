@@ -1,6 +1,3 @@
-//! `embeddedServerConfig.ts`: every server Gryt runs on this machine is a folder,
-//! `gryt-servers/<id>`, holding `config.env` and its data under `data/`.
-
 use std::collections::HashMap;
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -36,7 +33,6 @@ fn config_path(root: &Path, id: &str) -> PathBuf {
     server_dir(root, id).join("config.env")
 }
 
-/// `parseEnv`: `KEY=value` lines, trimmed, with `#` comments skipped. The last one wins.
 pub fn parse_env(raw: &str) -> HashMap<String, String> {
     let mut env = HashMap::new();
     for line in raw.split('\n') {
@@ -51,7 +47,6 @@ pub fn parse_env(raw: &str) -> HashMap<String, String> {
     env
 }
 
-/// `setEnvValue`: replaces the first `KEY=` line, or appends one.
 pub fn set_env_value(raw: &str, key: &str, value: &str) -> String {
     let prefix = format!("{key}=");
     let line = format!("{key}={value}");
@@ -70,7 +65,6 @@ fn random_hex(bytes: usize) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `makeServerId`: a slug of the name, then a random suffix, since two called "My Server" is normal.
 pub fn make_server_id(name: &str, suffix: &str) -> String {
     let mut slug = String::new();
     for c in name.to_lowercase().chars() {
@@ -80,7 +74,6 @@ pub fn make_server_id(name: &str, suffix: &str) -> String {
             slug.push('-');
         }
     }
-    // Trimmed before the cut, as JS does, so a cut can still end on a dash.
     let slug: String = slug.trim_matches('-').chars().take(24).collect();
     format!("{}-{suffix}", if slug.is_empty() { "server" } else { &slug })
 }
@@ -98,7 +91,6 @@ pub fn list_server_ids(root: &Path) -> Vec<String> {
     ids
 }
 
-/// Wildcard and loopback are separate bindings that can both succeed, so both are tried.
 fn port_is_free(port: u16) -> bool {
     TcpListener::bind(("0.0.0.0", port)).is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
@@ -107,7 +99,6 @@ fn udp_port_is_free(port: u16) -> bool {
     UdpSocket::bind(("0.0.0.0", port)).is_ok()
 }
 
-/// `isPortAvailable`, for a port somebody typed.
 pub fn is_port_available(port: i64) -> bool {
     (1..=65535).contains(&port) && port_is_free(port as u16)
 }
@@ -122,7 +113,6 @@ fn find_free_port() -> std::io::Result<u16> {
     Err(std::io::Error::other("No free port"))
 }
 
-/// Walks upward: these are numbers somebody types into a router, and 5001 beats 54162.
 fn find_friendly_port_from(preferred: u16, avoid: &[u16]) -> std::io::Result<u16> {
     for port in (preferred as u32..preferred as u32 + 50).take_while(|p| *p <= 65535) {
         let port = port as u16;
@@ -139,13 +129,11 @@ fn find_friendly_port_from(preferred: u16, avoid: &[u16]) -> std::io::Result<u16
     Err(std::io::Error::other("No free port"))
 }
 
-/// Nothing in the run free keeps the documented port, so the SFU fails to bind and says so.
 fn find_free_media_port_from(preferred: u16) -> u16 {
     let start = if preferred > 0 { preferred } else { DEFAULT_MEDIA_PORT };
     (start as u32..start as u32 + 50).take_while(|p| *p <= 65535).map(|p| p as u16).find(|p| udp_port_is_free(*p)).unwrap_or(start)
 }
 
-/// `suggestServerPort`: a free port to offer in the create form.
 pub fn suggest_server_port() -> Option<u16> {
     find_friendly_port_from(5000, &[]).ok()
 }
@@ -170,7 +158,6 @@ fn is_cgnat_or_tailscale_ip(ip: &str) -> bool {
     matches!(parse_ipv4(ip), Some([100, b, ..]) if (64..=127).contains(&b))
 }
 
-/// Advertised as where to send voice, so `0.0.0.0`, loopback, link-local and multicast are out.
 fn is_dialable_ipv4(ip: &str) -> bool {
     match parse_ipv4(ip) {
         Some([a, b, ..]) => a != 0 && a != 127 && !(a == 169 && b == 254) && a < 224,
@@ -186,20 +173,17 @@ fn is_hostname(v: &str) -> bool {
     v.len() <= 253 && v.contains('.') && v.bytes().any(|c| c.is_ascii_alphabetic()) && v.split('.').all(label)
 }
 
-/// Windows names virtual adapters for the product, so the Linux and macOS names never matched.
 fn is_virtual_interface(name: &str) -> bool {
     let n = name.to_lowercase();
     ["docker", "br-", "bridge", "veth", "virbr", "vmnet", "vmware", "virtualbox", "hyper-v", "utun", "tun", "tap", "tailscale", "zt", "wg", "vboxnet", "vethernet"].iter().any(|p| n.starts_with(p))
 }
 
-/// `getIpv4Candidates` and the sort: every real interface's dialable address, private LAN first.
 fn pick_addresses(found: &[(String, String)]) -> Vec<String> {
     let all = dedupe(found.iter().filter(|(n, ip)| !is_virtual_interface(n) && is_dialable_ipv4(ip) && !is_cgnat_or_tailscale_ip(ip)).map(|(_, ip)| ip.clone()));
     let (lan, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|ip| is_private_lan_ip(ip));
     lan.into_iter().chain(rest).collect()
 }
 
-/// Node's `networkInterfaces()`: each running, non-loopback interface's IPv4 addresses.
 #[cfg(unix)]
 fn interface_addresses() -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -225,7 +209,6 @@ fn interface_addresses() -> Vec<(String, String)> {
     out
 }
 
-/// std can't list interfaces off Unix, so the address of the default route stands in.
 // shortcut: Windows still advertises only the default route's address; GetAdaptersAddresses would list them all.
 #[cfg(not(unix))]
 fn interface_addresses() -> Vec<(String, String)> {
@@ -235,12 +218,10 @@ fn interface_addresses() -> Vec<(String, String)> {
     }
 }
 
-/// `getAdvertisedAddresses`.
 pub fn advertised_addresses() -> Vec<String> {
     pick_addresses(&interface_addresses())
 }
 
-/// `getLanIp`.
 pub fn lan_ip() -> String {
     let all = advertised_addresses();
     all.iter().find(|ip| is_private_lan_ip(ip)).or(all.first()).cloned().unwrap_or_else(|| "127.0.0.1".into())
@@ -262,7 +243,6 @@ fn host_of(host_port: &str) -> String {
     t.split(['/', ':']).next().unwrap_or("").to_lowercase()
 }
 
-/// `customAddressesFrom`. Older configs had no field of their own, so only the deliberate ones are kept.
 fn custom_addresses_from(env: &HashMap<String, String>) -> Vec<String> {
     if env.contains_key("EMBEDDED_SERVER_CUSTOM_ADDRESSES") {
         return split_addresses(env.get("EMBEDDED_SERVER_CUSTOM_ADDRESSES"));
@@ -284,7 +264,6 @@ fn dedupe(v: impl IntoIterator<Item = String>) -> Vec<String> {
     out
 }
 
-/// `withAdvertisedAddresses`: rewritten on every load, since this machine's address moves.
 pub fn with_advertised_addresses(raw: &str, sfu_port: u16, detected: &[String]) -> String {
     let env = parse_env(raw);
     let custom: Vec<String> = custom_addresses_from(&env).into_iter().filter(|a| is_hostname(a) || is_dialable_ipv4(a)).collect();
@@ -295,7 +274,6 @@ pub fn with_advertised_addresses(raw: &str, sfu_port: u16, detected: &[String]) 
     set_env_value(&next, "ICE_ADVERTISE_IP", &effective.iter().filter(|a| is_dialable_ipv4(a)).cloned().collect::<Vec<_>>().join(","))
 }
 
-/// `parseInt(v, 10)`: leading digits, so "5000abc" is 5000.
 fn parse_int(v: &str) -> Option<i64> {
     let t = v.trim();
     let (sign, digits) = t.strip_prefix('-').map_or((1, t), |d| (-1, d));
@@ -307,7 +285,6 @@ fn port_in(env: &HashMap<String, String>, key: &str) -> Option<u16> {
     env.get(key).and_then(|v| parse_int(v)).filter(|p| (1..=65535).contains(p)).map(|p| p as u16)
 }
 
-/// `loadConfig`, writing the advertised addresses back when they've moved.
 pub fn load_config(root: &Path, id: &str) -> Option<Config> {
     let path = config_path(root, id);
     let original = std::fs::read_to_string(&path).ok()?;
@@ -339,14 +316,12 @@ pub fn load_config(root: &Path, id: &str) -> Option<Config> {
     })
 }
 
-/// `validateCustomAddress`.
 fn is_custom_address(v: &str) -> bool {
     is_dialable_ipv4(v) || is_hostname(v)
 }
 
 pub const ADDRESS_ERROR: &str = "Use IPv4 addresses or fully qualified hostnames without ports, and an address other machines can reach \u{2014} not 0.0.0.0 or a loopback address";
 
-/// `updateCustomAdvertisedAddresses`.
 pub fn update_custom_advertised_addresses(root: &Path, id: &str, addresses: &[String]) -> Result<Option<Config>, String> {
     let path = config_path(root, id);
     let Ok(raw) = std::fs::read_to_string(&path) else { return Ok(None) };
@@ -360,7 +335,6 @@ pub fn update_custom_advertised_addresses(root: &Path, id: &str, addresses: &[St
     Ok(load_config(root, id))
 }
 
-/// `updateServerPorts`. Refused while running by the caller, since the process holds the old ones.
 pub fn update_ports(root: &Path, id: &str, server: i64, sfu: i64, media: i64) -> Result<Option<Config>, String> {
     let path = config_path(root, id);
     let Some(current) = path.exists().then(|| load_config(root, id)).flatten() else { return Ok(None) };
@@ -394,8 +368,6 @@ pub fn update_ports(root: &Path, id: &str, server: i64, sfu: i64, media: i64) ->
     Ok(load_config(root, id))
 }
 
-/// `deleteServerFiles`: the messages, members, uploads and identity key, with no second copy.
-/// Only a folder with a `config.env` in it, since the id arrives from the UI.
 pub fn delete_server_files(root: &Path, id: &str) {
     let dir = server_dir(root, id);
     if id.is_empty() || id.contains(['/', '\\']) || id == ".." || id == "." || !dir.join("config.env").exists() {
@@ -408,12 +380,10 @@ pub fn list_server_configs(root: &Path) -> Vec<Config> {
     list_server_ids(root).iter().filter_map(|id| load_config(root, id)).collect()
 }
 
-/// One SFU serves every server here, so a new one takes the ports the first one has.
 fn existing(root: &Path) -> Option<Config> {
     list_server_configs(root).into_iter().next()
 }
 
-/// `generateConfig`: the same `config.env` Electron writes, line for line.
 pub fn generate_config(root: &Path, server_name: &str, lan_discoverable: bool, requested_port: Option<u16>) -> std::io::Result<Config> {
     let first = existing(root);
     let id = make_server_id(server_name, &random_hex(3));
@@ -475,8 +445,6 @@ pub struct PortConflict {
     pub udp: bool,
 }
 
-/// `checkPortsAvailable`: reported rather than moved, since a moved port looks healthy and nobody outside reaches it.
-/// The SFU's ports are pinned to the one already running, and not probed then.
 pub fn check_ports_available(root: &Path, id: &str, pinned_sfu: Option<u16>, pinned_media: Option<u16>) -> Vec<PortConflict> {
     let path = config_path(root, id);
     let Ok(original) = std::fs::read_to_string(&path) else { return Vec::new() };
@@ -510,7 +478,6 @@ pub fn check_ports_available(root: &Path, id: &str, pinned_sfu: Option<u16>, pin
     out
 }
 
-/// `describePortConflicts`.
 pub fn describe_port_conflicts(conflicts: &[PortConflict]) -> String {
     let parts: Vec<String> = conflicts
         .iter()
@@ -531,8 +498,6 @@ pub fn describe_port_conflicts(conflicts: &[PortConflict]) -> String {
     format!("Something else on this machine is using {list}. Close it, or change the port under Open these ports in My servers.")
 }
 
-/// `claimSfuLocalPorts`, just before the SFU starts: a taken control or metrics port moves,
-/// since nothing off this machine dials either. `running` is the SFU already up.
 pub fn claim_sfu_local_ports(root: &Path, id: &str, running: Option<(u16, u16)>) -> Option<Config> {
     let current = load_config(root, id)?;
     let (control, metrics) = match running {
@@ -560,7 +525,6 @@ pub enum LogLevel {
     Error,
 }
 
-/// `levelOf`: none of the processes print a level, so this is pattern matching and sometimes wrong.
 pub fn level_of(text: &str) -> LogLevel {
     let t = text.trim();
     let lower = t.to_lowercase();
@@ -587,12 +551,10 @@ pub fn level_of(text: &str) -> LogLevel {
     LogLevel::Info
 }
 
-/// `^WORD\b`.
 fn word_at(s: &str, words: &[&str]) -> bool {
     words.iter().any(|w| s.starts_with(w) && !s[w.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
 }
 
-/// `\bword\b`, with `\w` as JS has it.
 fn has_word(s: &str, word: &str) -> bool {
     let is_w = |c: char| c.is_ascii_alphanumeric() || c == '_';
     s.match_indices(word).any(|(i, _)| !s[..i].ends_with(is_w) && !s[i + word.len()..].starts_with(is_w))

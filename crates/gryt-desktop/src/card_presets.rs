@@ -1,6 +1,3 @@
-//! `cardPresets.ts`'s store: `card-presets.json` in the port's data folder, and the banners
-//! beside it in `card-presets/`.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -27,8 +24,6 @@ fn with<T>(f: impl FnOnce(&mut Presets) -> T) -> T {
     f(presets)
 }
 
-/// The list, then any kept banner nothing points at any more. A failed write only costs the
-/// presets, as in Gryt.
 fn write(presets: &Presets) {
     let Some(base) = base() else { return };
     let _ = std::fs::create_dir_all(base.join("card-presets"));
@@ -50,7 +45,6 @@ fn same_file(a: &StoredBanner, b: &StoredBanner) -> bool {
     a.file == b.file || matches!((read(a), read(b)), (Some(x), Some(y)) if x == y)
 }
 
-/// `saveCardPreset`: `banner` is what the Save sent, None when it didn't touch the banner.
 pub fn save(style: &CardStyle, banner: Option<Option<(&[u8], &'static str)>>) {
     let stored = banner.map(|b| {
         b.and_then(|(bytes, mime)| {
@@ -78,7 +72,6 @@ pub fn bytes(banner: &StoredBanner) -> Option<Vec<u8>> {
     std::fs::read(banner_path(&banner.file)?).ok()
 }
 
-/// The kept banner decoded once, under the key `banner` holds it by.
 pub fn picture(banner: &StoredBanner) -> Option<(String, Arc<image::RgbaImage>)> {
     let key = format!("preset:{}", banner.file);
     if let Some(p) = crate::banner::held(&key) {

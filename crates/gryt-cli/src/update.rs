@@ -36,7 +36,6 @@ fn latest_stable() -> Result<Release, String> {
     serde_json::from_slice(&body).map_err(|e| e.to_string())
 }
 
-/// updater.CheckChannel's tag: beta reads the newest release that isn't a draft.
 pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
     if !beta {
         let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", limit)?;
@@ -47,7 +46,6 @@ pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
     list.into_iter().find(|r| !r.draft).map(|r| r.tag_name).ok_or_else(|| "no installable release found".into())
 }
 
-/// The manager's u key: the stable release again, whatever the channel offered (GRYT-2406).
 pub fn apply_newest() -> Result<String, String> {
     let release = latest_stable()?;
     apply(&release, &self_path()?)?;
@@ -56,7 +54,6 @@ pub fn apply_newest() -> Result<String, String> {
 
 pub fn run_cli(version: &str, args: &[String]) -> i32 {
     let check_only = args.first().is_some_and(|a| a == "--check" || a == "check");
-    // Go's runUpdate asks for the stable release even on the beta channel; copied (GRYT-2406).
     let release = match latest_stable() {
         Ok(r) => r,
         Err(e) => {
@@ -85,13 +82,11 @@ pub fn run_cli(version: &str, args: &[String]) -> i32 {
     0
 }
 
-/// os.Executable with symlinks resolved, so the real file is replaced rather than the link.
 fn self_path() -> Result<PathBuf, String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(std::fs::canonicalize(&me).unwrap_or(me))
 }
 
-/// Go's GOOS/GOARCH names, which is what the release archives are named by.
 fn platform() -> (&'static str, &'static str) {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
@@ -164,8 +159,6 @@ fn verify(sums: &[u8], name: &str, archive: &[u8]) -> Result<(), String> {
     Err(format!("{name} is not listed in checksums.txt"))
 }
 
-/// The gryt binary out of a .tar.gz, in memory. Plain ustar is all goreleaser writes.
-// shortcut: no PAX or GNU long-name headers and no header checksum check; add them if a release ever needs them.
 fn extract(archive: &[u8]) -> Result<Vec<u8>, String> {
     let mut tar = Vec::new();
     flate2::read::GzDecoder::new(archive).read_to_end(&mut tar).map_err(|e| format!("gzip: {e}"))?;
@@ -194,8 +187,6 @@ fn extract(archive: &[u8]) -> Result<Vec<u8>, String> {
     Err("no gryt binary in the archive".into())
 }
 
-/// The gryt binary out of a .zip, in memory, by the central directory.
-// shortcut: no zip64, encryption or multi-disk archives and no CRC check (checksums.txt covers the archive); add them if a release ever needs them.
 fn extract_zip(zip: &[u8]) -> Result<Vec<u8>, String> {
     let bad = || "zip: invalid archive".to_string();
     let le = |at: usize, n: usize| -> Result<usize, String> {
@@ -273,7 +264,6 @@ mod tests {
         assert_eq!(verify(b"", "a.tar.gz", b"x").unwrap_err(), "a.tar.gz is not listed in checksums.txt");
     }
 
-    /// One zip entry: local header + data, and its central directory record.
     fn zip_of(entries: &[(&str, u16, &[u8], usize)]) -> Vec<u8> {
         let (mut out, mut central) = (Vec::new(), Vec::new());
         for &(name, method, data, size) in entries {

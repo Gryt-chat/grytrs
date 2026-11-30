@@ -1,5 +1,3 @@
-//! `gryt-push`: the relay binary, configured from the environment like the TS one.
-
 use std::sync::Arc;
 
 use gryt_push::app::{App, Senders};
@@ -9,8 +7,6 @@ fn fail(e: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-/// Where the parity script points a sender at its fakes. A release build refuses them, so nothing
-/// can hand a signed assertion to another host.
 fn test_url(name: &str, default: &str) -> String {
     match std::env::var(name).ok().filter(|v| !v.is_empty()) {
         Some(v) if cfg!(debug_assertions) => v,

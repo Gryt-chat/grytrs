@@ -1,6 +1,3 @@
-//! `embeddedServerManager.ts`: runs `gryt-server` and `gryt-sfu`, the binaries built beside this
-//! one, as child processes. One SFU serves every server, and stops with the last of them.
-
 use gryt_core::embedded_config::{self as ec, Config, LogLevel};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -26,7 +23,6 @@ pub enum Source {
 
 #[derive(Debug, Clone)]
 pub struct LogLine {
-    /// None is the shared SFU.
     pub server_id: Option<String>,
     pub source: Source,
     pub level: LogLevel,
@@ -53,7 +49,6 @@ struct Instance {
     server: Option<Child>,
     status: Status,
     error: Option<String>,
-    /// Bumped on every start, so a late exit or watchdog from the last run is ignored.
     run: u64,
 }
 
@@ -101,7 +96,6 @@ fn binary(name: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// `isEmbeddedServerAvailable`: both binaries sit beside this one.
 pub fn available() -> bool {
     binary("gryt-server").is_some() && binary("gryt-sfu").is_some()
 }
@@ -110,7 +104,6 @@ fn state_of(id: &str, i: &Instance) -> State {
     State { id: id.to_string(), status: i.status, config: i.config.clone(), error: i.error.clone() }
 }
 
-/// `getAllStates`, from disk for the ones not touched this run. Read once, then on every change.
 pub fn states() -> Vec<State> {
     with(|m| {
         let known = m.known.get_or_insert_with(|| ec::list_server_configs(&root())).clone();
@@ -129,7 +122,6 @@ fn changed(m: &mut Manager) {
     crate::wake();
 }
 
-/// `embeddedStatusByHost[host] === "starting"`: a rail entry this app is booting.
 pub fn starting_at(host: &str) -> bool {
     states().iter().any(|s| s.status == Status::Starting && gryt_core::invites::normalize_host(&s.server_url()) == host)
 }
@@ -142,17 +134,14 @@ pub fn creating() -> bool {
     with(|m| m.creating)
 }
 
-/// `getEmbeddedServerLogs`: one server's lines plus the SFU's, which is where voice failing shows.
 pub fn logs(id: &str) -> Vec<LogLine> {
     with(|m| m.logs.iter().filter(|l| l.server_id.as_deref().is_none_or(|s| s == id)).cloned().collect())
 }
 
-/// The pane's filter: one source or all, and everything at or above the level, so Warnings still shows errors.
 pub fn visible(lines: &[LogLine], source: Option<Source>, min: LogLevel) -> Vec<LogLine> {
     lines.iter().filter(|l| source.is_none_or(|s| s == l.source) && l.level >= min).cloned().collect()
 }
 
-/// `clearEmbeddedServerLogs`: this server's lines. The SFU's are everybody's and stay.
 pub fn clear_logs(id: &str) {
     with(|m| m.logs.retain(|l| l.server_id.as_deref() != Some(id)));
     crate::wake();
@@ -199,7 +188,6 @@ fn source_key(s: Source) -> &'static str {
     }
 }
 
-/// `emitLog` and `rememberOutput`, one line at a time.
 fn log_line(owner: Option<&str>, source: Source, raw: &str) {
     let text = strip_ansi(raw).trim_end().to_string();
     if text.trim().is_empty() {
@@ -222,8 +210,6 @@ fn log_line(owner: Option<&str>, source: Source, raw: &str) {
     crate::wake();
 }
 
-/// `explainExit`: the most useful line from a dead process.
-// shortcut: the last error-looking line rather than exitDetail's crash-start search; port exitDetail when a crash reads wrong.
 fn explain_exit(m: &Manager, owner: Option<&str>, source: Source, code: Option<i32>) -> String {
     let label = match source {
         Source::Sfu => "SFU",
@@ -256,7 +242,6 @@ fn kill(mut child: Child) {
     std::thread::spawn(move || child.wait());
 }
 
-/// Reads both pipes into the log; when stderr closes the process is gone, and `exited` runs.
 fn pipe(child: &mut Child, owner: Option<String>, source: Source, exited: impl FnOnce() + Send + 'static) {
     if let Some(out) = child.stdout.take() {
         let owner = owner.clone();
@@ -280,7 +265,6 @@ fn env_file(c: &Config) -> HashMap<String, String> {
     std::fs::read_to_string(&c.config_path).map(|r| ec::parse_env(&r)).unwrap_or_default()
 }
 
-/// `ensureSfu`. The env the Go SFU took, plus the UDP audio and video transports the port's own voice needs.
 fn ensure_sfu(m: &mut Manager, c: &Config) -> Result<(), String> {
     if m.sfu.is_some() {
         return Ok(());
@@ -312,7 +296,6 @@ fn ensure_sfu(m: &mut Manager, c: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// The SFU is shared, so its death stops every server still relying on it.
 fn sfu_exited(run: u64) {
     let child = with(|m| m.sfu.take_if(|s| s.run == run).map(|s| s.child));
     let Some(mut child) = child else { return };
@@ -342,7 +325,6 @@ fn spawn_server(m: &mut Manager, id: &str) -> Result<(), String> {
         .envs(env_file(&inst.config))
         .env("NODE_ENV", "production")
         .env("METRICS_PORT", "0")
-        // dotenv reads config.env from the working directory, so each server gets its own.
         .current_dir(ec::server_dir(&root(), id))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -353,7 +335,6 @@ fn spawn_server(m: &mut Manager, id: &str) -> Result<(), String> {
     let watch = owner.clone();
     pipe(&mut child, Some(owner.clone()), Source::Server, move || server_exited(&owner, run));
     inst.server = Some(child);
-    // Up when it says so, or after ten seconds of saying nothing.
     let since = chrono::Utc::now().timestamp_millis();
     std::thread::spawn(move || {
         for _ in 0..100 {
@@ -386,7 +367,6 @@ fn server_exited(id: &str, run: u64) {
     });
 }
 
-/// `startProcesses`: the SFU, a moment for it to bind, then the server.
 fn start_processes(id: String) {
     with(|m| {
         m.progress = Some("Starting voice\u{2026}");
@@ -430,7 +410,6 @@ fn begin(m: &mut Manager, config: Config) -> String {
     id
 }
 
-/// `createAndStartServer`, on the caller's thread: it binds ports to find free ones.
 pub fn create(name: &str, lan_discoverable: bool, port: Option<u16>) -> Option<State> {
     with(|m| {
         m.creating = true;
@@ -452,7 +431,6 @@ pub fn create(name: &str, lan_discoverable: bool, port: Option<u16>) -> Option<S
     state.flatten()
 }
 
-/// `startExistingServer`. A taken port is refused rather than moved, and said on the card.
 pub fn start(id: &str) {
     let pinned = with(|m| {
         let up = m.instances.get(id).is_some_and(|i| matches!(i.status, Status::Running | Status::Starting));
@@ -501,7 +479,6 @@ fn adopt(id: &str, config: Option<Config>) -> Option<Config> {
     config
 }
 
-/// `updateServerPortsFor`: the error is the card's alert text.
 pub fn update_ports(id: &str, server: i64, sfu: i64, media: i64) -> Result<(), String> {
     if running(id) {
         return Err("Stop the server before changing its ports".into());
@@ -512,7 +489,6 @@ pub fn update_ports(id: &str, server: i64, sfu: i64, media: i64) -> Result<(), S
     }
 }
 
-/// `updateServerAdvertisedAddresses`.
 pub fn update_addresses(id: &str, addresses: &[String]) -> Result<(), String> {
     if running(id) {
         return Err("Stop the server before changing its advertised addresses".into());
@@ -520,7 +496,6 @@ pub fn update_addresses(id: &str, addresses: &[String]) -> Result<(), String> {
     ec::update_custom_advertised_addresses(&root(), id, addresses)?.map(|c| adopt(id, Some(c))).map(|_| ()).ok_or_else(|| "gone".into())
 }
 
-/// `deleteServer`: stops and waits, since SQLite holds its file open. The auto-start entry goes too.
 pub fn delete(id: &str) {
     let known = with(|m| m.instances.contains_key(id));
     if known {
@@ -540,7 +515,6 @@ pub fn stop(id: &str) {
     with(|m| stop_in(m, id));
 }
 
-/// `cleanupOnQuit`.
 pub fn stop_all() {
     with(|m| {
         for id in m.instances.keys().cloned().collect::<Vec<_>>() {
@@ -549,7 +523,6 @@ pub fn stop_all() {
     });
 }
 
-/// `dismissEmbeddedServerError`: not stop, which keeps an error so a dying process can't overwrite its reason.
 pub fn dismiss_error(id: &str) {
     with(|m| {
         if m.instances.get(id).is_some_and(|i| i.status == Status::Error) {
@@ -576,7 +549,6 @@ pub fn set_auto_start(id: &str, on: bool) {
     crate::wake();
 }
 
-/// `autoStartIfNeeded`, in order: the first to start decides which ports the shared SFU is on.
 pub fn auto_start_if_needed() {
     if !available() {
         return;
@@ -588,7 +560,6 @@ pub fn auto_start_if_needed() {
     }
 }
 
-/// The debug socket's `hosting`.
 pub fn debug(rest: &str) -> serde_json::Value {
     use serde_json::json;
     let words: Vec<&str> = rest.split_whitespace().collect();

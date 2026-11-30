@@ -1,9 +1,3 @@
-//! `DiscordImportDialog`, `DiscordImportCard` and `DiscordImportReceipt`, and
-//! the formatting in `utils/discordImport.ts`: bringing one Discord DM over
-//! from a data package. The words and the states are here. Reading the
-//! package and sending into the DM are not, see `PORT.md`.
-
-/// `Count`: how far one of the three bars has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Count {
     pub done: u64,
@@ -11,7 +5,6 @@ pub struct Count {
 }
 
 impl Count {
-    /// `Math.round(done / total * 100)`, and 0 for an empty bar.
     pub fn pct(&self) -> u64 {
         if self.total == 0 { 0 } else { ((self.done as f64 / self.total as f64) * 100.0).round() as u64 }
     }
@@ -23,7 +16,6 @@ pub enum Reason {
     NotDownloaded,
 }
 
-/// `ImportLeftOut`: a file that didn't come over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeftOut {
     pub name: String,
@@ -32,7 +24,6 @@ pub struct LeftOut {
     pub reason: Reason,
 }
 
-/// One DM in the package, as the picker lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dm {
     pub channel_id: String,
@@ -43,14 +34,12 @@ pub struct Dm {
     pub last_at: i64,
 }
 
-/// `DiscordImportPlan`, as much as the confirm step shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub dm: Dm,
     pub links_until: Option<i64>,
 }
 
-/// `DiscordImportState`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
     Running {
@@ -78,7 +67,6 @@ pub enum State {
     },
 }
 
-/// `fmtCount`: `toLocaleString("en-US")`.
 pub fn fmt_count(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -91,7 +79,6 @@ pub fn fmt_count(n: u64) -> String {
     out
 }
 
-/// `fmtDuration`.
 pub fn fmt_duration(ms: i64) -> String {
     let minutes = ((ms as f64 / 60_000.0).round() as i64).max(1);
     if minutes < 60 {
@@ -101,7 +88,6 @@ pub fn fmt_duration(ms: i64) -> String {
     if m > 0 { format!("{h} h {m} min") } else { format!("{h} h") }
 }
 
-/// `formatFileSize`: binary units, one decimal.
 pub fn format_file_size(bytes: u64) -> String {
     let b = bytes as f64;
     const K: f64 = 1024.0;
@@ -119,12 +105,10 @@ pub fn format_file_size(bytes: u64) -> String {
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
 
-/// (year, month 1-12, day, weekday name, hour, minute), in UTC.
 fn civil(ms: i64) -> (i64, usize, i64, &'static str, i64, i64) {
     let secs = ms.div_euclid(1000);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -147,25 +131,21 @@ fn clock(h: i64, m: i64) -> String {
     format!("{h12:02}:{m:02} {half}")
 }
 
-/// `fmtWhen`, as en-US words it: "Sat, Nov 9, 02:05 PM".
 pub fn fmt_when(ms: i64) -> String {
     let (_, mo, d, wd, h, mi) = civil(ms);
     format!("{wd}, {} {d}, {}", MONTHS[mo - 1], clock(h, mi))
 }
 
-/// `fmtTime`: "02:05 PM".
 pub fn fmt_time(ms: i64) -> String {
     let (.., h, mi) = civil(ms);
     clock(h, mi)
 }
 
-/// `monthYear`: "Nov 2026".
 pub fn month_year(ms: i64) -> String {
     let (y, mo, ..) = civil(ms);
     format!("{} {y}", MONTHS[mo - 1])
 }
 
-/// The confirm step's "Nov 9, 2026".
 pub fn day_month_year(ms: i64) -> String {
     let (y, mo, d, ..) = civil(ms);
     format!("{} {d}, {y}", MONTHS[mo - 1])
@@ -175,16 +155,12 @@ pub fn year(ms: i64) -> i64 {
     civil(ms).0
 }
 
-/// (year, month 1-12, day) in UTC, for other modules' dates.
 pub fn ymd(ms: i64) -> (i64, usize, i64) {
     let (y, m, d, ..) = civil(ms);
     (y, m, d)
 }
 
-/// A line with bold runs in it: `(text, bold)` pieces in order.
 pub type Rich = Vec<(&'static str, bool)>;
-
-/* ── The dialog ─────────────────────────────────────────────────────── */
 
 pub fn step_label(step: u8) -> String {
     format!("Step {step} of 3")
@@ -229,7 +205,6 @@ pub fn pick_hint(n: usize) -> String {
 }
 pub const SEARCH_PLACEHOLDER: &str = "Search by Discord name";
 
-/// The picker's filter: a lowercase substring of the name.
 pub fn filter<'a>(dms: &'a [Dm], query: &str) -> Vec<&'a Dm> {
     let q = query.trim().to_lowercase();
     dms.iter().filter(|d| d.name.to_lowercase().contains(&q)).collect()
@@ -253,7 +228,6 @@ pub fn expired(links_until: Option<i64>, now_ms: i64) -> bool {
     links_until.is_some_and(|at| at < now_ms)
 }
 
-/// The facts table: label, value, and whether the value reads as an error.
 pub fn facts(plan: &Plan, now_ms: i64) -> Vec<(&'static str, String, bool)> {
     let mut out = vec![
         ("From", format!("{} on Discord", plan.dm.name), false),
@@ -283,8 +257,6 @@ pub const FILES_HINT: &str = "Files download to this computer first, a few at a 
 pub fn start_label(expired: bool) -> &'static str {
     if expired { "Import messages" } else { "Start import" }
 }
-
-/* ── The card ───────────────────────────────────────────────────────── */
 
 pub fn done_side(theirs: Option<u64>) -> &'static str {
     if theirs.is_none() { "your side" } else { "both sides" }
@@ -327,7 +299,6 @@ pub fn missing_title(left: u64) -> String {
     format!("{} {} couldn\u{2019}t be downloaded", fmt_count(left), if left == 1 { "file" } else { "files" })
 }
 
-/// `whyMissing`. `desktop` is `isElectron()`, which this client always is.
 pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool) -> String {
     match links_until {
         Some(at) if at < now_ms => format!("The links stopped working {}.", fmt_when(at)),
@@ -360,7 +331,6 @@ pub fn bar_count(c: Count) -> String {
     format!("{} of {}", fmt_count(c.done), fmt_count(c.total))
 }
 
-/// The speed line, and the finish time with the links' deadline when known.
 pub fn speed_line(bytes_per_second: f64, finishes_at: Option<i64>, links_until: Option<i64>) -> String {
     let mut s = format!("{}/s.", format_file_size(bytes_per_second.round() as u64));
     if let Some(at) = finishes_at {
@@ -376,8 +346,6 @@ pub fn only_yours_running(peer: &str) -> String {
     format!("This is only your side. {peer} can add theirs any time, and this doesn\u{2019}t wait for them.")
 }
 
-/* ── The receipt ────────────────────────────────────────────────────── */
-
 pub const RECEIPT_TITLE: &str = "Discord import finished";
 
 pub fn receipt_summary(left_out: usize) -> String {
@@ -392,7 +360,6 @@ pub fn receipt_summary(left_out: usize) -> String {
     }
 }
 
-/// `need`: the biggest too-large file, rounded up to whole MB.
 pub fn need_mb(left_out: &[LeftOut]) -> u64 {
     let biggest = left_out
         .iter()

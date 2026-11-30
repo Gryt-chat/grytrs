@@ -1,6 +1,3 @@
-//! `carryIdentityForward` and `mergeGuest.ts`: an account taking over the local identity it
-//! proved it holds, either by renaming the guest's row or by folding it into the account's.
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
@@ -8,7 +5,6 @@ pub(crate) struct Merge {
     pub guest_server_user_id: String,
     pub account_server_user_id: String,
     pub owner_moved: bool,
-    /// Where the guest was a member, so everybody in them can be sent the new view.
     pub conversation_ids: Vec<String>,
 }
 
@@ -28,7 +24,6 @@ impl Carry {
     }
 }
 
-/// Both paths carry ownership and revoke the guest's refresh tokens. Err is TS's throw.
 pub(crate) fn carry_forward(db: &Connection, prior: &str, new_gryt: &str) -> Result<Carry, String> {
     let e = |e: rusqlite::Error| e.to_string();
     let Some(guest) = crate::db::members::user_by_gryt_id(db, prior).map_err(e)? else { return Ok(Carry::NoPriorMembership) };
@@ -39,7 +34,6 @@ pub(crate) fn carry_forward(db: &Connection, prior: &str, new_gryt: &str) -> Res
     Ok(Carry::Carried)
 }
 
-/// Every column naming who wrote, made or decided something: `AUTHOR_COLUMNS`.
 const AUTHOR_COLUMNS: &[(&str, &str)] = &[
     ("messages", "sender_server_id"),
     ("messages", "mls_sender_server_id"),
@@ -78,7 +72,6 @@ struct Member {
     deafened: bool,
 }
 
-/// `mergeGuestIntoAccount`: IMMEDIATE, since it reads before it writes. None when either row is gone.
 fn merge(db: &Connection, guest: &str, account: &str) -> rusqlite::Result<Option<Merge>> {
     db.execute_batch("BEGIN IMMEDIATE")?;
     match merge_in_transaction(db, guest, account) {
@@ -125,12 +118,10 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
         .prepare("SELECT conversation_id FROM conversation_members WHERE server_user_id = ?")?
         .query_map([from], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    // Keyed on the pair, so where both hold a row the account's is kept.
     db.execute("DELETE FROM conversation_members WHERE server_user_id = ? AND conversation_id IN (SELECT conversation_id FROM conversation_members WHERE server_user_id = ?)", [from, to])?;
     db.execute("UPDATE conversation_members SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
     db.execute("DELETE FROM mentions WHERE server_user_id = ? AND message_id IN (SELECT message_id FROM mentions WHERE server_user_id = ?)", [from, to])?;
     db.execute("UPDATE mentions SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
-    // Read markers keep the further of the two.
     db.execute(
         "DELETE FROM read_markers WHERE server_user_id = ?1 AND conversation_id IN (
            SELECT g.conversation_id FROM read_markers g JOIN read_markers a ON a.server_user_id = ?2 AND a.conversation_id = g.conversation_id
@@ -144,7 +135,6 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
     }
     merge_reactions(db, from, to)?;
     crate::admin::carry_contacts(db, guest_gryt, account_gryt)?;
-    // `carryMlsDevicesForward`: where both hold one device id, the account's row is kept.
     db.execute("DELETE FROM mls_devices WHERE server_user_id = ? AND device_id IN (SELECT device_id FROM mls_devices WHERE server_user_id = ?)", [from, to])?;
     db.execute("UPDATE mls_devices SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
     db.execute("UPDATE OR IGNORE mls_removed_devices SET server_user_id = ? WHERE server_user_id = ?", [to, from])?;
@@ -157,7 +147,6 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
     if owner_moved {
         db.execute("INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES (?, 'owner', ?, ?) ON CONFLICT(server_user_id, role) DO NOTHING", [to, &at, &at])?;
     }
-    // The stricter moderation state wins, or saying yes would shed a mute.
     let (muted, expires) = stronger_mute(&account, &guest, now);
     let earliest = match (account.created_at.as_str(), guest.created_at.as_str()) {
         ("", b) => b,
@@ -183,7 +172,6 @@ fn merge_in_transaction(db: &Connection, guest_gryt: &str, account_gryt: &str) -
     Ok(Some(Merge { guest_server_user_id: from.into(), account_server_user_id: to.into(), owner_moved, conversation_ids }))
 }
 
-/// Reactions are JSON on the message; somebody who reacted as both counts once.
 fn merge_reactions(db: &Connection, from: &str, to: &str) -> rusqlite::Result<()> {
     let rows: Vec<(String, String, String)> = db
         .prepare("SELECT conversation_id, message_id, reactions FROM messages WHERE reactions LIKE ?")?
@@ -213,7 +201,6 @@ fn merge_reactions(db: &Connection, from: &str, to: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-/// `strongerMute`: no expiry beats any expiry, else the later one.
 fn stronger_mute(a: &Member, b: &Member, now: i64) -> (bool, Option<String>) {
     let live = |m: &&Member| m.muted && m.mute_expires.as_deref().is_none_or(|e| e.is_empty() || crate::time::parse_iso(e).is_some_and(|t| t > now));
     let muted: Vec<&Member> = [a, b].into_iter().filter(live).collect();

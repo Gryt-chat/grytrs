@@ -1,6 +1,3 @@
-//! `chat:send` in a channel, and `requireAuth`, from `socket/handlers/chat.ts` and
-//! `socket/middleware/auth.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
@@ -20,12 +17,10 @@ const SEALED_MAX_LEN: usize = 64 * 1024;
 const MAX_ATTACHMENTS: usize = 50;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
-/// `messageIdForNonce`: a resend names the row already written, so the key refuses it.
 pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
     uuid_v5(&NONCE_NAMESPACE, &serde_json::to_string(&json!([sender, conversation_id, nonce])).unwrap())
 }
 
-/// `uuid.v5(name, namespace)`.
 pub(crate) fn uuid_v5(namespace: &[u8; 16], name: &str) -> String {
     let mut h = Sha1::new();
     h.update(namespace);
@@ -37,8 +32,6 @@ pub(crate) fn uuid_v5(namespace: &[u8; 16], name: &str) -> String {
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
-/// `requireAuth`: the token in the payload, checked as a write needs it. Refusals go on
-/// `server:error` or `token:revoked`, never with a nonce.
 pub(crate) fn require_auth(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<TokenPayload>> {
     let refuse = |error: &str, message: &str| conn.emit("server:error", json!({ "error": error, "message": message }));
     let Some(token) = payload.get("accessToken").and_then(Value::as_str) else {
@@ -75,7 +68,6 @@ pub(crate) fn require_auth(db: &Connection, state: &State, conn: &Conn, payload:
     Ok(Some(p))
 }
 
-/// The sender's name, picture and bot tag on a message, as the live copy carries them.
 pub(crate) fn with_sender(mut m: Message, user: Option<&members::User>) -> Message {
     match user {
         Some(u) => {
@@ -95,8 +87,6 @@ pub(crate) fn with_sender(mut m: Message, user: Option<&members::User>) -> Messa
     m
 }
 
-/// `recipientClientIds` for a channel: sockets that may read it. With a sender, minus anyone
-/// who blocked them (`deliverableClientIds`); the sender keeps their own copy.
 pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
     let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let gated = permissions::scoped_channel_ids(db).is_none_or(|s| s.contains(channel_id));
@@ -125,7 +115,6 @@ pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &st
     Ok(out)
 }
 
-/// A DM's sockets: everyone in it who has proved who they are, minus anyone who blocked the sender.
 pub(crate) fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
     let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let clients = state.clients.lock().unwrap();
@@ -140,7 +129,6 @@ pub(crate) fn dm_recipients(state: &State, db: &Connection, member_ids: &[String
         .collect())
 }
 
-/// `dm:opened` with each member's own view of the conversation, to all their sockets.
 pub(crate) fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String]) {
     let mut unique: Vec<&String> = Vec::new();
     for m in member_ids {
@@ -163,7 +151,6 @@ pub(crate) fn announce_conversation(state: &State, db: &Connection, conversation
     }
 }
 
-/// `attemptedMentions`: who a message tried to name, counting what went out as plain text.
 pub(crate) fn attempted_mentions(db: &Connection, text: &str, rights: Option<&crate::mentions::Rights>) -> rusqlite::Result<(f64, f64, f64, bool)> {
     let Some(r) = rights.filter(|_| text.contains('@')) else { return Ok((0.0, 0.0, 0.0, rights.is_some_and(|r| r.everyone))) };
     let all = crate::mentions::Rights { everyone: true, roles: r.roles.clone(), channels: r.channels.clone() };
@@ -173,10 +160,8 @@ pub(crate) fn attempted_mentions(db: &Connection, text: &str, rights: Option<&cr
     Ok((users, f64::from(u8::from(tried.everyone) + u8::from(tried.here)), tried.role_ids.len() as f64, r.everyone))
 }
 
-/// Anybody who can already silence or remove a member, or run the server, and approved bots.
 const SPAM_EXEMPT: &[&str] = &["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles", "manage_server"];
 
-/// `droppedAsSpam`: the time the sender's mute ends if this send tripped the filter.
 pub(crate) fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerConfig>, user: &members::User, gryt: &str, send: &crate::spam::Send, is_dm: bool, now: i64) -> rusqlite::Result<Option<i64>> {
     if cfg.is_some_and(|c| !c.spam_filter_enabled) {
         return Ok(None);
@@ -194,7 +179,6 @@ pub(crate) fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&membe
     crate::moderation::time_out_spammer(state, db, &user.server_user_id, &verdict, sensitivity, if is_dm { "dm" } else { "channel" }, now).map(Some)
 }
 
-/// `mentionRights`: what the sender may ping here. A DM has no channel to reach everyone in.
 pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
     let at = text.contains('@');
     let roles = if at {
@@ -212,7 +196,6 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`.
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = nonce_of(payload);
     let refuse = |e: Value| match &nonce {
@@ -229,17 +212,14 @@ pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
         eprintln!("chat:send failed: {e}");
         refuse("Message not persisted (temporary storage issue)".into());
     }
-    // After the lock is let go: the broadcasts read the database themselves.
     if timed_out.get() {
         crate::members::announce(state);
     }
-    // Their permissions ride on server details, so the tier they earned works now.
     if promoted.get() {
         crate::details::broadcast_ui_update(state);
     }
 }
 
-/// The send's nonce, when it's one TS would name back.
 pub(crate) fn nonce_of(payload: &Value) -> Option<String> {
     payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from)
 }
@@ -315,7 +295,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     }
 
     let text = payload.get("text").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
-    // Stored as sent, but checked for truthiness, so "" counts as absent, as in TS.
     let sealed_raw = payload.get("sealed").and_then(Value::as_str);
     let sealed = sealed_raw.filter(|s| !s.is_empty());
     let attachments = payload.get("attachments").and_then(Value::as_array);
@@ -327,7 +306,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         Some(Ok(p)) => Some(p),
         None => None,
     };
-    // The question is the message: text beside it would show only to old clients.
     if poll.is_some() && (!text.is_empty() || sealed.is_some() || is_dm || thread_id.is_some()) {
         refuse(json!({ "error": "poll_not_allowed_here", "message": "Polls go in a channel, on their own." }));
         return Ok(());
@@ -383,7 +361,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             refuse(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" }));
             return Ok(());
         }
-        // Every send, so a stricter setting closes a conversation already open. A group is gated on adding.
         let group = msgs::conversation_kind(db, conversation_id)?.as_deref() == Some("group");
         let peer = dm_members.iter().find(|m| *m != sid);
         if !group && let Some(peer) = peer && !crate::dm::may_message(db, sid, peer)? {
@@ -391,7 +368,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             return Ok(());
         }
     }
-    // Attaching a file publishes it here, so it has to be one the sender could already read.
     let max_bytes = cfg.as_ref().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
     for f in &files {
         let id = crate::js::string(f);
@@ -418,7 +394,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let typed = text;
     let fallback = poll.as_ref().map(crate::polls::fallback_text);
     let mut stored = fallback.clone().or(canonical.as_ref().map(|c| c.text.clone())).unwrap_or(text.to_string());
-    // With no config row TS reads off and grawlix; a row's own defaults are censor and emoji.
     let (mode, style) = cfg.as_ref().map_or((ProfanityMode::Off, CensorStyle::Grawlix), |c| (c.profanity_mode, c.censor_style));
     let mut profanity_matches = None;
     if mode != ProfanityMode::Off && !stored.is_empty() {
@@ -427,7 +402,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
                 refuse("Message blocked: contains profanity.".into());
                 return Ok(());
             }
-            // Censoring would only reach the fallback, not the options people see.
             Outcome::Pass { text: t, .. } if poll.is_some() && t != stored => {
                 refuse("Poll blocked: contains profanity.".into());
                 return Ok(());
@@ -440,9 +414,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     }
     let text = stored.as_str();
 
-    // Read before the insert: an empty one-to-one is in nobody's list but its opener's.
     let was_empty = is_dm && crate::dm::is_empty(db, conversation_id)?;
-    // DMs on metadata alone: who, how many, how big. Never the text, sealed or not.
     let spam_send = if is_dm {
         crate::spam::Send::Dm {
             conversation_id: conversation_id.into(),
@@ -471,7 +443,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), sealed_raw, (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, poll.as_ref().map(Value::to_string), created_at],
     );
     if let Err(e) = inserted {
-        // The same send twice at once: the other one wrote it a moment ago.
         let duplicate = matches!(&e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation);
         if duplicate && echo(db)? {
             return Ok(());
@@ -479,11 +450,9 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Err(e);
     }
 
-    // Not in one transaction with the message, as in TS.
     for f in &files {
         db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", rusqlite::params![crate::js::string(f), conversation_id, id])?;
     }
-    // What `insertMessage` hands back: the record as given, then its time.
     let mut created = Map::new();
     for (k, v) in [
         ("conversation_id", json!(conversation_id)),
@@ -503,14 +472,12 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     }
     created.insert("created_at".into(), json!(created_at));
     let record = created.clone();
-    // No viewer on the live copy, so nobody's own picks ride on it.
     let mut with = with_sender(created, Some(&user));
     if let Some(m) = profanity_matches {
         with.insert("profanity_matches".into(), Value::Array(m));
     }
     let live = crate::chat::poll_for_viewer(with, None, now);
     let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![live])?.pop().unwrap_or_default());
-    // The root's "N replies" and the thread's sort ride on this. GRYT-981.
     let thread_update = match &thread_id {
         Some(t) => msgs::bump_thread(db, t, &created_at)?.map(|b| -> rusqlite::Result<Value> {
             let repliers = msgs::recent_repliers(db, std::slice::from_ref(&b.thread_id))?.remove(&b.thread_id).unwrap_or_default();
@@ -525,7 +492,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         if let Err(e) = crate::dm::touch(db, conversation_id, &created_at) {
             eprintln!("touchConversation failed {conversation_id}: {e}");
         }
-        // The first message puts the conversation in everybody else's list.
         if was_empty {
             announce_conversation(state, db, conversation_id, &dm_members);
         }
@@ -539,7 +505,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     for r in &recipients {
         r.emit("chat:new", if r.id == conn.id && nonce.is_some() { mine(&enriched) } else { enriched.clone() });
     }
-    // A socket back from a restart but not yet restored is nobody's recipient, and still sent this.
     if nonce.is_some() && !recipients.iter().any(|r| r.id == conn.id) {
         conn.emit("chat:new", mine(&enriched));
     }
@@ -548,7 +513,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             r.emit("thread:updated", u.clone());
         }
     }
-    // What a phone shows, built only if one with a preview key is about to be pushed.
     let body = if sealed.is_some() { "New direct message".into() } else { crate::push::preview_text(enriched["text"].as_str(), files.len()) };
     let preview = || crate::push::message_preview(state, db, Some(&user.nickname), (!is_dm).then_some(conversation_id), &body, conversation_id, thread_id.is_none().then_some(id.as_str()));
     let everyone = |_: &crate::push::Device| true;
@@ -573,9 +537,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         crate::discord::outbound::created(state, db, &record, Some(&user.nickname), user.avatar_file_id.as_deref());
     }
     if let Some(c) = &canonical {
-        // After delivery, so a failure here can't stop the message, as in TS.
         match notify_mentions(state, db, c, &enriched, &recipients, sid) {
-            // Direct and role mentions wake a phone; @everyone and @here only one that doesn't suppress them.
             Ok(kinds) if !is_dm => pushed("mention", (|| {
                 let blockers = msgs::blockers_of_sender(db, sid)?;
                 let (mut woken, mut crowd) = (Vec::new(), Vec::new());
@@ -593,7 +555,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             Err(e) => eprintln!("recording mentions failed {id}: {e}"),
         }
     }
-    // After the mention push, so a mention takes the conversation's quiet window and reads as one.
     if !is_dm {
         pushed("message", (|| {
             let blockers = msgs::blockers_of_sender(db, sid)?;
@@ -607,7 +568,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             Ok(())
         })());
     }
-    // Everyone who wrote in the thread hears about a reply, and nobody else.
     if let (Some(t), Some(root), false) = (&thread_id, &thread_root, is_dm) {
         pushed("thread", (|| {
             let blockers = msgs::blockers_of_sender(db, sid)?;
@@ -622,7 +582,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             Ok(())
         })());
     }
-    // After the message is out, so a promotion can neither slow one down nor stop one.
     if let Some(role) = crate::auto_roles::apply(db, sid, Some(gryt), crate::time::now_ms()) {
         crate::roles_admin::to_verified(state, "server:role:updated", json!({ "serverId": state.cfg.server_id, "serverUserId": sid, "role": role }));
         promoted.set(true);
@@ -630,8 +589,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     Ok(())
 }
 
-/// Who a message pings, most specific kind first, and `mention:new` to those reading now.
-/// Returns who got which kind, for the pushes.
 fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str) -> rusqlite::Result<Vec<(String, &'static str)>> {
     let mass = c.everyone || c.here || !c.role_ids.is_empty();
     if !(msg["text"].as_str().is_some_and(|t| t.contains('@')) || mass) {
@@ -671,7 +628,6 @@ fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonica
         if fresh.is_empty() {
             continue;
         }
-        // `recordMentions`: INSERT OR IGNORE, so a re-parse keeps a mention already read.
         let tx = db.unchecked_transaction()?;
         let at = crate::time::iso_now();
         for id in &fresh {

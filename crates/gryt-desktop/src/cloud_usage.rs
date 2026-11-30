@@ -1,7 +1,3 @@
-//! `useCloudUsage` and `CloudUsageTab.tsx`: for a Gryt Cloud server the
-//! signed-in account owns, its plan, storage and this month's transfer, at
-//! the top of Hosting. A column at `gap-6`.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use gryt_core::cloud as cl;
@@ -14,7 +10,6 @@ fn label(text: &str) -> gpui::Div {
     div().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(text.to_uppercase())
 }
 
-/// `Chip tone="primary"`: the plan beside Invite a friend on the home page.
 pub fn chip(u: &cl::Usage) -> AnyElement {
     div()
         .flex_none()
@@ -91,7 +86,6 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Hosting: the Cloud plan where there is one, then Storage for `manage_server`.
 pub fn hosting(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let storage = !view.permissions_known || view.permissions.iter().any(|p| p == "manage_server");
     div()
@@ -112,7 +106,6 @@ fn fetch(host: &str) -> Option<cl::Usage> {
     })
 }
 
-/// `useCloudUsage(host, owner && banner)`: the amount and failed day the plan screens name.
 pub fn ask_plan_usage(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, host: &str) {
     if host.is_empty() || crate::account::stored().is_none() {
         return;
@@ -129,7 +122,6 @@ pub fn ask_plan_usage(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, host: &
 }
 
 impl Client {
-    /// `useCloudUsage` while settings are open: nothing unless signed in and Cloud knows this server.
     pub fn ask_cloud_usage(&self) {
         let host = {
             let mut st = self.shared.lock().expect("ui state");

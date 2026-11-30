@@ -1,6 +1,3 @@
-//! Media Foundation decodes each mp3 once; `waveOut` plays it on the default output, as Gryt's `new Audio()` does.
-//! Every sound gets its own output, so the ringtone and a message sound can play at once.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,13 +7,10 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::Media::MMSYSERR_NOERROR;
 use windows::core::{HSTRING, PSTR, Result};
 
-/// Rate, channels and 16-bit samples.
 type Pcm = (u32, u16, Arc<Vec<i16>>);
 
-/// By length and hash, so a bundled preset and an uploaded sound are each decoded once.
 static DECODED: Mutex<Option<HashMap<(usize, u64), Pcm>>> = Mutex::new(None);
 
-/// `playPreviewSound`'s one at a time: a new preview stops the last.
 static PREVIEW: Mutex<Option<Out>> = Mutex::new(None);
 
 pub fn play(bytes: &[u8], gain: f32) {
@@ -45,7 +39,6 @@ pub fn start_loop(bytes: &[u8], gain: f32) -> Option<Loop> {
     open(bytes, gain, true).map_err(|e| eprintln!("sound    {e}")).ok().map(Loop)
 }
 
-/// One playing sound. The header and samples have to outlive the device's use of them, so they're kept here.
 pub struct Out {
     device: HWAVEOUT,
     header: Box<WAVEHDR>,
@@ -53,7 +46,6 @@ pub struct Out {
     length: Duration,
 }
 
-// The device handle is only touched again by Drop, on whichever thread holds this.
 unsafe impl Send for Out {}
 
 impl Drop for Out {
@@ -88,7 +80,6 @@ fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
     if code != MMSYSERR_NOERROR {
         return Err(failed("waveOutOpen", code));
     }
-    // The samples' heap buffer stays where it is when the Vec moves into `Out`.
     let header = Box::new(WAVEHDR {
         lpData: PSTR(samples.as_ptr() as *mut u8),
         dwBufferLength: (samples.len() * 2) as u32,
@@ -120,8 +111,6 @@ fn decoded(bytes: &[u8]) -> Result<Pcm> {
     Ok(pcm)
 }
 
-/// The source reader takes a URL, so the sound goes to a temp file the first time. It picks a decoder by the
-/// file's extension, so an uploaded wav or m4a is named for what its header says it is.
 fn decode(bytes: &[u8]) -> Result<Pcm> {
     crate::h264::start()?;
     let extension = match bytes {

@@ -1,9 +1,3 @@
-//! `message_search_fixtures.jsonl` is what the client's own `messageSearch.ts`
-//! gives for 400 snippets and search boxes, run in Gryt's dev Electron through a
-//! dynamic import over CDP: marks unclosed, reversed and empty, and filters typed
-//! in odd case, after unusual spaces and with colons in the value. The token's
-//! start is checked as the text from there, since Gryt counts UTF-16 units.
-
 use gryt_core::message_search::{active_filter_token, snippet_parts};
 use serde_json::Value;
 

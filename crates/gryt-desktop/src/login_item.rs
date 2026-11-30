@@ -1,14 +1,9 @@
-//! Open at login, as Gryt's `applyStartWithWindowsSetting`: `startWithWindows` in `gryt-config.json`,
-//! and on macOS `SMAppService.mainAppService`, which Electron's `setLoginItemSettings` calls there.
-
 const KEY: &str = "startWithWindows";
 
 #[cfg(target_os = "macos")]
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
 
-/// `canOpenAtLogin`: only a packaged app, which on macOS means one running from a `.app`.
-/// Off on Windows until the port has an installer.
 pub fn supported() -> bool {
     #[cfg(target_os = "macos")]
     return objc2_foundation::NSBundle::mainBundle().bundlePath().to_string().ends_with(".app");
@@ -16,7 +11,6 @@ pub fn supported() -> bool {
     false
 }
 
-/// Off on macOS until asked for, as Gryt has it.
 pub fn enabled() -> bool {
     supported() && crate::tray::config_bool(KEY, false)
 }
@@ -55,7 +49,6 @@ mod mac {
         println!("login    {} {}", if on { "register" } else { "unregister" }, ok.as_bool());
     }
 
-    /// `SMAppServiceStatus`: 0 not registered, 1 enabled, 2 needs approval, 3 not found.
     #[cfg(test)]
     pub fn status() -> Option<isize> {
         let service = service()?;

@@ -1,7 +1,3 @@
-//! What a DM on MLS says about itself: `mlsNotice` and `sendFailure` from `timeline.ts`,
-//! `removedHereLine` and `localHistoryProblemText`. The desktop is always "this device".
-
-/// `ConversationProblems.lost`: why this device is out of a conversation's group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lost {
     Removed,
@@ -14,7 +10,6 @@ pub enum Lost {
 }
 
 impl Lost {
-    /// The driver's reason, as `on_group_lost` gives it.
     pub fn from_reason(reason: &str) -> Lost {
         match reason {
             "removed" => Lost::Removed,
@@ -28,21 +23,17 @@ impl Lost {
     }
 }
 
-/// `ConversationProblems`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Problems {
     pub undecryptable: u32,
     pub lost: Option<Lost>,
 }
 
-/// What the button under the line does. `Ask` is `requestAdd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Ask,
     RemoveDevices,
-    /// "Ask {peer} for their copy": `askTheirCopy`.
     AskCopy,
-    /// "Compare codes" or "Show code": `CompareCodesDialog`.
     Compare,
 }
 
@@ -51,7 +42,6 @@ pub fn removed_here_line(signed_in: bool) -> String {
     format!("This device was removed from encrypted DMs on this server. {again}")
 }
 
-/// `mlsNotice` for a DM on MLS. `refused` is the driver's reason when it won't send.
 pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_changed: bool, signed_in: bool) -> Option<String> {
     if problems.lost == Some(Lost::DeviceRemoved) {
         return Some(removed_here_line(signed_in));
@@ -81,11 +71,8 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
     Some(line)
 }
 
-/// The buttons under the line, as `actions` in `useMlsConversation` gives them. Asking for
-/// their copy and linking this device wait on own devices (GRYT-2245).
 pub fn actions(problems: &Problems, peer: &str, key_changed: bool) -> Vec<(String, Action)> {
     let one = |label: &str, a| vec![(label.to_string(), a)];
-    // `noticeActions`: a changed key comes first, and a device not added yet can show its code.
     if key_changed {
         return one("Compare codes", Action::Compare);
     }
@@ -99,12 +86,10 @@ pub fn actions(problems: &Problems, peer: &str, key_changed: bool) -> Vec<(Strin
     }
 }
 
-/// After asking: when the copy comes.
 pub fn asked_text(peer: &str) -> String {
     format!("Asked {peer}. Their copy comes in the next time their app is open.")
 }
 
-/// `showHistoryAsk`'s card, on the side that has the messages.
 pub fn ask_card_text(peer: &str) -> String {
     format!("{peer} is missing messages from your chat. Their device can\u{2019}t open what was sent before it joined. You can send them your copy. It\u{2019}s encrypted to them, like any message.")
 }
@@ -113,7 +98,6 @@ pub fn sent_copy_text(peer: &str, n: usize) -> String {
     format!("Sent {peer} your copy: {n} message{}", if n == 1 { "" } else { "s" })
 }
 
-/// `sendFailure` for the desktop.
 pub fn send_failure(code: &str) -> String {
     const TRY_AGAIN: &str = "It's back in the message box. Press Send to try again.";
     match code {
@@ -138,11 +122,9 @@ pub fn send_failure(code: &str) -> String {
     }
 }
 
-/// `localHistoryProblemText`, for an archive that's there and won't open.
 pub const LOCAL_HISTORY_PROBLEM: &str = "Gryt couldn't open your local history on this device.";
 pub const CLEAR_LOCAL_HISTORY: &str = "Clear local history on this device";
 pub const CLEAR_CONFIRM_TITLE: &str = "Clear local history on this device?";
-/// Gryt's text also says the keys go. Here only the archive does, and new messages keep coming.
 pub const CLEAR_CONFIRM_TEXT: &str = "Messages this device already decrypted will be gone for good. New messages still arrive here.";
 
 #[cfg(test)]
@@ -158,7 +140,6 @@ mod tests {
         assert_eq!(notice(None, &Problems::default(), "Ada", false, false), None);
         assert_eq!(notice(None, &Problems { undecryptable: 2, lost: None }, "Ada", false, false).unwrap(), "2 messages couldn't be opened on this device. Ada has them and can send you a copy.");
         assert_eq!(notice(None, &Problems { undecryptable: 1, lost: None }, "Ada", false, false).unwrap(), "1 message couldn't be opened on this device. Ada has it and can send you a copy.");
-        // A lost group says more than unreadable messages, and a removed device more than both.
         assert!(notice(None, &Problems { undecryptable: 3, lost: Some(Lost::Removed) }, "Ada", false, false).unwrap().starts_with("This device was taken out of your chat with Ada."));
         assert!(notice(Some("no_own_device"), &lost(Lost::DeviceRemoved), "Ada", false, true).unwrap().ends_with("sign out and sign back in."));
         assert_eq!(notice(Some("no_own_device"), &Problems::default(), "Ada", false, false).unwrap(), "Can't send yet. This device isn't set up for end-to-end encryption here.");

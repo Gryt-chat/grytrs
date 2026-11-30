@@ -1,5 +1,3 @@
-//! What a member may do server-wide: `constants/permissions.ts` and `services/permissions.ts`.
-
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
@@ -12,7 +10,6 @@ use crate::db::roles;
 
 pub type Permission = &'static str;
 
-/// In the TS order, which is the order every normalised list comes out in.
 pub const PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "send_direct_messages", "create_groups", "edit_own_messages",
     "delete_own_messages", "attach_files", "add_reactions", "report_messages", "use_link_previews",
@@ -34,30 +31,25 @@ pub const CHANNEL_PERMISSIONS: &[Permission] = &[
 pub const OWNER_ROLE_ID: &str = "owner";
 pub const BOT_ROLE_ID: &str = "bot";
 
-/// `normalizePermissions`: unknown names dropped, so a newer server's role fails shut.
 pub fn normalize(v: &Value) -> Vec<Permission> {
     let Value::Array(a) = v else { return Vec::new() };
     PERMISSIONS.iter().copied().filter(|p| a.iter().any(|e| e.as_str() == Some(p))).collect()
 }
 
-/// A column that won't parse reads as no permissions.
 pub fn parse_permissions(raw: Option<&str>) -> Vec<Permission> {
     raw.and_then(|s| serde_json::from_str(s).ok()).map(|v| normalize(&v)).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Standing {
-    /// The highest ranked they hold, for display.
     pub role_id: String,
     pub role_ids: Vec<String>,
     pub rank: i64,
-    /// The union, in the order a JS Set would iterate it.
     pub permissions: Vec<Permission>,
     pub is_owner: bool,
 }
 
 impl Standing {
-    /// Fails shut: a hiccup that said yes to every gate is the worse outage.
     fn none() -> Self {
         Self { role_id: FALLBACK_ROLE_ID.into(), role_ids: vec![FALLBACK_ROLE_ID.into()], rank: 0, permissions: Vec::new(), is_owner: false }
     }
@@ -79,7 +71,6 @@ fn gryt_id_of(db: &Connection, server_user_id: &str) -> rusqlite::Result<Option<
     Ok(members::user_by_server_id(db, server_user_id)?.map(|u| u.gryt_user_id))
 }
 
-/// `getEffectiveStanding`. `None` and `Some("")` differ, as `??` and `||` do in TS.
 pub fn effective_standing(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) -> Standing {
     compute(db, server_user_id, gryt_user_id).unwrap_or_else(|_| Standing::none())
 }
@@ -128,13 +119,11 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
         }
     }
     if defs.is_empty() {
-        // The one place this fails open: an owner locked out has no way back in.
         if is_owner {
             return Ok(Standing { role_id: OWNER_ROLE_ID.into(), role_ids: vec![OWNER_ROLE_ID.into()], rank: 9007199254740991, permissions: PERMISSIONS.to_vec(), is_owner: true });
         }
         return Ok(Standing::none());
     }
-    // Stable, so two roles of equal rank keep the order they were given.
     defs.sort_by(|a, b| b.rank.cmp(&a.rank));
     let mut permissions: Vec<Permission> = Vec::new();
     for p in defs.iter().flat_map(|d| d.permissions.iter()) {
@@ -151,7 +140,6 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
     })
 }
 
-/// A channel's scope and the rules by scope. shortcut: read per call, where TS caches 15 s; cache if it shows up.
 pub struct Rules {
     by_scope: HashMap<String, Vec<Rule>>,
     scope_by_channel: Vec<(String, Option<String>)>,
@@ -168,7 +156,6 @@ impl Rules {
         self.scope_by_channel.iter().find(|(id, _)| id == channel_id).map(|(_, s)| s.as_deref())
     }
 
-    /// None means nothing in the scope names it, so the server-wide answer stands.
     fn verdict(&self, scope_id: &str, role_ids: &[String], p: &str) -> Option<bool> {
         let rules = self.by_scope.get(scope_id)?;
         let mine = rules.iter().filter(|r| r.permission == p && role_ids.contains(&r.role_id));
@@ -176,7 +163,6 @@ impl Rules {
         for r in mine {
             if r.allow { allow = true } else { deny = true }
         }
-        // Allow wins across roles: opening a channel to one group was deliberate.
         if allow { Some(true) } else if deny { Some(false) } else { None }
     }
 }
@@ -185,7 +171,6 @@ fn unjoined(server_user_id: Option<&str>) -> bool {
     server_user_id.is_none_or(|s| s.is_empty() || s.starts_with("temp_"))
 }
 
-/// `mayInChannel`. Fails shut.
 pub fn may_in_channel(db: &Connection, channel_id: &str, server_user_id: Option<&str>, p: Permission, gryt_user_id: Option<&str>) -> bool {
     if unjoined(server_user_id) {
         return false;
@@ -201,7 +186,6 @@ pub fn may_in_channel(db: &Connection, channel_id: &str, server_user_id: Option<
     }
 }
 
-/// `channelPermissionsByChannel`, in channel order. Fails shut, to nothing.
 pub fn channel_permissions_by_channel(db: &Connection, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> Vec<(String, Vec<Permission>)> {
     if unjoined(server_user_id) {
         return Vec::new();
@@ -223,7 +207,6 @@ pub fn channel_permissions_by_channel(db: &Connection, server_user_id: Option<&s
         .collect()
 }
 
-/// `keepsEmptyFolders`: someone who can make channels may see where they'd go.
 pub fn keeps_empty_folders(db: &Connection, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> bool {
     if unjoined(server_user_id) {
         return false;
@@ -232,7 +215,6 @@ pub fn keeps_empty_folders(db: &Connection, server_user_id: Option<&str>, gryt_u
     st.is_owner || st.has("manage_channels")
 }
 
-/// `visibleSidebarItems`: hidden channels' rows go, then folders left with none.
 pub fn visible_sidebar_items(items: &[SidebarItem], visible: &HashSet<&str>, keep_empty_folders: bool) -> Vec<SidebarItem> {
     let shown = |it: &&SidebarItem| it.kind != "channel" || it.channel_id.as_deref().is_none_or(|c| c.is_empty() || visible.contains(c));
     let kept: Vec<SidebarItem> = items.iter().filter(shown).cloned().collect();
@@ -247,8 +229,6 @@ pub fn visible_sidebar_items(items: &[SidebarItem], visible: &HashSet<&str>, kee
     kept.iter().filter(|it| it.kind != "folder" || filled.contains(it.item_id.as_str())).cloned().collect()
 }
 
-/// `mayViewChannel`: true for an id that isn't a channel, since DM ids reach it too.
-/// An unreadable rule table is an error, not a no, as in TS.
 pub fn may_view_channel(db: &Connection, channel_id: &str, sid: &str, gryt: Option<&str>) -> rusqlite::Result<bool> {
     if unjoined(Some(sid)) {
         return Ok(false);
@@ -259,7 +239,6 @@ pub fn may_view_channel(db: &Connection, channel_id: &str, sid: &str, gryt: Opti
     Ok(may_in_channel(db, channel_id, Some(sid), "read_messages", gryt))
 }
 
-/// `channelReaders`: which of these people may read one channel, with their roles. Fails shut, to nobody.
 pub fn channel_readers(db: &Connection, channel_id: &str, people: &[(String, String)]) -> Vec<(String, Vec<String>)> {
     let Ok(rules) = Rules::read(db) else { return Vec::new() };
     let scope = rules.scope_of(channel_id).flatten();
@@ -274,13 +253,11 @@ pub fn channel_readers(db: &Connection, channel_id: &str, people: &[(String, Str
         .collect()
 }
 
-/// `scopedChannelIds`: channels some scope narrows. None when unreadable, which callers treat as all of them.
 pub fn scoped_channel_ids(db: &Connection) -> Option<HashSet<String>> {
     let rules = Rules::read(db).ok()?;
     Some(rules.scope_by_channel.into_iter().filter(|(_, s)| s.is_some()).map(|(id, _)| id).collect())
 }
 
-/// `visibleChannelIds`: the channels this member may read. Fails shut, to none.
 pub fn visible_channel_ids(db: &Connection, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> HashSet<String> {
     channel_permissions_by_channel(db, server_user_id, gryt_user_id).into_iter().filter(|(_, l)| l.contains(&"read_messages")).map(|(id, _)| id).collect()
 }
@@ -289,7 +266,6 @@ pub fn visible_channel_ids(db: &Connection, server_user_id: Option<&str>, gryt_u
 mod tests {
     use serde_json::{Value, json};
 
-    /// Made by `scripts/server-parity/standing-corpus.cjs` against the TS service.
     #[test]
     fn standing_matches_ts_step_by_step() {
         let d: Value = serde_json::from_str(include_str!("standing_corpus.json")).unwrap();
@@ -308,7 +284,6 @@ mod tests {
         }
     }
 
-    /// Made by `scripts/server-parity/channel-corpus.cjs` against the TS services.
     #[test]
     fn channels_scopes_and_channel_permissions_match_ts() {
         use crate::db::channels::{list_channels, list_sidebar_items, resolve_scopes};

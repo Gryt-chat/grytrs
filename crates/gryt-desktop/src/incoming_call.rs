@@ -1,28 +1,13 @@
-//! `IncomingCallCard.tsx`: somebody is ringing.
-//!
-//! A card rather than a dialog, and it has no dismiss: the server withdraws
-//! every ring it starts, and a closed ring still rings.
-//!
-//! `fixed bottom-4 right-4`, 288px wide, `--gryt-radius-lg` on
-//! `--gryt-surface-raised` behind a `--gryt-border` border at `p-4` with
-//! `gap-3`. A medium avatar, the conversation's title over "N is calling",
-//! then Answer and Decline splitting the row. It sits one step above the
-//! toasts, which share this corner — one covered Decline in testing
-//! (GRYT-1759).
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
 use crate::{icons, images, theme as t, ui, Client, Shared};
 
-/// `IncomingCall` plus what the card needs resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ringing {
     pub conversation_id: String,
     pub from_id: String,
     pub from_nickname: String,
-    /// What the conversation is called, so a group says its name rather than
-    /// one member's.
     pub title: String,
 }
 
@@ -88,9 +73,6 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .text_color(rgb(t::TEXT))
                                     .child(call.title.clone()),
                             )
-                            // Says who, because in a group the title is the
-                            // group's name and "somebody is calling" is not
-                            // enough to decide whether to pick up.
                             .child(
                                 div()
                                     .overflow_hidden()

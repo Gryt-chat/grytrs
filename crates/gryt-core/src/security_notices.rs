@@ -1,40 +1,23 @@
-//! `lib/securityNotices.ts` and `compareVersions` out of
-//! `components/whatsNewSince.ts`: the security fixes the site publishes in
-//! `changelog.json`, and which servers they apply to.
-//!
-//! A malformed notice is dropped rather than guessed at, which is the same
-//! rule the site's own check uses, so a hand-edited file cannot smuggle in
-//! something odd.
-
 use serde::Deserialize;
 
-/// One entry of `securityNotices`, once it has been checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub id: String,
-    /// "server", "voice", "images" or "app". Only "server" is acted on.
     pub surface: String,
-    /// The first release with the fix.
     pub fixed_in: String,
     pub title: String,
     pub url: String,
     pub published: String,
 }
 
-/// What the banner draws for one server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerNotice {
-    /// The highest `fixedIn` this server is below, so one update covers every
-    /// notice.
     pub fixed_in: String,
-    /// The notice to read about: the highest fix nobody here has dismissed.
     pub url: String,
     pub title: String,
-    /// Every notice this server is below. Dismissing hides them all.
     pub ids: Vec<String>,
 }
 
-/// As the feed has them, before checking.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RawNotice {
     #[serde(default)]
@@ -51,7 +34,6 @@ pub struct RawNotice {
     pub published: Option<String>,
 }
 
-/// `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`.
 fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();
     let Some(first) = chars.next() else {
@@ -69,7 +51,6 @@ struct Version {
     pre: Vec<String>,
 }
 
-/// `^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`.
 fn parse(version: &str) -> Option<Version> {
     let (core, pre) = match version.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
@@ -107,9 +88,6 @@ pub fn is_version(value: &str) -> bool {
     parse(value).is_some()
 }
 
-/// Semver precedence: a prerelease sits below its release, and numeric parts
-/// compare as numbers. None when either side is not a version, which is what
-/// the `NaN` there means.
 pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     use std::cmp::Ordering;
     let (x, y) = (parse(a)?, parse(b)?);
@@ -118,7 +96,6 @@ pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
             return Some(x.core[i].cmp(&y.core[i]));
         }
     }
-    // A release beats a prerelease of the same core.
     if x.pre.is_empty() || y.pre.is_empty() {
         return Some(y.pre.len().cmp(&x.pre.len()));
     }
@@ -146,7 +123,6 @@ pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(Ordering::Equal)
 }
 
-/// The notices this build can act on. A malformed one is dropped.
 pub fn parse_notices(raw: &[RawNotice]) -> Vec<Notice> {
     raw.iter()
         .filter_map(|entry| {
@@ -169,8 +145,6 @@ pub fn parse_notices(raw: &[RawNotice]) -> Vec<Notice> {
         .collect()
 }
 
-/// The later of two notices by `fixedIn`. The first wins a tie, and the list
-/// is newest first.
 fn higher<'a>(a: &'a Notice, b: &'a Notice) -> &'a Notice {
     match compare_versions(&b.fixed_in, &a.fixed_in) {
         Some(std::cmp::Ordering::Greater) => b,
@@ -178,8 +152,6 @@ fn higher<'a>(a: &'a Notice, b: &'a Notice) -> &'a Notice {
     }
 }
 
-/// What to tell whoever manages a server running `version`, or nothing. A
-/// server that reports no version, or one this cannot read, gets nothing.
 pub fn notice_for_server(
     notices: &[Notice],
     version: Option<&str>,
@@ -208,8 +180,6 @@ pub fn notice_for_server(
     })
 }
 
-/// A server this app hosts is updated along with the app, so it says to
-/// update Gryt.
 pub fn notice_text(fixed_in: &str, hosted_here: bool) -> String {
     if hosted_here {
         format!(
@@ -220,9 +190,6 @@ pub fn notice_text(fixed_in: &str, hosted_here: bool) -> String {
     }
 }
 
-/// The owner, and anyone holding the owner or admin role. By role rather than
-/// a permission, because the servers most in need of this predate the newer
-/// ones.
 pub fn manages_server(is_owner: bool, role: &str) -> bool {
     is_owner || role == "owner" || role == "admin"
 }
@@ -248,17 +215,14 @@ mod tests {
         assert_eq!(compare_versions("1.2.3", "1.2.4"), Some(Ordering::Less));
         assert_eq!(compare_versions("1.10.0", "1.9.0"), Some(Ordering::Greater));
         assert_eq!(compare_versions("2.0.0", "2.0.0"), Some(Ordering::Equal));
-        // A prerelease sits below its release.
         assert_eq!(
             compare_versions("1.2.3-beta.1", "1.2.3"),
             Some(Ordering::Less)
         );
-        // Numeric prerelease parts compare as numbers, not as text.
         assert_eq!(
             compare_versions("1.2.3-beta.2", "1.2.3-beta.10"),
             Some(Ordering::Less)
         );
-        // And a numeric part sits below an alphabetic one.
         assert_eq!(
             compare_versions("1.2.3-1", "1.2.3-alpha"),
             Some(Ordering::Less)
@@ -276,7 +240,6 @@ mod tests {
                 url: Some("https://gryt.chat/a".into()),
                 ..Default::default()
             },
-            // http, not https.
             RawNotice {
                 id: Some("GRYT-2".into()),
                 surface: Some("server".into()),
@@ -284,7 +247,6 @@ mod tests {
                 url: Some("http://gryt.chat/b".into()),
                 ..Default::default()
             },
-            // Not a version.
             RawNotice {
                 id: Some("GRYT-3".into()),
                 surface: Some("server".into()),
@@ -292,7 +254,6 @@ mod tests {
                 url: Some("https://gryt.chat/c".into()),
                 ..Default::default()
             },
-            // An id with a character the rule does not allow.
             RawNotice {
                 id: Some("../etc".into()),
                 surface: Some("server".into()),
@@ -320,9 +281,7 @@ mod tests {
         let found =
             notice_for_server(&notices, Some("1.1.0"), &["b".to_string()]).expect("a is left");
         assert_eq!(found.url, "https://gryt.chat/security/a");
-        // But the version to update to is still the highest.
         assert_eq!(found.fixed_in, "1.5.0");
-        // Both dismissed and there is nothing to say.
         assert!(notice_for_server(&notices, Some("1.1.0"), &["a".into(), "b".into()]).is_none());
     }
 

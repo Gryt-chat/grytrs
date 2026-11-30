@@ -1,6 +1,3 @@
-//! `picture_crop_fixtures.json` is what Gryt's own `pictureCrop.ts` gives, from
-//! `scripts/picture-crop-fixture.ts`: 400 boxes over pictures of every size, zero included.
-
 use gryt_core::picture_crop::{best_size, initial_box, move_box, resize_box, scale_box, Box, Corner, AVATAR};
 use serde_json::Value;
 

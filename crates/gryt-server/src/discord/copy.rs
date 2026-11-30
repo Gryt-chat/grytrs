@@ -1,7 +1,3 @@
-//! `discord/copy.ts` and `runCopy` in `bridge.ts`: the Discord server's channels, history and public
-//! threads copied in. Safe to rerun: rows carry ids derived from Discord's, and each channel
-//! resumes where it stopped.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,13 +16,11 @@ use crate::discord_import::run::{Channel, Import, create_channels};
 use crate::discord_import::store::{Media, Progress};
 use crate::http::State;
 
-/// Discord's most per request.
 const PAGE: usize = 100;
 const TEXT_BASED: [i64; 4] = [0, 5, 2, 13];
 
 static COPYING: AtomicBool = AtomicBool::new(false);
 
-/// discord.js's `position`: the index among same-parent channels of the same sort group, not Discord's own.
 fn position(all: &[Value], c: &Value) -> usize {
     let group = |t: i64| match t {
         0 | 5 | 15 | 16 => 0,
@@ -44,7 +38,6 @@ fn position(all: &[Value], c: &Value) -> usize {
         .count()
 }
 
-/// Ordered by discord.js's `position`, which mixes categories: GRYT-2356. The thread listing iterates in this order too.
 fn plan(channels: &mut Vec<Value>) -> Vec<Channel> {
     let categories: HashMap<String, Value> = channels.iter().filter(|c| c["type"] == 4).filter_map(|c| Some((c["id"].as_str()?.to_string(), c["name"].clone()))).collect();
     let mut keyed: Vec<(usize, Value)> = channels.iter().map(|c| (position(channels, c), c.clone())).collect();
@@ -67,7 +60,6 @@ fn plan(channels: &mut Vec<Value>) -> Vec<Channel> {
     plans
 }
 
-/// discord.js resolves a message's member, and each mentioned one, from its member cache.
 fn dce(guild: &Guild, m: &Value) -> Value {
     let mut m = m.clone();
     if let Some(member) = m["author"]["id"].as_str().and_then(|id| guild.members.get(id)) {
@@ -85,7 +77,6 @@ fn cursor(db: &Connection, discord_channel_id: &str) -> rusqlite::Result<Option<
     db.query_row("SELECT gryt_channel_id, backfill_before, backfill_done FROM discord_bridge_channels WHERE discord_channel_id = ?", [discord_channel_id], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? == 1))).optional()
 }
 
-/// `saveDiscordBridgeChannel`.
 fn save_cursor(db: &Connection, discord_channel_id: &str, gryt_channel_id: &str, before: Option<&str>, done: bool) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO discord_bridge_channels (discord_channel_id, gryt_channel_id, backfill_before, backfill_done) VALUES (?, ?, ?, ?)
@@ -95,7 +86,6 @@ fn save_cursor(db: &Connection, discord_channel_id: &str, gryt_channel_id: &str,
     .map(drop)
 }
 
-/// `rememberDiscordMessages`, with `linkOf` for each.
 fn remember(db: &Connection, page: &[Value], conversation_id: &str) -> rusqlite::Result<()> {
     for m in page {
         let (id, channel) = (m["id"].as_str().unwrap_or_default(), m["channel_id"].as_str().unwrap_or_default());
@@ -129,7 +119,6 @@ impl Run<'_> {
         f(&db.lock().unwrap()).map_err(|e| e.to_string())
     }
 
-    /// `copy_status` moved off running: pausing stops between pages.
     fn stopped(&self) -> bool {
         self.db(|db| super::db::get(db)).ok().flatten().is_none_or(|b| b.copy_status != "running")
     }
@@ -191,7 +180,6 @@ impl Run<'_> {
         }
     }
 
-    /// Active and archived public threads under the copied channels. Private ones need more than the bot asks for.
     fn threads(&self, channels: &[Value]) -> Vec<Value> {
         let mut found: Vec<Value> = Vec::new();
         let mut put = |t: &Value| match found.iter_mut().find(|f| f["id"] == t["id"]) {
@@ -217,10 +205,8 @@ impl Run<'_> {
                 let mine: Vec<&Value> = page["threads"].as_array().into_iter().flatten().filter(|t| t["parent_id"].as_str() == Some(id)).collect();
                 mine.iter().for_each(|t| put(t));
                 let Some(last) = mine.last().filter(|_| page["has_more"] == true) else { break };
-                // discord.js pages by the last thread's archive time, read from its cache by id.
                 let snowflake = last["id"].as_str().is_some_and(|i| (17..=19).contains(&i.len()) && i.bytes().all(|b| b.is_ascii_digit()));
                 let at = last["thread_metadata"]["archive_timestamp"].as_str().and_then(crate::time::parse_iso).map(crate::time::iso);
-                // shortcut: TS asks for the same page forever without an archive time; Discord always sends one.
                 let (true, Some(at)) = (snowflake, at) else { break };
                 before = Some(at);
             }
@@ -265,7 +251,6 @@ impl Run<'_> {
         self.db(|db| save_cursor(db, &id, &imported_id("thread", &id), None, true))
     }
 
-    /// The `try` of `copyGuild`: every channel's history, then the threads, names and pictures, and emoji.
     fn body(&mut self, plans: &[Channel], channels: &[Value], started_by: &str, media: &Media) -> Result<(), String> {
         for (i, p) in plans.iter().enumerate() {
             if self.stopped() {
@@ -329,7 +314,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// `refreshDiscordProfiles`: copied messages take the name and picture their author has on Discord now.
     fn profiles(&mut self, authors: &[String]) {
         let gid = self.guild.id().to_string();
         let members: Vec<Value> = self.guild.members.iter().filter(|(id, m)| authors.contains(id) && m["user"]["bot"] != true).map(|(_, m)| m.clone()).collect();
@@ -346,11 +330,9 @@ impl Run<'_> {
     }
 }
 
-/// `takeDiscordIdentity`: the Discord server's name, and its icon sized like an uploaded one.
 fn take_identity(state: &State, rt: &Handle, guild: &Guild, tmp: &std::path::Path, max: u64) -> rusqlite::Result<()> {
     let Some(db) = &state.db else { return Ok(()) };
     let previous = crate::db::members::server_config(&db.lock().unwrap())?.and_then(|c| c.icon_url);
-    // discord.js's `iconURL({ extension: "png" })` still gives a GIF for an animated icon.
     let icon = guild.info.get("icon").and_then(Value::as_str).map(|h| format!("https://cdn.discordapp.com/icons/{}/{h}.{}?size=256", guild.id(), if h.starts_with("a_") { "gif" } else { "png" }));
     let mut key = None;
     if let Some(url) = icon {
@@ -379,7 +361,6 @@ fn take_identity(state: &State, rt: &Handle, guild: &Guild, tmp: &std::path::Pat
     Ok(())
 }
 
-/// `copyGuild`, on a blocking thread: REST calls wait on the runtime.
 fn copy_guild(state: &State, rest: Rest, guild: Guild, started_by: &str, media: &Media, identity: bool) -> Result<Progress, String> {
     let rt = Handle::current();
     let db = state.db.as_ref().ok_or("no database")?;
@@ -418,7 +399,6 @@ fn copy_guild(state: &State, rest: Rest, guild: Guild, started_by: &str, media: 
     result.map(|()| run.import.progress.clone())
 }
 
-/// `runCopy`: once at a time; a copy cut off by a restart is picked up when the bot is back in its server.
 pub(crate) fn run(state: &Arc<State>) {
     let Some(db) = &state.db else { return };
     let Some(b) = super::db::get(&db.lock().unwrap()).ok().flatten() else { return };
@@ -464,7 +444,6 @@ mod tests {
         ];
         let p = super::plan(&mut c);
         let got: Vec<_> = p.iter().map(|p| (p.id.as_str(), p.name.as_str(), p.kind, p.topic.as_deref(), p.category_name.as_deref())).collect();
-        // Each is first among its own siblings, so the fetched order stands.
         assert_eq!(got, [("3", "Voice", "voice", None, None), ("2", "channel-2", "text", Some("t"), Some("Cat")), ("4", "forum", "forum", None, None)]);
         assert_eq!(c[1]["id"], "1");
     }

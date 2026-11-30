@@ -1,15 +1,9 @@
-//! `@gryt/ui`'s theme editor `fonts.ts`: the typefaces to choose from. A
-//! short list rather than Google's catalogue, since fetching that is itself a
-//! request to Google.
-
 use super::document::{default_fonts, Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FontChoice {
     pub label: &'static str,
-    /// The whole stack, fallbacks included.
     pub stack: &'static str,
-    /// Needs fetching from Google.
     pub remote: bool,
     pub note: &'static str,
 }
@@ -34,38 +28,31 @@ pub const FONT_CHOICES: [FontChoice; 13] = [
     choice("IBM Plex Mono", "\"IBM Plex Mono\", ui-monospace, Menlo, Consolas, monospace", true, "The mono beside IBM Plex Sans."),
 ];
 
-/// Role, label and what it's for, in the order somebody sets them.
 pub const FONT_ROLES: [(&str, &str, &str); 3] = [
     ("body", "Body", "Messages, labels, everything you read."),
     ("display", "Headings", "Headings and titles. Defaults to the body face."),
     ("mono", "Code and numbers", "Code, hex values, timestamps, fingerprints."),
 ];
 
-/// `fontFor`: the stack a role is on, whether or not the theme carries fonts.
 pub fn font_for(fonts: Option<&Palette>, role: &str) -> String {
     fonts.and_then(|f| f.get(role)).cloned().unwrap_or_else(|| default_fonts().get(role).cloned().unwrap_or_default())
 }
 
-/// `choiceFor`: the listed choice a stack is, if it's one of them.
 pub fn choice_for(stack: &str) -> Option<&'static FontChoice> {
     FONT_CHOICES.iter().find(|c| c.stack == stack)
 }
 
-/// `primaryFamily`: the family a stack asks for first. `"Inter", ui-sans-serif` is Inter.
 pub fn primary_family(stack: &str) -> String {
     let first = crate::js::trim(stack.split(',').next().unwrap_or(""));
     let first = first.strip_prefix(['"', '\'']).unwrap_or(first);
     first.strip_suffix(['"', '\'']).unwrap_or(first).to_string()
 }
 
-/// The bundled faces, which the app draws in by weight-named family.
 pub const BUNDLED: [&str; 2] = ["Atkinson Hyperlegible Next", "Atkinson Hyperlegible Mono"];
 
-/// The faces CSS's generics land on here: Windows' own, or the Mac's.
 const SANS: &str = if cfg!(target_os = "macos") { "Helvetica Neue" } else { "Segoe UI" };
 const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" };
 
-/// A CSS generic or system keyword as the face it lands on.
 fn generic(name: &str) -> Option<&'static str> {
     match name {
         "ui-sans-serif" | "system-ui" | "sans-serif" | "-apple-system" => Some(SANS),
@@ -75,7 +62,6 @@ fn generic(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The faces a stack asks for, in order, quotes off and generics as real faces.
 pub fn stack_faces(stack: &str) -> Vec<String> {
     stack
         .split(',')
@@ -89,8 +75,6 @@ pub fn stack_faces(stack: &str) -> Vec<String> {
         .collect()
 }
 
-/// What a role draws in under these fonts: None for the bundled face, or the first face in
-/// the stack this machine has.
 pub fn face_for(fonts: Option<&Palette>, role: &str, installed: &dyn Fn(&str) -> bool) -> Option<String> {
     let stack = font_for(fonts, role);
     if BUNDLED.contains(&primary_family(&stack).as_str()) {

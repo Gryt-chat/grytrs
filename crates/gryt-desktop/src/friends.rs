@@ -1,27 +1,3 @@
-//! `FriendsPanel.tsx`: the Friends tab of the messages list.
-//!
-//! Requests first, then friends, across every server in one list. Each
-//! friendship is still one server's, so a row names it — the same rule the
-//! conversation list follows (GRYT-1134).
-//!
-//! `px-2 pb-2` and a scroll. A section's heading is `px-2.5 pb-1 pt-3` at
-//! 12px semibold in `--gryt-muted` with the count on the right in tabular
-//! figures, and a section with nothing in it is absent rather than empty.
-//!
-//! A request row is `gap-1.5 px-2.5 py-2` at `--gryt-radius-lg`: the face and
-//! name, a line at `pl-11` in `--gryt-neutral-11`, then the buttons on the
-//! same indent. A friend row is `gap-2.5 px-2.5 py-1.5` hovering to
-//! `--gryt-neutral-3`, with the message button on the end.
-//!
-//! The two request kinds read differently on purpose. Incoming is somebody
-//! asking. Unconfirmed is the server listing a friendship this device never
-//! agreed to, and until you say yes here they cannot call you on this device
-//! — `friend_list.rs` in Core has why the book is kept separately at all.
-//!
-//! One gap. The card opens from a row there, through `MemberIdentityCard` in
-//! a popover; here the row opens the card this client already draws, and the
-//! right-click menu is `ContextMenu` there and not built yet.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -34,9 +10,6 @@ use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 const FACE: f32 = 34.0;
 
-/// `useAllFriends`: one book and one server list per host, for every
-/// connected server at once. The panel is a list across all of them, so this
-/// is a store for the process rather than one per connection.
 pub struct Books {
     books: Mutex<HashMap<String, Book>>,
     lists: Mutex<HashMap<String, List>>,
@@ -53,13 +26,10 @@ pub fn store() -> &'static Books {
 }
 
 impl Books {
-    /// `firstNoticeOf`: true the first time this run hears of a request from them.
     pub fn first_notice(&self, host: &str, server_user_id: &str) -> bool {
         self.notified.lock().expect("friend notices").insert((host.to_string(), server_user_id.to_string()))
     }
 
-    /// `friend:list` arriving: reconciled into the book rather than taken as
-    /// it is.
     pub fn reconcile(&self, host: &str, list: List, now: i64) {
         let mut books = self.books.lock().expect("friend books");
         let book = books.entry(host.to_string()).or_default();
@@ -85,7 +55,6 @@ impl Books {
         self.lists.lock().expect("friend lists").remove(host);
     }
 
-    /// Everybody's ids on one server, for the contact guard's friend gate.
     pub fn ids_on(&self, host: &str) -> Vec<String> {
         self.books
             .lock()
@@ -95,8 +64,6 @@ impl Books {
             .unwrap_or_default()
     }
 
-    /// `incoming`, `unconfirmed` and `friends`, each across every server and
-    /// sorted by name.
     pub fn groups(&self) -> (Vec<Entry>, Vec<Entry>, Vec<Entry>) {
         let books = self.books.lock().expect("friend books");
         let lists = self.lists.lock().expect("friend lists");
@@ -130,10 +97,7 @@ impl Books {
             .cloned()
     }
 
-    /// Every request and friendship across the servers, for the debug dump
-    /// and for the badge the tab will carry.
     #[allow(dead_code)]
-    /// `useFriendState`: the book first, then what the server lists.
     pub fn state_of(&self, host: &str, server_user_id: &str) -> fl::State {
         let books = self.books.lock().expect("friend books");
         let lists = self.lists.lock().expect("friend lists");
@@ -145,7 +109,6 @@ impl Books {
         )
     }
 
-    /// The name the server last carried for them, whichever list it was on.
     pub fn nickname(&self, host: &str, server_user_id: &str) -> Option<String> {
         let lists = self.lists.lock().expect("friend lists");
         let list = lists.get(host)?;
@@ -158,8 +121,6 @@ impl Books {
             .filter(|n| !n.is_empty())
     }
 
-    /// Every request and friendship across the servers, for the debug dump
-    /// and for the badge the tab will carry.
     #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.lists
@@ -177,8 +138,6 @@ pub struct Entry {
     pub person: fl::Person,
 }
 
-/// `rowOf`: the member list on that server is looked at first, so somebody
-/// present gets their current nickname and their presence.
 fn row_of(view: &Shared, entry: &Entry) -> Row {
     let member = (view.host == entry.host)
         .then(|| view.members.iter().find(|m| m.id == entry.person.server_user_id))
@@ -223,7 +182,6 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let shown_unconfirmed: Vec<Row> =
         unconfirmed.iter().filter(|r| keep(r)).cloned().collect();
     let shown_friends: Vec<Row> = friends.iter().filter(|r| keep(r)).cloned().collect();
-    // Worked out over the friends only, as there.
     let clashing = fl::clashes(&friends);
 
     let requests = shown_incoming.len() + shown_unconfirmed.len();
@@ -290,8 +248,6 @@ fn heading(title: &str, count: usize) -> AnyElement {
         .into_any_element()
 }
 
-/// The face at 34px with a presence dot cut out of the corner by the panel's
-/// own colour, absent rather than grey where the member list has nothing.
 fn face(view: &Shared, r: &Row) -> AnyElement {
     let presence = (view.host == r.host)
         .then(|| {
@@ -346,8 +302,6 @@ fn face(view: &Shared, r: &Row) -> AnyElement {
         .into_any_element()
 }
 
-/// The name over the server it came through, which is what a row is before
-/// anything is said about them.
 fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
     div()
         .flex()
@@ -378,7 +332,6 @@ fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(
-                            // `ServerMark`, a 14px tile at radius 5.
                             div()
                                 .flex_none()
                                 .size(px(14.0))
@@ -393,8 +346,6 @@ fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
 
 fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyElement {
     let server_name = crate::dm_feeds::store().name(&r.host);
-    // `pl-11`: the buttons and the line sit under the name rather than under
-    // the face, so the row reads as one block.
     let indent = px(44.0);
     let (yes, no) = if asking { ("Accept", "Decline") } else { ("Add", "Remove") };
     let yes_args = (r.host.clone(), r.server_user_id.clone(), asking);
@@ -467,7 +418,6 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
         .into_any_element()
 }
 
-/// The request row's own `who`, which is a button opening their card there.
 fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = r.server_user_id.clone();
     div()
@@ -610,8 +560,6 @@ fn friend(
         .into_any_element()
 }
 
-/// `who` is the full version with a presence dot, used by the friend rows.
-/// Kept because `MobileFriendsPanel` will want it.
 #[allow(dead_code)]
 pub fn who_row(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
     who(view, r, server_name)

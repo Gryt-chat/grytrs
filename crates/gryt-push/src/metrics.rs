@@ -1,5 +1,3 @@
-//! `metrics.ts`: `GET /metrics` for Prometheus and `GET /stats?days=N`, on the port that's never published.
-
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Request, Response, StatusCode};
@@ -30,7 +28,6 @@ fn devices(db: &rusqlite::Connection) -> rusqlite::Result<(i64, i64)> {
     Ok(out)
 }
 
-/// The counters are sums of the daily table, so a restart doesn't reset them.
 pub fn render(store: &Store) -> rusqlite::Result<String> {
     store.with(|db| {
         let mut stmt = db.prepare("SELECT event, platform, kind, SUM(n) AS n FROM daily_counts GROUP BY event, platform, kind ORDER BY event, platform, kind")?;
@@ -73,7 +70,6 @@ fn reply(status: StatusCode, content_type: &'static str, body: String) -> Respon
 }
 
 pub fn handle<B>(store: &Store, req: &Request<B>, now: i64) -> Response<Full<Bytes>> {
-    // `new URL(req.url, "http://metrics")`. TS throws on a target it can't resolve and the process dies (GRYT-2334).
     let base = url::Url::parse("http://metrics").expect("static");
     let Ok(u) = url::Url::options().base_url(Some(&base)).parse(&req.uri().to_string()) else {
         return reply(StatusCode::BAD_REQUEST, "application/json", json!({ "error": "bad_url" }).to_string());

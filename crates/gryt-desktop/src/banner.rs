@@ -1,6 +1,3 @@
-//! Banner pictures: fetched once by file id, then cut to the card's size with the fade in the
-//! pixels, since GPUI draws no masks.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +12,6 @@ enum Held {
 static HELD: Mutex<Option<HashMap<String, Held>>> = Mutex::new(None);
 static DRAWN: Mutex<Option<HashMap<String, Arc<RenderImage>>>> = Mutex::new(None);
 
-/// The picture, once it has come. The first ask fetches it with `url` on its own thread.
 pub fn picture(file_id: &str, url: impl FnOnce() -> Option<(String, String)>) -> Option<Arc<image::RgbaImage>> {
     let mut held = HELD.lock().expect("banners");
     let held = held.get_or_insert_with(Default::default);
@@ -55,13 +51,11 @@ pub fn held(key: &str) -> Option<Arc<image::RgbaImage>> {
     }
 }
 
-/// A picture that hasn't gone up yet, held under `key` so the preview can draw it.
 pub fn put(key: &str, picture: image::RgbaImage) {
     let mut held = HELD.lock().expect("banners");
     held.get_or_insert_with(Default::default).insert(key.to_string(), Held::Got(Arc::new(picture)));
 }
 
-/// `background-size: cover` at `w` by `h` device pixels, centred, with `fade`'s mask in the alpha.
 pub fn drawn(file_id: &str, picture: &image::RgbaImage, w: u32, h: u32, fade: Option<&str>) -> Arc<RenderImage> {
     let key = format!("{file_id}|{w}x{h}|{fade:?}");
     let mut cache = DRAWN.lock().expect("banners drawn");
@@ -89,7 +83,6 @@ pub fn drawn(file_id: &str, picture: &image::RgbaImage, w: u32, h: u32, fade: Op
     done
 }
 
-/// `readBannerColours`: the picture drawn 64 wide and read.
 pub fn colours(picture: &image::RgbaImage) -> gryt_core::banner_colours::BannerColours {
     let height = ((picture.height() as f64 / picture.width().max(1) as f64) * 64.0).round().max(8.0) as u32;
     let small = image::imageops::resize(picture, 64, height, image::imageops::FilterType::Triangle);

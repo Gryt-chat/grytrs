@@ -1,19 +1,15 @@
-//! Dates as `Date` writes them.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// `new Date().toISOString()`, milliseconds and all.
 pub fn iso_now() -> String {
     iso(now_ms())
 }
 
 pub fn iso(ms: i64) -> String {
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -27,7 +23,6 @@ pub fn iso(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:{s:02}.{milli:03}Z")
 }
 
-/// `Date.parse` for the ISO strings this service writes.
 pub fn parse_iso(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let n = |a: usize, z: usize| s.get(a..z)?.parse::<i64>().ok();
@@ -36,7 +31,6 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     }
     let (y, m, d, h, min, sec) = (n(0, 4)?, n(5, 7)?, n(8, 10)?, n(11, 13)?, n(14, 16)?, n(17, 19)?);
     let milli = if b.len() == 24 && b[19] == b'.' { n(20, 23)? } else if b.len() == 20 { 0 } else { return None };
-    // Howard Hinnant's days_from_civil.
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
@@ -46,7 +40,6 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     Some(days * 86_400_000 + h * 3_600_000 + min * 60_000 + sec * 1000 + milli)
 }
 
-/// Local time, as `getDate()`, `getMonth()`, `getFullYear()`, `getDay()` and `getHours()` read it.
 pub struct Local {
     pub year: i64,
     pub month: usize,

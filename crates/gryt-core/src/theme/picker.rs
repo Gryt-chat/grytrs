@@ -1,9 +1,5 @@
-//! The swatch's picker. Gryt's swatch is `<input type="color">`, which in Electron opens
-//! Chromium's chooser: a saturation and value square over a hue strip. This is its maths.
-
 use super::oklch::{hex_to_rgb, rgb_to_hex};
 
-/// Hue in degrees, saturation and value from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsv {
     pub h: f64,
@@ -46,19 +42,14 @@ pub fn hsv_to_hex(c: Hsv) -> String {
     rgb_to_hex([r + m, g + m, b + m])
 }
 
-/// The square at a point, 0 to 1 across and down: saturation rises to the right and value
-/// falls going down.
 pub fn at_square(hue: f64, x: f64, y: f64) -> Hsv {
     Hsv { h: hue, s: x.clamp(0.0, 1.0), v: 1.0 - y.clamp(0.0, 1.0) }
 }
 
-/// The strip at a point, 0 to 1 across, as a hue. The right end is 359, so it stays red
-/// rather than wrapping to the left mark.
 pub fn at_strip(x: f64) -> f64 {
     (x.clamp(0.0, 1.0) * 360.0).min(359.0)
 }
 
-/// The strip's stops, every 60 degrees, for drawing it in two-stop pieces.
 pub const STRIP_STOPS: [&str; 7] = ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0000"];
 
 #[cfg(test)]

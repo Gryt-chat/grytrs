@@ -1,14 +1,9 @@
-//! Discord's HTTP API as the bridge calls it through discord.js's `REST`: the bot token, JSON in
-//! and out, and a wait when Discord says to. shortcut: no per-bucket queue, a 429 is waited out
-//! and retried; add buckets if the bridge starts hitting them.
-
 use std::time::Duration;
 
 use serde_json::Value;
 
 const ATTEMPTS: usize = 5;
 
-/// Where the API is. `DISCORD_API_BASE` exists for a fake Discord in tests.
 pub(crate) fn base() -> String {
     std::env::var("DISCORD_API_BASE").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "https://discord.com/api/v10".into())
 }
@@ -16,7 +11,6 @@ pub(crate) fn base() -> String {
 #[derive(Debug)]
 pub(crate) struct RestError {
     pub(crate) status: u16,
-    /// Discord's own error code from the body, when it sent one.
     pub(crate) code: Option<i64>,
     pub(crate) message: String,
 }
@@ -27,14 +21,12 @@ impl std::fmt::Display for RestError {
     }
 }
 
-/// How long a 429 says to wait, from the body's `retry_after` or the header.
 fn wait_for(reply: &crate::fetch::Reply) -> Duration {
     let body = serde_json::from_str::<Value>(&reply.body).ok().and_then(|b| b["retry_after"].as_f64());
     let secs = body.or_else(|| reply.header("retry-after").and_then(|h| h.parse().ok())).unwrap_or(1.0);
     Duration::from_secs_f64(secs.clamp(0.0, 60.0))
 }
 
-/// JSON with a lone surrogate escaped in it, which JS writes and serde refuses, made readable.
 fn lone_to_fffd(body: &str) -> String {
     let unit = |s: &str| s.get(2..6).filter(|_| s.starts_with("\\u")).and_then(|h| u16::from_str_radix(h, 16).ok());
     let (mut out, mut i) = (String::with_capacity(body.len()), 0);
@@ -71,17 +63,14 @@ impl Rest {
         Self { token: token.to_string() }
     }
 
-    /// One call; `route` starts with a slash. Answers the JSON body, or null for a 204.
     pub(crate) async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Value, RestError> {
         self.call_text(method, route, body.map(Value::to_string)).await
     }
 
-    /// `call` with the JSON already written.
     pub(crate) async fn call_text(&self, method: &str, route: &str, text: Option<String>) -> Result<Value, RestError> {
         let url = format!("{}{route}", base());
         let auth = format!("Bot {}", self.token);
         let mut headers = vec![("user-agent", "DiscordBot (https://gryt.chat, 1)")];
-        // Interaction replies and webhook-token routes carry their own token, so discord.js sends no bot token.
         if !route.starts_with("/interactions/") && !route.starts_with("/webhooks/") {
             headers.push(("authorization", auth.as_str()));
         }

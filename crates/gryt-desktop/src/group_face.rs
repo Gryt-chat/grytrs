@@ -1,13 +1,3 @@
-//! `GroupFace.tsx`: a group's picture, or up to four of its faces.
-//!
-//! Rounded rather than round, scaled off `--gryt-radius-md` so a group never
-//! reads as a person at any size. `gridTemplateAreas` there; GPUI has no
-//! grid, so the cells come from `group_face.rs` in Core and each face is
-//! absolutely placed inside the square.
-//!
-//! You go on the end, to fill the grid when the group has fewer than four
-//! other people.
-
 use gpui::{div, img, prelude::*, px, AnyElement};
 use crate::theme::{rgb};
 
@@ -16,11 +6,9 @@ use gryt_core::group_face as gf;
 
 use crate::{images, theme as t, Shared};
 
-/// The face a conversation shows in a list, a panel or a dialog.
 pub fn face(view: &Shared, c: &Conversation, size: f32) -> AnyElement {
     let radius = gf::radius(t::radius_md(), size);
 
-    // An uploaded picture short-circuits the grid.
     if let Some(file) = c.icon_file_id.as_deref()
         && let Some(image) = view.file_url(file, true).and_then(|url| images::cache().get(&url))
     {
@@ -31,7 +19,6 @@ pub fn face(view: &Shared, c: &Conversation, size: f32) -> AnyElement {
             .into_any_element();
     }
 
-    // `self` is you, so the grid fills out on a group of three.
     let me = Participant {
         server_user_id: view.me.clone(),
         nickname: view
@@ -52,7 +39,6 @@ pub fn face(view: &Shared, c: &Conversation, size: f32) -> AnyElement {
         .size(px(size))
         .overflow_hidden()
         .rounded(px(radius))
-        // The grid's own background, which shows where a face is missing.
         .bg(rgb(t::NEUTRAL_4))
         .children(
             people

@@ -1,11 +1,7 @@
-//! The bits of JavaScript the TS relay's input handling leans on.
-
-/// `String.prototype.trim`: Rust's whitespace has U+0085 and lacks U+FEFF.
 pub fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
-/// `Number(s)`: NaN for anything it refuses. Rust's parser also takes "inf" and "nan", JS doesn't.
 pub fn number(s: &str) -> f64 {
     let t = trim(s);
     if t.is_empty() {

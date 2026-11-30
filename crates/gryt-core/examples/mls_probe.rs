@@ -1,6 +1,3 @@
-//! Joins a server as a throwaway guest and makes real `mls:*` calls through the
-//! transport, bytes included: `cargo run -p gryt-core --example mls_probe -- 127.0.0.1:5013`
-
 use gryt_core::identity::Identity;
 use gryt_core::mls::{Mls, MlsDevice};
 use gryt_core::session::{Event, Session};

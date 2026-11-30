@@ -1,7 +1,3 @@
-//! `services/mlsWire.ts`: the few MLS fields the delivery service reads. Decoding only:
-//! nothing here holds a key or opens a ciphertext. OpenMLS does the strict decode and the
-//! KeyPackage signatures; it keeps a commit's body private, so a short TLS walk reads that.
-
 use openmls::prelude::tls_codec::Deserialize as _;
 use openmls::prelude::*;
 use openmls::treesync::errors::LifetimeError;
@@ -10,16 +6,13 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub const MLS_CIPHERSUITE: &str = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
-/// In seconds. @gryt/crypto writes exactly this, starting an hour back.
 pub const KEY_PACKAGE_LIFETIME: u64 = 30 * 24 * 60 * 60;
-/// ts-mls's default lifetime, which @gryt/crypto 0.6.0 and older write: kept 30 days from upload.
 const LEGACY_NOT_AFTER: u64 = 9_223_372_036_854_775_807;
 
 #[derive(Debug, PartialEq)]
 pub struct Refusal {
     pub error: &'static str,
     pub message: String,
-    /// With a lifetime refusal, so a device with a fast clock can retry.
     pub server_time: Option<u64>,
 }
 
@@ -28,7 +21,6 @@ impl Refusal {
         Self { error, message: message.into(), server_time: None }
     }
 
-    /// The ack TS sends: `serverTime` first when there is one.
     pub fn to_json(&self) -> Value {
         let mut v = json!({ "ok": false });
         if let Some(t) = self.server_time {
@@ -44,12 +36,10 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The whole input or nothing: trailing bytes would be stored and fanned out unread.
 fn decode_whole(bytes: &[u8]) -> Option<MlsMessageBodyIn> {
     MlsMessageIn::tls_deserialize_exact(bytes).ok().map(MlsMessageIn::extract)
 }
 
-/// RFC 9420's opaque<V> reader, over bytes OpenMLS has already decoded whole.
 struct Tls<'a> {
     b: &'a [u8],
     at: usize,
@@ -94,7 +84,6 @@ impl<'a> Tls<'a> {
         self.take(n)
     }
 
-    /// A LeafNode: its signature key, credential and lifetime (when it has one).
     fn leaf_node(&mut self) -> Option<Leaf<'a>> {
         self.vec()?;
         let signature_key = self.vec()?;
@@ -116,7 +105,6 @@ impl<'a> Tls<'a> {
         Some(Leaf { signature_key, basic: (credential_type == 1).then_some(identity), lifetime })
     }
 
-    /// A KeyPackage, and its bytes for the reference.
     fn key_package(&mut self) -> Option<(&'a [u8], Leaf<'a>)> {
         let start = self.at;
         self.u16()?;
@@ -128,7 +116,6 @@ impl<'a> Tls<'a> {
         Some((&self.b[start..self.at], leaf))
     }
 
-    /// A Proposal: its type, and the KeyPackage an Add brings.
     fn proposal(&mut self) -> Option<(u16, Option<&'a [u8]>)> {
         let kind = self.u16()?;
         let mut added = None;
@@ -173,7 +160,6 @@ struct Leaf<'a> {
     lifetime: Option<(u64, u64)>,
 }
 
-/// `keyPackageRef`: RefHash("MLS 1.0 KeyPackage Reference", KeyPackage).
 fn key_package_ref(kp: &[u8]) -> String {
     let opaque = |b: &[u8]| -> Vec<u8> {
         let n = b.len();
@@ -190,8 +176,6 @@ pub struct Certificate {
     pub leaf_signature_key: [u8; 32],
 }
 
-/// `readDeviceCertificate`: checked under the scope it names, since the server can't know it.
-/// Whose person key it is, and which server it names, are the client's to check.
 pub fn read_certificate(bytes: &[u8]) -> Option<Certificate> {
     let len = usize::from(u16::from_be_bytes([*bytes.get(1)?, *bytes.get(2)?]));
     let scope = std::str::from_utf8(bytes.get(3..3 + len).filter(|_| len > 0)?).ok()?;
@@ -199,7 +183,6 @@ pub fn read_certificate(bytes: &[u8]) -> Option<Certificate> {
     Some(Certificate { device_id: c.device_id, person_public_key: c.person_public_key, leaf_signature_key: c.leaf_signature_key })
 }
 
-/// `checkKeyPackageLifetime`: against this server's clock, which claims are checked against too.
 fn check_lifetime(not_before: u64, not_after: u64, now: u64) -> Result<(u64, u64), Refusal> {
     let clock = |error, message: &str| Err(Refusal { error, message: message.into(), server_time: Some(now) });
     if not_before == 0 && not_after == LEGACY_NOT_AFTER {
@@ -225,8 +208,6 @@ pub struct KeyPackageInfo {
     pub not_after: u64,
 }
 
-/// `parseKeyPackage`: suite 1, a lifetime of 30 days, signed by its leaf, and a device
-/// certificate for that same leaf key. In TS's order, so a bad clock hears about its clock.
 pub fn parse_key_package(bytes: &[u8], now: u64) -> Result<KeyPackageInfo, Refusal> {
     let not_kp = || Refusal::new("invalid_key_package", "That isn't an MLS KeyPackage.");
     let Some(MlsMessageBodyIn::KeyPackage(kp)) = decode_whole(bytes) else { return Err(not_kp()) };
@@ -236,7 +217,6 @@ pub fn parse_key_package(bytes: &[u8], now: u64) -> Result<KeyPackageInfo, Refus
     }
     let (nb, na) = leaf.lifetime.ok_or_else(not_kp)?;
     let (not_before, not_after) = check_lifetime(nb, na, now)?;
-    // OpenMLS checks the lifetime last, against the system clock, so that error means both signatures held.
     match kp.validate(&RustCrypto::default(), ProtocolVersion::Mls10) {
         Ok(_) | Err(KeyPackageVerifyError::LifetimeError(LifetimeError::Expired { .. } | LifetimeError::NotValidYet { .. })) => {}
         Err(_) => return Err(Refusal::new("invalid_key_package", "That KeyPackage isn't signed by its own leaf key.")),
@@ -255,19 +235,13 @@ pub struct Handshake {
     pub kind: &'static str,
     pub group_id: String,
     pub epoch: u64,
-    /// Refs of the KeyPackages a commit or proposal adds by value.
     pub added_refs: Vec<String>,
-    /// Proposals a commit names by reference; their Adds were checked on arrival.
     pub referenced_proposals: usize,
-    /// An external commit's joining device and person key, from the certificate in its path.
     pub joiner: Option<(String, String)>,
 }
 
-/// `parseGroupMessage`: commits and proposals as PublicMessage, so their Adds can be checked;
-/// application messages as PrivateMessage, so nothing about them is readable.
 pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
     let Some(msg) = decode_whole(bytes) else {
-        // A GroupInfo from a TS client is a whole message to ts-mls, just not this kind.
         let message = if group_info_parts(bytes).is_some() { "That isn't a group message." } else { "That isn't an MLS message." };
         return Err(Refusal::new("invalid_message", message));
     };
@@ -321,7 +295,6 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
             if !external {
                 return Ok(base("commit", added, referenced));
             }
-            // A device joining by itself brings only itself: its certificate says which device that is.
             let leaf = match t.u8().ok_or_else(unreadable)? {
                 1 => t.leaf_node(),
                 _ => None,
@@ -344,12 +317,9 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
     }
 }
 
-/// A GroupInfo, read by hand: ts-mls writes `external_pub` without the HPKEPublicKey length
-/// RFC 9420 gives it, so OpenMLS can't read what TS clients upload (GRYT-2305). Taken as TS takes it.
 struct GroupInfoParts<'a> {
     group_id: &'a [u8],
     epoch: u64,
-    /// The `ratchet_tree` extension's data, when there is one.
     tree: Option<&'a [u8]>,
 }
 
@@ -383,7 +353,6 @@ fn group_info_parts(bytes: &[u8]) -> Option<GroupInfoParts<'_>> {
     Some(GroupInfoParts { group_id, epoch, tree })
 }
 
-/// `parseGroupInfo`: the group and epoch. The signature is the joining client's to check.
 pub fn parse_group_info(bytes: &[u8]) -> Result<(String, u64), Refusal> {
     group_info_parts(bytes).map(|g| (hex(g.group_id), g.epoch)).ok_or_else(|| Refusal::new("invalid_group_info", "That isn't an MLS GroupInfo."))
 }
@@ -394,8 +363,6 @@ pub struct People {
     pub devices: std::collections::BTreeSet<String>,
 }
 
-/// `groupInfoPeople`: the people (hex person keys) and devices with a leaf in a GroupInfo's
-/// tree. None if the tree can't be read.
 pub fn group_info_people(bytes: &[u8]) -> Option<People> {
     let g = group_info_parts(bytes)?;
     let mut out = People { epoch: g.epoch, people: Default::default(), devices: Default::default() };
@@ -429,7 +396,6 @@ pub fn group_info_people(bytes: &[u8]) -> Option<People> {
     Some(out)
 }
 
-/// `parseWelcome`: who a Welcome is for, as KeyPackage refs.
 pub fn parse_welcome(bytes: &[u8]) -> Result<Vec<String>, Refusal> {
     let Some(MlsMessageBodyIn::Welcome(w)) = decode_whole(bytes) else { return Err(Refusal::new("invalid_welcome", "That isn't an MLS Welcome.")) };
     if w.ciphersuite() != Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 {

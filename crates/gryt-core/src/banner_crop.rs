@@ -1,7 +1,3 @@
-//! `bannerCrop.ts`'s `isStillPicture`: which uploads get cropped at all.
-
-/// `isStillPicture`: PNG, JPEG and still WebP get cropped. `head` is the file's
-/// first 21 bytes or fewer. `File.type` arrives lowercased, so this lowercases too.
 pub fn is_still_picture(mime: &str, head: &[u8]) -> bool {
     let mime = mime.to_ascii_lowercase();
     if mime == "image/png" || mime == "image/jpeg" {

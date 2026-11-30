@@ -1,23 +1,17 @@
-//! `hub.go` and `limits.go`: fans each datagram out to everyone else in its room. The sender id
-//! in front comes from the member, which came from the signalling join, never from the packet.
-
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-/// What a member's session can do with a forwarded datagram; a full or closed one loses it.
 pub trait Out: Send + Sync {
     fn send(&self, b: &[u8]);
 }
 
-/// What a hub carries: the clear header's length, what counts as a packet, and how fast one may come.
 pub struct Kind {
     pub header: usize,
     pub valid: fn(&[u8]) -> bool,
     pub rate: f64,
     pub burst: f64,
-    /// Video's: version 3 datagrams are requests to the SFU, not pieces to fan out.
     pub controls: bool,
 }
 
@@ -25,14 +19,11 @@ const SENDER_BYTES: usize = 4;
 const AUDIO_HEADER: usize = 8;
 const MAX_OPUS: usize = 1275;
 
-/// `validDatagram`: the voice engine's 8-byte header, version 1 first, then one Opus packet.
 fn valid_audio(b: &[u8]) -> bool {
     b.len() > AUDIO_HEADER && b.len() <= AUDIO_HEADER + MAX_OPUS && b[0] == 1
 }
 
-/// One sender at 2.5 ms frames sends 400 a second; a little over that and a short burst pass.
 pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0, controls: false };
-/// About 105 Mbit/s of video, with room for one whole keyframe at once.
 pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 12000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
 
 #[derive(Default)]
@@ -60,11 +51,9 @@ pub struct Member {
     pub id: u32,
     pub peer_id: String,
     pub room_id: String,
-    /// Spoken for by the Gryt server; virtual members don't hear each other, or a bridge would echo.
     is_virtual: bool,
     out: Box<dyn Out>,
     close: Option<Box<dyn Fn() + Send + Sync>>,
-    /// Its room's server, once the room's owner is known.
     bytes: OnceLock<Arc<crate::metrics::Bytes>>,
     pub(crate) st: Mutex<MemberState>,
 }
@@ -72,14 +61,11 @@ pub struct Member {
 #[derive(Default)]
 pub(crate) struct MemberState {
     rate: Bucket,
-    /// A video sender's kept pieces, made on its first piece or first request about it.
     pub(crate) video: Option<Box<crate::video::Kept>>,
-    /// The top temporal layer this viewer takes, by sender id and track; no entry means all.
     pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
 }
 
 impl Member {
-    /// `ForRoom`: an unresolved room counts under "unknown" and is asked again next time.
     fn counters(&self, hub: &Hub) -> Arc<crate::metrics::Bytes> {
         if let Some(b) = self.bytes.get() {
             return b.clone();
@@ -104,9 +90,7 @@ struct State {
 pub struct Hub {
     pub kind: Kind,
     state: Mutex<State>,
-    /// Told a room's member list moved, outside the lock.
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
-    /// A room's server, for counting its bytes.
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
 }
 
@@ -121,12 +105,10 @@ impl Hub {
         }
     }
 
-    /// A peer already there (a reconnect) has its old session closed.
     pub fn join(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Arc<Member> {
         self.join_as(room_id, peer_id, out, close, false)
     }
 
-    /// `JoinVirtual`: out gets the clients' datagrams, never another virtual member's.
     pub fn join_virtual(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>) -> Arc<Member> {
         self.join_as(room_id, peer_id, out, None, true)
     }
@@ -146,7 +128,6 @@ impl Hub {
         old.0
     }
 
-    /// Removes m, but not a newer session that has replaced it.
     pub fn leave(&self, m: &Arc<Member>) {
         let (left, sends) = {
             let mut s = self.state.lock().unwrap();
@@ -159,7 +140,6 @@ impl Hub {
                     o.st.lock().unwrap().wants.remove(&m.id);
                 }
             }
-            // A replaced session's id is gone too, so its demands go whether or not it was the current one.
             if self.kind.controls {
                 sends = crate::video::viewer_left(room, m.id);
             }
@@ -176,12 +156,10 @@ impl Hub {
         }
     }
 
-    /// Who sends under which id in a room, by peer.
     pub fn senders(&self, room_id: &str) -> HashMap<String, u32> {
         self.state.lock().unwrap().rooms.get(room_id).map(|r| r.iter().map(|(p, m)| (p.clone(), m.id)).collect()).unwrap_or_default()
     }
 
-    /// Closes a peer's sessions when it leaves voice over the WebSocket.
     pub fn drop_peer(&self, peer_id: &str) {
         let found: Vec<Arc<Member>> = self.state.lock().unwrap().rooms.values().filter_map(|r| r.get(peer_id).cloned()).collect();
         for m in found {

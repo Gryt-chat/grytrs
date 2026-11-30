@@ -1,7 +1,3 @@
-//! `internal/websocket/connection.go` and `keepalive.go`: one WebSocket with a writer task, pings
-//! every interval, a read deadline the pongs push back, and the close codes Go sends. One
-//! difference: a peer's close is echoed with its reason, where gorilla echoes the code alone.
-
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -24,11 +20,9 @@ enum Out {
     Text(String),
     Binary(Vec<u8>),
     Close(u16, String),
-    /// A bare close: the peer sees 1006, as Go's `Conn.Close` gives it.
     Drop,
 }
 
-/// What other tasks hold to write to a connection.
 #[derive(Clone)]
 pub struct Conn {
     pub id: String,
@@ -36,11 +30,9 @@ pub struct Conn {
     binary_queued: Arc<AtomicUsize>,
 }
 
-/// Virtual voice frames waiting to be written; past this a slow server connection loses them.
 const MAX_BINARY_QUEUED: usize = 256;
 
 impl Conn {
-    /// `WriteJSON` of the envelope, with Go's trailing newline.
     pub fn send(&self, event: &str, data: String) {
         let _ = self.tx.send(Out::Text(format!("{}\n", serde_json::json!({ "event": event, "data": data }))));
     }
@@ -49,7 +41,6 @@ impl Conn {
         self.send(event, data.to_string());
     }
 
-    /// Dropped rather than queued when the connection is behind, so a room never waits on it.
     pub fn send_binary(&self, b: Vec<u8>) {
         if self.binary_queued.fetch_add(1, Relaxed) >= MAX_BINARY_QUEUED || self.tx.send(Out::Binary(b)).is_err() {
             self.binary_queued.fetch_sub(1, Relaxed);
@@ -61,7 +52,6 @@ impl Conn {
     }
 }
 
-/// Why a handler ended, for the close frame.
 pub enum Ended {
     Normal,
     Full,
@@ -83,7 +73,6 @@ impl Ended {
 pub enum Read {
     Text(String),
     Binary(Vec<u8>),
-    /// A close frame with 1000 or 1001.
     Closed,
     Failed,
     TimedOut,
@@ -93,12 +82,10 @@ pub struct Reader {
     rx: futures_util::stream::SplitStream<Stream>,
     deadline: Duration,
     dropped: Arc<Notify>,
-    /// The peer sent a close frame, or the socket was dropped: no close frame goes back.
     pub done: bool,
 }
 
 impl Reader {
-    /// The next data frame; a pong or ping only pushes the deadline back.
     pub async fn next(&mut self) -> Read {
         loop {
             let read = async {
@@ -117,7 +104,6 @@ impl Reader {
                 Ok(Some(Ok(Message::Binary(b)))) => return Read::Binary(b.to_vec()),
                 Ok(Some(Ok(Message::Close(f)))) => {
                     let code = f.map_or(1005, |f| u16::from(f.code));
-                    // One more poll writes tungstenite's echo of the close, as gorilla's handler does.
                     self.done = true;
                     let _ = tokio::time::timeout(Duration::from_millis(500), self.rx.next()).await;
                     return if code == 1000 || code == 1001 { Read::Closed } else { Read::Failed };
@@ -129,7 +115,6 @@ impl Reader {
     }
 }
 
-/// Splits the socket: a writer task that also pings, and the reader for the handler.
 pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (Conn, Reader, tokio::task::JoinHandle<()>) {
     let (mut sink, rx) = ws.split();
     let (tx, mut out) = mpsc::unbounded_channel::<Out>();
@@ -182,7 +167,6 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
     (Conn { id, tx, binary_queued }, Reader { rx, deadline, dropped, done: false }, writer)
 }
 
-/// `CloseWithReason`, once the handler is done; nothing when the socket is already closing.
 pub fn finish(conn: &Conn, reader: &Reader, ended: &Ended) {
     if reader.done {
         let _ = conn.tx.send(Out::Drop);

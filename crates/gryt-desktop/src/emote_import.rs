@@ -1,9 +1,3 @@
-//! `EmoteImport`, `EmoteRow` and `useEmoteImport`: paste a BetterTTV or
-//! emoji.gg link, pick what to take, and stage each one.
-//!
-//! The listing and every file go through the Gryt server's own proxy routes,
-//! which is what the sources in `@gryt/core` build the paths for.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -14,9 +8,6 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, images, Client, Shared};
 
-/// How many rows exist at once, for the same reason the upload box has a
-/// ceiling: each row's name field is an entity made with the window. A
-/// listing longer than this is cut and says so.
 pub const ROWS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +30,6 @@ pub struct Row {
     pub last_error: Option<String>,
 }
 
-/// `revalidateAll`: only the selected rows are checked, and against each
-/// other rather than against the whole listing.
 pub fn settle(rows: &mut [Row], existing: &[String]) {
     let picked: Vec<String> = rows
         .iter()
@@ -57,14 +46,12 @@ pub fn settle(rows: &mut [Row], existing: &[String]) {
     }
 }
 
-/// `validSelectedCount`: what the Import button counts.
 pub fn importable(rows: &[Row]) -> usize {
     rows.iter()
         .filter(|r| r.selected && r.check.error.is_none())
         .count()
 }
 
-/// `filteredEmotes`: the code or the name, case-insensitively.
 pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
     if filter.is_empty() {
         return rows.iter().enumerate().collect();
@@ -78,8 +65,6 @@ pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
         .collect()
 }
 
-/// `Checkbox`: 20px at radius-sm, a neutral outline until it is ticked, and
-/// then the accent fill with a 12px bold tick.
 fn checkbox(at: usize, on: bool, blocked: bool, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(("emote-pick", at as u64))
@@ -109,8 +94,6 @@ fn checkbox(at: usize, on: bool, blocked: bool, cx: &mut Context<Client>) -> Any
         .into_any_element()
 }
 
-/// `EmoteRow`. Half opacity while it is not picked, which is what tells the
-/// two apart at a glance.
 fn row(
     at: usize,
     item: &Row,
@@ -186,7 +169,6 @@ fn row(
                 .items_center()
                 .gap_1()
                 .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
-                // The source's own code, where the shortcode is not it.
                 .children((item.emote.code != item.name).then(|| {
                     div()
                         .flex_none()
@@ -204,8 +186,6 @@ fn row(
         if let Some(error) = &item.check.error {
             box_ = box_.child(line(error, t::DANGER_11));
         } else if let Some(warning) = &item.check.warning {
-            // `color="yellow"` there is an attribute rather than a class, so
-            // a warning reads as ordinary text.
             box_ = box_.child(line(warning, t::TEXT));
         }
         if let (Status::Error, Some(why)) = (item.status, &item.last_error) {
@@ -239,9 +219,6 @@ fn line(text: &str, colour: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// `Chip`: a pill at radius-control with 12px of padding and a hairline.
-/// `primary` takes the accent's own three steps; `neutral` the border and
-/// the raised surface.
 fn chip(text: impl Into<String>, primary: bool) -> AnyElement {
     let (border, fill, ink) = if primary {
         (t::ACCENT_6, t::ACCENT_3, t::ACCENT_11)
@@ -264,7 +241,6 @@ fn chip(text: impl Into<String>, primary: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// The whole "Import from a link" box.
 pub fn pane(
     view: &Shared,
     url: &gpui::Entity<crate::composer::Composer>,
@@ -352,8 +328,6 @@ pub fn pane(
                             format!("{n} emote{}", if n == 1 { "" } else { "s" }),
                             false,
                         ))
-                        // `tone="success"` there, which is the success scale's
-                        // own 6, 3 and 11 rather than the accent's.
                         .child(
                             div()
                                 .flex_none()
@@ -405,7 +379,6 @@ pub fn pane(
                 ),
         );
 
-        // The filter only appears once the listing is long enough to want it.
         if n > 10 {
             box_ = box_.child(
                 div()
@@ -545,9 +518,6 @@ mod tests {
     }
 }
 
-/// `fetchListing`: ask our own server, and read whichever shape the source
-/// sends. Answers the title, the emotes, and a note where the listing was
-/// cut short at the server's end.
 pub fn fetch_listing(
     url: &str,
     token: &str,
@@ -578,8 +548,6 @@ pub fn fetch_listing(
     let mut emotes = Vec::new();
     match source {
         core::Source::Bttv => {
-            // A single emote answers `{emote: {...}}` without its own id, so
-            // the id comes from the path we asked on.
             if let Some(one) = data.get("emote") {
                 let id = url.rsplit('/').next().unwrap_or_default();
                 let mut raw = one.clone();
@@ -610,8 +578,6 @@ pub fn fetch_listing(
             .and_then(|v| v.as_str())
             .map(str::to_string)
     });
-    // The server stops after a fixed number of profile pages, and says so
-    // rather than handing over a short list that looks complete.
     let note = (data.get("truncated") == Some(&serde_json::Value::Bool(true))).then(|| {
         "That profile has more than this import will read in one go \u{2014} the newest are listed."
             .to_string()
@@ -619,9 +585,6 @@ pub fn fetch_listing(
     Some((title, emotes, note))
 }
 
-/// `downloadAsFileWithProgress` and then `stageEmojiViaXhr`: the file comes
-/// through our server, which is what holds it to the size limit, and then
-/// goes back up as a staged upload.
 pub fn take_one(
     shared: &std::sync::Arc<std::sync::Mutex<Shared>>,
     at: usize,
@@ -635,8 +598,6 @@ pub fn take_one(
         return false;
     };
     let bearer = (!token.is_empty()).then_some(token);
-    // No progress on the way down: the body is read in one go here, where
-    // the web client reads the stream. The bar jumps 0 to 100.
     let got = rt.block_on(gryt_core::http::get_with(file_url, 8 * 1024 * 1024, bearer));
     let (bytes, mime) = match got {
         Ok(r) if (200..300).contains(&r.status) => {

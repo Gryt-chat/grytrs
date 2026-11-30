@@ -1,26 +1,16 @@
-//! `dev/fakeChat.ts`: short conversations from the fake participants, played
-//! through the client's own message handler. Nothing goes to the server.
-
 use rand_core::{OsRng, RngCore};
 
 pub struct Ctx<'a> {
     pub self_nickname: &'a str,
-    /// A custom emoji on this server, or None if it has none.
     pub emoji: Option<&'a str>,
-    /// Another one, so a message and its reaction aren't always the same.
     pub other_emoji: Option<&'a str>,
 }
 
-/// What one person does at one moment in a script. `who` indexes the cast,
-/// which is drawn when the script starts so the same people play it through.
 pub struct Beat {
     pub who: usize,
     pub say: Option<fn(&Ctx) -> String>,
-    /// React to a message this script already sent, counted back from the
-    /// newest: 0 is the last one.
     pub react_to: Option<usize>,
     pub react_with: Option<fn(&Ctx) -> String>,
-    /// Lands on top of the previous beat rather than after it.
     pub together: bool,
 }
 
@@ -36,13 +26,10 @@ const fn react(who: usize, back: usize, f: Option<fn(&Ctx) -> String>) -> Beat {
     Beat { who, say: None, react_to: Some(back), react_with: f, together: false }
 }
 
-/// Falls back to a unicode emoji, so a server with no custom ones still works.
 pub fn custom_or(emoji: Option<&str>, fallback: &str) -> String {
     emoji.map(|e| format!(":{e}:")).unwrap_or_else(|| fallback.to_string())
 }
 
-/// `SCRIPTS`. The single-beat ones at the bottom cover a code block,
-/// formatting and an emoji on its own.
 pub static SCRIPTS: &[&[Beat]] = &[
     &[
         say(0, |_| "kan noen se på loggene? de ser rare ut".into()),
@@ -94,7 +81,6 @@ pub static SCRIPTS: &[&[Beat]] = &[
     &[say(0, |c| custom_or(c.emoji, "\u{1f604}"))],
 ];
 
-/// `Math.random()`.
 pub fn random() -> f64 {
     (OsRng.next_u64() >> 11) as f64 / (1u64 << 53) as f64
 }
@@ -107,8 +93,6 @@ pub fn jitter(ms: f64, spread: f64) -> u64 {
     (ms * (1.0 - spread + random() * spread * 2.0)).round().max(0.0) as u64
 }
 
-/// `gapFor`: reading the last line, then typing this one, so the messages
-/// don't all land on the same beat.
 pub fn gap_for(text: Option<&str>, together: bool) -> u64 {
     if together {
         return jitter(260.0, 0.7);
@@ -118,12 +102,10 @@ pub fn gap_for(text: Option<&str>, together: bool) -> u64 {
     jitter(650.0 + typing, 0.35)
 }
 
-/// The lull between conversations, and the only place the slider is used.
 pub fn lull(every_seconds: u32) -> u64 {
     jitter(every_seconds.max(1) as f64 * 1000.0, 0.6)
 }
 
-/// A cast for one conversation: the senders in a fresh order.
 pub fn cast(senders: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..senders).collect();
     for i in (1..order.len()).rev() {
@@ -140,7 +122,6 @@ mod tests {
     fn scripts_hold_together() {
         let ctx = Ctx { self_nickname: "Sivert", emoji: None, other_emoji: None };
         for script in SCRIPTS {
-            // A reaction only ever points back at something already said.
             let mut said = 0;
             for beat in script.iter() {
                 if let Some(back) = beat.react_to {

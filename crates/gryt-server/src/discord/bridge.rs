@@ -1,5 +1,3 @@
-//! `discord/bridge.ts`: the bot's login, the one Discord server it keeps, and its status.
-
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,8 +9,6 @@ use super::gateway::{self, Event, Gateway};
 use super::rest::Rest;
 use crate::http::State;
 
-/// Read, write with each member's name and picture, mirror pins, reactions and threads, and
-/// voice both ways. Not Administrator.
 pub(crate) const PERMISSIONS: u64 = 2_252_109_591_473_216;
 
 pub(crate) fn invite_url(application_id: &str) -> String {
@@ -27,11 +23,8 @@ struct Running {
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
-/// Member list requests waiting for their last chunk, by nonce.
 static WAITING: Mutex<Vec<(String, tokio::sync::oneshot::Sender<()>)>> = Mutex::new(Vec::new());
 
-/// `guild.members.fetch({ withPresences: true })`: every member, through the gateway. False
-/// when the bot isn't connected or Discord didn't finish within two minutes.
 pub(crate) async fn fetch_members(guild_id: &str) -> bool {
     let nonce = crate::db::members::random_uuid().replace('-', "")[..16].to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -46,19 +39,16 @@ pub(crate) async fn fetch_members(guild_id: &str) -> bool {
     done
 }
 
-/// An op on the main gateway, such as joining a voice channel; dropped while it isn't connected.
 pub(crate) fn send_gateway(op: Value) {
     if let Some(gw) = RUNNING.lock().unwrap().as_ref().and_then(|r| r._gateway.as_ref()) {
         gw.send(op);
     }
 }
 
-/// `bridgeClient()`: the running bot's REST client and cache.
 pub(crate) fn client() -> Option<(Rest, Arc<Mutex<Cache>>)> {
     RUNNING.lock().unwrap().as_ref().map(|r| (r.rest.clone(), r.cache.clone()))
 }
 
-/// A guild the running bot is in, from its cache.
 pub(crate) fn cached_guild(id: &str) -> Option<Guild> {
     RUNNING.lock().unwrap().as_ref()?.cache.lock().unwrap().guild(id).cloned()
 }
@@ -75,12 +65,10 @@ fn set_status(state: &State, status: &str, guild: Option<Option<&Guild>>) {
     }
 }
 
-/// The application id a token belongs to, or none when Discord refuses it.
 pub(crate) async fn application_for(token: &str) -> Option<String> {
     Rest::new(token).get("/applications/@me").await.ok()?["id"].as_str().map(String::from)
 }
 
-/// The Gryt server an app's description says it belongs to: ` (gryt:<uuid>)`.
 fn claim_in(description: &str) -> Option<(usize, usize, &str)> {
     let at = description.find("(gryt:")?;
     let id = description.get(at + 6..at + 42)?;
@@ -92,8 +80,6 @@ fn claim_in(description: &str) -> Option<(usize, usize, &str)> {
     Some((start, at + 43, id))
 }
 
-/// One app per Gryt server, claimed in its description, the one place every server using the
-/// token can read.
 pub(crate) async fn claim(token: &str, claim_id: &str) -> Result<bool, super::rest::RestError> {
     let rest = Rest::new(token);
     let app = rest.get("/applications/@me").await?;
@@ -110,7 +96,6 @@ pub(crate) async fn claim(token: &str, claim_id: &str) -> Result<bool, super::re
     Ok(true)
 }
 
-/// Unlinking hands the app back, so another Gryt server can use it.
 pub(crate) async fn release(token: &str, claim_id: Option<&str>) -> Result<(), super::rest::RestError> {
     let Some(claim_id) = claim_id else { return Ok(()) };
     let rest = Rest::new(token);
@@ -124,7 +109,6 @@ pub(crate) async fn release(token: &str, claim_id: Option<&str>) -> Result<(), s
     rest.call("PATCH", "/applications/@me", Some(&serde_json::json!({ "description": next }))).await.map(drop)
 }
 
-/// `settleGuild`: the first guild the bot is in stays, any other is left.
 async fn settle(state: &Arc<State>, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
     let linked = state.db.as_ref().and_then(|d| super::db::get(&d.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
     let guilds: Vec<Guild> = cache.lock().unwrap().guilds().into_iter().cloned().collect();
@@ -147,7 +131,6 @@ async fn settle(state: &Arc<State>, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
     }
 }
 
-/// How long discord.js waits for the guilds READY lists before it calls itself ready anyway.
 const GUILD_WAIT: Duration = Duration::from_secs(15);
 
 async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
@@ -165,7 +148,6 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
     }
     let (mut ready, mut pending) = (false, HashSet::new());
     let mut deadline = tokio::time::Instant::now() + GUILD_WAIT;
-    // Gryt members joining or leaving voice don't reach the bot, so it looks every few seconds.
     let mut look = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(3), Duration::from_secs(3));
     loop {
         let next = tokio::select! {
@@ -239,7 +221,6 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 }
             }
             "GUILD_CREATE" => settle(&state, &rest, &cache).await,
-            // As discord.js reads it: a chunk under 1000 members is the last one.
             "GUILD_MEMBERS_CHUNK" if d["members"].as_array().map_or(0, Vec::len) < 1000 || d["chunk_index"].as_i64().unwrap_or(0) + 1 >= d["chunk_count"].as_i64().unwrap_or(1) => {
                 let nonce = d["nonce"].as_str().unwrap_or_default();
                 let mut waiting = WAITING.lock().unwrap();
@@ -247,7 +228,6 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                     let _ = waiting.remove(i).1.send(());
                 }
             }
-            // discord.js only reports a member update for a member it had, when something changed.
             "GUILD_MEMBER_UPDATE" if before.is_none() || before.as_ref() == cache.lock().unwrap().guild(d["guild_id"].as_str().unwrap_or_default()).and_then(|g| g.members.get(d["user"]["id"].as_str().unwrap_or_default())) => {}
             "PRESENCE_UPDATE" | "GUILD_MEMBER_ADD" | "GUILD_MEMBER_REMOVE" | "GUILD_MEMBER_UPDATE" => {
                 let linked = state.db.as_ref().and_then(|db| super::db::get(&db.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
@@ -274,7 +254,6 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
     }
 }
 
-/// `startDiscordBridge`: whatever ran stops first; nothing starts without a saved app.
 pub(crate) fn start(state: &Arc<State>) {
     stop(state);
     let Some(db) = &state.db else { return };

@@ -1,6 +1,3 @@
-//! `session_recovery_fixtures.jsonl` is what the client's own `sessionRecovery.ts`
-//! gives for 60 runs of `token:revoked`, each from idle or a seeded state.
-
 use gryt_core::session_recovery::{is_deliberate_revocation, plan_recovery, RecoveryPlan, RecoveryState, Stop};
 use serde_json::{json, Value};
 

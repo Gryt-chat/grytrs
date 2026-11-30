@@ -1,7 +1,3 @@
-//! `internal/metrics` and what `promhttp.Handler()` writes for it. shortcut: Go's runtime and
-//! process collectors aren't written (no goroutines or GC here), nor `gryt_sfu_tracks_active` and
-//! `gryt_sfu_tracks_refused_total`, which count WebRTC tracks; no gzip.
-
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -11,10 +7,8 @@ pub static PEERS: AtomicI64 = AtomicI64::new(0);
 pub static WEBSOCKETS: AtomicI64 = AtomicI64::new(0);
 pub static PING_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 pub static IN_FLIGHT: AtomicI64 = AtomicI64::new(0);
-/// Scrapes answered, by status: 200, 500, 503.
 pub static SCRAPES: AtomicU64 = AtomicU64::new(0);
 
-/// Media bytes of one server's rooms, as sent: payloads only, no UDP or IP overhead.
 #[derive(Default)]
 pub struct Bytes {
     pub ingress: AtomicU64,
@@ -27,7 +21,6 @@ pub fn for_server(server_id: &str) -> Arc<Bytes> {
     BY_SERVER.lock().unwrap().entry(server_id.into()).or_default().clone()
 }
 
-/// Go's `strconv.FormatFloat(v, 'g', -1, 64)` for a whole number, which is how client_golang writes it.
 fn go_g(n: u64) -> String {
     let digits = n.to_string();
     let exp = digits.len() - 1;
@@ -50,7 +43,6 @@ fn family(out: &mut String, name: &str, help: &str, kind: &str, lines: &[(String
     }
 }
 
-/// The text client_golang's `Gather` and `expfmt` write for these, families by name.
 pub fn render() -> String {
     let gauge = |a: &AtomicI64| u64::try_from(a.load(Relaxed)).unwrap_or(0);
     let mut out = String::new();

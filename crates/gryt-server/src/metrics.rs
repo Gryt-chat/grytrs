@@ -1,7 +1,3 @@
-//! `metrics.ts`: the `gryt_` series and their own listener on `METRICS_PORT`. shortcut: prom-client's
-//! process and Node.js defaults aren't written; a handler's error that reaches Express's error
-//! handler gets the route's own path there, and is labelled with the full one here.
-
 use std::convert::Infallible;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -14,8 +10,6 @@ use hyper_util::rt::TokioIo;
 
 const BUCKETS: [(f64, &str); 10] = [(0.005, "0.005"), (0.01, "0.01"), (0.025, "0.025"), (0.05, "0.05"), (0.1, "0.1"), (0.25, "0.25"), (0.5, "0.5"), (1.0, "1"), (2.5, "2.5"), (5.0, "5")];
 
-/// Express's routes in registration order, mounts included, for `req.baseUrl + req.route.path`;
-/// a router's own `/` keeps its slash.
 const ROUTES: &[(&str, &str)] = &[
     ("GET", "/health"), ("GET", "/info"), ("GET", "/icon"),
     ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"),
@@ -38,12 +32,9 @@ const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/link-history/:transfer/:n"), ("GET", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer"),
 ];
 
-/// How a response is counted when the route table alone would get it wrong.
 #[derive(Clone)]
 pub(crate) enum Counted {
-    /// Answered before the metrics middleware ran: a preflight, or the app's JSON parser refusing.
     Not,
-    /// Refused by a mount's own middleware, which leaves `req.path` relative to the mount.
     Within(&'static str),
 }
 
@@ -52,7 +43,6 @@ pub(crate) fn mark(mut res: crate::http::Res, how: Counted) -> crate::http::Res 
     res
 }
 
-/// path-to-regexp 0.1: a parameter is one segment, the case is ignored, a trailing slash is fine.
 fn matches(pattern: &str, path: &str) -> bool {
     let pattern = pattern.strip_suffix('/').filter(|p| !p.is_empty()).unwrap_or(pattern);
     let path = path.strip_suffix('/').filter(|p| !p.is_empty()).unwrap_or(path);
@@ -71,7 +61,6 @@ fn matches(pattern: &str, path: &str) -> bool {
     }
 }
 
-/// The route label TS would give.
 pub(crate) fn label(method: &Method, path: &str, how: Option<&Counted>) -> String {
     if let Some(Counted::Within(mount)) = how {
         let rest = &path[mount.len().min(path.len())..];
@@ -127,7 +116,6 @@ fn quoted(v: &str) -> String {
     v.replace('\\', "\\\\").replace('\n', "\\n").replace('"', "\\\"")
 }
 
-/// The text prom-client's `register.metrics()` writes for these three.
 pub(crate) fn render() -> String {
     let s = SERIES.lock().unwrap();
     let mut out = String::from("# HELP gryt_http_requests_total Total HTTP requests\n# TYPE gryt_http_requests_total counter\n");
@@ -148,7 +136,6 @@ pub(crate) fn render() -> String {
     out
 }
 
-/// Its own port, never the public one: publishing it puts the whole register on the internet.
 pub(crate) fn start() {
     let port: u16 = match std::env::var("METRICS_PORT").ok().filter(|p| !p.is_empty()).map(|p| p.parse::<u16>()) {
         None => 9091,

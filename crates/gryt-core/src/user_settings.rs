@@ -1,10 +1,5 @@
-//! The user settings dialog's shell: `settings.tsx`'s destinations and how a
-//! saved tab resolves, `settingsSearch.ts`'s index and `settingsMatch.ts`.
-//! The index is generated into `settings_index_data.rs`.
-
 pub use crate::settings_index_data::INDEX;
 
-/// `SettingsIndexEntry`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub id: &'static str,
@@ -28,9 +23,7 @@ pub struct Page {
 pub struct Destination {
     pub value: &'static str,
     pub label: &'static str,
-    /// The rail's heading above it. The pinned one has none.
     pub section: Option<&'static str>,
-    /// A category shows one of these at a time; without them it's one page.
     pub pages: &'static [Page],
     pub pin_bottom: bool,
 }
@@ -39,8 +32,6 @@ const fn p(value: &'static str, label: &'static str) -> Page {
     Page { value, label }
 }
 
-/// As the desktop dev build has them, which this port is: Desktop, My
-/// servers and Developer are all there.
 pub const DESTINATIONS: [Destination; 12] = [
     Destination { value: "profile", label: "Profile", section: Some("You"), pages: &[p("profile", "Profile"), p("card", "Edit my card")], pin_bottom: false },
     Destination { value: "devices", label: "Your devices", section: Some("You"), pages: &[p("devices", "Your devices")], pin_bottom: false },
@@ -61,10 +52,7 @@ pub const TITLE: &str = "Settings";
 pub const SEARCH_PLACEHOLDER: &str = "Search settings";
 pub const NOTHING_MATCHES: &str = "Nothing matches. Try the name of the control, or a word from its description.";
 
-/// Where a saved tab points, as a destination and a page in it. A bare
-/// destination resolves, and so does a bare page name like "audio".
 pub const SECURITY_TITLE: &str = "Security";
-/// `AccountSettings` while signed out, which is all the port can be: it has no Keycloak sign-in.
 pub const ACCOUNT_TITLE: &str = "Account";
 pub const NOT_SIGNED_IN: &str = "Not signed in";
 pub const NO_ACCOUNT_CHIP: &str = "No account";
@@ -72,8 +60,6 @@ pub const NO_ACCOUNT_TEXT: &str = "Gryt works without an account. What one adds 
 pub const SIGN_IN_KEEPS: &str = "Signing in keeps the servers you have already joined. They move to your account the next time you connect to each one.";
 pub const SIGN_IN: &str = "Sign in with Gryt";
 pub const SIGN_IN_PHONE: &str = "Sign in with your phone";
-/// `DesktopSettings`. Open at login only shows in a packaged Gryt, and Hardware acceleration
-/// has nothing to turn off under GPUI.
 pub const DESKTOP_TITLE: &str = "Desktop";
 pub const OPEN_AT_LOGIN: &str = "Open at login";
 pub const OPEN_AT_LOGIN_TEXT: &str = "Opens Gryt when you log in to your Mac.";
@@ -84,7 +70,6 @@ pub const KEY_WARNINGS: (&str, &str) = (
     "Warns when a server holds a message key this device didn't publish, which happens when you sign in on another device. Turn it off if your direct messages don't need to be private from the server.",
 );
 pub const KEY_WARNINGS_SWITCH: &str = "Warn me about message keys";
-/// `WARNINGS_OFF_KEY`: per device, like the key the warning is about.
 pub const KEY_WARNINGS_OFF_KEY: &str = "gryt_dm_key_warnings_off";
 
 pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
@@ -104,8 +89,6 @@ pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
     (d.value, Some(page.value))
 }
 
-/// `settingAnchorId`: lowercased, runs of anything else to one dash, the part
-/// before any colon.
 pub fn anchor_id(title: &str) -> String {
     let base = title.split(':').next().unwrap_or("").trim().to_lowercase();
     let mut out = String::new();
@@ -126,7 +109,6 @@ fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
-/// Levenshtein distance, giving up once a row passes `max`.
 fn within(a: &str, b: &str, max: usize) -> bool {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     if a.len().abs_diff(b.len()) > max {
@@ -147,7 +129,6 @@ fn within(a: &str, b: &str, max: usize) -> bool {
     prev[b.len()] <= max
 }
 
-/// A typo in a word, or in the start of one still being typed.
 fn fuzzy(term: &str, text: &str) -> bool {
     let n = term.chars().count();
     if n < 4 {
@@ -180,7 +161,6 @@ fn term_score(term: &str, e: &Entry) -> u32 {
     }
 }
 
-/// `matchSettings`: every word has to hit, best first, ties in index order.
 pub fn search(query: &str) -> Vec<&'static Entry> {
     let terms = words(query);
     if terms.is_empty() {
@@ -204,8 +184,6 @@ pub fn search(query: &str) -> Vec<&'static Entry> {
     scored.into_iter().map(|(e, _)| e).collect()
 }
 
-/// The picker's value: `destination/page` for a category, the destination
-/// alone for a single page.
 pub fn picker_value(active: &str, page: Option<&str>) -> String {
     match page {
         Some(p) => format!("{active}/{p}"),
@@ -213,13 +191,10 @@ pub fn picker_value(active: &str, page: Option<&str>) -> String {
     }
 }
 
-/// The picker's label for a value: the page's own name, or the destination's.
 pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
     let Some(d) = DESTINATIONS.iter().find(|d| d.value == active) else { return "" };
     page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).unwrap_or(d.label)
 }
-
-/* ── Pages ────────────────────────────────────────────────────────── */
 
 pub const DEVICES_TITLE: &str = "Your devices";
 pub const ADD_DEVICE: &str = "Add a device";
@@ -245,12 +220,10 @@ pub const SERVER_FORGOTTEN: &str = "Server forgotten";
 pub const FINGERPRINT_COPIED: &str = "Fingerprint copied";
 pub const CLICK_TO_COPY: &str = "Click to copy";
 
-/// `Blocked {date}` on a blocked row's chip.
 pub fn blocked_on(date: &str) -> String {
     format!("Blocked {date}")
 }
 
-/// "Expected", and when it was first seen if the pin is still there.
 pub fn expected(first_seen: Option<&str>) -> String {
     match first_seen {
         Some(d) => format!("Expected, first seen {d}"),
@@ -291,7 +264,6 @@ pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyo
 pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 
 pub const MY_SERVERS_TITLE: &str = "My servers";
-/// `MyServersSettings` on a build with no server bundled, which this is.
 pub const NO_BUNDLED_SERVER: &str = "This build does not have a server bundled with it, so there is nothing to run here. Joining somebody else\u{2019}s works as normal.";
 
 pub const ABOUT_TITLE: &str = "About";
@@ -323,17 +295,14 @@ pub const PAYS_FOR: &str = "What it pays for";
 pub const KOFI: &str = "Donate on Ko-fi";
 pub const KOFI_TEXT: &str = "Donations go directly toward hosting, development, and keeping Gryt free for everyone.";
 
-/// `ToggleSetting`'s label beside the switch.
 pub fn enable_label(title: &str) -> String {
     format!("Enable {title}")
 }
 
-/// `Fingerprint`: a key id in groups of eight, the way SSH shows them.
 pub fn fingerprint(key_id: &str) -> String {
     key_id.chars().collect::<Vec<_>>().chunks(8).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
 }
 
-/// Where a search hit lands: its destination, and its page when it has one.
 pub fn hit_tab(e: &Entry) -> String {
     match e.page {
         Some(page) => format!("{}/{page}", e.destination),
@@ -373,7 +342,6 @@ mod tests {
     #[test]
     fn anchors_match_the_index() {
         assert_eq!(anchor_id("Push to talk key: F1"), "push-to-talk-key");
-        // A whole panel has an id of its own; a control's is its anchor.
         for e in INDEX.iter().filter(|e| !e.panel) {
             assert_eq!(anchor_id(e.title), e.id, "{}", e.title);
         }

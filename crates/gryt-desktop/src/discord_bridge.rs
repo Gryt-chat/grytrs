@@ -1,8 +1,3 @@
-//! `ServerDiscordTab.tsx`: the owner's Discord bridge under Integrations. A
-//! column at `gap-5`: the logo and title, the step bar, then whatever the
-//! bridge's status calls for, and Unlink at the end. It asks the server again
-//! every 3 seconds while the bot isn't in yet or history is copying.
-
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -22,7 +17,6 @@ pub struct State {
     pub busy: bool,
     pub confirm_unlink: bool,
     pub setup: crate::discord_setup::Setup,
-    /// A member picked for a Discord person, sent on the next frame.
     pub pending_link: Option<(String, Option<String>)>,
 }
 
@@ -30,7 +24,6 @@ thread_local!(static FIELDS: RefCell<Option<(Entity<Composer>, Entity<Composer>)
 
 thread_local!(static COMBO: RefCell<Option<Entity<Composer>>> = const { RefCell::new(None) });
 
-/// The one field every member picker types into.
 pub fn combo() -> Option<Entity<Composer>> {
     COMBO.with(|c| c.borrow().clone())
 }
@@ -110,7 +103,6 @@ pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
         .into_any_element()
 }
 
-/// `<strong>` runs inside muted text.
 fn with_bold(parts: &[&str]) -> AnyElement {
     let text: String = parts.concat();
     let mut at = 0;
@@ -427,7 +419,6 @@ fn unlink(s: &State, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// One call to `/api/discord{path}` off the UI thread: the status and the body.
 pub fn fetch(c: &Client, method: &'static str, path: String, body: Option<Value>, cx: &mut Context<Client>, then: impl FnOnce(&mut Client, u16, Vec<u8>, &mut Context<Client>) + 'static) {
     let (base, token) = {
         let st = c.shared.lock().expect("ui state");
@@ -458,7 +449,6 @@ pub fn fetch(c: &Client, method: &'static str, path: String, body: Option<Value>
 }
 
 impl Client {
-    /// The page on mount: the bridge, and the fields its forms use.
     pub fn open_discord(&mut self, cx: &mut Context<Client>) {
         if fields().is_none() {
             let (a, b) = (self.target.clone(), self.target.clone());
@@ -470,7 +460,6 @@ impl Client {
         self.discord_call("GET", "", None, cx);
     }
 
-    /// `call`: a bridge route that answers with the bridge. A refusal toasts the server's words.
     pub fn discord_call(&mut self, method: &'static str, path: &str, body: Option<Value>, cx: &mut Context<Client>) {
         self.shared.lock().expect("ui state").discord.busy = method != "GET";
         fetch(self, method, format!("/bridge{path}"), body, cx, |c, status, body, cx| {
@@ -534,7 +523,6 @@ impl Client {
         });
     }
 
-    /// `settings discord app <id>|token <t>|connect|unlink|yes|pause|resume|retry|direction <d>|kind <k> on|off|new on|off`.
     pub fn discord_debug(&mut self, args: &[&str], cx: &mut Context<Client>) {
         let set = |f: Option<Entity<Composer>>, text: String, cx: &mut Context<Client>| {
             if let Some(f) = f {

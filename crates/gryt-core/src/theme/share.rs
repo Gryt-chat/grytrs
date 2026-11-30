@@ -1,6 +1,3 @@
-//! `@gryt/ui`'s theme editor `share.ts`: a theme out of the page as code or
-//! JSON, and back in from a link or JSON.
-
 use super::create::{token, Appearance, Curve, LIGHT_TOKENS, RADIUS};
 use super::document::{decode_gryt_theme, normalize_hex_color, theme_hues, GrytTheme, Palette, FONT_KEYS, HUE_KEYS, NEUTRAL_KEYS, RADIUS_KEYS};
 use crate::js::number_to_string;
@@ -10,7 +7,6 @@ fn default_colour(key: &str, a: Appearance) -> String {
     light.map_or_else(|| token(key).to_string(), |(_, v)| v.to_string())
 }
 
-/// `changedColors`: hues then neutrals, only where they differ from the library's.
 fn changed_colours(draft: &GrytTheme, a: Appearance) -> Vec<(&'static str, String)> {
     let neutrals = if a == Appearance::Light { &draft.light } else { &draft.dark };
     let hues = theme_hues(draft, a);
@@ -53,7 +49,6 @@ fn options_literal(draft: &GrytTheme, a: Appearance) -> String {
     if lines.is_empty() { String::new() } else { format!("{{\n{}\n}}", lines.join("\n")) }
 }
 
-/// `themeCode`: the `createGrytTheme` calls for this draft, as a snippet to paste.
 pub fn theme_code(draft: &GrytTheme) -> String {
     let dark = options_literal(draft, Appearance::Dark);
     let light = options_literal(draft, Appearance::Light);
@@ -80,7 +75,6 @@ fn string(s: &str) -> String {
     serde_json::to_string(s).expect("a string")
 }
 
-/// A palette in Gryt's key order, then anything else it picked up.
 fn palette_json(p: &Palette, keys: &[&str], indent: &str) -> String {
     let mut entries: Vec<(&str, &String)> = keys.iter().filter_map(|k| p.get(*k).map(|v| (*k, v))).collect();
     entries.extend(p.iter().filter(|(k, _)| !keys.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v)));
@@ -96,7 +90,6 @@ fn object(fields: Vec<(String, String)>, indent: &str) -> String {
     format!("{{\n{}\n{indent}}}", body.join(",\n"))
 }
 
-/// `themeJson`: `JSON.stringify(draft, null, 2)`, which import reads back.
 pub fn theme_json(d: &GrytTheme) -> String {
     let mut fields: Vec<(String, String)> = Vec::new();
     if let Some(name) = &d.name {
@@ -123,7 +116,6 @@ pub fn theme_json(d: &GrytTheme) -> String {
     object(fields, "")
 }
 
-/// `importTheme`: the JSON this page exports, or a link it made.
 pub fn import_theme(input: &str) -> Result<(GrytTheme, Appearance), &'static str> {
     let text = crate::js::trim(input);
     if text.is_empty() {

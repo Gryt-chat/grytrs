@@ -1,7 +1,3 @@
-//! `TileLayoutPicker`, on the part of `VoiceSettings` this port can back.
-//! Each swatch is drawn by the layout code the voice view runs, so the
-//! picture can't drift from what the panel does.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::bento_layout as bento;
@@ -10,9 +6,7 @@ use crate::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, 
 use crate::voice_view::{TileLayout, TwoPerson};
 use crate::{theme as t, Client, Shared};
 
-/// The size the arrangement is worked out at, before it's scaled down.
 const REFERENCE: (f32, f32) = (880.0, 495.0);
-/// Nine, where the two grid rules visibly disagree.
 const SAMPLE_COUNT: usize = 9;
 const SWATCH: (f32, f32) = (132.0, 74.0);
 const ACCENT_A3: u32 = 0x968aff24;
@@ -29,8 +23,6 @@ fn frame() -> gpui::Div {
 
 fn grid_swatch(large: bool) -> gpui::Div {
     let layout = compute_grid_layout(REFERENCE.0, REFERENCE.1, SAMPLE_COUNT, large);
-    // Fitted, gaps included: the Meet rule's second row is wider than the
-    // swatch once it's gapped, so width alone overflows.
     let natural_w = layout.rows.iter().map(|r| r.count as f32 * r.width + (r.count as f32 - 1.0) * GRID_GAP).fold(0.0, f32::max);
     let natural_h = layout.rows.iter().map(|r| r.height).sum::<f32>() + (layout.rows.len() as f32 - 1.0) * GRID_GAP;
     let scale = ((SWATCH.0 - 12.0) / natural_w).min((SWATCH.1 - 12.0) / natural_h);
@@ -42,7 +34,6 @@ fn grid_swatch(large: bool) -> gpui::Div {
     }))
 }
 
-/// A share, two cameras and three people, which is where bento differs.
 fn bento_swatch() -> gpui::Div {
     let item = |id: &str, kind| bento::Item { id: id.into(), kind, ratio: None };
     let items = [
@@ -72,8 +63,6 @@ const TWO_OPTIONS: &[(TwoPerson, &str, &str)] = &[
     (TwoPerson::Equal, "Same size", "Stacked in the sidebar, side by side once there is room."),
 ];
 
-/// `TwoPersonSwatch`: the hero with the corner tile, or the two side by side,
-/// under whichever grid rule is picked.
 fn two_swatch(two: TwoPerson, large: bool) -> gpui::Div {
     let inner = (SWATCH.0 - 12.0, SWATCH.1 - 12.0);
     let tile = |w: f32, h: f32| div().w(px(w.max(2.0))).h(px(h.max(2.0))).rounded(px(2.0)).bg(rgb(t::ACCENT_9));
@@ -160,10 +149,8 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `VoiceSettings`: eSports mode, the AFK timeout, the connect and disconnect sounds, and the tile layout.
 pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let esports = c.esports_mode;
-    // Fill the view places two people itself, so this is only for the grids.
     let two = (view.tile_layout != TileLayout::Bento).then(|| {
         group(
             "Two people",
@@ -177,7 +164,6 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
         .gap_8()
         .pb_4()
         .child(crate::user_settings::plain_heading("Voice"))
-        // The same switch the Audio page's eSports preset sets.
         .child(crate::user_settings::toggle_with(
             "esports-mode",
             "eSports mode",

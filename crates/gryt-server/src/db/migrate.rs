@@ -1,12 +1,7 @@
-//! `runMigrations` from the TS server's `db/sqlite/connection.ts`, in its order, so an
-//! older `gryt.db` upgrades here exactly as it would there.
-
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::time::{iso_now, now_ms};
 
-/// `ALTER TABLE t ADD COLUMN` for each definition, when the first one's column is missing.
-/// The text is TS's, since SQLite appends it to the table's stored SQL.
 const COLUMNS: &[(&str, &[&str])] = &[
     ("bots", &["more_permissions TEXT NOT NULL DEFAULT '[]'"]),
     ("bots", &["declined_permissions TEXT NOT NULL DEFAULT '[]'"]),
@@ -34,7 +29,6 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("server_config", &["sfu_secret TEXT"]),
     ("users", &["nickname_change_count INTEGER NOT NULL DEFAULT 0"]),
     ("users", &["nickname_changed_at TEXT"]),
-    // TS checks not_after; the two only ever arrive together.
     ("mls_key_packages", &["not_before INTEGER NOT NULL DEFAULT 0", "not_after INTEGER NOT NULL DEFAULT 0"]),
     ("mls_groups", &["group_info BLOB", "group_info_epoch INTEGER"]),
     ("server_config", &["join_policy TEXT NOT NULL DEFAULT 'invite'"]),
@@ -115,12 +109,9 @@ fn exists(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
     conn.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1", [name], |r| r.get(0))
 }
 
-/// Runs inside the caller's transaction; `check` decides afterwards whether it commits.
 pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()> {
     let had_fts = exists(conn, "messages_fts")?;
     let had_attachments = exists(conn, "message_attachments")?;
-    // createSchema's CREATE ... IF NOT EXISTS: what a fresh file has and this one lacks.
-    // Tables first, as TS has them before any ALTER; the rest after, as some index a new column.
     let mut stmt = fresh.prepare(
         "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL
          AND NOT (type = 'table' AND name GLOB 'messages_fts_*') ORDER BY type <> 'table', rowid",
@@ -144,7 +135,6 @@ pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()>
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {def}"))?;
         }
         match (*table, first) {
-            // From this upgrade on, or every unopened channel lights up with old messages.
             ("server_config", "unread_from") => _ = conn.execute("UPDATE server_config SET unread_from = ?1", [iso_now()])?,
             ("users", "dm_key_seen_at") => {
                 _ = conn.execute("UPDATE users SET dm_key_seen_at = ?1 WHERE dm_key_binding IS NOT NULL", [now_ms()])?
@@ -185,7 +175,6 @@ fn write_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()>
     Ok(())
 }
 
-/// Anything hidden before per-device hiding is still filtered by old clients. Once, then stamped.
 fn clear_hidden_conversations(conn: &Connection) -> rusqlite::Result<()> {
     if read_meta(conn, "hidden_conversations_cleared")?.is_some() {
         return Ok(());
@@ -194,7 +183,6 @@ fn clear_hidden_conversations(conn: &Connection) -> rusqlite::Result<()> {
     write_meta(conn, "hidden_conversations_cleared", "1")
 }
 
-/// SQLite can't widen a primary key in place, so this is the standard rebuild, as TS does it.
 fn roles_to_multiple(conn: &Connection) -> rusqlite::Result<()> {
     let keyed: bool = conn.query_row("SELECT count(*) > 0 FROM pragma_table_info('roles') WHERE pk > 0 AND name = 'role'", [], |r| r.get(0))?;
     if keyed {
@@ -218,7 +206,6 @@ fn roles_to_multiple(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// INSERT OR IGNORE, never a replace: an operator may have edited these, and a deleted one comes back.
 fn seed_built_in_roles(conn: &Connection) -> rusqlite::Result<()> {
     for line in super::SEED.lines().filter(|l| l.starts_with("INSERT INTO role_definitions ")) {
         conn.execute_batch(&line.replacen("INSERT INTO", "INSERT OR IGNORE INTO", 1))?;
@@ -229,7 +216,6 @@ fn seed_built_in_roles(conn: &Connection) -> rusqlite::Result<()> {
 
 const PERMISSION_SCHEMA_VERSION: f64 = 11.0;
 
-/// `PERMISSION_BACKFILLS`: the version a permission arrived in, and the one it was carved out of.
 const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (2.0, "read_messages", None),
     (2.0, "view_members", None),
@@ -255,7 +241,6 @@ const PERMISSION_BACKFILLS: &[(f64, &str, Option<&str>)] = &[
     (11.0, "view_diagnostics", Some("manage_server")),
 ];
 
-/// `backfillFor`. A NaN version compares false both ways, so it gets every entry, as in TS.
 fn backfill_for(held: &mut Vec<String>, from: f64) -> bool {
     let before = held.len();
     for &(version, permission, granted_with) in PERMISSION_BACKFILLS {
@@ -270,7 +255,6 @@ fn backfill_for(held: &mut Vec<String>, from: f64) -> bool {
     held.len() > before
 }
 
-/// Grants only: a build that adds a permission changes no stored role otherwise.
 fn backfill_role_permissions(conn: &Connection) -> rusqlite::Result<()> {
     let key = "permission_schema_version";
     let stamped = read_meta(conn, key)?.map_or(0.0, |v| crate::js::number(&v));
@@ -281,7 +265,6 @@ fn backfill_role_permissions(conn: &Connection) -> rusqlite::Result<()> {
     let rows: Vec<(String, Option<String>)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let now = iso_now();
     for (role_id, permissions) in rows {
-        // Unparseable reads as none, so the role gets the ungated set.
         let mut held: Vec<String> = match serde_json::from_str(permissions.as_deref().unwrap_or("null")) {
             Ok(serde_json::Value::Array(a)) => a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect(),
             _ => Vec::new(),
@@ -294,7 +277,6 @@ fn backfill_role_permissions(conn: &Connection) -> rusqlite::Result<()> {
     write_meta(conn, key, "11")
 }
 
-/// A gate at 60 becomes a private scope denying every role below it. The rank columns stay.
 fn rank_gates_to_scopes(conn: &Connection) -> rusqlite::Result<()> {
     let key = "channel_rank_gates_migrated";
     if read_meta(conn, key)?.is_some() {
@@ -343,7 +325,6 @@ fn rank_gates_to_scopes(conn: &Connection) -> rusqlite::Result<()> {
     write_meta(conn, key, &now)
 }
 
-/// Access tokens leaked before GRYT-1239 and can't be recalled, so an upgrade with members retires them once.
 fn reissue_access_tokens(conn: &Connection) -> rusqlite::Result<()> {
     let key = "access_token_reissue_gryt1239";
     if read_meta(conn, key)?.is_some() {

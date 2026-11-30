@@ -1,6 +1,3 @@
-//! `AddNewServer`. With no `gryt-server` beside this binary it goes straight to
-//! the join step, as Gryt does on a build with no server bundled.
-
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, MouseButton, Window};
@@ -14,23 +11,19 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct AddServer {
-    /// What the address field last parsed to.
     pub host: String,
     pub code: String,
-    /// None while the field is empty.
     pub lookup: Option<Lookup>,
     pub invite_required: bool,
     pub opened: Instant,
     pub joining: bool,
     pub join_error: String,
     pub awaiting: bool,
-    /// The code field as last drawn, so typing in it clears the error.
     pub typed_code: String,
     pub step: Step,
     pub draft: crate::create_server::Draft,
 }
 
-/// Which screen: the two doors, how to run it, the create form, or join.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
     Choose,
@@ -41,11 +34,8 @@ pub enum Step {
 
 type Field = Entity<crate::composer::Composer>;
 
-/// `useOfficialServer`'s cache: only a server that answered is kept, so one
-/// bad minute doesn't hide the offer until a restart.
 static OFFICIAL: Mutex<Option<Option<gryt_core::invite_dialog::Info>>> = Mutex::new(None);
 static PROBING: AtomicBool = AtomicBool::new(false);
-/// `officialServerHidden`. Gryt keeps it in local storage; this is memory.
 pub static OFFICIAL_HIDDEN: AtomicBool = AtomicBool::new(false);
 
 fn probe_official() {
@@ -87,7 +77,6 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     });
     window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
     probe_official();
-    // `PLACEHOLDER_ROTATE_MS`: a redraw every 3 seconds while it's open.
     let shared = c.shared.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(a::PLACEHOLDER_ROTATE_MS));
@@ -102,12 +91,10 @@ pub fn close(c: &Client) {
     c.shared.lock().expect("ui state").add_server = None;
 }
 
-/// Which Join pressed it: the three that `useServerJoin` serves.
 #[derive(Debug, Clone)]
 pub enum Origin {
     Dialog,
     Invite,
-    /// The discovery card, by its key.
     Discovery(String),
 }
 
@@ -118,16 +105,12 @@ pub struct Answer {
     result: Result<(), (a::Refused, String)>,
 }
 
-/// Answers wait here rather than in a server's state, which the window may
-/// have switched away from while the join was out.
 static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
 
-/// `join` from `useServerJoin`, on its own thread.
 pub fn start_join(c: &mut Client, origin: Origin, host: String, code: Option<String>, note: String) {
     let key = c.join_key();
     let (secure, nickname) = (c.session.secure, c.session.nickname.clone());
     std::thread::spawn(move || {
-        // Discovery looks the server up first, and a lookup that fails is the line its card shows.
         let looked_up = match &origin {
             Origin::Discovery(_) => match crate::invite_accept::fetch_info(&host) {
                 Lookup::Error(message) => Err((a::Refused::Error, message)),
@@ -141,7 +124,6 @@ pub fn start_join(c: &mut Client, origin: Origin, host: String, code: Option<Str
     });
 }
 
-/// Greys it in the rail and asks again every minute until a join works.
 fn wait_for_approval(shared: &Arc<Mutex<Shared>>, commands: tokio::sync::mpsc::UnboundedSender<crate::Command>) {
     shared.lock().expect("ui state").awaiting_approval = true;
     let shared = shared.clone();
@@ -153,8 +135,6 @@ fn wait_for_approval(shared: &Arc<Mutex<Shared>>, commands: tokio::sync::mpsc::U
     });
 }
 
-/// Lands each answer where its Join was. Getting in adds the server and goes
-/// to it. Waiting for approval adds it and stays put, the way Gryt does.
 fn land_answers(c: &mut Client) {
     let answers: Vec<Answer> = std::mem::take(&mut *ANSWERS.lock().expect("answers"));
     for Answer { origin, host, code, result } in answers {
@@ -206,7 +186,6 @@ fn land_answers(c: &mut Client) {
         }
         drop(st);
         if result.is_ok() {
-            // The join just got in, so a listed entry refused for want of a code joins again on its open socket.
             if let Some(x) = c.servers.iter().find(|x| x.host == host && refused_for_code(&x.shared)) {
                 let _ = x.commands.send(crate::Command::Rejoin);
             }
@@ -215,8 +194,6 @@ fn land_answers(c: &mut Client) {
     }
 }
 
-/// Runs before the frame's snapshot. A changed address clears what the last
-/// one found and looks the new one up after `LOOKUP_DEBOUNCE_MS`.
 pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     land_answers(c);
     crate::create_server::sync(c, cx);
@@ -286,8 +263,6 @@ fn chip(icon: Option<&'static str>, text: &'static str, green: bool) -> gpui::Di
         .child(text)
 }
 
-/// `ServerPreview`: the server's icon once `/info` answers and the generated
-/// one until then, its name, its own description, and the account chip.
 fn preview(s: &AddServer, already_member: bool) -> AnyElement {
     let loading = s.lookup == Some(Lookup::Loading);
     let info = match &s.lookup {
@@ -340,8 +315,6 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `OfficialServerOffer`: "Hide forever" above the card rather than a cross
-/// inside it, which would put hiding and joining a few pixels apart.
 fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context<Client>) -> AnyElement {
     let host = a::OFFICIAL_SERVER_HOST;
     let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| a::OFFICIAL_FALLBACK_NAME.into());
@@ -420,7 +393,6 @@ fn refused_for_code(shared: &Arc<Mutex<Shared>>) -> bool {
     st.failed && matches!(st.failure.as_deref(), Some("invite_required" | "invalid_invite"))
 }
 
-/// In the rail and not turned away for want of a code. Gryt only lists a server once a join got in.
 pub fn joined(c: &Client, host: &str) -> bool {
     c.servers.iter().any(|x| x.host == host && !refused_for_code(&x.shared))
 }
@@ -432,8 +404,6 @@ fn action(s: &AddServer, c: &Client, cx: &App) -> (Join, Option<String>) {
     (a::join_action(&s.host, s.lookup.as_ref(), already_member, s.invite_required, &code, Some(false)), (!code.is_empty()).then_some(code))
 }
 
-/// `joinServerOnce`: one join on the key the session will use, for the
-/// server's answer, before anything goes in the rail.
 fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: Option<String>, note: &str) -> Result<(), (a::Refused, String)> {
     use base64::Engine as _;
     use gryt_core::session::Event;
@@ -442,7 +412,6 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
             let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key).map_err(|_| a::describe_join_error("connect_error", None))?;
             (gryt_core::identity::Identity::from_secret(&bytes, gryt_core::identity::SELF_ISSUER).map_err(|_| a::describe_join_error("connect_error", None))?, None)
         }
-        // The session works out this server's key at its challenge, once it's pinned.
         None => {
             let seed = crate::seed_store::seed().map_err(|e| (a::Refused::Error, e))?;
             (gryt_core::seed::local_identity(&seed, host).map_err(|e| (a::Refused::Error, e))?, Some(seed))
@@ -496,7 +465,6 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
     }
 }
 
-/// The Join button.
 pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     let Some(s) = c.shared.lock().expect("ui state").add_server.clone() else { return };
     if s.joining || s.awaiting {
@@ -516,7 +484,6 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     }
 }
 
-/// `AddNewServer`, 30rem.
 pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let s = view.add_server.as_ref()?;
     let official = OFFICIAL.lock().expect("official").clone();
@@ -579,19 +546,15 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     Some(backdrop("add-server", p))
 }
 
-/// The join step: the address field, what it found, and Join.
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let already_member = joined(c, &s.host);
     let (action, _) = action(s, c, cx);
     let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
 
     let mut body = div().flex().flex_col().gap_4().child(c.add_address.clone());
-    // Only while the field is empty: after that the preview answers the same
-    // question about the server they picked.
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
         body = body.child(official_offer(info, cx));
     }
-    // Each comes and goes on height and opacity, motion's default 0.3s tween, so `PANEL`.
     let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal(&format!("add-{key}"), open, gryt_core::spring::PANEL, true, 16.0, content);
     body = body
         .children(shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)))
@@ -627,8 +590,6 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     body.into_any_element()
 }
 
-/// The debug verb's `refused`: what a join turned away for want of a code
-/// leaves behind.
 pub fn require_code(shared: &Arc<Mutex<Shared>>) {
     if let Some(s) = shared.lock().expect("ui state").add_server.as_mut() {
         s.invite_required = true;

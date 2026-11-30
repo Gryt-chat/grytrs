@@ -1,5 +1,3 @@
-/// Stands in for the catalogue on a server too old to publish one, so an absent permission is
-/// not read as a refusal. Frozen: it describes a release that has already happened.
 pub const PERMISSIONS_BEFORE_CATALOGUE: &[&str] = &[
     "send_messages",
     "attach_files",

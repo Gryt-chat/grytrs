@@ -1,5 +1,3 @@
-//! `routes/discordImport.ts`: `/api/imports/discord`, for the server's owner only.
-
 use std::sync::Arc;
 
 use hyper::body::Incoming;
@@ -12,7 +10,6 @@ use crate::http::{Res, State, json};
 pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
     let (parts, body) = req.into_parts();
     let segments: Vec<String> = rest.trim_matches('/').split('/').filter(|s| !s.is_empty()).map(crate::http::percent_decode).collect();
-    // The app's JSON parser runs before the router's checks, and those before any route matches.
     let payload = if !matches!(parts.method, Method::GET | Method::HEAD) {
         match crate::json_body::read(&parts.headers, body, 2 * 1024 * 1024).await {
             Ok(v) => v,
@@ -33,7 +30,6 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
         if p.server_user_id.is_empty() {
             return guard(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
         }
-        // The owner only, never a permission: an import writes as other people.
         if !crate::permissions::effective_standing(&db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner {
             return guard(json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." })));
         }

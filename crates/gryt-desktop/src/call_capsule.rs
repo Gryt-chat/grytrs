@@ -1,21 +1,3 @@
-//! `CallCapsuleFace.tsx`: the face on the rail while a call is up, and the
-//! card that opens off it.
-//!
-//! The face is 36px, round, under a double ring: `0 0 0 2px
-//! --gryt-success-3, 0 0 0 4px --gryt-call-ring`, with `mb-1` under it. It
-//! sits above `MiniControls` at the bottom of the rail, and pressing it takes
-//! you back to the call.
-//!
-//! The card is a `PreviewCard` on the right, `align: end`, 14px off the face:
-//! 250px wide at `p-3.5` with `gap-2.5`. The title at 14px weight 700 over
-//! where it is at 12px muted, then the clock in `--gryt-success-11` with the
-//! faces of up to five people piled on the right at 24px each, overlapped by
-//! 6 and ringed in `--gryt-surface`. Back to the call closes it.
-//!
-//! One branch of three. A DM draws the other person, a group draws
-//! `GroupFace`, and a server channel draws the server's own icon — this is
-//! the third, because the DM directory has not been ported.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -25,22 +7,14 @@ const FACE: f32 = 36.0;
 const PILE: f32 = 24.0;
 const PILE_MAX: usize = 5;
 
-/// `.gryt-call-capsule`: the pill the face and the mini controls sit in.
-/// `6px 4px` at radius 9999, on `--gryt-success-3` behind an inset
-/// `--gryt-success-6`.
-///
-/// Amber until the call is actually up, so the controls being there is not
-/// read as the call being there.
 pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        // `gap: isColumn ? "5px" : "8px"`.
         .gap(px(5.0))
         .rounded_full()
-        // `padding: 6px 4px` under an inset 1px shadow, which takes no room; a border does, so it comes off the padding.
         .px(px(3.0))
         .py(px(5.0))
         .bg(rgb(if live { t::SUCCESS_3 } else { t::WARNING_3 }))
@@ -50,7 +24,6 @@ pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// The capsule's camera and share: `CallControlButton`, green while live as the call bar's are.
 pub fn media_button(id: &'static str, glyph: &'static str, live: bool) -> gpui::Stateful<gpui::Div> {
     crate::ui::icon_button(id, crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
         .relative()
@@ -58,7 +31,6 @@ pub fn media_button(id: &'static str, glyph: &'static str, live: bool) -> gpui::
         .child(crate::icons::icon(glyph, 16.0, if live { t::SUCCESS_11 } else { t::MUTED }))
 }
 
-/// `direction="popout"`: the same pill as a row, as the popout's hover bar has it.
 pub fn capsule_row(live: bool, children: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
@@ -91,9 +63,6 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .size(px(FACE))
             .rounded_full()
             .cursor_pointer()
-            // `0 0 0 2px --gryt-success-3, 0 0 0 4px --gryt-call-ring`.
-            // Two spread-only shadows rather than a border, so the 36px box
-            // stays 36px and lines up with the controls under it.
             .shadow(vec![
                 gpui::BoxShadow {
                     color: rgb(t::SUCCESS_3).into(),
@@ -131,9 +100,6 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// The card, drawn over the layout rather than inside the 56px rail: at 250
-/// it would wrap a channel name one character per line. The real one is a
-/// popover off the face.
 pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.capsule_card {
         return None;
@@ -188,8 +154,6 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .whitespace_nowrap()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::MUTED))
-                            // `Voice · {serverName}`: the server-channel
-                            // branch. A DM says Call and a group Group call.
                             .child(format!("Voice \u{b7} {server}")),
                     ),
             )
@@ -219,8 +183,6 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .size(px(PILE))
                                     .rounded_full()
                                     .overflow_hidden()
-                                    // `marginLeft: -6` on every one, the
-                                    // first included.
                                     .ml(px(-6.0))
                                     .border(px(2.0))
                                     .border_color(rgb(t::SURFACE));

@@ -1,6 +1,3 @@
-//! Video from the SFU's video hub: the session and reassembly run on the join's runtime, and a thread of
-//! its own decodes each stream and presents it under its tile.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -16,62 +13,49 @@ use crate::h264::Decoder;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::video_presenter::Presenter;
 
-/// A stream with nothing new in this long loses its tile.
 const QUIET: Duration = Duration::from_secs(3);
 
-/// The streams being shown, as underlay ids: sender id in the high bits, track in the low byte.
 static SHOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 enum Out {
     Frame(Header, Vec<u8>),
     Request(Vec<u8>),
-    /// A sender that left the hub: its streams are dropped, or they'd ask it for keyframes forever.
     Forget(u32),
 }
 
-/// What waits for the call's video session to send it. None outside a call with video.
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
 
-/// Our own share, decoded here so its tile shows what's going out. Real senders start at 1.
 pub const OWN_SENDER: u32 = 0;
 
-/// Frames of someone's share sound handed to the engine, for `share stats`.
 pub static SHARE_AUDIO_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The decode thread's queue, for frames that didn't come off the network.
 static LOCAL: Mutex<Option<mpsc::Sender<Frame>>> = Mutex::new(None);
 
-/// One of our own encoded frames, for our own tile.
 pub fn show_own(track: u8, keyframe: bool, frame: u16, timestamp: u32, data: &[u8]) {
     if let Some(tx) = LOCAL.lock().unwrap().as_ref() {
         let _ = tx.send(Frame { sender: OWN_SENDER, track, codec: Codec::H264 as u8, keyframe, frame, timestamp, data: data.to_vec() });
     }
 }
 
-/// The voice server's clock minus ours, in microseconds. Frames carry their capture time on that clock.
 static SERVER_CLOCK_US: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub fn set_server_clock(us: i64) {
     SERVER_CLOCK_US.store(us, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Now on the voice server's clock, as a frame's 32-bit timestamp counts it.
 pub fn server_now_us() -> u32 {
     let ours = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as i64);
     (ours + SERVER_CLOCK_US.load(std::sync::atomic::Ordering::Relaxed)) as u32
 }
 
-/// `StreamQualityPill`'s numbers for one stream, over the last second.
 #[derive(Clone, Default)]
 pub struct StreamStats {
     pub width: u32,
     pub height: u32,
     pub fps: f32,
     pub kbps: f32,
-    /// Capture on the sender to whole on this machine: encoding, the network and reassembly.
     pub arrival_ms: Option<f32>,
     pub decode_ms: f32,
-    /// Capture to handed to the screen.
     pub shown_ms: Option<f32>,
     pub freezes: u32,
 }
@@ -93,14 +77,12 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
     STATS.lock().unwrap().as_ref()?.get(&id).cloned()
 }
 
-/// Every stream coming in, by sender and track, for `share stats`.
 pub fn inbound() -> serde_json::Value {
     let stats = STATS.lock().unwrap();
     let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps })));
     serde_json::Value::Object(streams.collect())
 }
 
-/// Microseconds since a frame's stamp, or None for a sender that doesn't stamp server time.
 fn age_us(stamp: u32) -> Option<i64> {
     let age = server_now_us().wrapping_sub(stamp) as i32 as i64;
     (0..5_000_000).contains(&age).then_some(age)
@@ -116,17 +98,14 @@ fn picture_size(p: &crate::h264::Picture) -> (u32, u32) {
     (objc2_core_video::CVPixelBufferGetWidth(p) as u32, objc2_core_video::CVPixelBufferGetHeight(p) as u32)
 }
 
-/// The SFU's `video_senders`: each member's id on the video hub, by user.
 static SENDERS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
-/// Sends one of our frames on the call's video session, or drops it if there's no session.
 pub fn send(head: Header, data: Vec<u8>) {
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
         let _ = tx.send(Out::Frame(head, data));
     }
 }
 
-/// A member back under a new sender id (a restart, a rejoin) is asked again for what's watched of them.
 pub fn set_senders(senders: HashMap<u64, String>) {
     let old = SENDERS.lock().unwrap().replace(senders.clone()).unwrap_or_default();
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
@@ -143,7 +122,6 @@ pub fn set_senders(senders: HashMap<u64, String>) {
     }
 }
 
-/// A member's sender id on the video hub, once the SFU has said it.
 pub fn sender_of(user: &str) -> Option<u32> {
     SENDERS.lock().unwrap().as_ref()?.iter().find(|(_, u)| u.as_str() == user).and_then(|(id, _)| u32::try_from(*id).ok())
 }
@@ -152,12 +130,10 @@ fn user_of(sender: u32) -> Option<String> {
     SENDERS.lock().unwrap().as_ref()?.get(&(sender as u64)).cloned()
 }
 
-/// The underlay id a stream presents under: sender id in the high bits, track in the low byte.
 pub fn underlay_of(sender: u32, track: u8) -> u64 {
     (sender as u64) << 8 | track as u64
 }
 
-/// Asks the SFU for every layer of a share being watched, with a keyframe to start on, or none of one that isn't.
 pub fn watch(user: &str, track: u8, on: bool) {
     let Some(sender) = sender_of(user) else { return };
     let top = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
@@ -177,7 +153,6 @@ fn id_of(f: &Frame) -> u64 {
     underlay_of(f.sender, f.track)
 }
 
-/// Runs for as long as the call: the caller's runtime drives it and drops it when the call ends.
 pub async fn run(offer: VideoOffer) {
     let link = match VideoLink::connect(&offer).await {
         Ok(l) => l,
@@ -225,7 +200,6 @@ pub async fn run(offer: VideoOffer) {
                     }
                 }
                 Ok(Incoming::KeyframeAsked { track }) => {
-                    // Track 0 is a camera, every other one a shared window.
                     if track > 0 {
                         crate::video_send::keyframe_wanted_on(track);
                     }
@@ -279,7 +253,6 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
         };
         if let Some(f) = frame.filter(|f| f.codec == Codec::H264 as u8) {
             let id = id_of(&f);
-            // A stream that went quiet lost its decoder while the assembler still holds it whole, so nothing else asks.
             if !streams.contains_key(&id) && !f.keyframe {
                 if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
                     asked.insert(id, Instant::now());

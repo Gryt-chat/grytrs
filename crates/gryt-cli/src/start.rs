@@ -19,7 +19,6 @@ impl Store {
         FILESYSTEM_BUCKET.into()
     }
 
-    /// config.SettleStorage: a server that has copied its uploads off S3 moves to filesystem.
     pub fn settle_storage(&self, mut p: Profile) -> Result<Option<Profile>, String> {
         if p.storage_backend != SHARED_STORAGE && p.storage_backend != "s3" {
             return Ok(None);
@@ -50,7 +49,6 @@ impl Store {
         Ok(moved)
     }
 
-    /// An unreadable profile counts as using the store: dropping one in use loses its uploads.
     pub fn uses_shared_store(&self) -> bool {
         self.list().map_or(true, |ps| ps.iter().any(|p| p.storage_backend == SHARED_STORAGE))
     }

@@ -1,6 +1,3 @@
-//! `ReportUserDialog`: reporting a person, drawn as `ConfirmDialog` with a
-//! reason field and the offer to block.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{
     div, prelude::*, px, AnyElement, Context, MouseButton,
@@ -136,7 +133,6 @@ pub fn dialog(
     )
 }
 
-/// `Checkbox`: an 18px box going accent when ticked.
 fn checkbox(checked: bool) -> AnyElement {
     div()
         .flex()

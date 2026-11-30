@@ -1,16 +1,5 @@
-//! `ServerInvitesTab.tsx`, and the address helpers it leans on:
-//! `inviteLink`, `normalizeHost`, `normalizeCode` and `isPublicHost` from
-//! `@gryt/core`'s `servers/address.ts`, and `pickShareableHost`,
-//! `pickPublicHost` and `openServerLink` from the client's `common`.
-//!
-//! The shared checkout has no `core` submodule, so `address.ts` was read off
-//! `Gryt-chat/core` on GitHub.
-
 use serde::Deserialize;
 
-// ── @gryt/core servers/address.ts ──────────────────────────────────────
-
-/// `normalizeHost`: no scheme, nothing after the first slash, no spaces.
 pub fn normalize_host(input: &str) -> String {
     let mut h = input.trim();
     for scheme in ["wss://", "ws://", "https://", "http://"] {
@@ -23,14 +12,10 @@ pub fn normalize_host(input: &str) -> String {
     h.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// `normalizeCode`: no spaces anywhere, lowercased.
 pub fn normalize_code(input: &str) -> String {
     input.trim().chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase()
 }
 
-/// `encodeURIComponent`, exactly. The unreserved set plus `! * ' ( )`, which
-/// RFC 3986 encodes and JavaScript does not, so the link matches the web
-/// client's byte for byte.
 fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -53,8 +38,6 @@ fn encode_uri_component(s: &str) -> String {
     out
 }
 
-/// `inviteLink`: the link that opens an invite in whichever app somebody has.
-/// No code is a link to a server anyone can join.
 pub fn invite_link(host: &str, code: Option<&str>) -> String {
     let clean = normalize_code(code.unwrap_or_default());
     let query = format!("host={}", encode_uri_component(&normalize_host(host)));
@@ -65,12 +48,9 @@ pub fn invite_link(host: &str, code: Option<&str>) -> String {
     }
 }
 
-/// Names that only mean something on one network. A bare name with no dot
-/// is one too.
 const LOCAL_SUFFIXES: [&str; 7] =
     ["localhost", "local", "localdomain", "lan", "home", "internal", "home.arpa"];
 
-/// Lowercased, with any port, brackets and trailing dot removed.
 fn bare_hostname(host: &str) -> String {
     let trimmed = normalize_host(host).to_lowercase();
     if let Some(inner) = bracketed(&trimmed) {
@@ -78,7 +58,6 @@ fn bare_hostname(host: &str) -> String {
     }
     let colons = trimmed.matches(':').count();
     let without_port = if colons == 1 {
-        // `/:\d*$/`: the colon and any digits after it.
         match trimmed.rfind(':') {
             Some(at) if trimmed[at + 1..].bytes().all(|b| b.is_ascii_digit()) => &trimmed[..at],
             _ => trimmed.as_str(),
@@ -89,7 +68,6 @@ fn bare_hostname(host: &str) -> String {
     without_port.strip_suffix('.').unwrap_or(without_port).to_string()
 }
 
-/// `^\[([^\]]+)\](?::\d+)?$`, giving the part inside the brackets.
 fn bracketed(s: &str) -> Option<&str> {
     let rest = s.strip_prefix('[')?;
     let close = rest.find(']')?;
@@ -125,7 +103,6 @@ fn is_public_ipv4(octets: [u32; 4]) -> bool {
     if a == 0 || a == 10 || a == 127 || a >= 224 {
         return false;
     }
-    // CGNAT, which is also where Tailscale lives.
     if a == 100 && (64..=127).contains(&b) {
         return false;
     }
@@ -138,9 +115,6 @@ fn is_public_ipv4(octets: [u32; 4]) -> bool {
     !(a == 192 && b == 168)
 }
 
-/// `isPublicHost`: whether an address works for somebody on another network.
-/// Loopback, private and link-local ranges, CGNAT, and names like `nas` or
-/// `box.local` do not.
 pub fn is_public_host(host: &str) -> bool {
     let name = bare_hostname(host);
     if name.is_empty() {
@@ -156,13 +130,10 @@ pub fn is_public_host(host: &str) -> bool {
         if name == "::" || name == "::1" {
             return false;
         }
-        // fc00::/7 is private, fe80::/10 is link-local.
         let private = name.starts_with("fc") || name.starts_with("fd");
         let link_local = ["fe8", "fe9", "fea", "feb"].iter().any(|p| name.starts_with(p));
         return !private && !link_local;
     }
-    // No top-level domain is all digits, so `999.1.1.1` is a broken address
-    // rather than a name.
     let tld_digits = name
         .rsplit_once('.')
         .is_some_and(|(_, tld)| !tld.is_empty() && tld.bytes().all(|b| b.is_ascii_digit()));
@@ -174,10 +145,6 @@ pub fn is_public_host(host: &str) -> bool {
         .any(|suffix| name == *suffix || name.ends_with(&format!(".{suffix}")))
 }
 
-// ── common/utils/shareableHost.ts ─────────────────────────────────────
-
-/// The client's own `hostname`: any port removed, lowercased, brackets
-/// stripped. The bracket form goes first, or `::1` loses its last colon.
 fn client_hostname(host: &str) -> String {
     let trimmed = host.trim();
     if let Some(inner) = bracketed(trimmed) {
@@ -199,7 +166,6 @@ fn client_hostname(host: &str) -> String {
     without_port.to_lowercase()
 }
 
-/// `isLoopbackHost`: the whole 127/8 block, not just 127.0.0.1.
 pub fn is_loopback_host(host: &str) -> bool {
     let name = client_hostname(host);
     name == "localhost"
@@ -208,21 +174,16 @@ pub fn is_loopback_host(host: &str) -> bool {
         || (name.starts_with("127.") && ipv4_octets(&name).is_some())
 }
 
-/// What a server this app runs knows about how it can be reached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AdvertisedServer {
     pub server_port: u16,
-    /// Detected on this machine, so LAN addresses.
     pub advertised_addresses: Vec<String>,
-    /// Typed in by whoever runs it, so a public IP or hostname they meant.
     pub custom_advertised_addresses: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shareable {
     Ok(String),
-    /// Loopback, and nothing better is known. The caller refuses rather than
-    /// producing a link that points at whoever opens it (GRYT-135).
     LoopbackOnly,
 }
 
@@ -236,9 +197,6 @@ fn with_port(address: &str, port: u16) -> String {
     }
 }
 
-/// `pickShareableHost`: the address to put in an invite. Anything not
-/// loopback comes back unchanged. For loopback, typed-in addresses beat
-/// detected LAN ones.
 pub fn pick_shareable_host(host: &str, server: Option<&AdvertisedServer>) -> Shareable {
     if !is_loopback_host(host) {
         return Shareable::Ok(host.to_string());
@@ -253,15 +211,11 @@ pub fn pick_shareable_host(host: &str, server: Option<&AdvertisedServer>) -> Sha
         .find(usable)
         .or_else(|| server.advertised_addresses.iter().find(usable));
     match candidate {
-        // The advertised list holds bare addresses, because the SFU adds its
-        // own port. An invite needs the server's.
         Some(address) => Shareable::Ok(with_port(address, server.server_port)),
         None => Shareable::LoopbackOnly,
     }
 }
 
-/// `pickPublicHost`: for a link to an open server a LAN address won't do,
-/// and the only addresses known to be public are typed-in ones.
 pub fn pick_public_host(host: &str, server: Option<&AdvertisedServer>) -> Option<String> {
     if is_public_host(host) {
         return Some(host.to_string());
@@ -275,8 +229,6 @@ pub fn pick_public_host(host: &str, server: Option<&AdvertisedServer>) -> Option
     Some(with_port(typed, server.server_port))
 }
 
-// ── common/utils/openServerLink.ts ────────────────────────────────────
-
 pub const NO_PUBLIC_ADDRESS: &str =
     "This server has no public address, so there\u{2019}s no link to copy.";
 pub const ADD_PUBLIC_ADDRESS: &str = "Add a public IP or hostname under Settings \u{2192} My servers.";
@@ -284,13 +236,9 @@ pub const ADD_PUBLIC_ADDRESS: &str = "Add a public IP or hostname under Settings
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenLink {
     Ok(String),
-    /// `hosted` says whether this app runs the server, which is when adding
-    /// an address is up to you.
     NoPublicAddress { hosted: bool },
 }
 
-/// `openServerLink`: the code-less link for a server anyone can join, named
-/// by an address that works from outside.
 pub fn open_server_link(host: &str, hosted: Option<&AdvertisedServer>) -> OpenLink {
     match pick_public_host(host, hosted) {
         Some(target) => OpenLink::Ok(invite_link(&target, None)),
@@ -298,7 +246,6 @@ pub fn open_server_link(host: &str, hosted: Option<&AdvertisedServer>) -> OpenLi
     }
 }
 
-/// What the invite-link card says when there is no link.
 pub fn no_link_text(hosted: bool) -> String {
     if hosted {
         format!("{NO_PUBLIC_ADDRESS} {ADD_PUBLIC_ADDRESS}")
@@ -307,9 +254,6 @@ pub fn no_link_text(hosted: bool) -> String {
     }
 }
 
-// ── ServerInvitesTab.tsx ──────────────────────────────────────────────
-
-/// One invite, as `server:invites` and `server:invite:created` carry it.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Invite {
     #[serde(default)]
@@ -318,7 +262,6 @@ pub struct Invite {
     pub created_at: Option<serde_json::Value>,
     #[serde(rename = "expiresAt", default)]
     pub expires_at: Option<serde_json::Value>,
-    /// Below zero means no limit.
     #[serde(rename = "maxUses", default)]
     pub max_uses: Option<i64>,
     #[serde(rename = "usesRemaining", default)]
@@ -331,7 +274,6 @@ pub struct Invite {
     pub note: Option<String>,
 }
 
-/// `isInviteItem`: a row with no code, or a blank one, is dropped.
 pub fn parse_list(raw: &serde_json::Value) -> Vec<Invite> {
     raw.as_array()
         .map(|items| {
@@ -351,22 +293,17 @@ pub fn parse_one(raw: &serde_json::Value) -> Option<Invite> {
     serde_json::from_value(raw.clone()).ok()
 }
 
-/// `server:invite:created`: on the front, with any older row for the same
-/// code taken out first.
 pub fn add_created(list: &mut Vec<Invite>, created: Invite) {
     list.retain(|i| i.code != created.code);
     list.insert(0, created);
 }
 
-/// `server:invite:revoked`: the flag on that row, and nothing else.
 pub fn mark_revoked(list: &mut [Invite], code: &str, revoked: bool) {
     for invite in list.iter_mut().filter(|i| i.code == code) {
         invite.revoked = revoked;
     }
 }
 
-/// `formatExpiry`: never, expired, or what is left as `1d 2h 3m`. Minutes
-/// show when they are not zero, or when nothing else would.
 pub fn format_expiry(expires_at_ms: Option<i64>, now_ms: i64) -> String {
     let Some(at) = expires_at_ms else {
         return "Never".into();
@@ -393,8 +330,6 @@ pub fn format_expiry(expires_at_ms: Option<i64>, now_ms: i64) -> String {
 
 pub const INFINITE: &str = "\u{221e}";
 
-/// The uses half of a row. An unlimited invite counts what it has used; a
-/// limited one counts what it has left, out of the limit.
 pub fn uses(invite: &Invite) -> String {
     if invite.max_uses.is_some_and(|m| m < 0) {
         return format!("{} / {INFINITE}", invite.uses_consumed.unwrap_or(0));
@@ -406,7 +341,6 @@ pub fn uses(invite: &Invite) -> String {
     }
 }
 
-/// "Uses: 3 / 5 · Expires: 2d 4h", with " · Revoked" on the end of a dead one.
 pub fn uses_line(invite: &Invite, expires_at_ms: Option<i64>, now_ms: i64) -> String {
     format!(
         "Uses: {} \u{b7} Expires: {}{}",
@@ -416,16 +350,12 @@ pub fn uses_line(invite: &Invite, expires_at_ms: Option<i64>, now_ms: i64) -> St
     )
 }
 
-/// The expiry text counts down, so it is redrawn once a minute while any
-/// live invite has one.
 pub const TICK_MS: i64 = 60_000;
 
 pub fn needs_tick(list: &[Invite]) -> bool {
     list.iter().any(|i| !i.revoked && i.expires_at.is_some())
 }
 
-/// `parseInt`: leading whitespace, an optional sign, then as many digits as
-/// there are. "12abc" is 12 and "abc" is nothing.
 fn parse_int_prefix(s: &str) -> Option<i64> {
     let t = s.trim_start();
     let (sign, rest) = match t.as_bytes().first() {
@@ -440,7 +370,6 @@ fn parse_int_prefix(s: &str) -> Option<i64> {
     digits.parse::<i64>().ok().map(|n| sign * n)
 }
 
-/// `parseFloat`: the same idea with a decimal point. ".5" is 0.5.
 fn parse_float_prefix(s: &str) -> Option<f64> {
     let t = s.trim_start();
     let mut end = 0;
@@ -470,16 +399,12 @@ fn parse_float_prefix(s: &str) -> Option<f64> {
     t[..end].parse().ok()
 }
 
-/// `Math.max(1, Math.min(1000, parseInt(maxUses || "1", 10) || 1))`. Zero
-/// is falsy in that expression, so "0" comes out as 1 as well.
 pub fn max_uses(typed: &str) -> i64 {
     let raw = if typed.is_empty() { "1" } else { typed };
     let n = parse_int_prefix(raw).filter(|n| *n != 0).unwrap_or(1);
     n.clamp(1, 1000)
 }
 
-/// Hours until it expires, or none. Blank, nonsense and anything not above
-/// zero all mean it never does.
 pub fn expires_in_hours(typed: &str) -> Option<f64> {
     let raw = typed.trim();
     if raw.is_empty() {
@@ -489,7 +414,6 @@ pub fn expires_in_hours(typed: &str) -> Option<f64> {
     (n > 0.0).then_some(n)
 }
 
-/// What the custom code field keeps as it is typed into.
 pub fn filter_code_input(typed: &str) -> String {
     typed
         .chars()
@@ -497,11 +421,8 @@ pub fn filter_code_input(typed: &str) -> String {
         .collect()
 }
 
-/// Stands in for "no role" in the picker. An option whose value is the
-/// empty string draws as the placeholder, so the choice would look unmade.
 pub const NO_ROLE: &str = "__none__";
 
-/// What `server:invites:create` is sent.
 #[derive(Debug, Clone, Default)]
 pub struct Draft {
     pub infinite: bool,
@@ -509,7 +430,6 @@ pub struct Draft {
     pub expires_in_hours: String,
     pub custom_code: String,
     pub note: String,
-    /// Empty for no role.
     pub grants_role: String,
 }
 
@@ -520,7 +440,6 @@ pub fn create_payload(draft: &Draft) -> serde_json::Value {
     } else {
         out.insert("maxUses".into(), max_uses(&draft.max_uses).into());
     }
-    // `undefined` there, so the key is left out rather than sent as null.
     if let Some(hours) = expires_in_hours(&draft.expires_in_hours) {
         out.insert("expiresInHours".into(), hours.into());
     }
@@ -545,8 +464,6 @@ pub fn create_payload(draft: &Draft) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
-/// One role from `server:roles:definitions`. The invite form reads the flag,
-/// and the template matrix reads the rank and what the role already holds.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Definition {
     #[serde(default)]
@@ -563,7 +480,6 @@ pub struct Definition {
     pub auto_grant_after_days: Option<i64>,
     #[serde(rename = "autoGrantAfterMessages", default)]
     pub auto_grant_after_messages: Option<i64>,
-    /// Absent from an older server, and then left out of a save too.
     #[serde(default)]
     pub mentionable: Option<bool>,
     #[serde(rename = "grantableByInvite", default)]
@@ -578,13 +494,9 @@ pub fn grantable(definitions: &[Definition]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// What copying a code does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Copy {
-    /// The link, and the toast to show.
     Link { url: String, toast: String },
-    /// No address anyone else can reach. Two toasts: what is wrong, and what
-    /// fixes it.
     Refused,
 }
 
@@ -665,7 +577,6 @@ mod tests {
             invite_link("chat.example.com:5000", Some("Friends")),
             "https://gryt.chat/invite?host=chat.example.com%3A5000&code=friends"
         );
-        // No code is the link to a server anyone can join.
         assert_eq!(
             invite_link("chat.example.com", None),
             "https://gryt.chat/invite?host=chat.example.com"
@@ -736,7 +647,6 @@ mod tests {
 
     #[test]
     fn loopback_with_nothing_better_is_refused() {
-        // GRYT-135: a link naming 127.0.0.1 points at whoever opens it.
         assert_eq!(pick_shareable_host("127.0.0.1:5099", None), Shareable::LoopbackOnly);
         let only_loopback = server(5099, &["127.0.0.1"], &[""]);
         assert_eq!(
@@ -827,10 +737,8 @@ mod tests {
         let h = 3_600_000;
         let m = 60_000;
         assert_eq!(format_expiry(Some(now + 2 * d + 3 * h + 4 * m), now), "2d 3h 4m");
-        // Whole days and hours drop the minutes.
         assert_eq!(format_expiry(Some(now + d), now), "1d");
         assert_eq!(format_expiry(Some(now + d + h), now), "1d 1h");
-        // Under a minute still says something.
         assert_eq!(format_expiry(Some(now + 30_000), now), "0m");
     }
 
@@ -871,7 +779,6 @@ mod tests {
         assert_eq!(max_uses("5"), 5);
         assert_eq!(max_uses("12abc"), 12);
         assert_eq!(max_uses("abc"), 1);
-        // Zero is falsy there, so it falls back to 1 before the clamp.
         assert_eq!(max_uses("0"), 1);
         assert_eq!(max_uses("-5"), 1);
         assert_eq!(max_uses("5000"), 1000);
@@ -918,7 +825,6 @@ mod tests {
         let p = create_payload(&Draft { infinite: true, ..Draft::default() });
         assert_eq!(p["infinite"], true);
         assert!(p.get("maxUses").is_none());
-        // Left out rather than null, the way `undefined` serialises.
         assert!(p.get("expiresInHours").is_none());
         assert!(p["note"].is_null());
         assert!(p["customCode"].is_null());

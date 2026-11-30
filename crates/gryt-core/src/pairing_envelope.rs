@@ -1,7 +1,3 @@
-//! `pairing-envelope.ts` from `@gryt/crypto`: what the approving device seals to the new one on
-//! Approve. The seed, stored keys, the account, the servers, the pins and the history key, as
-//! JSON under 256 KiB. The decoder builds everything fresh, so nothing unchecked gets written.
-
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
@@ -13,7 +9,6 @@ pub const VERSION: u64 = 1;
 pub const MAX_BYTES: usize = 256 * 1024;
 const KEY_BYTES: usize = 32;
 
-/// Which Keycloak N signs in with, and which account it has to end up as. Absent for a guest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
     pub issuer: String,
@@ -27,7 +22,6 @@ pub struct Account {
 pub struct Server {
     pub host: String,
     pub name: String,
-    /// From A's server pins. N derives its guest key under this, never its own guess.
     pub scope: String,
     pub nickname: Option<String>,
     pub scheme: Option<String>,
@@ -37,7 +31,6 @@ pub struct Server {
 pub struct History {
     pub key: Vec<u8>,
     pub manifest: Manifest,
-    /// Which of `servers` holds the chunks, and under what id. Absent from older senders.
     pub host: Option<String>,
     pub transfer: Option<String>,
 }
@@ -45,14 +38,11 @@ pub struct History {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Envelope {
     pub seed: [u8; 32],
-    /// Stored keys the seed can't derive, as `{scope, host?, privateJwk, publicJwk}`.
     pub keys: Vec<Value>,
     pub account: Option<Account>,
     pub servers: Vec<Server>,
-    /// By scope, then member id, each `PeerPin` plus `seenOnMls`, rebuilt from checked fields.
     pub pins: BTreeMap<String, BTreeMap<String, Value>>,
     pub history: Option<History>,
-    /// A's device name, for "linked from".
     pub from: String,
 }
 
@@ -72,7 +62,6 @@ fn time(v: &Value) -> bool {
     v.as_f64().is_some_and(|f| f.is_finite() && f >= 0.0)
 }
 
-/// `base64UrlDecode`, then exactly `len` bytes, or any non-empty length for None.
 fn bytes_of(v: &Value, len: Option<usize>, field: &str) -> Result<Vec<u8>, String> {
     let Some(s) = v.as_str() else { return refuse(field) };
     let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')) else { return refuse(field) };
@@ -83,7 +72,6 @@ fn bytes_of(v: &Value, len: Option<usize>, field: &str) -> Result<Vec<u8>, Strin
     }
 }
 
-/// `https://host...`, or `http` on this machine only. N signs in wherever this points.
 fn secure_url(v: &Value) -> Option<&str> {
     let s = v.as_str()?;
     let lower = s.to_lowercase();
@@ -110,7 +98,6 @@ fn jwk(v: &Value, private: bool) -> bool {
     v.is_object() && fields.iter().all(|f| text(&v[*f]).is_some())
 }
 
-/// `isIdentityBackupEntry`, rebuilt with only its own fields.
 fn read_key(v: &Value) -> Option<Value> {
     let scope = text(&v["scope"])?;
     let host = match v.get("host") {
@@ -131,7 +118,6 @@ fn read_key(v: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-/// A plain map, with no key that could reach a prototype when somebody copies it later.
 fn entries<'a>(v: &'a Value, field: &str) -> Result<&'a Map<String, Value>, String> {
     match v.as_object() {
         Some(m) if !m.keys().any(|k| k.is_empty() || k == "__proto__") => Ok(m),
@@ -195,7 +181,6 @@ fn transfer_ok(t: &str) -> bool {
     (22..=64).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// The envelope from its bytes, or an error. Unknown fields are dropped.
 pub fn decode(bytes: &[u8]) -> Result<Envelope, String> {
     if bytes.len() > MAX_BYTES {
         return refuse("size");
@@ -234,7 +219,6 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, String> {
             let (host, transfer) = match (h.get("host"), h.get("transfer")) {
                 (None, None) => (None, None),
                 (Some(Value::String(host)), Some(Value::String(t))) if servers.iter().any(|s| &s.host == host) && transfer_ok(t) => (Some(host.clone()), Some(t.clone())),
-                // Only a server handed over in this same envelope, so N never fetches from anywhere else.
                 _ => return refuse("history"),
             };
             Some(History { key, manifest, host, transfer })
@@ -281,7 +265,6 @@ fn to_json(e: &Envelope) -> Value {
     Value::Object(out)
 }
 
-/// Written from what the decoder accepts, so it never sends what N would refuse.
 pub fn encode(e: &Envelope) -> Result<Vec<u8>, String> {
     let first = serde_json::to_vec(&to_json(e)).map_err(|e| e.to_string())?;
     serde_json::to_vec(&to_json(&decode(&first)?)).map_err(|e| e.to_string())

@@ -14,7 +14,6 @@ struct Tagged {
     draft: bool,
 }
 
-/// One GitHub API GET, failing on anything but 200 as Go's "github returned <status>".
 pub fn github_json(url: &str, limit: Duration) -> Result<Vec<u8>, String> {
     let res = http::block_on(limit, gryt_core::http::get(url, RELEASES_CAP))?;
     if res.status != 200 {
@@ -23,7 +22,6 @@ pub fn github_json(url: &str, limit: Duration) -> Result<Vec<u8>, String> {
     Ok(res.body)
 }
 
-/// updater.LatestServerRelease: the newest published server tag on this channel.
 pub fn latest_server_release(beta: bool, limit: Duration) -> Result<String, String> {
     if beta {
         let body = github_json("https://api.github.com/repos/Gryt-chat/server/releases?per_page=10", limit)?;
@@ -52,7 +50,6 @@ fn parse(version: &str) -> ([i64; 3], String) {
     (out, pre)
 }
 
-/// updater.Newer: a release beats its own prerelease; a dev build is never behind.
 pub fn newer(have: &str, want: &str) -> bool {
     if have.is_empty() || have == "dev" || want.is_empty() {
         return false;

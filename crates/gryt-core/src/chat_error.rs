@@ -1,7 +1,3 @@
-//! The client's `chat:error` handling: `handleChatErrorEvent` in
-//! `chatEventHandlers.ts`, and the `handleRateLimitError` toast it ends in.
-//! The port sends nothing optimistically, so Gryt's retry queue has nothing in it.
-
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -21,23 +17,18 @@ const SOMETHING_WRONG: &str = "Something went wrong. Try again in a moment.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
-    /// Gryt's toast id, which keeps a repeat from stacking. A rate limit has none.
     pub id: Option<String>,
     pub text: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
-    /// `onMuted`, with the mute's end as the server wrote it.
     pub muted: Option<Option<String>>,
     pub toast: Option<Toast>,
-    /// `setIsRateLimited(true)`, and the countdown's first value in seconds.
     pub countdown: Option<f64>,
-    /// `rateLimitedUntilMs` for the open channel.
     pub rate_limited_until: Option<f64>,
 }
 
-/// `recentRateLimitMessages`: a rate-limit toast isn't shown twice in two seconds.
 #[derive(Debug, Clone, Default)]
 pub struct RecentToasts {
     shown: HashMap<String, f64>,
@@ -62,12 +53,10 @@ fn code_is(error: &Value, code: &str) -> bool {
     field(error, "error").and_then(Value::as_str) == Some(code)
 }
 
-/// A mute is refused for as long as it lasts, so sending again is noise.
 pub fn is_muted_error(error: &Value) -> bool {
     code_is(error, "muted")
 }
 
-/// A recipient's contact setting said no.
 pub fn is_contact_refusal(error: &Value) -> bool {
     code_is(error, "contact_refused") && field(error, "message").is_some_and(Value::is_string)
 }
@@ -88,7 +77,6 @@ pub fn is_non_retryable_error(error: &Value) -> bool {
     NON_RETRYABLE_ERRORS.iter().any(|e| text.contains(e))
 }
 
-/// `handleRateLimitError(error, context)`. `None` when the debounce swallows it.
 pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts, now: f64) -> Option<Toast> {
     let message = field(error, "message").filter(|m| truthy(m)).map(string);
     if code_is(error, "rate_limited") {
@@ -116,9 +104,7 @@ pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts,
     Some(Toast { id: Some(format!("error:{text}")), text })
 }
 
-/// `handleChatErrorEvent`, for a refusal of the open channel's sends or fetches.
 pub fn handle_chat_error(error: &Value, has_active: bool, recent: &mut RecentToasts, now: f64) -> Outcome {
-    // `error.error` on null throws there, before anything is done.
     if error.is_null() {
         return Outcome::default();
     }

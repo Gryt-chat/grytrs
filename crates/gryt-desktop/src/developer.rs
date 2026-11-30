@@ -1,6 +1,3 @@
-//! `DeveloperSettings`. Gryt draws it only in a dev build, which this port is.
-//! The choices are `settingsStorage`'s dev fields, kept in memory here.
-
 use crate::user_settings::{container, group};
 use crate::{icons, theme as t, ui, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -31,7 +28,6 @@ pub fn get() -> Dev {
     *DEV.lock().expect("dev")
 }
 
-/// Changes one field and puts the fakes on the server on screen again.
 fn change(c: &Client, f: impl FnOnce(&mut Dev)) {
     let d = {
         let mut d = DEV.lock().expect("dev");
@@ -41,11 +37,7 @@ fn change(c: &Client, f: impl FnOnce(&mut Dev)) {
     c.set_fakes(fake::options(d.count, d.members, d.muted, d.share, d.deafened, d.speak));
 }
 
-/// `fakeChatController`: module state rather than a setting, so fake
-/// messages never turn up in a real conversation after a restart.
 static CHAT_ON: AtomicBool = AtomicBool::new(false);
-/// Bumped on every start and stop, so a stopped player's thread ends even
-/// when it's started again before it wakes.
 static CHAT_RUN: AtomicU64 = AtomicU64::new(0);
 
 pub fn chat_running() -> bool {
@@ -68,7 +60,6 @@ fn alive(run: u64) -> bool {
     CHAT_ON.load(Ordering::Relaxed) && CHAT_RUN.load(Ordering::Relaxed) == run
 }
 
-/// A sleep that ends early, and says false, once the player is stopped.
 fn nap(run: u64, ms: u64) -> bool {
     let mut left = ms;
     while left > 0 {
@@ -82,7 +73,6 @@ fn nap(run: u64, ms: u64) -> bool {
     alive(run)
 }
 
-/// `fakeChatSendersFrom`: the fakes in voice, then the ones in the server.
 fn senders() -> Vec<(String, &'static str)> {
     let d = get();
     let o = fake::options(d.count, d.members, 0, false, false, false);
@@ -93,9 +83,6 @@ fn senders() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// `useFakeChat`'s schedule: a script start to finish, then a lull. Each
-/// beat goes through the server on screen's own handler as if it had come
-/// over the socket.
 fn play(run: u64, target: Arc<Mutex<crate::ActiveTarget>>, nickname: String) {
     while alive(run) {
         let cast_from = senders();
@@ -129,7 +116,6 @@ fn play(run: u64, target: Arc<Mutex<crate::ActiveTarget>>, nickname: String) {
     }
 }
 
-/// `playBeat`. Returns what was said, so the next gap can be sized from it.
 fn play_beat(
     beat: &fc::Beat,
     cast: &[usize],
@@ -169,14 +155,12 @@ fn play_beat(
             }
             None => reactions.push(Reaction { src, amount: 1, users: vec![sender_id.clone()] }),
         }
-        // In place as well as sent, so a later beat adds to what's there.
         target_message.reactions = Some(reactions);
         deliver(Event::Edited(target_message.clone()));
         return None;
     }
 
     let text = beat.say?(&ctx);
-    // Answering the line before, when there is one and it was somebody else.
     let reply_to = sent
         .last()
         .filter(|prev| prev.sender_id.as_deref() != Some(sender_id.as_str()) && fc::random() < 0.2)
@@ -196,7 +180,6 @@ fn play_beat(
     Some(text)
 }
 
-/// The debug verb's way in: `dev <field> <value>`, through the same change.
 pub fn set_field(c: &Client, field: &str, value: &str) {
     let n = value.parse::<usize>().unwrap_or(0);
     let on = matches!(value, "on" | "1" | "true");
@@ -223,7 +206,6 @@ fn muted(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div().text_color(rgb(t::MUTED)).child(text.into())
 }
 
-/// `SliderSetting`: the group, then `@gryt/ui`'s `Slider`.
 fn slider_setting(
     id: &'static str,
     title: &'static str,
@@ -282,7 +264,6 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ds::TITLE))
-                // `Chip tone="warning"`.
                 .child(
                     div()
                         .flex_none()

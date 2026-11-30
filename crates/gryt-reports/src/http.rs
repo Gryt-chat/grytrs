@@ -1,6 +1,3 @@
-//! `index.ts` and `http.ts`: the listener, CORS, and the public routes. Headers are read the way
-//! Node hands them over: latin1, duplicates joined with ", " except the ones Node keeps first.
-
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -34,13 +31,11 @@ impl HttpError {
         HttpError { status, code, message: message.into(), retry_after: None }
     }
 
-    /// What `respondToError` says for anything that isn't an HttpError.
     pub fn internal() -> Self {
         Self::new(500, "internal", "Something went wrong")
     }
 }
 
-/// The request ends with no answer: `req.destroy()` takes the socket before the 413 is written (GRYT-2339).
 pub struct Reset;
 
 impl std::fmt::Debug for Reset {
@@ -78,7 +73,6 @@ fn latin1(v: &HeaderValue) -> String {
     v.as_bytes().iter().map(|&b| char::from(b)).collect()
 }
 
-/// `req.headers[name]`.
 pub(crate) fn raw_header(h: &HeaderMap, name: &str) -> Option<String> {
     let mut all = h.get_all(name).iter().map(latin1);
     let first = all.next()?;
@@ -89,7 +83,6 @@ pub(crate) fn raw_header(h: &HeaderMap, name: &str) -> Option<String> {
     Some(all.fold(first, |acc, v| format!("{acc}{glue}{v}")))
 }
 
-/// `header()`: trimmed, and empty is absent.
 pub(crate) fn header(h: &HeaderMap, name: &str) -> Option<String> {
     raw_header(h, name).map(|v| json::utf8(json::trim(&json::u(&v)))).filter(|v| !v.is_empty())
 }
@@ -116,7 +109,6 @@ fn error_res(e: &HttpError, cors: &[(&'static str, String)]) -> Res {
     json_res(e.status, &obj(&[("error", json::s(e.code)), ("message", json::s(&e.message))]), &extra, cors)
 }
 
-/// `isAllowedOrigin`: listed, or loopback over http(s), which a browser can't forge.
 pub fn is_allowed_origin(origin: &str, allowed: &[String]) -> bool {
     if allowed.iter().any(|a| a == "*" || a == origin) {
         return true;
@@ -140,8 +132,6 @@ fn normalise_ip(a: &str) -> &str {
     a.strip_prefix("::ffff:").unwrap_or(a)
 }
 
-/// `clientIp`. Forwarding headers are believed only when REPORTS_TRUST_PROXY says something in
-/// front sets them, and only from a pinned proxy when there is one.
 pub(crate) fn client_ip(st: &State, h: &HeaderMap, peer: &str, announce: bool) -> String {
     let (trust, pinned) = (st.cfg.trust_proxy, &st.cfg.trusted_proxies);
     if !trust || !(pinned.is_empty() || pinned.iter().any(|p| p == normalise_ip(peer))) {
@@ -166,7 +156,6 @@ fn name_the_proxy(st: &State, peer: &str) {
     eprintln!("[reports] Believed a forwarding header from {peer}. If that is the proxy, set REPORTS_TRUSTED_PROXIES={peer} and it will stop being believed from anywhere else.");
 }
 
-/// `readBody`: bytes as they arrive, not Content-Length, held to `max`.
 pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Reset> {
     let mut out = Vec::new();
     let mut body = body;
@@ -185,7 +174,6 @@ pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Res
 async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<Res, Reset> {
     let (parts, body) = req.into_parts();
     let h = &parts.headers;
-    // `new URL(req.url, "http://" + host)` throws before CORS is applied, so a bad Host is a 500.
     let host = raw_header(h, "host").unwrap_or("localhost".into());
     let target = parts.uri.to_string();
     let Some(url) = url::Url::parse(&format!("http://{host}")).ok().and_then(|base| base.join(&target).ok()) else {
@@ -255,7 +243,6 @@ fn html_res(status: u16, html: String, cookies: &[String], cors: &[(&'static str
     let mut res = redirect(status, "", cookies, cors);
     res.headers_mut().remove("location");
     res.headers_mut().insert("content-type", HeaderValue::from_static("text/html; charset=utf-8"));
-    // Node sends this one page without a length.
     res.headers_mut().insert("transfer-encoding", HeaderValue::from_static("chunked"));
     *res.body_mut() = Full::new(Bytes::from(html));
     res
@@ -287,8 +274,6 @@ fn random_hex() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// `ingest`. What the request claims is checked before anything is parsed, and a report that
-/// fails validation uses up nobody's allowance.
 async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     if header(h, "origin").is_some_and(|o| !is_allowed_origin(&o, &cfg.cors_origins)) {
@@ -353,7 +338,6 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
         };
         db::insert_report(&db, &new).map_err(internal)?;
         limits::record_submission(&db, &who, now).map_err(internal)?;
-        // The version isn't cleaned, so control characters in it reach this line (GRYT-2341).
         eprintln!("[reports] {id} {ty} from {app_id} {}", new.app_version.as_deref().unwrap_or("?"));
         let stored = (cfg.notify_on == "receive").then(|| db::get_report(&db, &id).ok().flatten()).flatten();
         let st = st.clone();
@@ -367,7 +351,6 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
     })())
 }
 
-/// `takeUnknownApps`: the limit is charged before the body is read.
 async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     if let Err(e) = auth::check_app_key(header(h, "x-gryt-app").as_deref(), header(h, "x-gryt-app-key").as_deref(), &cfg.app_keys, cfg.allow_unkeyed) {
@@ -392,7 +375,6 @@ async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Incoming, peer: &str
     })())
 }
 
-/// `giveUnknownApps`: 404 for anyone without the token, so the route isn't there to find.
 fn give_unknown_apps(st: &State, h: &HeaderMap) -> Result<(u16, Value), HttpError> {
     if !unknown_apps::may_read(header(h, "authorization").as_deref(), st.cfg.unknown_apps_token.as_deref()) {
         return Err(HttpError::new(404, "not_found", "No such endpoint"));
@@ -440,7 +422,6 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     }
 }
 
-/// `scrubOldIdentifiers`: forget who sent a report once nothing reads it.
 fn scrub(st: &State) {
     let days = st.cfg.identifier_days;
     if days <= 0 {

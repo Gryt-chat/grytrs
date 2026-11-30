@@ -1,6 +1,3 @@
-//! `chat:search` from `socket/handlers/chat.ts` and `searchMessages` in `db/sqlite/messages.ts`.
-//! Channels only, and only ones the asker may read.
-
 use rusqlite::{Connection, types::Value as Sql};
 use serde_json::{Map, Value, json};
 
@@ -9,7 +6,6 @@ use crate::socket::Conn;
 
 const SEARCH_COUNT_CAP: i64 = 1000;
 
-/// Up to eight words, NFC, with control characters gone: they'd collide with the snippet marks.
 fn words(input: &str) -> Vec<String> {
     let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(input);
     crate::js::slice(&nfc, 200)
@@ -20,7 +16,6 @@ fn words(input: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each word quoted and the last a prefix, so FTS operators never get through.
 fn fts_query(input: &str) -> Option<String> {
     let w = words(input);
     let last = w.len().checked_sub(1)?;
@@ -126,7 +121,6 @@ fn search(db: &Connection, q: &Query) -> rusqlite::Result<(Vec<Value>, i64)> {
     Ok((items, total))
 }
 
-/// `new Date(v)` for what a client sends. shortcut: ISO forms only, not every string V8 accepts.
 fn date_of(v: Option<&Value>) -> Option<i64> {
     v.and_then(Value::as_str).and_then(crate::time::parse_iso)
 }
@@ -151,7 +145,6 @@ pub(crate) fn search_messages(state: &State, conn: &Conn, p: &Value) {
     if let Some(r) = crate::rate::limited(state, conn, "chat:search", &crate::rate::SEARCH) {
         return reply(json!({ "items": [], "error": "rate_limited", "retryAfterMs": r["retryAfterMs"] }), request_id.map(Value::from));
     }
-    // TS reads `payload.conversationId` unguarded, so a missing payload ends in its catch.
     if p.is_null() {
         return failed();
     }

@@ -1,7 +1,3 @@
-//! `routes/emojis.ts`: the server's custom emoji. The list and each picture are open to anyone;
-//! adding, staging, renaming and deleting take `manage_emojis`. shortcut: an emoji is processed
-//! only through the image worker.
-
 use bytes::Bytes;
 use hyper::body::Incoming;
 use hyper::header::HeaderValue;
@@ -14,7 +10,6 @@ fn valid_name(n: &str) -> bool {
     (2..=32).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// `broadcastCustomEmojisUpdate`: every verified socket hears there's a new list to fetch.
 fn announce(state: &State) {
     for c in crate::roles_admin::verified(state) {
         c.emit_args("server:emojis:updated", vec![]);
@@ -40,7 +35,6 @@ fn list(state: &State) -> Res {
     }
 }
 
-/// `GET /img/:name`: typed off the stored key, and sandboxed for the old SVGs still stored.
 fn image(state: &State, name: &str) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let key: Option<String> = match db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [name], |r| r.get(0)) {
@@ -70,7 +64,6 @@ fn image(state: &State, name: &str) -> Res {
 
 const DEFAULT_MAX: i64 = 2 * 1024 * 1024;
 
-/// `deriveEmojiName`: the file's name without its extension or a leading number, made safe.
 fn derive_name(filename: &str) -> String {
     let base = filename.rfind('.').filter(|&i| i + 1 < filename.len()).map_or(filename, |i| &filename[..i]);
     let digits = base.bytes().take_while(u8::is_ascii_digit).count();
@@ -105,7 +98,6 @@ fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-/// `POST /api/emojis/stage`: the same files as an upload, queued for `emoji_queue` to process.
 async fn stage_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     if let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis") {
@@ -115,7 +107,6 @@ async fn stage_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
         Ok(v) => v,
         Err(res) => return res,
     };
-    // The last of each name wins, and takes the place it was last seen in.
     let mut deduped: Vec<(Vec<u8>, String, String)> = Vec::new();
     for e in entries {
         deduped.retain(|d| d.2 != e.2);
@@ -157,7 +148,6 @@ async fn stage_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
     json(StatusCode::ACCEPTED, &json!({ "jobs": jobs }))
 }
 
-/// `GET /api/emojis/queue`: the newest jobs, for whoever manages emoji.
 fn queue(state: &State, auth: Option<&str>, host: &str, query: Option<&str>) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let db = db.lock().unwrap();
@@ -185,7 +175,6 @@ fn queue(state: &State, auth: Option<&str>, host: &str, query: Option<&str>) -> 
     }
 }
 
-/// `POST /api/emojis` and `/stage`: one `file` or many `files`, zips unpacked.
 async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
     let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
     let (auth, host) = (header("authorization"), header("host").unwrap_or("unknown".into()));
@@ -212,8 +201,6 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
     res
 }
 
-/// What upload and staging both take from the form: each picture's bytes, type and name.
-/// Err is the refusal, or the batch flag when there's nothing to refuse.
 fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(Vec<(Vec<u8>, String, String)>, bool), Res> {
     let files: Vec<&crate::upload_post::Upload> = form.files.iter().filter(|f| f.field == "file").chain(form.files.iter().filter(|f| f.field == "files")).collect();
     let batch = form.files.iter().any(|f| f.field == "files");
@@ -334,7 +321,6 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
     json(if ok > 0 { StatusCode::CREATED } else { StatusCode::BAD_REQUEST }, &json!({ "results": results }))
 }
 
-/// `/api/emojis`, in the order Express matches its routes.
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
     let trimmed = rest.trim_end_matches('/').to_ascii_lowercase();
     if req.method() == Method::POST && matches!(trimmed.as_str(), "" | "/stage") {
@@ -391,7 +377,6 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
             (Ok(true), Ok(true)) => return json(StatusCode::CONFLICT, &json!({ "error": "emoji_exists", "message": format!("\":{new}:\" already exists.") })),
             (Ok(true), Ok(false)) => {}
         }
-        // One statement pair in a transaction, so a stop between them can't leave both names.
         let renamed = db.execute_batch("BEGIN").and_then(|()| {
             db.execute("INSERT OR REPLACE INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) SELECT ?, file_id, s3_key, uploaded_by_server_user_id, created_at FROM emojis WHERE name = ?", [&new, &name])?;
             db.execute("DELETE FROM emojis WHERE name = ?", [&name])?;

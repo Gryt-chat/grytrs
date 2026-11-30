@@ -1,7 +1,3 @@
-//! The user settings dialog's shell from `settings.tsx`: the frame, the
-//! search, the rail with its categories and pages, and the pinned Support
-//! row. Each page is its own row in PORT.md, so the pane says which.
-
 use crate::identity_prompts::{backdrop, title};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -13,7 +9,6 @@ const NEUTRAL_A3: u32 = 0xcdcfff12;
 const ACCENT_A3: u32 = 0x968aff24;
 const RAIL: f32 = 220.0;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;
-/// `--gryt-neutral-a8` over the surface. An icon takes a solid colour.
 const NEUTRAL_A8_SOLID: u32 = 0x4e5565;
 
 fn glyph(value: &str) -> &'static str {
@@ -35,14 +30,12 @@ fn glyph(value: &str) -> &'static str {
 
 fn go(this: &Client, tab: String) {
     let mut st = this.shared.lock().expect("ui state");
-    // A category with pages keeps the drawer open so you can pick one.
     if tab.contains('/') || us::DESTINATIONS.iter().find(|d| d.value == tab).map_or(true, |d| d.pages.is_empty()) {
         st.settings_drawer_open = false;
     }
     st.user_settings = Some(tab);
 }
 
-/// `.gryt-settings-nav`, as a category, an open category or an active row.
 fn nav(id: String, label: &'static str, icon: Option<&'static str>, active: bool, open: bool, cx: &mut Context<Client>, tab: String) -> AnyElement {
     let ink = if active || open { t::ACCENT_11 } else { t::TEXT };
     div()
@@ -70,8 +63,6 @@ fn nav(id: String, label: &'static str, icon: Option<&'static str>, active: bool
         .into_any_element()
 }
 
-/// `.gryt-settings-subnav`: indented under its category's label, with the
-/// rule down the left that says it's inside it.
 fn subnav(d: &Destination, page: &us::Page, active: bool, cx: &mut Context<Client>) -> AnyElement {
     let tab = format!("{}/{}", d.value, page.value);
     div()
@@ -119,7 +110,6 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
         let here = d.value == active;
         let has_pages = !d.pages.is_empty();
         list = list.child(nav(format!("settings-{}", d.value), d.label, Some(glyph(d.value)), here && !has_pages, here && has_pages, cx, d.value.to_string()));
-        // Only the category you're in opens, on `QUICK` for its 0.18s height and opacity.
         if has_pages {
             let pages = || div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))).into_any_element();
             list = list.children(crate::reveal::reveal(&format!("settings-{}", d.value), here, gryt_core::spring::QUICK, false, 4.0, pages));
@@ -128,14 +118,11 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
     list.into_any_element()
 }
 
-/// The pinned rows under the rail's scroll area (`PINNED_DESTINATIONS` in a `pt-3` column), so they
-/// stay in view however far the list scrolls.
 fn pinned(active: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut list = div().flex().flex_col().flex_none().pt_3();
     for d in us::DESTINATIONS.iter().filter(|d| d.pin_bottom) {
         let here = d.value == active;
         let tab = d.value.to_string();
-        // `.gryt-settings-nav-cta`: the rail's one accent row.
         list = list.child(
             div()
                 .id(gpui::SharedString::from(format!("settings-{}", d.value)))
@@ -203,23 +190,18 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
         .into_any_element()
 }
 
-/// `SettingsContainer`: a page's settings, 32px apart.
 pub(crate) fn container() -> gpui::Div {
     div().flex().flex_col().gap_8().pb_4()
 }
 
-/// A page's own heading, `h2 text-lg`.
 pub(crate) fn heading(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(text))
 }
 
-/// A plain `h2`, which some pages use instead: 16px on a 24px line.
 pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(text))
 }
 
-/// `SettingGroup`: the title, the line under it, then the control. Gryt
-/// passes advanced ones `color="cyan"` on a plain span, which does nothing.
 pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .flex()
@@ -229,13 +211,10 @@ pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into
         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(description.into())))
 }
 
-/// `ToggleSetting`: the group, then "Enable {title}" on the left and the
-/// switch on the right.
 pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     toggle_with(id, title, description, on, None, flip, cx)
 }
 
-/// `ToggleSetting` with its `statusText`, the line under "Enable …".
 pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'static str, on: bool, status: Option<&'static str>, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     group(title, description).child(
         div()
@@ -261,7 +240,6 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
     )
 }
 
-/// `DesktopSettings`: Open at login in a packaged app, then the tray switch while the tray is up.
 fn desktop(cx: &mut Context<Client>) -> AnyElement {
     let mut page = container().child(plain_heading(us::DESKTOP_TITLE));
     if crate::login_item::supported() {
@@ -275,7 +253,6 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
     page.into_any_element()
 }
 
-/// `ChatSettings`, with `SmileySettings` under the divider.
 fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
@@ -321,8 +298,6 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `PrivacySettings`: the global rule for messages and for calls. Nobody for
-/// messages pins calls to Nobody and greys the rest out.
 fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::contact_prefs::Rule;
     let global = view.contact_prefs.global;
@@ -352,8 +327,6 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// A button that opens a page in the browser, with the out-arrow after its
-/// label the way Gryt's `render={<a target="_blank">}` buttons have it.
 fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     let ink = if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT };
     ui::button(id, tone, ui::Size::Small)
@@ -363,8 +336,6 @@ fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, lab
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
-/// One of the support page's cards: `Surface p-4` with the mark and title,
-/// the line, then its buttons.
 fn support_card(icon: &'static str, title: &'static str, text: &'static str, buttons: impl IntoElement) -> gpui::Div {
     ui::surface(false)
         .flex()
@@ -382,8 +353,6 @@ fn support_card(icon: &'static str, title: &'static str, text: &'static str, but
         .child(buttons)
 }
 
-/// `SupportSettings`: GitHub, GitHub Sponsors and Ko-fi, each opening in the
-/// browser.
 fn support(cx: &mut Context<Client>) -> AnyElement {
     container()
         .child(heading(us::SUPPORT_TITLE))
@@ -404,8 +373,6 @@ fn support(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `HotkeySettings`: each action's combo in a mono chip, with Edit and Clear.
-/// While one listens, the next key press is caught by `hotkeys::intercept`.
 fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::hotkeys as hk;
     let listening = crate::hotkeys::listening();
@@ -456,7 +423,6 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
     page.into_any_element()
 }
 
-/// A link in running text: `--gryt-accent-11`, underlined at rest.
 fn text_link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -467,8 +433,6 @@ fn text_link(id: &'static str, label: &'static str, url: &'static str, cx: &mut 
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
-/// `AboutSettings`: the wordmark and version, the licence and terms, and the
-/// four buttons. The version is this port's own.
 fn about(cx: &mut Context<Client>) -> AnyElement {
     let muted = || div().flex().flex_wrap().text_color(rgb(t::MUTED));
     let neutral = |id: &'static str, icon: &'static str, label: &'static str| {
@@ -534,14 +498,11 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
-/// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::own_devices as od;
     let servers: Vec<gpui::Div> = c.servers.iter().enumerate().map(|(ix, server)| {
         let mut st = server.shared.lock().expect("ui state");
         let up = st.link == gryt_core::server_ring::Link::Up;
-        // Asked for the first time the page draws it; a removal or Retry asks again.
         if st.own_devices.is_none() && up && let Some(mls) = st.mls.clone() {
             st.own_devices = Some(Ok(Vec::new()));
             let _ = mls.send(crate::mls_desktop::Job::OwnDevices);
@@ -597,7 +558,6 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `DeviceRow`: a device, when it was added and last used, and its remove button.
 fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice, shared: std::sync::Arc<std::sync::Mutex<Shared>>, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::own_devices as od;
     let when = |at: &Option<String>, what: &str| at.as_deref().and_then(gryt_core::protocol::iso_to_ms).map(|ms| format!("{what} {}", date(ms)));
@@ -635,7 +595,6 @@ fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice,
         .into_any_element()
 }
 
-/// The server names a set of notices are on, Gryt's way: "A, B and C".
 fn where_on(c: &Client, notices: &[gryt_core::pairing::LinkedDeviceNotice]) -> String {
     let names: Vec<String> = notices.iter().map(|n| {
         c.servers.iter().find(|s| s.host == n.host).map(|s| s.shared.lock().expect("ui state").server.clone()).filter(|x| !x.is_empty()).unwrap_or_else(|| n.host.clone())
@@ -646,7 +605,6 @@ fn where_on(c: &Client, notices: &[gryt_core::pairing::LinkedDeviceNotice]) -> S
     }
 }
 
-/// `LinkedDeviceNoticeRow`: one per install, until it's dismissed or removed.
 fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::pairing as p;
     p::group_linked_device_notices(&crate::linked_devices::all()).into_iter().enumerate().map(|(i, g)| {
@@ -666,7 +624,6 @@ fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     }).collect()
 }
 
-/// The new-device notice whose Remove is being confirmed, by its group's key.
 static LINKED_CONFIRM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn linked_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -693,10 +650,8 @@ pub fn linked_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<Any
     Some(crate::confirm_dialog::confirm(confirm))
 }
 
-/// "Remove devices not used in 30 days": what was found, by server, until it's answered.
 static UNUSED_CONFIRM: std::sync::Mutex<Option<Vec<(usize, String)>>> = std::sync::Mutex::new(None);
 
-/// `RemoveUnusedDevices`' confirm: every server's unused devices, removed in one go.
 pub fn unused_devices_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let found = UNUSED_CONFIRM.lock().expect("unused").clone()?;
     let mut names: Vec<String> = Vec::new();
@@ -729,7 +684,6 @@ pub fn unused_devices_confirm(c: &Client, cx: &mut Context<Client>) -> Option<An
     Some(crate::confirm_dialog::confirm(confirm))
 }
 
-/// The remove confirmation, for whichever server's device is being removed.
 pub fn own_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (shared, (id, name), server) = c.servers.iter().find_map(|s| {
         let st = s.shared.lock().expect("ui state");
@@ -753,14 +707,12 @@ pub fn own_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyEle
     Some(crate::confirm_dialog::confirm(confirm))
 }
 
-/// Which of the page's two confirmations is open.
 #[derive(Clone, PartialEq)]
 pub enum IdentityConfirm {
     Unblock(gryt_core::server_pins::BlockedServer),
     Forget { key_id: String, host: String },
 }
 
-/// `formatDate`: `toLocaleDateString` with a short month, on the local day.
 fn date(ms: i64) -> String {
     crate::local(ms).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
 }
@@ -787,7 +739,6 @@ fn label_row(label: &'static str, count: usize, danger: bool) -> gpui::Div {
         .child(chip(count.to_string(), danger))
 }
 
-/// `Fingerprint`: grouped by eight, and a click copies the whole id.
 fn fingerprint(id: String, key_id: &str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     let value = key_id.to_string();
     div()
@@ -887,7 +838,6 @@ fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context
         .into_any_element()
 }
 
-/// `ServerIdentitySettings`, from the pins every connection shares.
 fn server_identities(cx: &mut Context<Client>) -> AnyElement {
     let pins = crate::pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).clone();
     let known = pins.pins_by_last_seen();
@@ -924,7 +874,6 @@ fn server_identities(cx: &mut Context<Client>) -> AnyElement {
     container().child(heading(us::IDENTITIES_TITLE)).child(body).into_any_element()
 }
 
-/// The yes to an open Unblock or Forget, then its toast.
 pub fn resolve_identity_confirm(st: &mut Shared) {
     let Some(which) = st.identity_confirm.take() else { return };
     let pins = crate::pins_store::shared();
@@ -943,7 +892,6 @@ pub fn resolve_identity_confirm(st: &mut Shared) {
     crate::toasts::push(st, crate::toasts::line("server-identity-change", toast, crate::toasts::Tone::Good, crate::now_ms()));
 }
 
-/// The page's confirmations, over the settings dialog.
 pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let which = view.identity_confirm.clone()?;
     let (title, text, label) = match &which {
@@ -963,11 +911,6 @@ pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
     Some(crate::confirm_dialog::confirm(c))
 }
 
-/// `SecuritySettings` for a device with no account. The 24 words and the local history are
-/// blocked, on the seed identity and on MLS, so the page is the warning switch.
-/// `AccountSettings`, signed out. `ScanToSignIn` on a device that has been used is its button,
-/// which opens Link a device with the warning first.
-/// `Revealable`: hidden until clicked, since Settings gets opened while sharing a screen.
 static REVEALED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
 
 fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
@@ -992,8 +935,6 @@ fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui
         }))
 }
 
-/// `accountSettings`, signed in: who, the note about servers joined before, and Sign out.
-/// `handleSaveIssuer`: the two go together, since an issuer alone sends one Keycloak's token to another's CA.
 fn save_auth(c: &mut Client, cx: &mut Context<Client>) {
     let issuer = c.auth_issuer_input.read(cx).text().trim().trim_end_matches('/').to_string();
     let identity = c.auth_identity_input.read(cx).text().trim().trim_end_matches('/').to_string();
@@ -1015,7 +956,6 @@ fn save_auth(c: &mut Client, cx: &mut Context<Client>) {
     say(c, text, crate::toasts::Tone::Good);
 }
 
-/// Advanced: your own Keycloak and the identity service that signs for it, only with advanced settings on.
 fn auth_server(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !crate::debug_overlay::SHOW_ADVANCED.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
@@ -1096,7 +1036,6 @@ fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx:
                 .child(action("account-email", "Change email", "UPDATE_EMAIL", ui::Tone::Primary, cx))
                 .child(action("account-recovery-codes", "Recovery codes", "CONFIGURE_RECOVERY_AUTHN_CODES", ui::Tone::Primary, cx)),
         );
-    // Last, and on its own: Keycloak asks for confirmation on its own page before anything happens.
     let delete = div()
         .flex()
         .flex_col()
@@ -1232,8 +1171,6 @@ fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The page pane. A page that isn't ported names itself and says so rather
-/// than drawing a guess at it.
 fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
@@ -1305,7 +1242,6 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         .into_any_element()
 }
 
-/// `Settings`: 60rem wide, at most 700px tall, with the rail at 220px.
 pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     let tab = view.user_settings.as_ref()?;
     let (active, active_page) = us::resolve(tab);
@@ -1342,11 +1278,9 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
                     cx.notify();
                 }))
         }));
-    // `useRoomForSettingsRail`: below it the rail is a drawer behind a menu button.
     let fits = gryt_core::narrow_layout::has_room_for_settings_rail(view.window_width(), gryt_core::narrow_layout::USER_SETTINGS_CHROME);
     let mut rail = div().flex().flex_col().min_h_0().gap_2().child(field);
     rail = if fits { rail.flex_none().w(px(RAIL)) } else { rail.flex_1() };
-    // `::-webkit-scrollbar` takes its 6px from the box once there's something to scroll.
     let bar_room = |h: &gpui::ScrollHandle| if ui::overflows(h) { ui::SCROLLBAR } else { 0.0 };
     let (rail_scroll, page_scroll) = (&c.settings_rail_scroll, &c.settings_page_scroll);
     {

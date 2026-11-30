@@ -1,6 +1,3 @@
-//! `@gryt/crypto`'s `device-name.ts`: this device's name sealed with the seed, so the identity
-//! service stores it and only devices holding the same seed can read it.
-
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use hkdf::Hkdf;
@@ -26,7 +23,6 @@ pub fn seal_with_nonce(seed: &[u8], name: &str, nonce: [u8; 12]) -> String {
     crate::identity::b64url(&[&nonce[..], &sealed].concat())
 }
 
-/// `sealDeviceName`: trimmed, cut to 64 bytes on a character boundary, under a fresh nonce.
 pub fn seal(seed: &[u8], name: &str) -> String {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);

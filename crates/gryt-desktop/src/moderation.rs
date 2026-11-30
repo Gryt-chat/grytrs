@@ -1,10 +1,3 @@
-//! `ServerBansTab`, `ServerAuditTab` and `ServerJoinRequestsTab`: the three
-//! short tabs under Moderation and General.
-//!
-//! Each is a `gap-3` or `gap-4` column with a header row, then a `Surface`
-//! per item. The header carries the count on the left and Refresh on the
-//! right, except in the audit tab, where Refresh sits alone at the end.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -97,8 +90,6 @@ fn ban_row(ban: &protocol::Ban, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Permanent is drawn in danger and an end date in warning. The two are not
-/// the same answer, so they are not the same colour.
 fn length_chip(expires_at: &Option<serde_json::Value>) -> AnyElement {
     let raw = protocol::stamp_text(expires_at.as_ref());
     let formatted = protocol::stamp_ms(expires_at.as_ref()).map(crate::clock_at);
@@ -114,7 +105,6 @@ fn length_chip(expires_at: &Option<serde_json::Value>) -> AnyElement {
 
 pub fn audit(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = column(4.0).child(
-        // No count here: Refresh sits alone at the end of its own row.
         div().flex().justify_end().gap_2().child(
             ui::button("audit-refresh", ui::Tone::Neutral, ui::Size::Small)
                 .child(crate::ui::lift(md::REFRESH))
@@ -161,8 +151,6 @@ fn audit_row(entry: &protocol::AuditEntry) -> AnyElement {
                         .text_color(rgb(t::MUTED))
                         .child(md::by_line(&stamp(&entry.created_at), &by.label)),
                 )
-                // `whiteSpace: pre-wrap`: the pretty-printed object keeps its
-                // newlines, so the element has to as well.
                 .children(md::audit_meta(entry.meta.as_ref()).map(|meta| {
                     div()
                         .w_full()
@@ -188,7 +176,6 @@ pub fn requests(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.4))
                 .text_color(rgb(t::MUTED))
-                // `<strong>` in a muted span: the weight changes, the colour doesn't.
                 .child(ui::with_bold(
                     md::REQUESTS_NOTE_BEFORE,
                     md::REQUESTS_NOTE_BOLD,
@@ -215,7 +202,6 @@ fn request_row(
     deciding: Option<&str>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    // Only this row goes dead, and only while it is the one being decided.
     let waiting = md::row_is_waiting(deciding, &request.gryt_user_id);
     let no = request.gryt_user_id.clone();
     let yes = request.gryt_user_id.clone();
@@ -242,8 +228,6 @@ fn request_row(
                                 .font_family(t::font_body_medium())
                                 .child(request.nickname.clone()),
                         )
-                        // `overflowWrap: anywhere`: a note is whatever they
-                        // typed, so one long word still has to fit.
                         .children(request.note.clone().filter(|n| !n.is_empty()).map(|note| {
                             div()
                                 .w_full()
@@ -298,7 +282,6 @@ fn column(gap: f32) -> gpui::Div {
     div().flex().w_full().flex_col().gap(px(gap * 4.0))
 }
 
-/// The count on the left, Refresh on the right.
 fn header(count: String, which: &'static str, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
@@ -353,8 +336,6 @@ fn chip(label: &str, border: u32, fill: u32, text: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// A date that will not parse is shown as it came, rather than as the
-/// "Invalid Date" `toLocaleString` would give.
 pub fn stamp(value: &Option<serde_json::Value>) -> String {
     let raw = protocol::stamp_text(value.as_ref());
     md::stamp(&raw, protocol::stamp_ms(value.as_ref()).map(crate::clock_at))

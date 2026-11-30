@@ -1,8 +1,3 @@
-//! `discord_package_fixtures.json` is what `@gryt/core`'s own `discordPackage.ts`
-//! gives in Gryt's dev Electron, over CDP: 120 made-up data packages with
-//! loose JSON, CSV messages, old and new folder names, a wrapping folder and
-//! broken files, listed and read. Plus the parsers on their own.
-
 use std::collections::HashMap;
 
 use gryt_core::discord_package::{is_discord_package, links_expire_at, list_discord_dms, parse_csv, parse_discord_time, parse_loose_json, read_discord_dm, stringify, Message, PackageFiles, J};

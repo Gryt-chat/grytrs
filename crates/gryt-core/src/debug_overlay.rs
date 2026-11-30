@@ -1,5 +1,3 @@
-//! `microphoneDebugOverlay` and `advancedSettings`: the overlay's arithmetic and wording.
-
 pub const ADVANCED_TITLE: &str = "Advanced";
 pub const SHOW_ADVANCED: &str = "Show advanced settings";
 pub const SHOW_ADVANCED_TEXT: &str = "Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart.";
@@ -10,7 +8,6 @@ pub const SHOW_MIC_OVERLAY: &str = "Show microphone debug overlay";
 pub const SHOW_MIC_OVERLAY_TEXT: &str = "A floating overlay with live microphone information.";
 pub const MIC_TITLE: &str = "Microphone Debug";
 
-/// `LatencyPanel`'s rating of the estimated one-way time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rating {
     NoData,
@@ -40,7 +37,6 @@ pub fn rating_label(r: Rating) -> &'static str {
     }
 }
 
-/// `modeLabel`.
 pub fn latency_mode_label(esports: bool, push_to_talk: bool) -> &'static str {
     match (esports, push_to_talk) {
         (true, _) => "eSports",
@@ -52,7 +48,6 @@ pub const SHOW_VIDEO_OVERLAY: &str = "Show video debug overlay";
 pub const SHOW_VIDEO_OVERLAY_TEXT: &str = "A floating overlay with the live video codec, resolution and bitrate.";
 pub const VIDEO_TITLE: &str = "Video Debug";
 
-/// `VideoDebugOverlay`'s status line.
 pub fn video_status(connected: bool, has_video: bool) -> &'static str {
     match (connected, has_video) {
         (false, _) => "Disconnected",
@@ -61,10 +56,8 @@ pub fn video_status(connected: bool, has_video: bool) -> &'static str {
     }
 }
 pub const VOICE_QUALITY_TEXT: &str = "How much data your voice uses on the new connection. 510 is the most Opus can send, and the default. Turn it down on phone data or weak Wi-Fi. 96 is the lowest that still sounds good.";
-/// The voice quality slider's `min`, `max` and `step`, in kbps.
 pub const VOICE_QUALITY_RANGE: (u32, u32, u32) = (96, 510, 6);
 
-/// `latencyColor`, on a peer's round trip halved.
 pub fn latency_level(rtt_ms: f64) -> Level {
     match rtt_ms / 2.0 {
         ms if ms < 30.0 => Level::Low,
@@ -73,7 +66,6 @@ pub fn latency_level(rtt_ms: f64) -> Level {
     }
 }
 
-/// The badge: the round trip in whole ms, as `Math.round` gives it.
 pub fn latency_label(rtt_ms: f64) -> String {
     format!("{}ms", (rtt_ms + 0.5).floor() as i64)
 }
@@ -82,7 +74,6 @@ pub fn voice_quality_title(kbps: u32) -> String {
     format!("Voice quality: {kbps} kbps")
 }
 
-/// `volumeColour`: red over 80, amber over 50, green below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Low,
@@ -100,12 +91,10 @@ pub fn volume_level(volume: f64) -> Level {
     }
 }
 
-/// `20 * log10(v / 100)`, and `-∞` at silence.
 pub fn db(volume: f64) -> String {
     if volume > 0.0 { format!("{:.1} dB", 20.0 * (volume / 100.0).log10()) } else { "-\u{221e} dB".into() }
 }
 
-/// What the overlay shows for a number it may not have.
 pub fn ms(v: Option<f64>) -> String {
     v.map_or_else(|| "\u{2014}".into(), |v| format!("{v:.1} ms"))
 }
@@ -114,7 +103,6 @@ pub fn whole_ms(v: Option<f64>) -> String {
     v.map_or_else(|| "\u{2014}".into(), |v| format!("{} ms", v.round()))
 }
 
-/// `rawVol > noiseGate && !isMuted && !isDeafened`.
 pub fn transmitting(volume: f64, gate: f64, muted: bool, deafened: bool) -> bool {
     volume > gate && !muted && !deafened
 }
@@ -123,7 +111,6 @@ pub fn yes_no(on: bool) -> &'static str {
     if on { "Yes" } else { "No" }
 }
 
-/// The header's right side: `Active - label` or `Inactive - label`.
 pub fn status(active: bool, label: &str) -> String {
     format!("{} - {label}", if active { "Active" } else { "Inactive" })
 }

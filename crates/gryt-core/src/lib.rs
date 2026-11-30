@@ -1,7 +1,3 @@
-//! Gryt's shared client logic in Rust. Stage 1 of the POC: identity, the
-//! protocol the Gryt server speaks, the SFU's own signalling, the join
-//! handshake, and a WebSocket under them. No UI, no MLS.
-
 pub mod activity;
 pub mod actor;
 pub mod attach_files;

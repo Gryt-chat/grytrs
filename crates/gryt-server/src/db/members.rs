@@ -1,6 +1,3 @@
-//! The rows a join reads and writes: `server_config`, `users`, `roles`, `bans` and
-//! `refresh_tokens`, as `server/src/db/sqlite/{servers,users,tokens}.ts` do it.
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::time::iso;
@@ -8,7 +5,6 @@ use crate::time::iso;
 pub const SERVER_CONFIG_ID: &str = "config";
 pub const FALLBACK_ROLE_ID: &str = "member";
 
-/// What a join needs from the row; the rest comes with the slices that use it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerConfig {
     pub owner_gryt_user_id: Option<String>,
@@ -36,7 +32,6 @@ pub struct ServerConfig {
     pub censor_style: crate::profanity::CensorStyle,
 }
 
-/// `String(v || "").trim().toLowerCase()`, then `^[a-z0-9][a-z0-9_-]{0,31}$` or `member`.
 pub fn normalize_role_id(role: Option<&str>) -> String {
     let r = crate::js::trim(role.unwrap_or("")).to_lowercase();
     let ok = r.len() <= 32
@@ -45,7 +40,6 @@ pub fn normalize_role_id(role: Option<&str>) -> String {
     if ok { r } else { FALLBACK_ROLE_ID.into() }
 }
 
-/// Anything unrecognised reads as `invite`, so a newer server's value fails shut.
 pub fn normalize_join_policy(v: Option<&str>) -> &'static str {
     match v.unwrap_or("").to_lowercase().as_str() {
         "open" => "open",
@@ -67,7 +61,6 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         default_role_account: normalize_role_id(Some(text("default_role_account")?.as_deref().unwrap_or(FALLBACK_ROLE_ID))),
         default_role_local: normalize_role_id(Some(text("default_role_local")?.as_deref().unwrap_or(FALLBACK_ROLE_ID))),
         is_configured: r.get::<_, Option<i64>>("is_configured")? == Some(1),
-        // `!== 0`, so NULL reads as on.
         discoverable: r.get::<_, Option<i64>>("discoverable")? != Some(0),
         link_history_enabled: r.get::<_, Option<i64>>("link_history")? != Some(0),
         avatar_max_bytes: r.get("avatar_max_bytes")?,
@@ -96,13 +89,10 @@ pub fn server_config(db: &Connection) -> rusqlite::Result<Option<ServerConfig>> 
     db.query_row("SELECT * FROM server_config WHERE id = ?", [SERVER_CONFIG_ID], row_to_config).optional()
 }
 
-/// Startup makes this row, seeded from the environment. Without a seed this is for a
-/// database emptied under a running server.
 pub fn create_server_config_if_not_exists(db: &Connection, now_ms: i64) -> rusqlite::Result<ServerConfig> {
     seed_server_config(db, now_ms, None, None, true)
 }
 
-/// First run only; after that the config owns these.
 pub fn seed_server_config(db: &Connection, now_ms: i64, display_name: Option<&str>, description: Option<&str>, discoverable: bool) -> rusqlite::Result<ServerConfig> {
     if let Some(c) = server_config(db)? {
         return Ok(c);
@@ -116,7 +106,6 @@ pub fn seed_server_config(db: &Connection, now_ms: i64, display_name: Option<&st
     Ok(server_config(db)?.expect("just inserted"))
 }
 
-/// The first person through takes the server. Returns whoever owns it now.
 pub fn claim_server_owner(db: &Connection, gryt_user_id: &str, now_ms: i64) -> rusqlite::Result<Option<String>> {
     create_server_config_if_not_exists(db, now_ms)?;
     let changed = db.execute(
@@ -155,7 +144,6 @@ pub struct User {
 }
 
 impl User {
-    /// `effectiveModerationState`: an expired mute reads as unmuted. shortcut: compares ISO text, as bans do.
     pub fn moderation(&self, now_ms: i64) -> (bool, bool) {
         let expired = self.server_mute_expires_at.as_deref().is_some_and(|e| e <= iso(now_ms).as_str());
         (self.is_server_muted && !expired, self.is_server_deafened)
@@ -163,7 +151,6 @@ impl User {
 }
 
 fn row_to_user(r: &Row) -> rusqlite::Result<User> {
-    // `(r.x as string) || null`: an empty string reads as absent.
     let text = |k: &str| r.get::<_, Option<String>>(k).map(|v| v.filter(|s| !s.is_empty()));
     Ok(User {
         gryt_user_id: r.get("gryt_user_id")?,
@@ -190,13 +177,11 @@ fn row_to_user(r: &Row) -> rusqlite::Result<User> {
     })
 }
 
-/// `getAllRegisteredUsers`: rowid order, as TS reads it with no ORDER BY.
 pub fn all_users(db: &Connection) -> rusqlite::Result<Vec<User>> {
     let mut stmt = db.prepare("SELECT * FROM users")?;
     stmt.query_map([], row_to_user)?.collect()
 }
 
-/// `listServerRoles`: oldest grant first, which breaks a rank tie.
 pub fn all_member_roles(db: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
     let mut stmt = db.prepare("SELECT server_user_id, role FROM roles ORDER BY created_at ASC, role ASC")?;
     stmt.query_map([], |r| Ok((r.get(0)?, normalize_role_id(r.get::<_, Option<String>>(1)?.as_deref()))))?.collect()
@@ -210,7 +195,6 @@ pub fn user_by_server_id(db: &Connection, server_user_id: &str) -> rusqlite::Res
     db.query_row("SELECT * FROM users WHERE server_user_id = ?", [server_user_id], row_to_user).optional()
 }
 
-/// `randomUUID()`: version 4, variant 1.
 pub fn random_uuid() -> String {
     let mut b = [0u8; 16];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
@@ -224,7 +208,6 @@ pub fn registered_user_count(db: &Connection) -> rusqlite::Result<i64> {
     db.query_row("SELECT COUNT(*) FROM users WHERE is_active = 1", [], |r| r.get(0))
 }
 
-/// The stored nickname wins on a rejoin: a client with none sends "Unknown".
 pub fn upsert_user(db: &Connection, gryt_user_id: &str, nickname: &str, invite_code: Option<&str>, now_ms: i64) -> rusqlite::Result<User> {
     let now = iso(now_ms);
     if let Some(existing) = user_by_gryt_id(db, gryt_user_id)? {
@@ -268,7 +251,6 @@ pub fn set_user_account_key(db: &Connection, server_user_id: &str, account_key: 
     db.execute("UPDATE users SET account_key = ? WHERE server_user_id = ?", params![account_key, server_user_id]).map(drop)
 }
 
-/// A predicate rather than a sweeper, so a ban never outlives its expiry.
 pub fn is_banned(db: &Connection, gryt_user_id: &str, now_ms: i64) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT 1 FROM bans WHERE gryt_user_id = ? AND (expires_at IS NULL OR expires_at > ?)",
@@ -279,7 +261,6 @@ pub fn is_banned(db: &Connection, gryt_user_id: &str, now_ms: i64) -> rusqlite::
     .map(|r| r.is_some())
 }
 
-/// Oldest first, which isn't display order. That's by rank.
 pub fn member_roles(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<String>> {
     let mut stmt = db.prepare("SELECT role FROM roles WHERE server_user_id = ? ORDER BY created_at ASC, role ASC")?;
     stmt.query_map([server_user_id], |r| r.get::<_, Option<String>>(0))?
@@ -287,7 +268,6 @@ pub fn member_roles(db: &Connection, server_user_id: &str) -> rusqlite::Result<V
         .collect()
 }
 
-/// Replaces the set in one transaction, so a permission check never sees it empty.
 pub fn set_member_roles(db: &Connection, server_user_id: &str, roles: &[&str], now_ms: i64) -> rusqlite::Result<()> {
     let now = iso(now_ms);
     let tx = db.unchecked_transaction()?;
@@ -342,8 +322,6 @@ pub fn refresh_token(db: &Connection, token_id: &str) -> rusqlite::Result<Option
     .optional()
 }
 
-/// `checkSessionAllowed`: not banned, and still an active member. The error is the
-/// code and message the client is sent.
 pub fn check_session(db: &Connection, gryt_user_id: &str, server_user_id: &str, now_ms: i64) -> rusqlite::Result<Result<User, (&'static str, &'static str)>> {
     if is_banned(db, gryt_user_id, now_ms)? {
         return Ok(Err(("banned", "You are banned from this server.")));

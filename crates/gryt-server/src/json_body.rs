@@ -1,6 +1,3 @@
-//! body-parser 1.20's `json()` as Express runs it, with `apiErrorHandler`'s answers to its
-//! refusals. A body that isn't JSON by its type reads as `{}`, as `req.body` starts out.
-
 use std::io::Read;
 
 use http_body_util::BodyExt;
@@ -22,7 +19,6 @@ fn too_large(limit: usize) -> Res {
     refuse(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", &format!("The body is too large. The limit is {} KB.", (limit as f64 / 1024.0).round()))
 }
 
-/// `typeis.hasBody` and `typeis(req, type)`.
 fn is_type(headers: &HeaderMap, ty: &str, sub: &str) -> bool {
     let has_body = headers.contains_key("transfer-encoding")
         || headers.get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| !crate::polls::js_number(&Value::String(v.into())).is_nan());
@@ -34,7 +30,6 @@ pub(crate) fn is_json(headers: &HeaderMap) -> bool {
     is_type(headers, "application", "json")
 }
 
-/// `express.raw({ type: "application/octet-stream" })`: the bytes, or empty for another type.
 pub(crate) async fn read_raw(headers: &HeaderMap, body: Incoming, limit: usize) -> Result<Vec<u8>, Res> {
     if !is_type(headers, "application", "octet-stream") {
         return Ok(Vec::new());
@@ -42,7 +37,6 @@ pub(crate) async fn read_raw(headers: &HeaderMap, body: Incoming, limit: usize) 
     read_bytes(headers, body, limit).await
 }
 
-/// Reads and parses the body, held to `limit` bytes after any inflating.
 pub(crate) async fn read(headers: &HeaderMap, body: Incoming, limit: usize) -> Result<Value, Res> {
     if !is_json(headers) {
         return Ok(json!({}));
@@ -64,14 +58,12 @@ pub(crate) async fn read(headers: &HeaderMap, body: Incoming, limit: usize) -> R
     parsed.ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "invalid_json", "The body isn't valid JSON."))
 }
 
-/// raw-body under body-parser: inflated, and held to `limit` before and after.
 async fn read_bytes(headers: &HeaderMap, body: Incoming, limit: usize) -> Result<Vec<u8>, Res> {
     let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
     let encoding = header("content-encoding").unwrap_or("identity").to_lowercase();
     if !matches!(encoding.as_str(), "identity" | "gzip" | "deflate") {
         return Err(invalid(StatusCode::UNSUPPORTED_MEDIA_TYPE, &format!("unsupported content encoding \"{encoding}\"")));
     }
-    // raw-body knows the length only for a body it reads as sent.
     let length = header("content-length").filter(|_| encoding == "identity").and_then(|v| crate::js::trim(v).parse::<usize>().ok());
     if length.is_some_and(|n| n > limit) {
         return Err(too_large(limit));

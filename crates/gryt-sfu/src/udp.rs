@@ -1,6 +1,3 @@
-//! `udp.go`: the native engine's way in. Plain UDP, every packet sealed with a key only the
-//! signalling WebSocket carried; a packet that opens with it is the proof, so there's no handshake.
-
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, Weak};
@@ -14,9 +11,7 @@ use tokio::net::UdpSocket;
 use crate::hub::{Hub, Member, Out};
 use crate::seal::{self, FROM_SFU, PREFIX, Replay, TAG, TO_SFU};
 
-/// An offered session that never sends a valid packet is forgotten after this.
 const SESSION_TTL: Duration = Duration::from_secs(30);
-/// Several keyframes' worth of pieces; the OS default holds far fewer.
 const SOCKET_BUFFER: usize = 8 << 20;
 
 #[derive(Default)]
@@ -38,8 +33,6 @@ struct Session {
     live: Mutex<Live>,
 }
 
-/// Seals a forwarded packet for this receiver and sends it where its newest genuine packet came
-/// from, so a phone that changes network is followed.
 struct SessionOut(Weak<Session>);
 
 impl Out for SessionOut {
@@ -64,7 +57,6 @@ pub struct Udp {
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
 }
 
-/// Every address, both families where the host has them, as Go's `:port` binds.
 pub(crate) fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Socket, Type};
     let v6 = Socket::new(Domain::IPV6, Type::DGRAM, None).and_then(|s| {
@@ -86,7 +78,6 @@ pub(crate) fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
     Ok(s.into())
 }
 
-/// `net.JoinHostPort`.
 pub(crate) fn join_host_port(host: &str, port: u16) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
@@ -97,7 +88,6 @@ impl Udp {
         Ok(Arc::new(Udp { sock, hosts, port, sessions: Mutex::default() }))
     }
 
-    /// A session on `hub` for a joined peer: `{addrs, session, key}`.
     pub fn offer(&self, hub: &Arc<Hub>, peer_id: &str, room_id: &str) -> Value {
         let mut raw = [0u8; 32];
         rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut raw);
@@ -114,7 +104,6 @@ impl Udp {
         json!({ "addrs": addrs, "session": id, "key": base64::engine::general_purpose::STANDARD.encode(raw) })
     }
 
-    /// A peer's sessions that never joined; joined ones go with the hub's drop.
     pub fn forget(&self, peer_id: &str) {
         self.sessions.lock().unwrap().retain(|_, s| s.peer_id != peer_id || s.live.lock().unwrap().member.is_some());
     }
@@ -130,7 +119,6 @@ impl Udp {
         }
     }
 
-    /// Nothing is read before the tag holds except the session id.
     fn receive(self: &Arc<Self>, b: &[u8], addr: SocketAddr, now: Instant) {
         if b.len() < PREFIX + TAG {
             return;
@@ -161,7 +149,6 @@ impl Udp {
             s.live.lock().unwrap().member = Some(m.clone());
             m
         });
-        // Answered so a client knows UDP gets back to it, even alone in the room.
         if let Some(counter) = echo {
             let _ = self.sock.try_send_to(&seal::seal(&s.key, FROM_SFU, s.id, counter, &vec![0; 4 + s.hub.kind.header], &[]), addr);
         }

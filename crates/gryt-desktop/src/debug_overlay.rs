@@ -1,6 +1,3 @@
-//! `DebugOverlay`, `MicrophoneDebugOverlay` and the Advanced page that shows it. The
-//! overlay reads the voice engine, so WebRTC's own numbers in Gryt's are "—" here.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -14,10 +11,6 @@ pub static SHOW_MIC: AtomicBool = AtomicBool::new(false);
 pub static SHOW_VIDEO: AtomicBool = AtomicBool::new(false);
 pub static SHOW_PEER_LATENCY: AtomicBool = AtomicBool::new(true);
 
-/// `AdvancedSettings`. The latency panel, the experimental voice switch and the
-/// peer latency and video overlay toggles aren't here; see PORT.md.
-/// `AdvancedSettings`. The port only has Gryt's own voice connection, so the switch for it isn't
-/// drawn and the voice quality slider always is.
 pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let shown = SHOW_ADVANCED.load(Ordering::Relaxed);
     let mut page = crate::user_settings::container()
@@ -65,7 +58,6 @@ fn dot(on: bool) -> gpui::Div {
     div().size(px(8.0)).rounded_full().bg(rgb(if on { t::SUCCESS_11 } else { t::DANGER_11 }))
 }
 
-/// `DebugOverlay`'s frame: 320 wide, the title with its icon on the left and the status on the right.
 fn frame(right: f32, icon: &'static str, title: &'static str, on: bool, status: String) -> gpui::Div {
     div()
         .absolute()
@@ -76,8 +68,6 @@ fn frame(right: f32, icon: &'static str, title: &'static str, on: bool, status: 
         .rounded(px(t::radius_md()))
         .border_1()
         .border_color(rgb(t::NEUTRAL_7))
-        // `neutral-a3` behind a 12px blur there. GPUI has no backdrop blur, so this is that
-        // tint laid over the app's own background, opaque.
         .bg(rgb(0x1e2029))
         .shadow_md()
         .text_color(rgb(t::NEUTRAL_12))
@@ -112,8 +102,6 @@ fn or_dash(v: Option<f64>, unit: &str, decimals: usize) -> String {
     v.map_or("\u{2014}".to_string(), |v| format!("{v:.decimals$}{unit}"))
 }
 
-/// `VideoDebugOverlay`, 680px in from the right as Gryt opens it. The video is Gryt's own
-/// transport, so the WebRTC numbers (ICE, RTCP, QP, NACK) have nothing to show and are left out.
 pub fn video(view: &Shared) -> Option<AnyElement> {
     if !SHOW_VIDEO.load(Ordering::Relaxed) {
         return None;
@@ -173,7 +161,6 @@ pub fn video(view: &Shared) -> Option<AnyElement> {
     Some(panel.into_any_element())
 }
 
-/// `MicrophoneDebugOverlay`, at `DebugOverlay`'s first spot: 340px in from the right, 10 down.
 pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
     if !SHOW_MIC.load(Ordering::Relaxed) {
         return None;
@@ -199,8 +186,6 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
             .rounded(px(t::radius_md()))
             .border_1()
             .border_color(rgb(t::NEUTRAL_7))
-            // `neutral-a3` behind a 12px blur there. GPUI has no backdrop blur, so this is that
-            // tint laid over the app's own background, opaque.
             .bg(rgb(0x1e2029))
             .shadow_md()
             .text_color(rgb(t::NEUTRAL_12))

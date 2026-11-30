@@ -1,5 +1,3 @@
-//! `hiddenConversations` on disk, under the web client's key: one list per host and account.
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 

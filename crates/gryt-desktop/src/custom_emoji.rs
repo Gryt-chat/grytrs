@@ -1,13 +1,3 @@
-//! Custom and server emoji: the ones a server holds itself, as images rather
-//! than glyphs.
-//!
-//! `GET /api/emojis` answers `[{name, file_id}]` and needs no token — the
-//! web client's `fetchCustomEmojis` sends none — and
-//! `/api/emojis/img/:name` is the picture.
-//!
-//! Inside a message the shortcode is a blank run with the picture painted over it
-//! (`chat::Pills`), since a GPUI text run takes no inline picture.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,7 +10,6 @@ enum Picture {
 
 static PICTURES: Mutex<Option<HashMap<String, Picture>>> = Mutex::new(None);
 
-/// `server:<name>` from the list at `base`, as a PNG data URL once it has been fetched.
 pub fn data_url(base: &str, id: &str) -> Option<String> {
     let name = id.strip_prefix("server:")?;
     let url = cache().get(base).into_iter().find(|c| c.name == name)?.url;
@@ -51,13 +40,11 @@ pub fn data_url(base: &str, id: &str) -> Option<String> {
     None
 }
 
-/// A server's list is small: a few hundred names at most.
 const CAP: usize = 512 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Custom {
     pub name: String,
-    /// `getCustomEmojiUrl`.
     pub url: String,
 }
 
@@ -74,9 +61,6 @@ pub fn cache() -> &'static Emojis {
     EMOJIS.get_or_init(Emojis::new)
 }
 
-/// Percent-encoding for a name in a path. `EMOJI_NAME_RE` allows letters,
-/// digits and underscores, so this only ever has work to do on a name from an
-/// older server.
 pub fn escape(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for byte in name.bytes() {
@@ -122,7 +106,6 @@ impl Emojis {
                         }
                     }
                     Ok(r) => {
-                        // Keep the list we have, the way fetchCustomEmojis does.
                         eprintln!("emoji    {} for {url}", r.status);
                         continue;
                     }
@@ -138,15 +121,11 @@ impl Emojis {
         Self { held, asked: Mutex::new(HashSet::new()), tx }
     }
 
-    /// `refresh()` after a delete or a rename. Drops what is held so the next
-    /// `get` asks again, rather than drawing a name that is gone.
     pub fn refresh(&self, base: &str) {
         self.held.lock().expect("emojis").remove(base);
         self.asked.lock().expect("emojis").remove(base);
     }
 
-    /// This server's custom emoji. The first call asks and answers empty, so
-    /// the picker draws what it has and a later frame has the rest.
     pub fn get(&self, base: &str) -> Vec<Custom> {
         if let Some(list) = self.held.lock().expect("emojis").get(base) {
             return list.clone();
@@ -161,7 +140,6 @@ impl Emojis {
     }
 }
 
-/// `EMOJI_NAME_RE`, which both the server and the rename box check against.
 pub fn valid_name(name: &str) -> bool {
     (2..=32).contains(&name.len())
         && name
@@ -169,8 +147,6 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// `filterEmojiItems` over a custom list: the name is all there is to match
-/// on, since a custom emoji carries no tags or aliases.
 pub fn filter<'a>(list: &'a [Custom], query: &str) -> Vec<&'a Custom> {
     if query.is_empty() {
         return list.iter().collect();
@@ -211,7 +187,6 @@ mod tests {
         let hits = filter(&list, "par");
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].name, "parrot", "a prefix beats a substring");
-        // And a substring still matches.
         let hits = filter(&list, "ypar");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "partyparrot");

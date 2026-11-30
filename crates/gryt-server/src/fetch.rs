@@ -1,6 +1,3 @@
-//! A bare HTTP/1.1 GET, for the outbound calls the TS server makes with `fetch`. By hand, since
-//! hyper's client half would add crates; TLS is the rustls the SFU connection already uses.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +6,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) struct Reply {
     pub status: u16,
     pub body: String,
-    /// Names lowercased, in the order they came.
     pub headers: Vec<(String, String)>,
 }
 
@@ -23,22 +19,18 @@ impl Reply {
     }
 }
 
-/// `fetch(url, { signal: AbortSignal.timeout(..) })`: the whole exchange inside `timeout`.
 pub(crate) async fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Reply, String> {
     request("GET", url, headers, None, timeout).await
 }
 
-/// A POST with a body, the same way.
 pub(crate) async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<Reply, String> {
     request("POST", url, headers, Some(body.as_bytes()), timeout).await
 }
 
-/// Any method, any body.
 pub(crate) async fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, timeout: Duration) -> Result<Reply, String> {
     tokio::time::timeout(timeout, fetch(method, url, headers, body, usize::MAX)).await.map_err(|_| "timed out".to_string())?
 }
 
-/// A GET that gives up once the reply, headers included, passes `max` bytes.
 pub(crate) async fn get_capped(url: &str, headers: &[(&str, &str)], timeout: Duration, max: usize) -> Result<Reply, String> {
     tokio::time::timeout(timeout, fetch("GET", url, headers, None, max)).await.map_err(|_| "timed out".to_string())?
 }
@@ -93,7 +85,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, head: &[u8], max:
     parse(&raw)
 }
 
-/// Status, then the body: chunked, cut to `content-length`, or up to the close.
 fn parse(raw: &[u8]) -> Result<Reply, String> {
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no header end")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_lowercase();

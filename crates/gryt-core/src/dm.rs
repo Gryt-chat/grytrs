@@ -1,16 +1,3 @@
-//! `hooks/dmDirectory.ts` and the half of `useDirectMessages.ts` that is not
-//! React: every direct conversation across every connected server.
-//!
-//! Only the direct messages space needs all of them at once (GRYT-1134). A DM
-//! on one server has nothing to do with one with the same person elsewhere —
-//! the server withholds what would link them — so entries are never merged
-//! across hosts.
-//!
-//! `conversationTitle` lives in `@gryt/core`, which the superproject does not
-//! carry as a submodule, the same gap `TILE_HUES` has. The shape here is the
-//! server's own `DirectConversationView`, read off `packages/server`, and the
-//! title rule is rebuilt from what its callers need rather than copied.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
@@ -28,25 +15,18 @@ pub struct Participant {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
 pub struct Conversation {
     pub conversation_id: String,
-    /// `"dm"` or `"group"`.
     #[serde(default)]
     pub kind: String,
-    /// What a group was named, or `None` to read it off `members`. Always
-    /// `None` on a `dm`.
     #[serde(default)]
     pub name: Option<String>,
-    /// `None` means draw one from the name, not "no picture".
     #[serde(default)]
     pub icon_file_id: Option<String>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
     pub last_message_at: Option<String>,
-    /// Everybody but you, in the order the server holds them.
     #[serde(default)]
     pub members: Vec<Participant>,
-    /// The first of `members`. Redundant, but a client written before groups
-    /// reads it and crashes on `other.nickname` without it.
     #[serde(default)]
     pub other: Option<Participant>,
 }
@@ -57,11 +37,6 @@ impl Conversation {
     }
 }
 
-/// `conversationTitle`. A group's own name, else the people in it; a DM is
-/// the other person.
-///
-/// The empty-group case is the one the client's old copy missed, and GRYT-898
-/// is an unnamed group drawing a blank row.
 pub fn conversation_title(c: &Conversation) -> String {
     if let Some(name) = c.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         return name.to_string();
@@ -78,25 +53,20 @@ pub fn conversation_title(c: &Conversation) -> String {
     if let Some(other) = c.other.as_ref().filter(|o| !o.nickname.is_empty()) {
         return other.nickname.clone();
     }
-    // A group whose other members have all left. Without this it drew blank.
     if c.is_group() { "Group".into() } else { "Someone".into() }
 }
 
-/// A conversation and the server it belongs to. Never merged across hosts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub host: String,
     pub conversation: Conversation,
 }
 
-/// When something last happened here: the last message, else when it was made.
 pub fn last_activity(c: &Conversation) -> i64 {
     let when = c.last_message_at.as_deref().unwrap_or(&c.created_at);
     crate::protocol::iso_to_ms(when).unwrap_or(0)
 }
 
-/// `newestFirst`. Ties go by server and id rather than by arrival, which
-/// moves whenever a host drops out and answers again.
 pub fn newest_first(a: &Entry, b: &Entry) -> std::cmp::Ordering {
     last_activity(&b.conversation)
         .cmp(&last_activity(&a.conversation))
@@ -108,9 +78,6 @@ pub fn newest_first(a: &Entry, b: &Entry) -> std::cmp::Ordering {
         })
 }
 
-/// `isNewer`: whether a message at `at` moves a conversation last written at
-/// `last`. An unparseable `last` is treated as older, so a bad stamp never
-/// pins a row in place.
 pub fn is_newer(at: &str, last: Option<&str>) -> bool {
     let Some(last) = last else { return true };
     let Some(prev) = crate::protocol::iso_to_ms(last) else {
@@ -119,11 +86,6 @@ pub fn is_newer(at: &str, last: Option<&str>) -> bool {
     crate::protocol::iso_to_ms(at).is_some_and(|next| next > prev)
 }
 
-/// `listedConversations`: the rows the space lists, newest message first.
-///
-/// An empty conversation shows only while it is the open one, and then on
-/// top, since that is where you are. A group is listed from the start, as the
-/// server lists it — hidden, nobody could open it to write the first message.
 pub fn listed(entries: &[Entry], visiting: Option<&str>) -> Vec<Entry> {
     let mut open: Vec<Entry> = Vec::new();
     let mut written: Vec<Entry> = Vec::new();
@@ -138,23 +100,15 @@ pub fn listed(entries: &[Entry], visiting: Option<&str>) -> Vec<Entry> {
     open.into_iter().chain(written).collect()
 }
 
-/// Every direct conversation, by host.
 #[derive(Debug, Clone, Default)]
 pub struct Directory {
     by_host: BTreeMap<String, Vec<Conversation>>,
     flat: Vec<Entry>,
-    /// Servers that said they take no new conversations, so the new-message
-    /// dialog can leave their people out.
     dms_off: BTreeSet<String>,
 }
 
 impl Directory {
-    /// One server's answer, replacing whatever it said before. Returns
-    /// whether anything changed.
     pub fn set_host(&mut self, host: &str, conversations: Vec<Conversation>) -> bool {
-        // A missing host and a host holding nothing are the same answer, so
-        // both take the early return. Without the fallback, an empty answer
-        // rebuilt every time.
         let held: &[Conversation] = self.by_host.get(host).map_or(&[], Vec::as_slice);
         if same_list(held, &conversations) {
             return false;
@@ -168,8 +122,6 @@ impl Directory {
         true
     }
 
-    /// Dropped on disconnect, so a server that is gone stops contributing
-    /// rows.
     pub fn forget_host(&mut self, host: &str) -> bool {
         if self.by_host.remove(host).is_none() {
             return false;
@@ -189,14 +141,10 @@ impl Directory {
         self.flat = next;
     }
 
-    /// Newest first, across every server.
     pub fn all(&self) -> &[Entry] {
         &self.flat
     }
 
-    /// How many hosts the store is holding. Only a test looks at this:
-    /// whether an empty host is dropped or kept is invisible in the list
-    /// either way.
     pub fn host_count(&self) -> usize {
         self.by_host.len()
     }
@@ -218,9 +166,6 @@ impl Directory {
     }
 }
 
-/// `sameList`. Compared by what a row draws rather than by reference: the
-/// hook hands back a new array on every socket event, and rebuilding on each
-/// one repaints the list.
 pub fn same_list(a: &[Conversation], b: &[Conversation]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
@@ -230,8 +175,6 @@ pub fn same_list(a: &[Conversation], b: &[Conversation]) -> bool {
         })
 }
 
-/// A group renamed, repictured or joined arrives with its id and activity
-/// unchanged, so those alone left the old name on the row.
 pub fn face(c: &Conversation) -> String {
     let people: Vec<String> = c
         .members
@@ -294,14 +237,12 @@ mod tests {
         assert_eq!(conversation_title(&group), "Kari, Jon");
         group.name = Some("Build log".into());
         assert_eq!(conversation_title(&group), "Build log");
-        // A name of spaces is no name.
         group.name = Some("   ".into());
         assert_eq!(conversation_title(&group), "Kari, Jon");
     }
 
     #[test]
     fn a_group_everybody_left_still_has_a_title() {
-        // GRYT-898: this drew a blank row.
         let mut group = dm("g1", None);
         group.kind = "group".into();
         group.members.clear();
@@ -335,7 +276,6 @@ mod tests {
             entry("a.chat", dm("quiet", None)),
         ];
         assert_eq!(ids(&listed(&rows, None)), vec!["said"]);
-        // And then on top, since that is where you are.
         assert_eq!(ids(&listed(&rows, Some("quiet"))), vec!["quiet", "said"]);
     }
 
@@ -344,7 +284,6 @@ mod tests {
         let mut group = dm("g1", None);
         group.kind = "group".into();
         let rows = vec![entry("a.chat", group)];
-        // Hidden, nobody could open it to write the first message.
         assert_eq!(ids(&listed(&rows, None)), vec!["g1"]);
     }
 
@@ -353,7 +292,6 @@ mod tests {
         let mut dir = Directory::default();
         assert!(dir.set_host("a.chat", vec![dm("c1", None)]));
         assert!(!dir.set_host("a.chat", vec![dm("c1", None)]));
-        // An empty answer for a host that was already empty, too.
         assert!(!dir.set_host("b.chat", vec![]));
     }
 
@@ -365,7 +303,6 @@ mod tests {
         dir.set_host("a.chat", vec![group.clone()]);
         group.name = Some("Renamed".into());
         assert!(dir.set_host("a.chat", vec![group.clone()]));
-        // So is somebody joining it.
         group.members.push(who("u9", "Nils"));
         assert!(dir.set_host("a.chat", vec![group]));
     }
@@ -402,7 +339,6 @@ mod tests {
             "2026-11-01T09:00:00.000Z",
             Some("2026-11-01T10:00:00.000Z")
         ));
-        // An unparseable `last` never pins a row in place.
         assert!(is_newer("2026-11-01T09:00:00.000Z", Some("not a date")));
     }
 

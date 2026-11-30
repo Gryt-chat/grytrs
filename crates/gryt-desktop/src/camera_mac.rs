@@ -1,6 +1,3 @@
-//! The camera on macOS: AVCaptureSession hands frames to a delegate, VideoToolbox encodes them on a
-//! thread of its own, and each goes out on track 0 of the call's video session, as a share does on 1.
-
 use std::ffi::{c_char, c_void};
 use std::ptr::NonNull;
 use std::sync::Mutex;
@@ -32,7 +29,6 @@ unsafe extern "C" {
     fn CMVideoFormatDescriptionGetDimensions(description: *const FormatDescription) -> Dimensions;
 }
 
-/// `CMFormatDescriptionRef`'s pointee, named so objc2's checked sends match AVFoundation's type.
 #[repr(C)]
 struct FormatDescription([u8; 0]);
 // SAFETY: the pointee is the C struct of that name, only ever passed by pointer.
@@ -58,16 +54,13 @@ unsafe extern "C" {
 }
 
 static KEYFRAME: AtomicBool = AtomicBool::new(false);
-/// Off while the preview runs: frames show in our own view and go nowhere else.
 static SENDING: AtomicBool = AtomicBool::new(false);
-/// The newest captured frame, for finding your face in.
 static LATEST: Mutex<Option<Captured>> = Mutex::new(None);
 
 pub fn latest() -> Option<CFRetained<CVImageBuffer>> {
     LATEST.lock().unwrap().as_ref().map(|c| c.0.clone())
 }
 
-/// Whether the capture connection took `cameraFlipped`, for `camera stats`.
 static FLIPPED: AtomicBool = AtomicBool::new(false);
 static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
@@ -76,7 +69,6 @@ static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static SIZE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
-/// A camera frame on its way to the encoder.
 struct Captured(CFRetained<CVImageBuffer>, u32);
 // SAFETY: a CVImageBuffer is a CoreFoundation object, safe to retain, release and read from any thread.
 unsafe impl Send for Captured {}
@@ -103,7 +95,6 @@ define_class!(
             // SAFETY: AVFoundation hands a valid CMSampleBuffer for the length of this call; the image is retained.
             let Some(image) = NonNull::new(unsafe { CMSampleBufferGetImageBuffer(sample) }) else { return };
             let image = unsafe { CFRetained::retain(image) };
-            // A frame the encoder hasn't room for is dropped, so the camera never runs behind.
             if let Some(tx) = FRAMES.lock().unwrap().as_ref() {
                 let _ = tx.try_send(Captured(image, crate::video_receive::server_now_us()));
             }
@@ -115,14 +106,12 @@ fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
 }
 
-/// `AVAuthorizationStatus`: not determined, restricted, denied, authorized.
 fn authorization() -> isize {
     let Some(device) = class(c"AVCaptureDevice") else { return 1 };
     // SAFETY: a class method taking the media type constant.
     unsafe { msg_send![device, authorizationStatusForMediaType: AVMediaTypeVideo] }
 }
 
-/// Every camera, as its unique id and its name.
 pub fn devices() -> Vec<(String, String)> {
     let Some(device_class) = class(c"AVCaptureDevice") else { return Vec::new() };
     // SAFETY: AVCaptureDevice's documented class method, and NSArray and AVCaptureDevice getters.
@@ -150,14 +139,11 @@ fn device_for(id: &str) -> Option<Retained<AnyObject>> {
     }
 }
 
-/// `cameraCapabilities`: the largest size and the fastest rate any of the camera's formats offers,
-/// separately, and what it's producing while it runs.
 pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
     use gryt_core::stream_quality::{Capabilities, Mode};
     let mut ceiling: Option<Mode> = None;
     if let Some(device) = device_for(id) {
-        // SAFETY: AVCaptureDevice's `formats`, AVCaptureDeviceFormat's description and frame rate
-        // ranges, and Core Media's dimensions of that description.
+        // SAFETY: AVCaptureDevice format getters and Core Media dimensions, as declared.
         unsafe {
             let formats: Retained<AnyObject> = msg_send![&*device, formats];
             let count: usize = msg_send![&*formats, count];
@@ -185,9 +171,6 @@ pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
     Capabilities { ceiling, live }
 }
 
-/// Starts camera `device` (the default where it's gone or empty) at `quality` and `fps`, replacing
-/// one already running. `send` false is the preview. Asks for access first if macOS hasn't been
-/// asked, and starts once it's given. The errors are `useCamera`'s.
 pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'static str> {
     stop();
     SENDING.store(send, Ordering::Relaxed);
@@ -211,21 +194,18 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         _ => return Err("Failed to start camera. Please try again."),
     }
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
-    // SAFETY: each message below is sent to the class or object AVFoundation documents it on, with
-    // the argument and return types it declares.
+    // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
     let session = unsafe {
         let device: Retained<AnyObject> = device_for(device).ok_or("No camera detected. Make sure one is connected.")?;
         let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
         let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
         let input = input.ok_or("Failed to start camera — is it in use by another application?")?;
         let session: Retained<AnyObject> = msg_send![class(c"AVCaptureSession").ok_or("Failed to start camera. Please try again.")?, new];
-        // No preset: `cameraQuality` starts at native, the camera's own size.
         let _: () = msg_send![&*session, addInput: &*input];
         let output: Retained<AnyObject> = msg_send![class(c"AVCaptureVideoDataOutput").ok_or("Failed to start camera. Please try again.")?, new];
         let format: Retained<AnyObject> = msg_send![class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?, numberWithUnsignedInt: u32::from_be_bytes(*b"420v")];
         let settings: Retained<AnyObject> = msg_send![class(c"NSMutableDictionary").ok_or("Failed to start camera. Please try again.")?, new];
         let _: () = msg_send![&*settings, setObject: &*format, forKey: kCVPixelBufferPixelFormatTypeKey];
-        // A quality below native is the output scaled to its box; native is the camera's own size.
         if let Some((w, h)) = gryt_core::stream_quality::quality_box(quality) {
             let number = class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?;
             let (w, h): (Retained<AnyObject>, Retained<AnyObject>) = (msg_send![number, numberWithUnsignedInt: w], msg_send![number, numberWithUnsignedInt: h]);
@@ -238,7 +218,6 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         let queue = dispatch_queue_create(c"chat.gryt.camera".as_ptr(), std::ptr::null());
         let _: () = msg_send![&*output, setSampleBufferDelegate: &*delegate, queue: queue];
         let _: () = msg_send![&*session, addOutput: &*output];
-        // `cameraFlipped` flips what's captured, so the stream everyone else sees carries it.
         let flipped = crate::user_store_file::read().get("cameraFlipped", serde_json::json!(false)).as_bool().unwrap_or(false);
         let connection: Option<Retained<AnyObject>> = msg_send![&*output, connectionWithMediaType: AVMediaTypeVideo];
         if let Some(c) = connection.filter(|c| msg_send![&**c, isVideoMirroringSupported]) {
@@ -261,15 +240,11 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     std::thread::Builder::new()
         .name("camera-encode".into())
         .spawn(move || {
-            // Made at the first frame's size, since a camera may not offer the preset.
             let mut encoder: Option<Encoder> = None;
-            // Cameras run at their own rate, often 60; frames sooner than `fps` allows are skipped.
             let every = Duration::from_secs_f64(0.9 / f64::from(fps.max(1)));
-            // Your own view takes the captured frames as they are, with no encode and decode between.
             let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK);
             let mut presenter = crate::video_presenter::Presenter::new(own).ok();
             let mut last: Option<Instant> = None;
-            // As a share's: the bitrate follows the viewers' worst loss and queueing.
             let (mut rate, mut set_kbps, mut sent, mut paused) = (None::<RateControl>, 0, 0u64, false);
             let (started, mut read) = (Instant::now(), Instant::now());
             loop {
@@ -356,7 +331,6 @@ pub fn stop() {
     }
 }
 
-/// Running and going out to the call, not only the preview.
 pub fn running() -> bool {
     RUNNING.lock().unwrap().is_some() && SENDING.load(Ordering::Relaxed)
 }
@@ -365,18 +339,15 @@ pub fn previewing() -> bool {
     RUNNING.lock().unwrap().is_some() && !SENDING.load(Ordering::Relaxed)
 }
 
-/// The preview's "Turn camera on": the same capture, now sent, from a keyframe.
 pub fn go_live() {
     KEYFRAME.store(true, Ordering::Relaxed);
     SENDING.store(true, Ordering::Relaxed);
 }
 
-/// A viewer asked the SFU for a keyframe of our camera; the next frame will be one.
 pub fn keyframe_wanted() {
     KEYFRAME.store(true, Ordering::Relaxed);
 }
 
-/// Frames encoded since it started, so the preview knows when there's a picture.
 pub fn frames() -> u64 {
     SENT.load(Ordering::Relaxed)
 }

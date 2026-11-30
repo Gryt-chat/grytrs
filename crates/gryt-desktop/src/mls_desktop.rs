@@ -1,6 +1,3 @@
-//! One server's MLS DMs in the desktop: the driver on the connection's runtime, its sealed
-//! state and archive files, the peer pins, and the archived messages the chat pane draws.
-
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -23,41 +20,24 @@ pub enum Job {
     Push(Push),
     Members(Vec<Member>),
     Conversations(Vec<Conversation>),
-    /// `attachment_ids` are the sealed uploads whose keys are inside `content`.
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
-    /// The Discord import's sends: like `Send`, with the outcome back to the job.
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
-    /// The ids this device already has in a DM, so a second import skips them.
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
-    /// A DM was opened: with nothing for it here, ask your other devices for their copy.
     Opened { conversation_id: String },
-    /// "Ask {peer} for their copy" on the notice line.
     AskCopy { conversation_id: String, name: String },
-    /// An import bundle's file, opened: its entries filed as an import from `sender`.
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
-    /// Debug: the open DM as the driver sees it, written to a file.
     Diagnose { conversation_id: String, path: String },
-    /// "They match": the pin is marked compared, and a changed key is trusted first.
     MarkCompared { peer: String, name: String },
-    /// "Send my copy" on the card a person's ask brings up.
     ShareHistory { conversation_id: String, to: String, name: String },
-    /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
     RequestAdd { conversation_id: String },
-    /// `LocalHistoryProblem`'s two buttons.
     RetryArchive,
     ClearArchive,
-    /// Settings, Your devices: list them, or remove one and list again.
     OwnDevices,
     RemoveOwnDevices(Vec<String>),
-    /// Pairing: a device this one just linked, added to every group, and known so it gets no notice.
-    /// A link this device approved is over: look for new devices again.
     CheckOwnDevices,
-    /// A link's history: every DM message here, as records under this server's scope.
     HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<gryt_core::history_chunks::Record>> },
-    /// A link's history arriving: the records filed into this server's archive.
     HistoryPut { records: Vec<gryt_core::history_chunks::Record>, done: std::sync::mpsc::Sender<Result<(), String>> },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
-    /// Where each group's log is read up to, for a link's snapshot cut.
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<gryt_core::mls_driver::GroupPosition>> },
 }
 
@@ -65,13 +45,11 @@ fn dir() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(crate::local_store::config_base()?).join("gryt-rs"))
 }
 
-/// One file per server and kind. The scope is the name, made safe for a file system.
 fn file(scope: &str, kind: &str) -> Option<std::path::PathBuf> {
     let safe: String = scope.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     Some(dir()?.join("mls").join(format!("{safe}.{kind}")))
 }
 
-/// Written beside, then renamed over, so a crash mid-write leaves the last good copy.
 pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -82,18 +60,15 @@ pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) {
     }
 }
 
-/// Everybody's DM and person keys, every server, keyed `"<scope> <member>"` like Gryt's.
 static PEER_PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| {
     let pins = dir().and_then(|d| std::fs::read_to_string(d.join("peer-pins.json")).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     Arc::new(Mutex::new(pins))
 });
 
-/// Every peer pin, keyed `"<scope> <member id>"`, for a link's envelope.
 pub fn peer_pins() -> Pins {
     PEER_PINS.lock().expect("peer pins").clone()
 }
 
-/// A link's pins, over what's here: a pin this device already holds is kept.
 pub fn merge_peer_pins(from_link: Pins) {
     let mut pins = PEER_PINS.lock().expect("peer pins");
     for (key, pin) in from_link {
@@ -108,7 +83,6 @@ fn save_pins(pins: &Pins) {
     }
 }
 
-/// The certificate's name for this device, as Electron uses the computer's name.
 pub fn device_name() -> String {
     #[cfg(target_os = "macos")]
     let name = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().ok().and_then(|o| String::from_utf8(o.stdout).ok());
@@ -122,7 +96,6 @@ pub fn device_name() -> String {
     name[..cut].to_string()
 }
 
-/// What the session says that MLS needs, sent on before the UI takes the event.
 pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let job = match event {
         Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
@@ -134,13 +107,10 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let _ = jobs.send(job);
 }
 
-/// This device was removed on that server and hasn't been restored since.
 fn removed_here(scope: &str) -> bool {
     file(scope, "removed").is_some_and(|p| p.exists())
 }
 
-/// `clearRemovedEverywhere`: after a restore from the recovery words, which a thief doesn't have,
-/// a device removed from MLS may set up again.
 pub fn clear_removed_everywhere() {
     let Some(d) = dir().map(|d| d.join("mls")) else { return };
     for entry in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -154,12 +124,10 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// A new line for `Job::Send`, under a fresh id.
 pub fn message(text: String, reply_to: Option<String>) -> Content {
     Content::Message { id: new_id(), text, reply_to, attachments: None }
 }
 
-/// A UUID, as Gryt's message ids are.
 pub(crate) fn new_id() -> String {
     let mut b: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 bytes");
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -170,13 +138,9 @@ pub(crate) fn new_id() -> String {
 
 struct Store {
     archive: Archive,
-    /// New messages held offline, by conversation, with when each was first held.
     held: Vec<(String, Content, i64)>,
-    /// The outbox from the last run, sent again once its conversation is known.
     resume: Vec<(String, Content, i64)>,
-    /// What arrived while the archive wouldn't open, put into it once it does.
     unsaved: Vec<(String, String, Option<String>, Content, i64)>,
-    /// The file is there and didn't open: never written over until it opens or is cleared.
     failed: bool,
     seed: [u8; 32],
     scope: String,
@@ -184,9 +148,6 @@ struct Store {
 }
 
 impl Store {
-    /// `wipeServer`: the server removed this device, so its state and archive here go, and
-    /// the marker keeps a new device from being set up until the identity is restored.
-    // shortcut: nothing clears the marker yet, since the desktop can't restore from recovery words.
     fn wipe(&mut self) {
         if let Some(p) = file(&self.scope, "removed") {
             write(&p, crate::now_ms().to_string().as_bytes());
@@ -203,7 +164,6 @@ impl Store {
         }
     }
 
-    /// `apply` and save, or with the archive not open, kept for when it is.
     fn apply(&mut self, conversation_id: &str, sender: &str, device: Option<&str>, content: Content, at: i64) {
         if self.failed {
             self.unsaved.push((conversation_id.into(), sender.into(), device.map(String::from), content.clone(), at));
@@ -221,7 +181,6 @@ impl Store {
         }
     }
 
-    /// The open DM's lines as the chat pane draws a channel's, and the row's preview.
     fn show(&self, conversation_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let name = |id: &str| st.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_default();
@@ -230,7 +189,6 @@ impl Store {
             .messages(conversation_id)
             .iter()
             .filter_map(|m| {
-                // What the row draws for each file comes from its key; the file itself opens later.
                 let files: Vec<serde_json::Value> = m.attachments.iter().flatten().filter_map(|(id, key)| {
                     let key: SealedAttachmentKey = serde_json::from_value(key.clone()).ok()?;
                     let row = json!({ "file_id": id, "mime": key.mime, "size": key.size, "original_name": key.name, "width": key.width, "height": key.height, "open_sealed": true });
@@ -259,7 +217,6 @@ impl Store {
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
         st.dm_messages.insert(conversation_id.into(), lines);
-        // Read where it lands while it's open.
         if st.dm_open.as_deref() == Some(conversation_id) && st.panel == crate::Panel::Messages {
             st.unread.remove(conversation_id);
         }
@@ -268,7 +225,6 @@ impl Store {
     }
 }
 
-/// `onMlsDelivered`'s notification: a decrypted DM message, under the same rules as a channel's.
 fn notify_dm(shared: &Arc<Mutex<Shared>>, conversation_id: &str, sender: &str, text: &str, files: usize) {
     let st = shared.lock().expect("ui state");
     let level = crate::notify_prefs::prefs().conversation_level(&st.host, conversation_id, Some(&crate::notify_prefs::placement(&st, conversation_id)));
@@ -302,7 +258,6 @@ impl MlsEvents for Events {
             self.open_bundle(m, id, attachments);
             return;
         }
-        // A copy came, so what didn't open here is filled in.
         if matches!(content, Content::History { .. }) {
             self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
             let host = self.0.lock().expect("archive").shared.lock().expect("ui state").host.clone();
@@ -345,7 +300,6 @@ impl MlsEvents for Events {
 }
 
 impl Events {
-    /// `openBundle`: the import's sealed file, fetched and read off this task, a few tries apart.
     fn open_bundle(&self, m: Decrypted, id: String, attachments: serde_json::Map<String, serde_json::Value>) {
         let shared = self.0.lock().expect("archive").shared.clone();
         let Some((file_id, key)) = attachments.into_iter().next() else { return };
@@ -373,7 +327,6 @@ impl Events {
         });
     }
 
-    /// One DM's problems changed, or with no DM, the whole device was removed here.
     fn problem(&self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
         let shared = self.0.lock().expect("archive").shared.clone();
         let mut st = shared.lock().expect("ui state");
@@ -386,7 +339,6 @@ impl Events {
     }
 }
 
-/// A DM send's news as a toast, one at a time; `None` takes down the offline notice only.
 fn send_toast(shared: &Arc<Mutex<Shared>>, news: Option<(&str, crate::toasts::Tone)>) {
     let mut st = shared.lock().expect("ui state");
     match news {
@@ -402,7 +354,6 @@ fn status(shared: &Arc<Mutex<Shared>>, text: String) {
     crate::wake();
 }
 
-/// The archive, and whether a file that's there failed to open. No file is a fresh start.
 fn open_archive(seed: &[u8; 32], scope: &str) -> (Archive, bool) {
     match file(scope, "archive").and_then(|p| std::fs::read(p).ok()) {
         None => (Archive::default(), false),
@@ -413,7 +364,6 @@ fn open_archive(seed: &[u8; 32], scope: &str) -> (Archive, bool) {
     }
 }
 
-/// `checkOwnDevices`: a device of yours that's new here gets a toast and a notice in Settings.
 async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &str) {
     if crate::linked_devices::HELD.load(std::sync::atomic::Ordering::Relaxed) > 0 {
         return;
@@ -427,7 +377,6 @@ async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &
     crate::wake();
 }
 
-/// `shareHistory`: this device's copy of a DM, in batches over MLS. How many messages went.
 async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_id: &str, peer: &str) -> usize {
     let entries = store.lock().expect("archive").archive.history(conversation_id);
     let mut sent = 0;
@@ -444,9 +393,6 @@ async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_i
     sent
 }
 
-/// Shows what's held offline as rows: new ones appear, sent or dropped ones go.
-/// A message left waiting when the app last closed goes again, once its conversation is known.
-/// The sent copy may have landed first: it wins.
 async fn resume(d: &mut Driver, me: &str, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>) -> Vec<(Flight, Content)> {
     let due: Vec<(String, Content)> = {
         let mut st = s.lock().expect("archive");
@@ -479,7 +425,6 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
     let next: Vec<(String, Content, i64)> = next.into_iter().chain(s.resume.iter().cloned()).collect();
     let mut touched: Vec<String> = s.held.iter().chain(next.iter()).map(|(c, _, _)| c.clone()).collect();
     touched.dedup();
-    // Files would need their bytes kept too, so only text goes in the outbox, as in Gryt.
     let outbox: Vec<dm_archive::Outboxed> = next
         .iter()
         .filter_map(|(c, content, at)| match content {
@@ -499,7 +444,6 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
     }
 }
 
-/// A running link's history tail hears of every MLS message archived here. A send's epoch is -1.
 fn note_archived(s: &Store, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
     if !crate::pairing_run::noting() {
         return;
@@ -510,7 +454,6 @@ fn note_archived(s: &Store, conversation_id: &str, id: &str, seq: u64, epoch: i6
     crate::pairing_run::note(gryt_core::pairing_history::Noted { host, conversation_id: conversation_id.into(), seq, epoch, record });
 }
 
-/// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
         Ok(seq) => {
@@ -535,8 +478,6 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
     }
 }
 
-/// Starts the MLS task on the connection's runtime. Its jobs come from `observe`, the
-/// pushes and the composer; its requests go out over `requests`.
 pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: UnboundedSender<Command>) -> (UnboundedSender<Job>, UnboundedSender<Push>) {
     let (jobs, mut rx) = unbounded_channel::<Job>();
     let (pushes, mut pushed) = unbounded_channel::<Push>();
@@ -554,14 +495,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut conversations: HashMap<String, Vec<String>> = HashMap::new();
         // A Welcome for a DM not listed yet: its members are needed to check anyone in it.
         let mut held: Vec<WelcomeDelivery> = Vec::new();
-        // Sends that found the connection down, until the next start or their give-up time.
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
         let mut asked_own: std::collections::HashSet<String> = Default::default();
-        // Cards answered this run, so an ask sent again while they wait doesn't bring one back.
         let mut answered: std::collections::HashSet<String> = Default::default();
-        // The member keys' last evaluation, for whether an ask comes from a key this device trusts.
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
-        // A server whose MLS state wouldn't open, such as one sealed by the seed this device had before.
         let mut unopened: Option<(String, String)> = None;
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
@@ -580,7 +517,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             let Some(job) = next else { break };
             match job {
                 Job::Ready { scope, me } => {
-                    // Wiped again on every start while removed, so a crash mid-wipe leaves nothing.
                     if removed_here(&scope) {
                         for kind in ["archive", "state"] {
                             if let Some(p) = file(&scope, kind) {
@@ -635,7 +571,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                             Err(e) => {
                                 status(&shared, format!("Encrypted messages: {e}"));
-                                // `LocalHistoryProblem`'s notice, so Clear local history can start it again.
                                 shared.lock().expect("ui state").dm_archive_failed = true;
                                 unopened = Some((scope.clone(), me.clone()));
                                 crate::wake();
@@ -685,7 +620,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                     }
-                    // `resendHistoryAsks`: an ask whose person is online goes again, at most every ten minutes.
                     let host = shared.lock().expect("ui state").host.clone();
                     for conversation_id in crate::history_asks::due(&host, |id| list.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
                         let _ = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
@@ -730,7 +664,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             Some(w) => d.handle_welcome(w).await.map_err(|e| e.to_string()),
                             None => Ok(()),
                         },
-                        // One of your own devices is missing this DM: it gets your copy, unasked.
                         "dm:history:asked" => {
                             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                             let (conversation_id, from) = (s("conversationId"), s("from"));
@@ -739,7 +672,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 let sent = share_history(d, st, &conversation_id, &peer).await;
                                 eprintln!("mls      sent our copy of {conversation_id} to our other device: {sent}");
                             } else if let Some(p) = &people {
-                                // Offered only while their key is the one this device trusts, so a key nobody checked can't pull history.
                                 let trusted = matches!(key_states.get(&from).map(|k| &k.decision), Some(gryt_core::peer_pins::Decision::Known { .. }));
                                 let name = members.iter().find(|m| m.server_user_id == from).map(|m| m.nickname.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Someone".into());
                                 if trusted && from != p.me && answered.insert(format!("{conversation_id} {from}")) {
@@ -762,7 +694,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         }
                         "mls:devices:changed" => {
                             let who = v["serverUserId"].as_str().unwrap_or_default();
-                            // Yours changed, so Settings asks again the next time it draws.
                             if people.as_ref().is_some_and(|p| p.me == who) {
                                 shared.lock().expect("ui state").own_devices = None;
                                 crate::wake();
@@ -806,7 +737,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     crate::wake();
                 }
                 Job::RetryArchive | Job::ClearArchive if store.is_none() && unopened.is_some() => {
-                    // `clear()`: messages and MLS state go, and the server's session starts again fresh.
                     let (scope, me) = unopened.take().expect("checked");
                     if matches!(job, Job::ClearArchive) {
                         for kind in ["archive", "state"] {
@@ -878,7 +808,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::Opened { conversation_id } => {
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
                     let unreadable = shared.lock().expect("ui state").dm_problems.get(&conversation_id).is_some_and(|p| p.undecryptable > 0);
-                    // `askOwnDevices`: once per chat per session, since an open one answers at once.
                     if (empty || unreadable) && asked_own.insert(conversation_id.clone()) {
                         if let Err(e) = wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await {
                             eprintln!("mls      couldn't ask our devices for {conversation_id}: {e}");
@@ -911,7 +840,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     } else {
                         false
                     };
-                    // The pin's person key has to match too, so it's read back rather than left out.
                     let marked = gryt_core::peer_pins::get(&pins, &p.scope, &peer).cloned().is_some_and(|pin| {
                         gryt_core::peer_pins::mark_compared(&mut pins, &p.scope, &peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now_ms())
                     });
@@ -926,7 +854,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         (false, false) => ("Their key changed while you were checking. Compare the new code.".to_string(), crate::toasts::Tone::Bad),
                     };
                     crate::toasts::push(&mut st, crate::toasts::line("compare", text, tone, crate::now_ms()));
-                    // A new key usually means their old messages are gone, so ours is offered.
                     match (changed, st.compare.as_mut()) {
                         (true, Some(c)) => c.offer = true,
                         (false, _) if marked => st.compare = None,

@@ -1,18 +1,3 @@
-//! `lib/bentoLayout.ts`, ported line for line.
-//!
-//! The bento rule for voice tiles: they fill the area, but never past 16:9 or
-//! 9:16. Screen shares get the most room, then cameras, then people without
-//! one.
-//!
-//! This is the default tile layout, not an alternative to the grid — see
-//! `findings/voice-view.md`. It searches candidate splits and scores each one
-//! by how far every tile ends up from the shape it wants, so the numbers in
-//! `shape_cost` are the whole rule. Changing one changes which layout wins.
-//!
-//! `f64` throughout, where the rest of the layout code is `f32`: the search
-//! picks a winner by comparing costs that are often close, and the summed
-//! logarithms are what decides a near-tie.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Share,
@@ -24,7 +9,6 @@ pub enum Kind {
 pub struct Item {
     pub id: String,
     pub kind: Kind,
-    /// Width over height of the picture; a phone's front camera is 9:16.
     pub ratio: Option<f64>,
 }
 
@@ -54,12 +38,9 @@ fn weight(kind: Kind) -> f64 {
 }
 
 const MIN_SIDE: f64 = 72.0;
-/// No tile wider than 16:9 or taller than 9:16, whatever room is left over.
 const MAX_RATIO: f64 = 16.0 / 9.0;
 const MIN_RATIO: f64 = 9.0 / 16.0;
 
-/// `item.ratio || TARGET[item.kind]`. A zero ratio is falsy in the original,
-/// so it falls through to the kind's own shape rather than dividing by it.
 fn shape_of(item: &Item) -> f64 {
     match item.ratio {
         Some(r) if r != 0.0 && !r.is_nan() => r,
@@ -74,8 +55,6 @@ fn off_by(a: f64, b: f64) -> f64 {
 fn shape_cost(item: &Item, ratio: f64) -> f64 {
     let d = off_by(ratio, shape_of(item));
     match item.kind {
-        // A camera crops to about 4:3 at most; a share is shown whole, so
-        // off-shape only costs bars.
         Kind::Cam => 3.0 * d + if d > 1.35_f64.ln() { 400.0 } else { 0.0 },
         Kind::Share => 6.0 * d + if d > 1.6_f64.ln() { 300.0 } else { 0.0 },
         Kind::Avatar => {
@@ -96,8 +75,6 @@ struct Box_ {
     height: f64,
 }
 
-/// Equal lines across a box, each filled edge to edge, in whichever line
-/// count fits best.
 fn fill_lines(
     items: &[Item],
     b: Box_,
@@ -109,7 +86,6 @@ fn fill_lines(
     if items.is_empty() {
         return 0.0;
     }
-    // In the even grid people take the cameras' shape, so every cell matches.
     let even_shape = items
         .iter()
         .find(|i| i.kind != Kind::Avatar)
@@ -191,7 +167,6 @@ pub fn compute(items: &[Item], width: f64, height: f64, gap: f64) -> Vec<Rect> {
         .unwrap_or(Kind::Avatar);
     let main: Vec<Item> = items.iter().filter(|i| i.kind == top).cloned().collect();
     let mut rest: Vec<Item> = items.iter().filter(|i| i.kind != top).cloned().collect();
-    // Heaviest first, and stable, so two of a kind keep the order they came in.
     rest.sort_by(|a, b| {
         weight(b.kind)
             .partial_cmp(&weight(a.kind))
@@ -215,8 +190,6 @@ pub fn compute(items: &[Item], width: f64, height: f64, gap: f64) -> Vec<Rect> {
         let w_main: f64 = main.iter().map(|i| weight(i.kind)).sum();
         let w_rest: f64 = rest.iter().map(|i| weight(i.kind)).sum();
         let weighted = (w_main / (w_main + w_rest)).clamp(0.55, 0.85);
-        // The same accumulation the original does, rather than a count of
-        // steps: both run on IEEE doubles, so the candidate set matches.
         let mut f = 0.25_f64;
         while f <= 0.92 {
             let mh = ((height - gap) * f).round();
@@ -273,8 +246,6 @@ pub fn compute(items: &[Item], width: f64, height: f64, gap: f64) -> Vec<Rect> {
         };
         let max = |k: Kind| areas(k).into_iter().fold(0.0_f64, f64::max);
         let min = |k: Kind| areas(k).into_iter().fold(f64::INFINITY, f64::min);
-        // A share is clearly the biggest thing; a camera is never smaller
-        // than a person without one.
         if !areas(Kind::Share).is_empty()
             && min(Kind::Share) < 1.5 * max(Kind::Cam).max(max(Kind::Avatar))
         {
@@ -288,7 +259,6 @@ pub fn compute(items: &[Item], width: f64, height: f64, gap: f64) -> Vec<Rect> {
         }
     }
 
-    // `reduce((a, b) => b.cost < a.cost ? b : a)`: the first of a tie wins.
     let winner = candidates
         .into_iter()
         .reduce(|a, b| if b.0 < a.0 { b } else { a })
@@ -297,8 +267,6 @@ pub fn compute(items: &[Item], width: f64, height: f64, gap: f64) -> Vec<Rect> {
     clamp_shapes(winner, width, height, gap)
 }
 
-/// Shrinks tiles past 16:9 or 9:16 to the limit; a lone column or row is
-/// packed and centred again.
 fn clamp_shapes(rects: Vec<Rect>, width: f64, height: f64, gap: f64) -> Vec<Rect> {
     if rects.is_empty() {
         return rects;
@@ -318,8 +286,6 @@ fn clamp_shapes(rects: Vec<Rect>, width: f64, height: f64, gap: f64) -> Vec<Rect
         })
         .collect();
 
-    // Measured on the unclamped rects, the way the original does: the test is
-    // whether the search put everything in one line, not what the clamp left.
     let one_column = rects
         .iter()
         .all(|r| r.x == rects[0].x && r.width == rects[0].width);
@@ -381,9 +347,6 @@ mod tests {
 
     #[test]
     fn one_tile_takes_the_whole_box_while_the_box_is_a_shape_it_can_have() {
-        // 800x600 is 4:3, inside both limits, so nothing is clamped and the
-        // tile is full bleed. The shape a `cam` wants only decides how space
-        // is split between tiles in a line; alone, it takes everything.
         let rects = compute(&[item("a", Kind::Cam)], 800.0, 600.0, 12.0);
         assert_eq!(rects.len(), 1);
         let r = &rects[0];
@@ -395,7 +358,6 @@ mod tests {
         let rects = compute(&[item("a", Kind::Cam)], 1600.0, 400.0, 12.0);
         let r = &rects[0];
         assert!((r.width / r.height - MAX_RATIO).abs() < 1e-9, "{r:?}");
-        // The clamp centres what it shrank, along the axis it shrank.
         assert!((r.x + r.width / 2.0 - 800.0).abs() < 1e-6, "{r:?}");
     }
 
@@ -452,8 +414,6 @@ mod tests {
         let tall = Item { id: "p".into(), kind: Kind::Cam, ratio: Some(9.0 / 16.0) };
         let wide = Item { id: "w".into(), kind: Kind::Cam, ratio: Some(16.0 / 9.0) };
         let rects = compute(&[tall, wide], 1200.0, 500.0, 12.0);
-        // Line space is handed out in proportion to the shape each one wants,
-        // so the 9:16 camera gets a narrower slot than the 16:9 one.
         assert!(of(&rects, "p").width < of(&rects, "w").width, "{rects:?}");
     }
 
@@ -478,8 +438,6 @@ mod tests {
 
     #[test]
     fn a_narrow_panel_stacks_rather_than_shrinking_past_the_floor() {
-        // Preset 1's grid area. Four people there is a column of pairs, not a
-        // row of four 60px slivers.
         let items: Vec<Item> = (0..4)
             .map(|i| item(&format!("a{i}"), Kind::Avatar))
             .collect();

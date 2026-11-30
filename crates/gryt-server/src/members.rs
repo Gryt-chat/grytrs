@@ -1,6 +1,3 @@
-//! Who is here: `buildMemberList`, `syncAllClients` and `broadcastMemberList` in
-//! `socket/utils/clients.ts`, and `members:fetch`.
-
 use std::collections::{HashMap, HashSet};
 
 use hmac::{Hmac, Mac};
@@ -25,7 +22,6 @@ pub fn random_color() -> &'static str {
     COLORS[u32::from_le_bytes(b) as usize % COLORS.len()]
 }
 
-/// `memberIdentity`: keyed on the raw `JWT_SECRET`, or "" when unset, as TS reads it.
 fn fingerprint(secret: &str, gryt_user_id: &str) -> String {
     let mut m = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes any key length");
     m.update(gryt_user_id.as_bytes());
@@ -36,7 +32,6 @@ fn joined(c: &Client) -> bool {
     c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"))
 }
 
-/// `listRolesByMember`: each member's roles, highest rank first, ties by grant order.
 fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
     let rank: HashMap<String, i64> = roles::list_role_definitions(db)?.into_iter().map(|d| (d.role_id, d.rank)).collect();
     let mut by: HashMap<String, Vec<String>> = HashMap::new();
@@ -49,7 +44,6 @@ fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<Stri
     Ok(by)
 }
 
-/// `buildMemberList`. A dropped socket whose call carries on is still in it, under its stream id.
 pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, stash: &HashMap<String, crate::voice::Stash>, secret: &str) -> rusqlite::Result<Vec<Value>> {
     let users = members::all_users(db)?;
     let roles = roles_by_member(db)?;
@@ -61,7 +55,6 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
         }
     }
     let is_video = |id: Option<&String>| id.and_then(|i| files.get(i)).and_then(|f| f.0.as_deref()).is_some_and(|m| m.starts_with("video/"));
-    // Checked now rather than at upload, so losing the permission takes the banner down.
     let banner_shown: HashSet<&str> = users
         .iter()
         .filter(|u| u.banner_file_id.is_some() && u.is_active)
@@ -69,7 +62,6 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
         .map(|u| u.server_user_id.as_str())
         .collect();
 
-    // The most active session wins: in voice, then present, then away.
     let rank = |c: &Client| if c.voice.has_joined_channel { 2 } else if c.voice.is_afk { 0 } else { 1 };
     let mut ordered: Vec<&Client> = clients.values().filter(|c| joined(c)).collect();
     ordered.sort_by_key(|c| c.seq);
@@ -119,7 +111,6 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
             put("roles", json!(held));
             put("isBot", u.gryt_user_id.starts_with(BOT_SUB_PREFIX).into());
             put("status", status.into());
-            // shortcut: stored text as is, where TS re-renders it through Date; the same for what either server wrote.
             put("lastSeen", u.last_seen.clone().into());
             put("createdAt", u.created_at.clone().into());
             put("nicknameChangeCount", u.nickname_change_count.into());
@@ -151,7 +142,6 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
         .collect())
 }
 
-/// `memberStateHash`: a change to anything else in a row isn't worth resending the list.
 fn member_state_hash(members: &[Value]) -> String {
     const KEYS: &[&str] = &[
         "serverUserId", "nickname", "identityFingerprint", "dmKeyBinding", "personKeyBinding", "nicknameChangedAt", "avatarFileId",
@@ -164,8 +154,6 @@ fn member_state_hash(members: &[Value]) -> String {
     Value::Array(rows).to_string()
 }
 
-/// Whether a voice room has to be blanked per recipient. Unreadable rules say yes, where TS
-/// sends everybody the one list.
 fn scoped_in_use(db: &Connection, rooms: impl Iterator<Item = String>) -> bool {
     let scoped = permissions::scoped_channel_ids(db);
     scoped.is_none() || rooms.into_iter().any(|r| scoped.as_ref().is_some_and(|s| s.contains(&r)))
@@ -175,8 +163,6 @@ fn sockets(state: &State) -> Vec<Conn> {
     state.sockets.lock().unwrap().values().cloned().collect()
 }
 
-/// `broadcastCallParticipants`: a DM call's members, told only to the people in it, then to
-/// the rest of the conversation so its row can say a call is on. Only on a change.
 pub(crate) fn call_participants(state: &State) {
     let mut clients: Vec<Client> = state.clients.lock().unwrap().values().cloned().collect();
     clients.sort_by_key(|c| c.seq);
@@ -239,9 +225,7 @@ pub(crate) fn call_participants(state: &State) {
     }
 }
 
-/// `broadcastMemberList`. shortcut: sent at once where TS waits 200 ms to merge a burst; the dedupe still applies.
 pub(crate) fn broadcast_member_list(state: &State) {
-    // Ahead of the list: a call view that draws nobody for a moment reads as a failed call.
     call_participants(state);
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
@@ -276,7 +260,6 @@ pub(crate) fn broadcast_member_list(state: &State) {
     }
 }
 
-/// `syncAllClients`. shortcut: sent at once where TS spaces them 100 ms apart; the dedupe still applies.
 pub(crate) fn sync_all_clients(state: &State) {
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
     let clients = state.clients.lock().unwrap();
@@ -300,7 +283,6 @@ pub(crate) fn sync_all_clients(state: &State) {
     let everyone = public_client_list(&clients, None);
     let rooms = everyone.values().map(|c| c["voiceChannelId"].as_str().unwrap_or("").to_string());
     let per_socket = db.as_ref().is_some_and(|db| scoped_in_use(db, rooms.filter(|r| !r.is_empty())));
-    // `verifiedClients`: the sockets that joined or restored a session.
     for conn in sockets(state) {
         let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.is_some()) else { continue };
         if !per_socket {
@@ -312,7 +294,6 @@ pub(crate) fn sync_all_clients(state: &State) {
     }
 }
 
-/// `members:fetch`: quiet for anyone who hasn't joined or may not see the list.
 pub(crate) fn fetch(state: &State, conn: &Conn) {
     let Some(db) = &state.db else { return conn.emit("members:error", "Failed to fetch member list".into()) };
     let db = db.lock().unwrap();
@@ -327,8 +308,6 @@ pub(crate) fn fetch(state: &State, conn: &Conn) {
     }
 }
 
-/// What TS does once a socket has joined or restored: everyone hears about it.
-/// The call members go first: TS sends the client list after its synchronous emits.
 pub(crate) fn announce(state: &State) {
     call_participants(state);
     sync_all_clients(state);

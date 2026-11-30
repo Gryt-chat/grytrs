@@ -1,6 +1,3 @@
-//! Message, thread and conversation reads: `db/sqlite/{messages,threads,conversations,blocks}.ts`.
-//! A message stays JSON, since every caller spreads it into what it sends.
-
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::types::Value as Sql;
@@ -11,7 +8,6 @@ use crate::time::reiso;
 
 pub type Message = Map<String, Value>;
 
-/// Corrupt JSON in a column fails the whole read, as `JSON.parse` does in TS.
 fn parse(raw: &str) -> rusqlite::Result<Value> {
     serde_json::from_str(raw).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
 }
@@ -20,7 +16,6 @@ fn text(r: &Row, k: &str) -> rusqlite::Result<Option<String>> {
     r.get(k)
 }
 
-/// `rowToMessage`, key for key. The optional ones are left out when empty, as TS spreads them.
 fn row_to_message(r: &Row) -> rusqlite::Result<Message> {
     let truthy = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
     let json_or_null = |v: Option<String>| -> rusqlite::Result<Value> { if truthy(&v) { parse(&v.unwrap()) } else { Ok(Value::Null) } };
@@ -69,7 +64,6 @@ pub fn message_by_id(db: &Connection, conversation_id: &str, message_id: &str) -
     db.query_row("SELECT * FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id], row_to_message).optional()
 }
 
-/// `listMessages`: the newest page, or the one before `before` (ISO), oldest first.
 pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before: Option<&str>) -> rusqlite::Result<Vec<Message>> {
     let mut rows = match before {
         Some(b) => collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL AND created_at < ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&conversation_id, &b, &limit])?,
@@ -79,12 +73,10 @@ pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before:
     Ok(rows)
 }
 
-/// `listPinnedMessages`: newest pin first.
 pub fn pinned_messages(db: &Connection, conversation_id: &str, limit: i64) -> rusqlite::Result<Vec<Message>> {
     collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT ?", &[&conversation_id, &limit])
 }
 
-/// `listMessagesAfter`, oldest first.
 pub fn list_messages_after(db: &Connection, conversation_id: &str, limit: i64, after: &str) -> rusqlite::Result<Vec<Message>> {
     collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL AND created_at > ? ORDER BY created_at ASC, message_id ASC LIMIT ?", &[&conversation_id, &after, &limit])
 }
@@ -93,7 +85,6 @@ pub fn delete_message(db: &Connection, conversation_id: &str, message_id: &str) 
     db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id]).map(drop)
 }
 
-/// `blockedServerIdsFor`: whom this member has blocked, by server id.
 pub fn blocked_server_ids_for(db: &Connection, server_user_id: &str) -> rusqlite::Result<HashSet<String>> {
     let mut stmt = db.prepare(
         "SELECT blocked.server_user_id AS server_user_id FROM blocks b JOIN users blocker ON blocker.gryt_user_id = b.blocker_gryt_user_id JOIN users blocked ON blocked.gryt_user_id = b.blocked_gryt_user_id WHERE blocker.server_user_id = ?",
@@ -101,7 +92,6 @@ pub fn blocked_server_ids_for(db: &Connection, server_user_id: &str) -> rusqlite
     stmt.query_map([server_user_id], |r| r.get(0))?.collect()
 }
 
-/// `blockersOfSender`: who has blocked this sender, by server id.
 pub fn blockers_of_sender(db: &Connection, sender_server_user_id: &str) -> rusqlite::Result<HashSet<String>> {
     let mut stmt = db.prepare(
         "SELECT blocker.server_user_id AS server_user_id FROM blocks b JOIN users sender ON sender.gryt_user_id = b.blocked_gryt_user_id JOIN users blocker ON blocker.gryt_user_id = b.blocker_gryt_user_id WHERE sender.server_user_id = ?",
@@ -109,7 +99,6 @@ pub fn blockers_of_sender(db: &Connection, sender_server_user_id: &str) -> rusql
     stmt.query_map([sender_server_user_id], |r| r.get(0))?.collect()
 }
 
-/// A DM or group: its kind, if the id is one.
 pub fn conversation_kind(db: &Connection, conversation_id: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT kind FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get::<_, Option<String>>(0)).optional().map(|k| k.map(Option::unwrap_or_default))
 }
@@ -122,7 +111,6 @@ fn in_list(n: usize) -> String {
     vec!["?"; n].join(",")
 }
 
-/// `toThreadSummary` over `listThreadsByRootMessageIds`, with up to three recent repliers each.
 pub fn thread_summaries(db: &Connection, conversation_id: &str, root_ids: &[String]) -> rusqlite::Result<Vec<Value>> {
     if root_ids.is_empty() {
         return Ok(Vec::new());
@@ -169,7 +157,6 @@ pub fn thread_summaries(db: &Connection, conversation_id: &str, root_ids: &[Stri
         .collect())
 }
 
-/// `listRecentRepliers`: up to three senders per thread, newest first.
 pub fn recent_repliers(db: &Connection, thread_ids: &[String]) -> rusqlite::Result<HashMap<String, Vec<Value>>> {
     let mut out: HashMap<String, Vec<Value>> = HashMap::new();
     if thread_ids.is_empty() {
@@ -208,7 +195,6 @@ pub struct Thread {
 }
 
 impl Thread {
-    /// `toThreadSummary`: the wire shape `thread:created` and a reload both use.
     pub fn summary(&self, recent_repliers: Option<Vec<Value>>) -> Value {
         let mut m = Map::new();
         m.insert("answer_message_id".into(), self.answer_message_id.clone().into());
@@ -255,7 +241,6 @@ pub fn thread_by_root(db: &Connection, root_message_id: &str) -> rusqlite::Resul
     db.query_row("SELECT * FROM threads WHERE root_message_id = ?", [root_message_id], row_to_thread).optional()
 }
 
-/// `listThreadMessages`: a page of replies, oldest first.
 pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>) -> rusqlite::Result<Vec<Message>> {
     let mut rows = match before {
         Some(b) => collect(db, "SELECT * FROM messages WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&thread_id, &b, &limit])?,
@@ -265,7 +250,6 @@ pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Opt
     Ok(rows)
 }
 
-/// `bumpThreadOnReply`.
 pub fn bump_thread(db: &Connection, thread_id: &str, at: &str) -> rusqlite::Result<Option<Thread>> {
     if db.execute("UPDATE threads SET reply_count = reply_count + 1, last_message_at = ? WHERE thread_id = ?", [at, thread_id])? == 0 {
         return Ok(None);
@@ -273,7 +257,6 @@ pub fn bump_thread(db: &Connection, thread_id: &str, at: &str) -> rusqlite::Resu
     thread(db, thread_id)
 }
 
-/// What a message's attachments resolve to: (mime, size, original_name, width, height, thumbnail, deleted, quarantine).
 pub struct FileRow {
     pub mime: Option<String>,
     pub size: Option<i64>,
@@ -301,14 +284,12 @@ pub fn file_row(db: &Connection, file_id: &str) -> rusqlite::Result<Option<FileR
     .optional()
 }
 
-/// Whether the image worker gave up on a quarantined file.
 pub fn image_job_failed(db: &Connection, file_id: &str) -> rusqlite::Result<bool> {
     db.query_row("SELECT status FROM image_jobs WHERE file_id = ? ORDER BY created_at DESC LIMIT 1", [file_id], |r| r.get::<_, Option<String>>(0))
         .optional()
         .map(|s| s.flatten().as_deref() == Some("error"))
 }
 
-/// `purgeUserContent`: their messages and reactions, and the files nothing else carries now.
 pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(String, String)>, Vec<String>)> {
     let rows: Vec<(String, String, Option<String>)> = db
         .prepare("SELECT conversation_id, message_id, attachments FROM messages WHERE sender_server_id = ?")?
@@ -326,7 +307,6 @@ pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(
     }
     let deleted: Vec<(String, String)> = rows.into_iter().map(|(c, m, _)| (c, m)).collect();
     db.execute("DELETE FROM messages WHERE sender_server_id = ?", [sid])?;
-    // The LIKE only narrows it: the parse decides, since an id can contain this one.
     let candidates: Vec<(String, String, String)> = db
         .prepare("SELECT conversation_id, message_id, reactions FROM messages WHERE reactions IS NOT NULL AND reactions LIKE ?")?
         .query_map([format!("%{sid}%")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -357,11 +337,9 @@ pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(
     Ok((deleted, files))
 }
 
-/// `getAllReferencedAttachmentIds`: what messages, cards and MLS messages still carry.
 pub fn referenced_by_messages(db: &Connection) -> rusqlite::Result<std::collections::HashSet<String>> {
     let mut ids = std::collections::HashSet::new();
     for raw in db.prepare("SELECT attachments FROM messages WHERE attachments IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))? {
-        // A row that won't parse throws in TS, and so fails whatever asked.
         let list: Vec<String> = serde_json::from_str(&raw?).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
         ids.extend(list);
     }

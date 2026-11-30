@@ -1,16 +1,9 @@
-//! `MainIdentity` with `lib/mainIdentity.ts`, and the copy and choices in
-//! `identityClaimPrompt` and `saveWordsDialog`.
-
-/* ── MainIdentity ───────────────────────────────────────────────────── */
-
-/// The first server in the sidebar's profile of you.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FirstServerProfile {
     pub host: String,
     pub nickname: Option<String>,
     pub avatar_file_id: Option<String>,
     pub avatar_video: bool,
-    /// `undefined` there means the server didn't say, which changes nothing.
     pub avatar_worn: Option<Option<String>>,
 }
 
@@ -18,7 +11,6 @@ pub struct FirstServerProfile {
 pub struct LocalProfile {
     pub nickname: String,
     pub worn: Option<String>,
-    /// `host:fileId` of the picture last copied in.
     pub mirrored_avatar: Option<String>,
 }
 
@@ -29,8 +21,6 @@ pub struct Changes {
     pub avatar: Option<String>,
 }
 
-/// `mainIdentityChanges`: what this device has to change to match the first
-/// server. A video avatar isn't copied in.
 pub fn main_identity_changes(first: Option<&FirstServerProfile>, local: &LocalProfile) -> Changes {
     let Some(first) = first else { return Changes::default() };
     let mut out = Changes::default();
@@ -53,8 +43,6 @@ pub fn main_identity_changes(first: Option<&FirstServerProfile>, local: &LocalPr
     out
 }
 
-/* ── identityClaimPrompt ────────────────────────────────────────────── */
-
 pub const CLAIM_TITLE: &str = "Were you here as a guest before?";
 pub const CLAIM_MOVE: &str = "You can move that guest to your account. Your account then gets the guest\u{2019}s name, picture, roles and messages on this server. If the guest owns the server, your account will own it instead.";
 pub const CLAIM_WARN: &str = "Only say yes if that guest was you. On a shared computer, it might have been someone else. You can\u{2019}t undo this, and the server will know the guest was you.";
@@ -68,7 +56,6 @@ const MONTHS_LONG: [&str; 12] = [
     "November", "December",
 ];
 
-/// `formatLastUsed`: en-GB, with the year only when it isn't this one.
 pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
     let (y, m, d) = crate::discord_import::ymd(at_ms);
     let (now_y, ..) = crate::discord_import::ymd(now_ms);
@@ -79,7 +66,6 @@ pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
     }
 }
 
-/// The description: before the server's name, the name, and what follows.
 pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (String, String, String) {
     let tail = match last_used {
         Some(at) => format!(" as a guest, without an account, last on {}.", format_last_used(at, now_ms)),
@@ -88,19 +74,14 @@ pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (
     ("This device joined ".into(), server.to_string(), tail)
 }
 
-/// Whether to ask: signed in, been a guest here, no answer stored, and not
-/// waved off this session.
 pub fn should_ask_claim(signed_in: bool, visited: bool, decided: bool, postponed: bool) -> bool {
     signed_in && visited && !decided && !postponed
 }
 
-/// `toLocaleDateString()`, in en-US's numeric form.
 pub fn short_date(ms: i64) -> String {
     let (y, m, d) = crate::discord_import::ymd(ms);
     format!("{m}/{d}/{y}")
 }
-
-/* ── saveWordsDialog ────────────────────────────────────────────────── */
 
 pub const WORDS_LOCKED_TITLE: &str = "Your private messages are locked";
 pub const WORDS_TITLE: &str = "Your 24 words";
@@ -113,8 +94,6 @@ pub const WORDS_DONE: &str = "I\u{2019}ve saved them";
 pub const WORDS_WHERE: &str = "You can find them again any time in Settings, under Your devices.";
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// Whether to open: signed in, the words still need saving, and no snooze
-/// still running.
 pub fn should_ask_words(signed_in: bool, need_saving: bool, remind_after: Option<i64>, now_ms: i64) -> bool {
     signed_in && need_saving && remind_after.is_none_or(|at| at <= now_ms)
 }

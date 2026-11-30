@@ -1,34 +1,18 @@
-//! Upload URLs. A current server hands over a signing key with `server:joined`
-//! and the client signs each URL itself, so a leaked link reads one file for a
-//! few minutes and carries no token. An older server sends a bare file token
-//! instead, which goes on the URL as `?t=`.
-//!
-//! The signed message is kept byte for byte with the server's
-//! `src/utils/fileUrl.ts`. Changing the order of those four lines changes every
-//! signature, and the only symptom is a 401 with nothing saying why.
-
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
 
-/// URLs expire at the end of the next five-minute step, so a URL holds still
-/// between steps and the same avatar is not refetched on every frame.
 const STEP_S: i64 = 300;
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Key {
-    /// base64url, at least 32 bytes.
     pub key: String,
-    /// Our own server user id, which the server checks the signature against.
     pub user: String,
     pub until: i64,
-    /// The server's clock in milliseconds, so ours can be corrected.
     pub now: i64,
 }
 
-/// What a server gave us for reading uploads: a signing key on a current one, a
-/// token on an older one, nothing before the socket says.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Access {
     #[default]
@@ -38,14 +22,11 @@ pub enum Access {
         bytes: Vec<u8>,
         user: String,
         until: i64,
-        /// The server's clock minus ours, from the `now` it sent.
         skew_ms: i64,
     },
 }
 
 impl Access {
-    /// A key wins over a token and replaces it, so a server that signs never
-    /// sees `?t=` again.
     pub fn from_grant(key: Option<&serde_json::Value>, token: Option<&str>, now_ms: i64) -> Self {
         if let Some(k) = key.and_then(|v| serde_json::from_value::<Key>(v.clone()).ok()) {
             if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&k.key) {
@@ -69,8 +50,6 @@ impl Access {
         matches!(self, Access::None)
     }
 
-    /// The query string that lets `file_id` through, without the leading `?`.
-    /// Empty before the socket has given us anything.
     pub fn params(&self, file_id: &str, thumb: bool, now_ms: i64) -> String {
         match self {
             Access::None => String::new(),
@@ -85,8 +64,6 @@ impl Access {
         }
     }
 
-    /// The whole URL for a file on `host`. `host` is what the client was
-    /// pointed at, so a port rides along with it.
     pub fn url(&self, host: &str, secure: bool, file_id: &str, thumb: bool, now_ms: i64) -> String {
         let scheme = if secure { "https" } else { "http" };
         let mut query = self.params(file_id, thumb, now_ms);
@@ -100,9 +77,6 @@ impl Access {
         format!("{scheme}://{host}/api/uploads/files/{}{sep}{query}", escape(file_id))
     }
 
-    /// `getPreviewImageUrl`: a link card's picture, which the server keeps a
-    /// copy of under its own id. The same access parameters, a different
-    /// route — these are not uploads.
     pub fn preview_image_url(
         &self,
         host: &str,
@@ -117,9 +91,6 @@ impl Access {
     }
 }
 
-/// Percent-encoding for the characters a file id or a user id could carry. Not
-/// a general encoder: these are ids, so anything outside the unreserved set is
-/// already a surprise.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -133,7 +104,6 @@ fn escape(s: &str) -> String {
     out
 }
 
-/// `"file-url\n<file id>\n<full|thumb>\n<expires>"`, HMAC-SHA256, base64url.
 pub fn message(file_id: &str, thumb: bool, expires: i64) -> String {
     format!(
         "file-url\n{file_id}\n{}\n{expires}",
@@ -210,8 +180,6 @@ mod tests {
             "now": 0,
         });
         let a = Access::from_grant(Some(&key), None, 0);
-        // Two moments 10 seconds apart inside the same step sign the same URL,
-        // so the image is not refetched on every frame.
         assert_eq!(a.params("f1", false, 1_000), a.params("f1", false, 11_000));
     }
 }

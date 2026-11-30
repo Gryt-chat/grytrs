@@ -1,6 +1,3 @@
-//! `services/autoRoles.ts`: a role granted for time here and messages sent, both where a role
-//! asks for both. Promotion only, checked on join and after a message, audited with no actor.
-
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -14,17 +11,14 @@ struct Auto {
     messages: Option<i64>,
 }
 
-/// `positiveOrNull`: zero and negatives mean no condition, not "at once".
 fn positive(v: Option<f64>) -> Option<i64> {
     v.filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor() as i64)
 }
 
-/// `days_here` is NaN for an unreadable `created_at`: as in TS it fails `>=` and passes `!<`.
 fn qualifies(r: &Auto, days_here: f64, sent: i64) -> bool {
     (r.days.is_some() || r.messages.is_some()) && r.days.is_none_or(|d| !(days_here < d as f64)) && r.messages.is_none_or(|m| sent >= m)
 }
 
-/// `applyAutoRoles`: the role they earned, if any. Never fails a join or a send.
 pub(crate) fn apply(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>, now: i64) -> Option<String> {
     let run = || -> rusqlite::Result<Option<String>> {
         let roles: Vec<Auto> = db
@@ -52,7 +46,6 @@ pub(crate) fn apply(db: &Connection, server_user_id: &str, gryt_user_id: Option<
             return Ok(None);
         }
         let sent: i64 = db.query_row("SELECT COUNT(*) AS cnt FROM messages WHERE sender_server_id = ?", [server_user_id], |r| r.get(0))?;
-        // Highest first, so three tiers don't promote somebody one step per message.
         let Some(earned) = roles.iter().filter(above).find(|r| qualifies(r, days_here, sent)) else { return Ok(None) };
         crate::db::members::set_member_roles(db, server_user_id, &[&earned.role_id], now)?;
         let meta = json!({

@@ -1,5 +1,3 @@
-//! `chat:fetch` and what it leans on in `socket/handlers/chat.ts` and `utils/conversationAccess.ts`.
-
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, params_from_iter};
@@ -13,7 +11,6 @@ use crate::socket::Conn;
 const WEBHOOK_PREFIX: &str = "webhook:";
 const DISCORD_PREFIX: &str = "discord:";
 
-/// `refuseRead`: "not yet" for a socket still restoring, so the client asks again.
 pub(crate) fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     conn.emit(event, if identified {
         json!({ "error": "forbidden", "message": "You do not have permission to read this channel.", "permission": "read_messages" })
@@ -22,7 +19,6 @@ pub(crate) fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     });
 }
 
-/// `resolveConversationAccess`: "dm" or "channel", or the refusal as the socket sends it.
 pub(crate) fn conversation_access(db: &Connection, conversation_id: &str, server_user_id: &str) -> rusqlite::Result<Result<&'static str, Value>> {
     let not_found = json!({ "error": "not_found", "message": "No such conversation" });
     if server_user_id.is_empty() || server_user_id.starts_with("temp_") {
@@ -34,14 +30,12 @@ pub(crate) fn conversation_access(db: &Connection, conversation_id: &str, server
     if !crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == conversation_id) {
         return Ok(Err(not_found));
     }
-    // `mayViewChannel`, which TS calls without the gryt id.
     if permissions::Rules::read(db).is_err() {
         return Ok(Err(json!({ "error": "unavailable", "message": "Could not check that just now. Try again in a moment." })));
     }
     Ok(if permissions::may_in_channel(db, conversation_id, Some(server_user_id), "read_messages", None) { Ok("channel") } else { Err(not_found) })
 }
 
-/// `{...m, k: v}`, where an undefined `v` drops the key from the JSON.
 fn set(m: &mut Message, k: &str, v: Option<Value>) {
     match v {
         Some(v) => {
@@ -57,7 +51,6 @@ fn sender(m: &Message) -> &str {
     m["sender_server_id"].as_str().unwrap_or("")
 }
 
-/// `enrichSenders`: names, pictures and the bot tag.
 pub(crate) fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
     let ids: Vec<String> = messages.iter().map(|m| sender(m).to_string()).filter(|s| !s.is_empty()).collect::<HashSet<_>>().into_iter().collect();
     if ids.is_empty() {
@@ -73,7 +66,6 @@ pub(crate) fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlit
         }
     }
     let users: Vec<&str> = ids.iter().map(String::as_str).filter(|i| !i.starts_with(WEBHOOK_PREFIX) && !i.starts_with(DISCORD_PREFIX)).chain(links.values().map(String::as_str)).collect();
-    // (nickname, avatar file, gryt id), as `getUsersByServerIds` reads them.
     let mut info: HashMap<String, (String, Option<String>, String)> = HashMap::new();
     if !users.is_empty() {
         let mut stmt = db.prepare(&format!("SELECT server_user_id, gryt_user_id, nickname, avatar_file_id FROM users WHERE server_user_id IN ({})", vec!["?"; users.len()].join(",")))?;
@@ -129,7 +121,6 @@ pub(crate) fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlit
         .collect())
 }
 
-/// `pollForViewer` and `publicPoll`: totals, voters unless anonymous, and only the viewer's own picks.
 pub(crate) fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64) -> Message {
     let Some(p) = m.get("poll").and_then(Value::as_object).filter(|p| p.contains_key("votes") && p.get("options").is_some_and(Value::is_array)).cloned() else {
         return m;
@@ -170,8 +161,6 @@ pub(crate) fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64)
     m
 }
 
-/// `enrichAttachments`: each file's shape, and a message whose files are all gone and that
-/// says nothing is deleted on the way out, as TS does.
 pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
     let ids: Vec<String> = messages.iter().flat_map(|m| m.get("attachments").and_then(Value::as_array).into_iter().flatten()).filter_map(|v| v.as_str().map(String::from)).collect();
     if ids.is_empty() {
@@ -222,7 +211,6 @@ pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rus
     Ok(out)
 }
 
-/// `nicknameLookup`: each sender read once per reply, a failed read as no nickname.
 pub(crate) fn nickname_lookup(db: &Connection) -> impl FnMut(&str) -> Option<String> + '_ {
     let mut seen: Vec<(String, Option<String>)> = Vec::new();
     move |id| {
@@ -235,7 +223,6 @@ pub(crate) fn nickname_lookup(db: &Connection) -> impl FnMut(&str) -> Option<Str
     }
 }
 
-/// `chat:fetch`. No voice-room gate: TS's never fires (GRYT-2304). TS also caches a page for 30 s; this reads it each time.
 pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let sid = client.as_ref().and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));

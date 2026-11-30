@@ -1,5 +1,3 @@
-//! `digestMail.ts`: the weekly digest, written out by hand the way the TS template is.
-
 pub struct Week {
     pub from: String,
     pub to: String,
@@ -12,7 +10,6 @@ pub struct Week {
     pub waitlist_total: i64,
     pub waitlist_this_week: i64,
     pub waitlist_news: i64,
-    /// Plan id and count, in the order the database gave them.
     pub by_plan: Vec<(String, i64)>,
 }
 
@@ -39,7 +36,6 @@ const R_FULL: &str = "999px";
 
 pub const FONT: &str = "'Atkinson Hyperlegible', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-/// The content id the mark is attached under.
 pub const MARK_CID: &str = "gryt-mark";
 
 pub fn app_name(app: &str) -> String {
@@ -76,7 +72,6 @@ fn plural(n: i64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The news, as a sentence rather than a dashboard.
 pub fn headline(bug: i64, feedback: i64) -> String {
     if bug == 0 && feedback == 0 {
         return "Nothing arrived this week.".into();
@@ -90,7 +85,6 @@ pub fn headline(bug: i64, feedback: i64) -> String {
     format!("{} and {} of feedback.", plural(bug, "bug report", "bug reports"), plural(feedback, "piece", "pieces"))
 }
 
-/// Local date parts of an ISO instant: day of month, month (0 to 11), year.
 pub fn local_parts(iso: &str) -> Option<(i64, usize, i64)> {
     let ms = crate::time::parse_iso(iso)?;
     let l = crate::time::local(ms);
@@ -161,7 +155,6 @@ fn waitlist_card(w: &Week) -> String {
     )
 }
 
-/// Where reports come from, as one bar. Segments under 3% get 3%.
 fn bar(by_app: &[(String, i64)], total: i64) -> String {
     if total == 0 || by_app.is_empty() {
         return String::new();

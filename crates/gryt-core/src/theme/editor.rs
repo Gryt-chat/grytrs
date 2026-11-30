@@ -1,6 +1,3 @@
-//! The logic under `@gryt/ui`'s theme editor: `draft.ts`'s helpers and labels,
-//! `contrast.ts`'s report, and `generate.ts`'s generate and repair.
-
 use super::create::{create_gryt_theme, Appearance};
 use super::document::{theme_hues, theme_to_options, GrytTheme, Palette};
 use super::oklch::{contrast, hex_to_oklch, oklch_to_hex, Oklch};
@@ -30,7 +27,6 @@ pub const NEUTRAL_LABELS: [(&str, &str); 7] = [
     ("text", "Text"),
 ];
 
-/// Label and what each radius step is on.
 pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
     ("sm", "Small", "Chips, swatches, small insets"),
     ("md", "Medium", "Menu rows, list items"),
@@ -41,14 +37,11 @@ pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
 
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
 
-/// How far each radius slider travels. `full` goes to 40, and the far end means pill.
-/// The eyedropper's tooltip, which is what Chromium's chooser calls it.
 pub const EYEDROPPER: &str = "Pick a colour from the screen";
 pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.0), ("xl", 64.0), ("full", 40.0)];
 pub const PILL: f64 = 999.0;
 pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
 pub const TEXT_KEYS: [&str; 2] = ["text", "muted"];
-/// The editor's groups of hues: the group, its anchors, and the label one auto labels fill.
 pub const HUE_GROUPS: [(&str, &[&str], &[&str]); 3] = [
     ("Accent", &["accent", "accentLight", "onAccent"], &["accent"]),
     ("Secondary", &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
@@ -82,20 +75,16 @@ pub const CURVES: [(&str, &str); 4] = [
 ];
 pub const CURVE_NOTE: &str = "The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.";
 pub const MOTION_PREVIEW: &str = "Preview";
-/// Somewhere to start dragging from: roughly ease-out with no overshoot.
 pub const CUSTOM_START: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
 
-/// The Speed readout: `off`, or the multiplier and what the spring tier lasts at it.
 pub fn speed_value(scale: f64) -> String {
     if scale == 0.0 { "off".into() } else { format!("{scale:.2}\u{d7} \u{b7} {}ms", (500.0 * scale).round()) }
 }
 
-/// `cubic-bezier(…)` as the editor prints it under the graph.
 pub fn bezier_text(b: [f64; 4]) -> String {
     format!("cubic-bezier({})", b.iter().map(|v| crate::js::number_to_string(*v)).collect::<Vec<_>>().join(", "))
 }
 
-/// A dragged handle, clamped as `CurveEditor` does: x to 0..1, both to three places.
 pub fn drag_handle(b: [f64; 4], handle: usize, x: f64, y: f64) -> [f64; 4] {
     let x = ((x * 1000.0).round() / 1000.0).clamp(0.0, 1.0);
     let y = (y * 1000.0).round() / 1000.0;
@@ -112,19 +101,15 @@ pub const FAMILY_PLACEHOLDER: &str = "Bodoni Moda";
 pub const SAMPLE: &str = "The quick brown fox \u{2014} 0123456789";
 pub const FETCH_BLOCKED: &str = "This one is fetched from Google, which is off on this machine. It will fall back until you turn it on.";
 
-/// The report's count: `2 of 23` failing, or `23 checks pass`.
 pub fn contrast_count(checks: &[ContrastCheck]) -> (String, bool) {
     let failing = checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count();
     if failing > 0 { (format!("{failing} of {}", checks.len()), true) } else { (format!("{} checks pass", checks.len()), false) }
 }
 
-/// What a row shows: an advisory failure reads as tight.
 pub fn shown_level(c: &ContrastCheck) -> Level {
     if c.advisory && c.level == Level::Fail { Level::Tight } else { c.level }
 }
 
-/// A typed family's stack, with the tail its role falls back on. None for anything a CSS
-/// declaration shouldn't carry.
 pub fn family_stack(role: &str, family: &str) -> Option<String> {
     let tail = if role == "mono" { "ui-monospace, Menlo, Consolas, monospace" } else { "ui-sans-serif, system-ui, sans-serif" };
     let next = format!("\"{}\", {tail}", crate::js::trim(family));
@@ -132,7 +117,6 @@ pub fn family_stack(role: &str, family: &str) -> Option<String> {
 }
 pub const OPEN_EDITOR_TEXT: &str = "The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.";
 
-/// The line under the editor's top row.
 pub fn editing_line(a: Appearance, split: bool) -> String {
     format!(
         "Editing the {} half. The neutrals below belong to it{}",
@@ -141,7 +125,6 @@ pub fn editing_line(a: Appearance, split: bool) -> String {
     )
 }
 
-/// The radius slider's place for a value, and the value for a place.
 pub fn radius_position(key: &str, value: f64) -> f64 {
     let max = RADIUS_MAX.iter().find(|(k, _)| *k == key).map_or(PILL, |(_, m)| *m);
     (if key == "full" && value >= PILL { max } else { value }).min(max)
@@ -151,7 +134,6 @@ pub fn radius_value(key: &str, position: f64) -> f64 {
     if key == "full" && position >= 40.0 { PILL } else { position }
 }
 
-/// `{label}: {ratio}, needs {min}` for each colour a failing check blames, first check first.
 pub fn warnings(checks: &[ContrastCheck]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for c in checks.iter().filter(|c| !c.advisory && c.level == Level::Fail) {
@@ -166,22 +148,18 @@ fn half(a: Appearance) -> &'static str {
     if a == Appearance::Light { "light" } else { "dark" }
 }
 
-/// `hueSlot`: where this appearance's hues live, which is what an edit writes to.
 pub fn hue_slot(draft: &GrytTheme, a: Appearance) -> &'static str {
     if a == Appearance::Light && draft.light_hue.is_some() { "lightHue" } else { "hue" }
 }
 
-/// `cloneDraft`. It keeps the colours and radii, and drops the name, fonts and motion.
 pub fn clone_draft(d: &GrytTheme) -> GrytTheme {
     GrytTheme { name: None, fonts: None, motion: None, ..d.clone() }
 }
 
-/// `themeStyle`.
 pub fn theme_style(draft: &GrytTheme, a: Appearance) -> BTreeMap<String, String> {
     create_gryt_theme(&theme_to_options(draft, a))
 }
 
-/// `scaleFrom`: a generated scale read back off the built theme.
 pub fn scale_from(vars: &BTreeMap<String, String>, family: &str) -> Vec<String> {
     (1..=12).map(|i| vars.get(&format!("--gryt-{family}-{i}")).cloned().unwrap_or_else(|| "undefined".into())).collect()
 }
@@ -189,7 +167,6 @@ pub fn scale_from(vars: &BTreeMap<String, String>, family: &str) -> Vec<String> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Pass,
-    /// Within a tenth of the line, so a nudge to the anchor would fail it.
     Tight,
     Fail,
 }
@@ -203,9 +180,7 @@ pub struct ContrastCheck {
     pub ratio: f64,
     pub min: f64,
     pub level: Level,
-    /// Reads as "look at this", never as a failure.
     pub advisory: bool,
-    /// The editable colours responsible, as `dark.text` or `hue.accent`.
     pub paths: Vec<String>,
 }
 
@@ -223,7 +198,6 @@ fn check(id: &str, label: &str, fg: &str, bg: &str, min: f64, paths: Vec<String>
 
 const HUES: [(&str, &str); 5] = [("accent", "Accent"), ("secondary", "Secondary"), ("success", "Success"), ("danger", "Danger"), ("warning", "Warning")];
 
-/// `contrastChecks`: WCAG AA on the draft as built, each check blaming its fields.
 pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: Appearance) -> Vec<ContrastCheck> {
     let neutral = scale_from(theme, "neutral");
     let (page, surface, text, muted, border) = (&neutral[0], &neutral[1], &neutral[11], &neutral[10], &neutral[5]);
@@ -249,7 +223,6 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
             false,
         ));
     }
-    // The label sits on step 9, which is whatever hue was picked.
     for (family, on, label) in [
         ("accent", "onAccent", "Label on a filled button"),
         ("secondary", "onSecondary", "Label on a secondary button"),
@@ -263,7 +236,6 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
     checks
 }
 
-/// `failingPaths`: every field a failing check blames.
 pub fn failing_paths(checks: &[ContrastCheck]) -> BTreeSet<String> {
     checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).flat_map(|c| c.paths.iter().cloned()).collect()
 }
@@ -272,8 +244,6 @@ pub fn count_failures(checks: &[ContrastCheck]) -> usize {
     checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count()
 }
 
-/// `ensureContrast`: move lightness only, away from the background, until it
-/// carries text. Black or white when the ramp runs out.
 pub fn ensure_contrast(foreground: &str, background: &str, min: f64) -> String {
     if contrast(foreground, background) >= min {
         return foreground.into();
@@ -294,7 +264,6 @@ pub fn ensure_contrast(foreground: &str, background: &str, min: f64) -> String {
     if up { "#ffffff" } else { "#000000" }.into()
 }
 
-/// `readableOn`: ink or paper tinted toward the fill, pushed to 7:1.
 pub fn readable_on(fill: &str) -> String {
     let k = hex_to_oklch(fill);
     let ink = oklch_to_hex(Oklch { l: 0.17, c: (k.c * 0.3).min(0.05), h: k.h });
@@ -307,7 +276,6 @@ fn get<'a>(p: &'a Palette, k: &str) -> &'a str {
     p.get(k).map_or("undefined", String::as_str)
 }
 
-/// `withAutoLabels`: the three label colours, from the fills they sit on.
 pub fn with_auto_labels(hues: &Palette) -> Palette {
     let mut out = hues.clone();
     for (on, fill) in [("onAccent", "accent"), ("onSecondary", "secondary"), ("onDanger", "danger")] {
@@ -321,8 +289,6 @@ pub fn labels_are_auto(hues: &Palette) -> bool {
     ["onAccent", "onSecondary", "onDanger"].iter().all(|k| auto.get(*k) == hues.get(*k))
 }
 
-/// `repairDraft`: fix what the report complains about. Only the colours whose
-/// job is to be read move; the anchors somebody chose stay.
 pub fn repair_draft(draft: &GrytTheme) -> GrytTheme {
     let mut next = clone_draft(draft);
     for neutrals in [&mut next.dark, &mut next.light] {
@@ -344,7 +310,6 @@ pub fn repair_draft(draft: &GrytTheme) -> GrytTheme {
     next
 }
 
-/// `needsRepair`: whether either appearance has a failing check.
 pub fn needs_repair(draft: &GrytTheme) -> bool {
     [Appearance::Dark, Appearance::Light]
         .into_iter()
@@ -364,15 +329,12 @@ fn lighten(hex: &str, by: f64) -> String {
     oklch_to_hex(Oklch { l: (k.l + by).min(0.97), c: k.c * 0.85, h: k.h })
 }
 
-/// `generateDraft`: a whole theme from nothing. `random` is drawn in the order
-/// the original draws `Math.random`, so the same numbers give the same theme.
 pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
     let rand = |min: f64, max: f64, r: &mut dyn FnMut() -> f64| min + r() * (max - min);
     fn pick<T: Copy>(r: &mut dyn FnMut() -> f64, list: &[T]) -> T {
         list[(r() * list.len() as f64).floor() as usize]
     }
     let hue = rand(0.0, 360.0, random);
-    // How far the greys lean into the accent: a cast at 0.4, a tint at 2.2.
     let tint = pick(random, &[0.4, 0.8, 1.4, 2.2]);
     let side = pick(random, &[-1.0, 1.0]);
     let secondary_hue = hue + side * rand(110.0, 200.0, random);
@@ -388,7 +350,6 @@ pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
     dark.insert("muted".into(), grey(rand(0.62, 0.665, random), 0.008));
     dark.insert("text".into(), grey(rand(0.9, 0.925, random), 0.008));
 
-    // The page is the grey one and the surface above it is white.
     let light_bg_l = rand(0.95, 0.968, random);
     let mut light = Palette::new();
     light.insert("bg".into(), grey(light_bg_l, 0.006));
@@ -432,7 +393,6 @@ pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
     GrytTheme {
         name: None,
         hue: hue_set,
-        // Splitting light off is a decision about somebody's own palette.
         light_hue: None,
         dark,
         light,

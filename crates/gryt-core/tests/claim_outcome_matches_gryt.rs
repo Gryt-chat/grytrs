@@ -1,20 +1,13 @@
-//! `claim_outcome_fixtures.json` is what the client's own `identityClaimOutcome.ts`
-//! and `memberKeyWording.ts` give in Gryt's dev Electron over CDP: every outcome
-//! shape, 200 runs of expect and take, and 200 pins with `Date.now` pinned.
-//! The pins were dated in Europe/Oslo, so the test works out its offset.
-
 use gryt_core::claim_outcome::{claim_outcome_toast, guest_is_gone, ClaimWaits, Tone, CLAIM_OUTCOME_WAIT_MS};
 use gryt_core::key_wording::{describe_change, describe_pin};
 use serde_json::Value;
 
-/// The last Sunday of a month at 01:00 UTC, where EU summer time starts and ends.
 fn switch(year: i64, month: u32) -> i64 {
     let last = days_to_month(year, month + 1) - 1;
     let weekday = (last + 4).rem_euclid(7);
     (last - weekday) * 86_400_000 + 3_600_000
 }
 
-/// Days from 1970 to the first of a month, `month` 13 being the next January.
 fn days_to_month(year: i64, month: u32) -> i64 {
     let (y, m) = if month > 12 { (year + 1, month - 12) } else { (year, month) };
     let y = if m <= 2 { y - 1 } else { y };

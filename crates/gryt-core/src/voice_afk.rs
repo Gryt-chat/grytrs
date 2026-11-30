@@ -1,12 +1,7 @@
-//! `useServerState`'s voice AFK: marked AFK after the timeout with no input and nothing said,
-//! only while connected to voice. Any input or speech clears it.
-
 pub const TITLE_PREFIX: &str = "AFK timeout";
 pub const TEXT: &str = "You are marked AFK after this many minutes of silence, and only while you are connected to voice.";
-/// The slider's `min` and `max`, and `afkTimeoutMinutes`' default.
 pub const RANGE: (u32, u32) = (1, 30);
 pub const DEFAULT_MINUTES: u32 = 5;
-/// `checkAFK`'s interval.
 pub const CHECK_MS: i64 = 5000;
 
 pub fn title(minutes: u32) -> String {
@@ -20,7 +15,6 @@ pub struct VoiceAfk {
 }
 
 impl VoiceAfk {
-    /// Joining a call counts as activity, as the effect's first line does.
     pub fn joined(now: i64) -> Self {
         Self { last_activity: now, afk: false }
     }
@@ -29,7 +23,6 @@ impl VoiceAfk {
         self.afk
     }
 
-    /// `markActivity`. Some(false) when it ends an AFK spell.
     pub fn activity(&mut self, now: i64) -> Option<bool> {
         self.last_activity = now;
         if self.afk {
@@ -39,7 +32,6 @@ impl VoiceAfk {
         None
     }
 
-    /// `checkAFK`. Some(true) the moment the timeout passes.
     pub fn check(&mut self, now: i64, timeout_minutes: u32) -> Option<bool> {
         if !self.afk && now - self.last_activity >= i64::from(timeout_minutes) * 60_000 {
             self.afk = true;

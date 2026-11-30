@@ -1,16 +1,3 @@
-//! `ServerUserReplaceTab.tsx`: hand an existing membership to a different
-//! account, keeping its server user id, messages and roles.
-//!
-//! A `gap-4` column: the intro, then one Surface with the two member
-//! comboboxes and the button. The button opens a `ConfirmDialog`, which is
-//! mounted over the settings dialog by `confirm`.
-//!
-//! The second field fills with a server user id when a member is picked,
-//! as it does there. `findings/user-replace.md` has what the server then
-//! does with that.
-//!
-//! One gap: the fields draw their text rather than taking the caret.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -99,8 +86,6 @@ fn heading(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `MemberCombobox`: the picked member's avatar, a field showing their name
-/// or what was typed, and under it the first twelve matches.
 fn combobox(
     view: &Shared,
     list: &[ur::Member],
@@ -206,8 +191,6 @@ fn combobox(
                     .into_any_element()
             })
             .collect();
-        // Deferred, or the second field's block paints over the first one's
-        // list: it is a later sibling.
         wrap = wrap.child(gpui::deferred(
             div()
                 .id(gpui::SharedString::from(format!("replace-list-{which}")))
@@ -232,7 +215,6 @@ fn combobox(
     wrap.into_any_element()
 }
 
-/// `Avatar size="small" className="h-6 w-6 text-[10px]"`.
 fn avatar(view: &Shared, id: &str, name: &str) -> AnyElement {
     let frame = ui::avatar_frame(24.0).text_size(px(10.0));
     match view.avatar_url(id).and_then(|url| images::cache().get(&url)) {
@@ -245,7 +227,6 @@ fn avatar(view: &Shared, id: &str, name: &str) -> AnyElement {
     }
 }
 
-/// The `ConfirmDialog`, over the settings dialog it was opened from.
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.replace_confirm {
         return None;
@@ -330,7 +311,6 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// `ServerRolesTab`'s Replace dialog: the tab with the member already picked, `min(36rem, 100vw - 32px)` wide.
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let name = view.replace_dialog.clone()?;
     let me = cx.entity().downgrade();
@@ -345,7 +325,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 impl Client {
-    /// From a member's menu: that member already picked as the one replaced.
     pub fn open_replace_dialog(&self, id: &str, name: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.roles_menu = None;

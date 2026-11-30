@@ -1,13 +1,3 @@
-//! `ServerEmojisTab`'s upload half and `useEmojiUpload`: picking files,
-//! naming them, and posting them one at a time to `/api/emojis/stage`.
-//!
-//! Two parts of the tab are not here. The processing queue card listens on
-//! `server:emojiQueue:state`, which the session does not forward yet, and
-//! `EmoteImport` is its own component. Both are rows of their own in PORT.md.
-//!
-//! A zip is refused rather than unpacked. `extractImagesFromZip` is fflate
-//! there, and an unzip is not something to write by hand for this.
-
 use std::path::PathBuf;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -19,17 +9,12 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-/// How many rows exist at once. The web client has no ceiling; this one does,
-/// because a GPUI text field is an entity made with the window rather than
-/// one that appears with its row.
 pub const ROWS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Pending,
-    /// The bytes are going out, with how far along.
     Uploading,
-    /// They are all out and the server is converting.
     Processing,
     Done,
     Error,
@@ -37,17 +22,13 @@ pub enum Status {
 
 #[derive(Debug, Clone)]
 pub struct Pending {
-    /// Rows are addressed by this rather than by where they sit: a batch
-    /// takes rows out as they land, and the one after it would shift.
     pub id: u64,
     pub path: PathBuf,
     pub filename: String,
     pub size: u64,
-    /// The name as the field last had it, so the list survives a redraw.
     pub name: String,
     pub check: NameCheck,
     pub status: Status,
-    /// 0 to 100, which is what the bar and the label show.
     pub progress: u8,
 }
 
@@ -69,9 +50,6 @@ impl Pending {
     }
 }
 
-/// `addImageFiles`'s dedupe and `validateName` over the batch. Two files that
-/// derive the same name keep the later one, which is what the `byName` map
-/// does there.
 pub fn settle(list: &mut Vec<Pending>, existing: &[String]) {
     let mut seen: Vec<String> = Vec::new();
     let mut kept: Vec<Pending> = Vec::new();
@@ -90,23 +68,18 @@ pub fn settle(list: &mut Vec<Pending>, existing: &[String]) {
     *list = kept;
 }
 
-/// `uploadableCount`: `status === "pending" && !nameError`. One that failed
-/// stays out of the count until the batch resets it, which is what
-/// `handleUploadAll` does at the end.
 pub fn uploadable(list: &[Pending]) -> usize {
     list.iter()
         .filter(|p| p.check.error.is_none() && p.status == Status::Pending)
         .count()
 }
 
-/// The next row a batch should send.
 pub fn next_to_send(list: &[Pending]) -> Option<u64> {
     list.iter()
         .find(|p| p.check.error.is_none() && p.status == Status::Pending)
         .map(|p| p.id)
 }
 
-/// One pending row: a 32px preview, the name field, and the two buttons.
 fn row(
     at: usize,
     id: u64,
@@ -127,8 +100,6 @@ fn row(
             gpui::img(item.path.clone())
                 .size(px(32.0))
                 .object_fit(gpui::ObjectFit::Contain)
-                // `filter: grayscale(1); opacity: .45` while it is going. No
-                // grayscale here, so the dimming carries it on its own.
                 .when(working, |d| d.opacity(0.45)),
         );
 
@@ -187,7 +158,6 @@ fn row(
             div()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.2))
-                // The same: a warning reads as plain text there.
                 .text_color(rgb(t::TEXT))
                 .child(warning.clone()),
         );
@@ -245,9 +215,6 @@ fn row(
         .into_any_element()
 }
 
-/// The whole "Upload new emojis" box, which sits above `EmojiList`.
-/// The text fields the tab's three parts draw. They live on `Client`, so
-/// whoever mounts the tab lends them.
 pub struct Fields<'a> {
     pub names: &'a [gpui::Entity<crate::composer::Composer>],
     pub import_url: &'a gpui::Entity<crate::composer::Composer>,
@@ -256,8 +223,6 @@ pub struct Fields<'a> {
     pub rename: &'a gpui::Entity<crate::composer::Composer>,
 }
 
-/// `ServerEmojisTab`: the upload box, the queue, the importers, then the
-/// list, in a `gap-4` column.
 pub fn tab(view: &Shared, fields: &Fields<'_>, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
@@ -327,8 +292,6 @@ pub fn pane(
         box_ = box_.child(
             div()
                 .text_size(px(t::TEXT_XS))
-                // `color="yellow"` there is an HTML attribute rather than a
-                // class, so this line is the ordinary text colour.
                 .text_color(rgb(t::TEXT))
                 .child(line.clone()),
         );
@@ -404,8 +367,6 @@ pub fn pane(
         .into_any_element()
 }
 
-/// The queue card. `color-mix(in oklab, warning-9 13%, transparent)` on the
-/// border and 5% on the fill, written as alpha because GPUI mixes nothing.
 pub fn queue(view: &Shared) -> Option<AnyElement> {
     let jobs = view.emoji_jobs.clone();
     if jobs.is_empty() {
@@ -450,9 +411,6 @@ pub fn queue(view: &Shared) -> Option<AnyElement> {
                             .text_color(rgb(t::TEXT))
                             .child(format!(":{}:", job.name)),
                     )
-                    // `Chip tone="neutral"`. The `color` prop beside it there
-                    // is not one of Chip's, so it lands on the span and does
-                    // nothing: both states draw the same.
                     .child(
                         div()
                             .flex_none()
@@ -521,9 +479,6 @@ mod tests {
     }
 }
 
-/// One staged upload, off the UI thread: read the file, build the multipart
-/// body, post it, and move the bar while the bytes go. The answer is a job
-/// rather than an emoji, which is why the row says "Converting..." after.
 pub fn stage_one(
     shared: &std::sync::Arc<std::sync::Mutex<Shared>>,
     id: u64,

@@ -1,13 +1,7 @@
-//! `@gryt/theme`'s `presets.ts`: themes to start from, grouped the way the
-//! picker shows them. The data is `data/theme_presets.json`, Gryt's own list
-//! written out. Names belong to their projects; each preset's `source` says
-//! where it's from, and Dracula, Nord, Catppuccin, Solarized and shadcn/ui are MIT.
-
 use super::document::{theme_from_json, GrytTheme};
 use serde_json::Value;
 use std::sync::OnceLock;
 
-/// `GRYT_THEME_COLLECTIONS` with `grytCollectionNotes`, in the picker's order.
 pub const COLLECTIONS: [(&str, &str); 10] = [
     ("Gryt", "What the library ships, and the ones that show its range."),
     ("Owl", "The six palettes the owl avatars are drawn from."),
@@ -31,7 +25,6 @@ pub struct Preset {
     pub theme: GrytTheme,
 }
 
-/// `grytPresets`.
 pub fn presets() -> &'static [Preset] {
     static PRESETS: OnceLock<Vec<Preset>> = OnceLock::new();
     PRESETS.get_or_init(|| {
@@ -52,12 +45,10 @@ pub fn presets() -> &'static [Preset] {
     })
 }
 
-/// `grytPresetsById`.
 pub fn preset(id: &str) -> Option<&'static Preset> {
     presets().iter().find(|p| p.id == id)
 }
 
-/// `grytPresetsByCollection`: collection, note and its presets, in the picker's order.
 pub fn by_collection() -> Vec<(&'static str, &'static str, Vec<&'static Preset>)> {
     COLLECTIONS.iter().map(|(c, note)| (*c, *note, presets().iter().filter(|p| p.collection == *c).collect())).collect()
 }

@@ -1,11 +1,3 @@
-//! `ServerDoctor.tsx`: the checks "Check the connection" runs, in the order
-//! the connection runs them.
-//!
-//! Four of the six run here. `media` and `call` need a peer connection, and
-//! this client's voice is a separate engine process that owns the only one —
-//! so both report as skipped with the reason, which is a status the doctor
-//! already has for exactly this.
-
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -16,7 +8,6 @@ use crate::{icons, theme as t, ui, Client, Shared};
 
 const PROBE_TIMEOUT_MS: u64 = 4000;
 
-/// A `/health` answer, as much of it as a check needs.
 struct Probe {
     ok: bool,
     latency_ms: u64,
@@ -43,8 +34,6 @@ async fn probe(url: &str) -> Probe {
             service: None,
         },
         Ok(Ok(r)) => {
-            // `/health` answers with its own name, which is how an SFU
-            // address pointed at the Gryt server gives itself away.
             let service = serde_json::from_slice::<serde_json::Value>(&r.body)
                 .ok()
                 .and_then(|v| v.get("service")?.as_str().map(str::to_string));
@@ -58,8 +47,6 @@ async fn probe(url: &str) -> Probe {
     }
 }
 
-/// Whether the WebSocket upgrade works, which can fail on its own even when
-/// `/health` answers.
 async fn upgrade(url: &str) -> Result<u64, String> {
     let at = std::time::Instant::now();
     let wait = std::time::Duration::from_millis(PROBE_TIMEOUT_MS);
@@ -83,7 +70,6 @@ fn set(results: &Results, id: CheckId, patch: impl FnOnce(&mut Check)) {
     crate::wake();
 }
 
-/// `runDoctor`, on its own thread so the window keeps drawing.
 pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<String>) {
     *results.lock().expect("doctor") = doctor::initial_checks();
     std::thread::spawn(move || {
@@ -123,9 +109,6 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 c.help = (!connected).then(doctor::help_server);
             });
 
-            // A server that could not be reached has not told this client
-            // where its SFU is, so the rest would be testing a list that does
-            // not exist.
             if !health.ok {
                 for id in [CheckId::SfuHttp, CheckId::SfuWs, CheckId::Media] {
                     set(&results, id, |c| {
@@ -244,9 +227,6 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
     });
 }
 
-/// The two checks that need a peer connection. This client's voice is a
-/// separate engine process which owns the only one, so neither can run from
-/// here.
 fn skip_media(results: &Results) {
     for id in [CheckId::Media, CheckId::Call] {
         set(results, id, |c| {
@@ -273,7 +253,6 @@ fn mark(status: Status) -> AnyElement {
     icons::icon(glyph, 18.0, colour)
 }
 
-/// `CheckRow`: the mark, the label, what happened, and every address tried.
 fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
     let dimmed = matches!(check.status, Status::Pending | Status::Skipped);
     let help = check.help.clone();
@@ -304,9 +283,6 @@ fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
                         .text_color(rgb(t::MUTED))
                         .child(detail)
                 }))
-                // Every advertised address, pass or fail. The failures are the
-                // point, but showing only those would hide that the others
-                // were even tried.
                 .children((!check.addresses.is_empty()).then(|| {
                     div()
                         .flex()
@@ -426,8 +402,6 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                                     ),
                             ),
                     )
-                    // The first thing that went wrong, called out above the
-                    // list so it is not hunted for.
                     .children(worst.and_then(|c| c.detail).map(|detail| {
                         div()
                             .px_3()

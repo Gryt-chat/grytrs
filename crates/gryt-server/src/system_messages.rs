@@ -1,11 +1,8 @@
-//! `socket/utils/systemMessages.ts`: the lines the server posts as "system".
-
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
 use crate::http::State;
 
-/// The message stored and the shape `chat:new` carries, as `insertMessage` hands it back.
 pub(crate) fn insert(db: &Connection, conversation_id: &str, text: &str) -> rusqlite::Result<Value> {
     let (message_id, created_at) = (crate::db::members::random_uuid(), crate::time::iso_now());
     db.execute(
@@ -22,8 +19,6 @@ pub(crate) fn insert(db: &Connection, conversation_id: &str, text: &str) -> rusq
     Ok(Value::Object(msg))
 }
 
-/// The configured system channel, else the first text channel. shortcut: read each time, where TS
-/// caches it for 30 s.
 fn system_channel(db: &Connection) -> rusqlite::Result<Option<String>> {
     let set: Option<String> = db.query_row("SELECT system_channel_id FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?.flatten();
     if let Some(c) = set.filter(|c| !c.is_empty()) {
@@ -32,7 +27,6 @@ fn system_channel(db: &Connection) -> rusqlite::Result<Option<String>> {
     Ok(crate::db::channels::list_channels(db)?.into_iter().find(|c| c.kind == "text").map(|c| c.channel_id))
 }
 
-/// `postSystemMessage`: to whoever the channel's own messages reach.
 pub(crate) fn post(state: &State, text: &str) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();

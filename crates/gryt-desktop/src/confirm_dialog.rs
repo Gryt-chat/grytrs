@@ -1,7 +1,3 @@
-//! `ConfirmDialog.tsx`, on `@gryt/ui`'s AlertDialog:
-//! a 32rem popup with `p-5 gap-4`, over `bg-black/60`. It doesn't close on a
-//! click outside.
-
 use gpui::{div, prelude::*, px, AnyElement, App, MouseButton, MouseDownEvent, SharedString, Window};
 use crate::theme::{rgb, rgba};
 
@@ -11,18 +7,14 @@ pub type Handler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>
 
 thread_local!(static CANCEL: std::cell::RefCell<Option<std::rc::Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>>> = Default::default());
 
-/// Called at the top of each render, so Escape only reaches a dialog drawn this frame.
 pub fn begin_frame() {
     CANCEL.with(|c| *c.borrow_mut() = None);
 }
 
-/// For a dialog that isn't built by `confirm`: what Escape does while it is drawn.
 pub fn on_escape(f: impl Fn(&mut Window, &mut App) + 'static) {
     CANCEL.with(|c| *c.borrow_mut() = Some(std::rc::Rc::new(move |_: &MouseDownEvent, w: &mut Window, cx: &mut App| f(w, cx))));
 }
 
-/// Escape on the topmost dialog drawn: the notice, else the last confirm, which is its Cancel.
-/// Whether one took the key.
 pub fn escape(window: &mut Window, cx: &mut App) -> bool {
     if NOTICE.lock().expect("notice").take().is_some() {
         crate::wake();
@@ -37,15 +29,12 @@ pub struct Confirm {
     pub id: &'static str,
     pub title: SharedString,
     pub description: Option<AnyElement>,
-    /// Extra fields: a reason, a duration, a checkbox.
     pub children: Vec<AnyElement>,
-    /// The `confirmPhrase` field, and whether what's typed matches.
     pub phrase: Option<(AnyElement, bool)>,
     pub confirm_label: SharedString,
     pub tone: ui::Tone,
     pub disabled: bool,
     pub cancel_label: SharedString,
-    /// A second answer that isn't cancelling, between Cancel and confirm.
     pub secondary: Option<(SharedString, Handler)>,
     pub width: f32,
     pub on_confirm: Handler,
@@ -140,7 +129,6 @@ pub fn confirm(c: Confirm) -> AnyElement {
 }
 
 
-/// `NoticeDialog`: something happened and there's nothing to decide, so one button and no Cancel.
 static NOTICE: std::sync::Mutex<Option<(SharedString, SharedString)>> = std::sync::Mutex::new(None);
 
 pub fn notice(title: impl Into<SharedString>, message: impl Into<SharedString>) {

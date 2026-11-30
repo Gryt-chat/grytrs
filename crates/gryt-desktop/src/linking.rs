@@ -1,6 +1,3 @@
-//! `LinkDeviceDialog`, `ApproveDeviceDialog` and `pairingParts`. Approving runs on Core's
-//! approver, and linking this device on Core's new device, both through `pairing_run`.
-
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -13,7 +10,6 @@ pub type Emoji = Vec<(String, String)>;
 
 #[derive(Debug, Clone)]
 pub enum NewDevice {
-    /// `state === null`: this device has been used, so linking replaces it.
     Warn,
     Opening,
     Showing { qr: String, code: String, renewed: bool },
@@ -50,16 +46,12 @@ pub enum Approver {
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub link: Option<NewDevice>,
-    /// `replaces`: how many identities linking swaps out. Past zero, done
-    /// means a restart.
     pub replaces: usize,
     pub history: Option<HistoryProgress>,
     pub approve: Option<Approver>,
-    /// The code shows in the sign-in dialog rather than here, until it's scanned.
     pub inline: bool,
 }
 
-/// `isOpen`: an inline link moves into the dialog once somebody scans it.
 pub fn dialog_open(s: &State) -> bool {
     match &s.link {
         None => false,
@@ -69,7 +61,6 @@ pub fn dialog_open(s: &State) -> bool {
 }
 
 impl State {
-    /// A countdown is on screen and has to redraw each second.
     pub fn ticking(&self) -> bool {
         matches!(self.link, Some(NewDevice::Comparing { .. })) || matches!(self.approve, Some(Approver::Confirming { .. }))
     }
@@ -91,7 +82,6 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
     button(id, tone, ui::Size::Small, label, on, cx)
 }
 
-/// `Waiting`: a spinner and a muted line.
 fn waiting(id: &'static str, text: impl Into<gpui::SharedString>) -> AnyElement {
     div()
         .flex()
@@ -104,7 +94,6 @@ fn waiting(id: &'static str, text: impl Into<gpui::SharedString>) -> AnyElement 
         .into_any_element()
 }
 
-/// `EmojiRow`: four tiles at radius-md on surface-raised.
 fn emoji_row(emoji: &Emoji) -> gpui::Div {
     div().flex().gap_2().children(emoji.iter().map(|(glyph, name)| {
         div()
@@ -121,8 +110,6 @@ fn emoji_row(emoji: &Emoji) -> gpui::Div {
     }))
 }
 
-/// `Progress`: a 6px track on surface-raised with the accent fill. Gryt's
-/// indeterminate one slides; this one sits at a third.
 fn progress(share: Option<f32>) -> gpui::Div {
     div()
         .w_full()
@@ -158,7 +145,6 @@ fn ended_alert(reason: &str, text: String) -> gpui::Div {
     if reason == "mismatch" || reason == "tampered" { error_alert(text) } else { alert(Severity::Info, text) }
 }
 
-/// `QrCode`: black on white whatever the theme, 208px at radius-md.
 pub(crate) fn qr_code(text: &str) -> AnyElement {
     static CACHE: Mutex<Option<(String, Arc<gpui::Image>)>> = Mutex::new(None);
     let mut held = CACHE.lock().expect("qr cache");
@@ -201,7 +187,6 @@ fn close_approve(c: &mut Client) {
     edit(c, |s| s.approve = None);
 }
 
-/// `LinkDeviceDialog`, 26rem.
 pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !dialog_open(&view.linking) {
         return None;
@@ -273,7 +258,6 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(frame("link-device", 416.0, heading.into(), close_link, body, cx))
 }
 
-/// `ApproveDeviceDialog`, 28rem.
 pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.approve.clone()?;
     let heading = if matches!(state, Approver::Confirming { .. }) { p::APPROVE_CONFIRM_TITLE } else { p::APPROVE_TITLE };
@@ -385,8 +369,6 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
     Some(frame("approve-device", 448.0, heading.into(), close_approve, body, cx))
 }
 
-/// The four the debug socket shows: Dog, Fire, Robot and Cake from the
-/// SAS list in `@gryt/crypto`.
 pub fn sample_emoji() -> Emoji {
     [("\u{1f436}", "Dog"), ("\u{1f525}", "Fire"), ("\u{1f916}", "Robot"), ("\u{1f382}", "Cake")]
         .into_iter()

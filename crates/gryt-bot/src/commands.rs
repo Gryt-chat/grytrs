@@ -1,11 +1,6 @@
-//! A prefix, a word, and the rest of the line. Anything wanting flags or quoting parses
-//! `rest` itself.
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandOptions {
-    /// One line, for the help listing.
     pub description: Option<String>,
-    /// What the bot needs before the command is worth offering. About the bot, not the person.
     pub requires: Vec<String>,
 }
 
@@ -15,7 +10,6 @@ pub struct ParsedCommand {
     pub rest: String,
 }
 
-/// Which command a message invokes, if any. Case-insensitive on the command word.
 pub fn parse_command(text: &str, prefix: &str) -> Option<ParsedCommand> {
     if prefix.is_empty() {
         return None;
@@ -32,7 +26,6 @@ pub fn split_args(rest: &str) -> Vec<String> {
     rest.split_whitespace().map(String::from).collect()
 }
 
-/// The default `help`. Commands the bot lacks the permissions for are left out.
 pub fn build_help_text<'a>(
     commands: impl IntoIterator<Item = (&'a str, &'a CommandOptions)>,
     prefix: &str,

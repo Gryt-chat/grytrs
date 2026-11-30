@@ -1,13 +1,8 @@
-//! `identity-certificate.ts`: asking Gryt's identity service to certify this device's account key,
-//! and whether a certificate we hold still fits. The HTTP is the caller's.
-
 use serde_json::{json, Value};
 
 use crate::identity::{Identity, PublicJwk};
 
-/// The seed scope whose key proves this device holds the account's seed.
 pub const PROOF_SCOPE: &str = "gryt:account-cert";
-/// Renewed this long before it runs out.
 const RENEW_BEFORE_SECS: i64 = 24 * 3600;
 
 pub fn certificate_url(identity_service: &str) -> String {
@@ -18,21 +13,16 @@ fn jwk_json(jwk: &PublicJwk) -> Value {
     json!({ "kty": jwk.kty, "crv": jwk.crv, "x": jwk.x, "y": jwk.y })
 }
 
-/// The proof of possession: the seed's key signs the account's `sub` and the thumbprint of the
-/// key being certified, with its own public key in the header for the service to check against.
 pub fn proof(seed_key: &Identity, sub: &str, account_jwk: &PublicJwk, iat: i64) -> String {
     let header = json!({ "jwk": jwk_json(seed_key.public_jwk()), "alg": "ES256", "typ": "JWT" });
     let claims = json!({ "sub": sub, "cnf": account_jwk.thumbprint(), "iat": iat });
     seed_key.sign_jws_with_header(&header.to_string(), &claims.to_string())
 }
 
-/// The request body. Never a private member: the service refuses a JWK with `d`.
-/// `device` is `device_name::seal`'s output: only this account's devices can read it.
 pub fn request_body(account_jwk: &PublicJwk, proof: &str, device: &str, device_type: &str) -> Value {
     json!({ "jwk": jwk_json(account_jwk), "proof": proof, "device": device, "deviceType": device_type })
 }
 
-/// `accountKeyCall`: status, reset, reset/cancel or claim, each sent the same `{ jwk, proof, device }`.
 pub fn account_key_url(identity_service: &str, path: &str) -> String {
     format!("{}/api/v1/account-key/{path}", identity_service.trim_end_matches('/'))
 }
@@ -41,7 +31,6 @@ pub fn account_key_body(account_jwk: &PublicJwk, proof: &str, device: &str) -> V
     json!({ "jwk": jwk_json(account_jwk), "proof": proof, "device": device })
 }
 
-/// A certificate from the service, and what we need from its claims.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Certificate {
     pub token: String,
@@ -65,8 +54,6 @@ impl Certificate {
         })
     }
 
-    /// `certificateVerdict`: ours to use while it names the signed-in account, describes the key
-    /// we sign with, and has more than a day left.
     pub fn usable(&self, signed_in_sub: &str, held: &PublicJwk, now_secs: i64) -> bool {
         self.sub == signed_in_sub && self.x == held.x && self.y == held.y && self.exp - now_secs > RENEW_BEFORE_SECS
     }

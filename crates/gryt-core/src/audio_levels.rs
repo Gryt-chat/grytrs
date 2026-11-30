@@ -1,17 +1,11 @@
-//! The Audio page's meter: the gate's level, the processed level on the same 0-100 scale, the
-//! drawn level's attack and release, and the line under the gate.
-
 pub const LEVELS_TITLE: &str = "Audio Levels";
 pub const TEST_MIC: &str = "Test microphone";
 pub const TEST_MIC_TEXT: &str = "Hear yourself through your speakers or headphones, to check what the processing is doing.";
-/// `LEVEL_ATTACK` and `LEVEL_RELEASE`.
 pub const ATTACK: f32 = 0.6;
 pub const RELEASE: f32 = 0.1;
-/// The gate's meter window, from `METER_MIN_DB` and `METER_MAX_DB` in the engine's effects.
 const MIN_DB: f32 = -100.0;
 const MAX_DB: f32 = -30.0;
 
-/// dBFS on the gate's 0-100 scale.
 pub fn percent(db: f32) -> f32 {
     if !db.is_finite() {
         return 0.0;
@@ -19,7 +13,6 @@ pub fn percent(db: f32) -> f32 {
     (db.clamp(MIN_DB, MAX_DB) - MIN_DB) / (MAX_DB - MIN_DB) * 100.0
 }
 
-/// One step of the drawn level: quick up toward a peak, slow away from it.
 pub fn smooth(previous: f32, level: f32) -> f32 {
     let weight = if level > previous { ATTACK } else { RELEASE };
     previous + (level - previous) * weight
@@ -32,8 +25,6 @@ pub enum Gate {
     Quiet,
 }
 
-/// `gateState`: under the threshold it's gated, over it open. Gryt calls the gate live when
-/// the raw level is over the threshold, so Quiet only shows for a level exactly on it.
 pub fn gate(raw: f32, threshold: f32) -> Gate {
     if raw < threshold {
         Gate::Gated

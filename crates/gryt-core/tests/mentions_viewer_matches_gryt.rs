@@ -1,5 +1,3 @@
-//! Gryt's own `massMentionHits` and `mentionsViewer`, run under node, against `mentions.rs`.
-
 use gryt_core::mentions::{mass_mention_hits, mentions_viewer};
 use serde_json::Value;
 

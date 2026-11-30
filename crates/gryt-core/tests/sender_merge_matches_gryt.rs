@@ -1,7 +1,3 @@
-//! `sender_merge_fixtures.jsonl` is what the client's own `mergeSenders` and
-//! `useChat`'s `chat:purge_user` handler give for 40 seeded message lists.
-//! The purge half is the handler's body as written, wrapped to run on its own.
-
 use gryt_core::protocol::Message;
 use gryt_core::sender_merge::{merge_senders, purge_user};
 use serde_json::{json, Value};

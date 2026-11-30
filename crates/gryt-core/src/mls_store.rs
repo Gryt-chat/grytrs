@@ -1,7 +1,3 @@
-//! One device's MLS on one server as bytes: its leaf key, certificate, OpenMLS's storage and
-//! whatever the app keeps beside them, sealed with AES-256-GCM under a key from the seed.
-//! Written whole after every step, so a group's state and its cursor can't drift apart.
-
 use ed25519_dalek::SigningKey;
 use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
@@ -30,7 +26,6 @@ fn take<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], String> {
 }
 
 impl Mls {
-    /// Everything needed to carry on after a restart, with `app` (cursors and the like) beside it.
     pub fn snapshot(&self, app: &[u8]) -> Vec<u8> {
         let mut out = vec![FORMAT];
         put(&mut out, &self.device.secret_key());
@@ -78,7 +73,6 @@ impl Mls {
         Ok((mls, app))
     }
 
-    /// A group this device is in, as the storage last had it.
     pub fn load_group(&self, group_id: &[u8]) -> Result<Option<MlsGroup>, String> {
         MlsGroup::load(self.provider.storage(), &GroupId::from_slice(group_id)).map_err(|e| format!("{e:?}"))
     }
@@ -89,7 +83,6 @@ fn state_key(label: &str, seed: &[u8], scope: &str) -> LessSafeKey {
     LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).expect("a 32-byte key"))
 }
 
-/// A fresh nonce each time: the same state is written many times over.
 pub fn seal(seed: &[u8], scope: &str, snapshot: &[u8]) -> Vec<u8> {
     seal_as(LABEL, seed, scope, snapshot)
 }
@@ -98,7 +91,6 @@ pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Vec<u8>, String> 
     open_as(LABEL, seed, scope, sealed)
 }
 
-/// `seal` under another label, so each kind of file has its own key.
 pub fn seal_as(label: &str, seed: &[u8], scope: &str, plain: &[u8]) -> Vec<u8> {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);

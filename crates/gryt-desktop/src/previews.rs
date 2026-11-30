@@ -1,10 +1,3 @@
-//! `useLinkPreview`: the server's unfurl of a link, cached across cards.
-//!
-//! The same shape as `images`, and for the same reason: the fetch goes through
-//! `gryt_core::http` on a background thread, because GPUI's default
-//! `HttpClient` refuses everything. A failure takes `linkPreviewRetry.ts`'s
-//! next step, from Core's `preview_retry`.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,24 +5,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 use gryt_core::links::Preview;
 use gryt_core::preview_retry::{next_preview_step, Failure, Step, PREVIEW_REQUEST_TIMEOUT_MS};
 
-/// The base, the token, the URL, and which try this is.
 type Ask = (String, String, String, u32);
 
-/// `Math.random()` for the jitter: a screenful of cards only needs spreading out.
 fn random() -> f64 {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     f64::from(nanos % 1_000_000) / 1_000_000.0
 }
 
-/// A card's worth of JSON. Generous: a description can be long and the server
-/// sends the image's dimensions with it.
 const CAP: usize = 256 * 1024;
 
 type Held = Arc<Mutex<HashMap<String, Option<Preview>>>>;
 
 pub struct Previews {
-    /// None means the server refused it, so it is not asked again. A missing
-    /// key means nobody has asked.
     held: Held,
     asked: Mutex<HashSet<String>>,
     tx: Sender<Ask>,
@@ -40,8 +27,6 @@ pub fn cache() -> &'static Previews {
     PREVIEWS.get_or_init(Previews::new)
 }
 
-/// Percent-encoding for a query value, which is all `encodeURIComponent` is
-/// doing to the URL here.
 fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -67,8 +52,6 @@ impl Previews {
                 .build()
                 .expect("runtime");
             let timeout = std::time::Duration::from_millis(PREVIEW_REQUEST_TIMEOUT_MS as u64);
-            // One at a time. The server fetches the page itself, so these are
-            // slow, and a message with four links would otherwise open four.
             while let Ok((base, token, url, attempt)) = rx.recv() {
                 let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
                 let got = rt.block_on(async { tokio::time::timeout(timeout, gryt_core::http::get_with(&endpoint, CAP, Some(&token))).await });
@@ -100,7 +83,6 @@ impl Previews {
                             let _ = again.send((base, token, url, attempt + 1));
                         });
                     }
-                    // A 4xx is the server's verdict, and a give-up stops the skeleton too.
                     Step::Refuse | Step::GiveUp => {
                         into.lock().expect("previews").insert(url, None);
                     }
@@ -110,9 +92,6 @@ impl Previews {
         Self { held, asked: Mutex::new(HashSet::new()), tx }
     }
 
-    /// The preview if it is here. The first call for a URL asks for it and
-    /// answers None, so the card draws its skeleton and a later frame has the
-    /// card.
     pub fn get(&self, base: &str, token: &str, url: &str) -> Option<Preview> {
         if let Some(slot) = self.held.lock().expect("previews").get(url) {
             return slot.clone();
@@ -126,8 +105,6 @@ impl Previews {
         None
     }
 
-    /// Whether this URL has been asked about and came back with nothing, so a
-    /// card can stop drawing a skeleton that will never fill.
     pub fn refused(&self, url: &str) -> bool {
         matches!(self.held.lock().expect("previews").get(url), Some(None))
     }

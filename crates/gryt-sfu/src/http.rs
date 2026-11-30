@@ -1,6 +1,3 @@
-//! The two listeners from `cmd/sfu/main.go`: the public port (health, the client WebSocket) and
-//! the control port, where Gryt servers register.
-
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -17,8 +14,6 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::config::Config;
 use crate::signal::Sfu;
 
-/// `r.Header.Get("Upgrade") == "websocket" && r.Header.Get("Connection") != ""`, then the
-/// handshake. The socket is handed to `then` once upgraded.
 fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
 where
     F: FnOnce(crate::conn::Stream) -> Fut + Send + 'static,
@@ -52,14 +47,12 @@ fn signalling(sfu: Arc<Sfu>, req: Request<Incoming>, server: bool) -> Option<Res
     upgrade(req, None, move |ws| crate::signal::connection(sfu, ws, server))
 }
 
-/// `http.Error`.
 fn http_error(status: StatusCode, body: &str) -> Res {
     let mut res = text(status, "text/plain; charset=utf-8", body.into());
     res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     res
 }
 
-/// `ServeWebSocket`: the ticket is redeemed before the handshake, as gorilla's order has it.
 fn media_ws(sfu: &Sfu, req: Request<Incoming>, video: bool) -> Res {
     let Some(wt) = &sfu.wt else { return http_error(StatusCode::BAD_REQUEST, "Bad Request\n") };
     let (tickets, hub, limit, queue) = match (video, &sfu.video) {
@@ -83,7 +76,6 @@ pub(crate) fn text(status: StatusCode, content_type: &'static str, body: String)
     res
 }
 
-/// `time.Now().Format(time.RFC3339)`. shortcut: in UTC, where Go writes the machine's zone.
 fn rfc3339_now() -> String {
     rfc3339(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64))
 }
@@ -118,7 +110,6 @@ async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     let cfg = &sfu.cfg;
     match req.uri().path() {
         "/health" => health(),
-        // Registration is the control port's; this port is published.
         "/server" => {
             eprintln!("🚫 Refused server registration on the public port — pointed it at {}", cfg.control_port);
             let mut res = text(StatusCode::FORBIDDEN, "text/plain", format!("Server registration is not served on this port. Point SFU_WS_HOST at port {}.\n", cfg.control_port));
@@ -137,7 +128,6 @@ async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
 async fn control(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     match req.uri().path() {
         "/server" => signalling(sfu, req, true).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections.".into())),
-        // Go's default mux.
         _ => {
             let mut res = text(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "404 page not found\n".into());
             res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
@@ -146,7 +136,6 @@ async fn control(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     }
 }
 
-/// `percent-decode`, then `path.Clean` keeping a trailing slash: what `ServeMux` matches and redirects on.
 fn mux_path(raw: &str) -> (String, String) {
     let b = raw.as_bytes();
     let mut dec = Vec::with_capacity(b.len());
@@ -172,7 +161,6 @@ fn mux_path(raw: &str) -> (String, String) {
     (p, clean)
 }
 
-/// The `SFU_METRICS_PORT` listener's mux: `/metrics` and Go's 404 and redirect for the rest.
 async fn metrics(req: Request<Incoming>) -> Res {
     let (decoded, path) = mux_path(req.uri().path());
     if path != decoded {
@@ -215,7 +203,6 @@ where
     }
 }
 
-/// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
     let on = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
         (0, _) => {

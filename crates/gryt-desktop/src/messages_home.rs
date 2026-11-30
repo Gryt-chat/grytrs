@@ -1,27 +1,3 @@
-//! `MessagesHome.tsx`: the messages space with no conversation open.
-//!
-//! Your friends, where they are, and the two ways to start something. Only
-//! friends this device added, which is `friend_list.rs`'s book rather than
-//! whatever the server lists.
-//!
-//! `padding: 48px 56px` and `gap-9` down the page. The heading is 28px at
-//! weight 700 with `-0.015em`, the summary under it at 15px in
-//! `--gryt-neutral-11`, both inside a `max-w-[560px]`. Then the two large
-//! buttons at `gap-2.5`, then up to three sections — In voice, Online,
-//! Offline — each a 13px bold `--gryt-neutral-11` heading with its count
-//! beside it in `--gryt-muted`, over a wrapping row at `gap-2.5`.
-//!
-//! A mini card is 172x76 on `--gryt-neutral-3` at `--gryt-radius-lg`, with a
-//! 44px face, the name at 15px bold, one status line, and the ⋯ in the top
-//! right. A voice tile is 260px wide at `p-3`: the server mark, the channel
-//! name with its speaker, the server under it, a Join button, then a row per
-//! person at 28px.
-//!
-//! Two gaps. The ⋯ opens a `Menu` there with Message, Call and Open card;
-//! here it opens the card this client draws, since `callRequest` has no row
-//! yet. And a mini card's face is a letter on their own colour rather than
-//! the owl, the same stand-in every other list uses.
-
 use std::collections::BTreeMap;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
@@ -40,14 +16,11 @@ struct Friend {
     host: String,
     server_user_id: String,
     name: String,
-    /// `None` when the member list on that server is not carrying them.
     status: Option<String>,
     game: Option<String>,
-    /// `server:clients`, which is the one place that says *which* channel.
     voice_channel_id: Option<String>,
 }
 
-/// Only confirmed friends, the way `useAllFriends` filters on `p.confirmed`.
 fn friends(view: &Shared) -> Vec<Friend> {
     let (_, _, confirmed) = crate::friends::store().groups();
     let mut out: Vec<Friend> = confirmed
@@ -91,7 +64,6 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let online: Vec<&Friend> = all.iter().filter(|f| place(f) == Where::Online).collect();
     let offline: Vec<&Friend> = all.iter().filter(|f| place(f) == Where::Offline).collect();
 
-    // One tile per channel, since friends in the same one are one place to go.
     let mut rooms: BTreeMap<(String, String), Vec<&Friend>> = BTreeMap::new();
     for f in &in_voice {
         let Some(channel) = f.voice_channel_id.clone() else { continue };
@@ -213,7 +185,6 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                 .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 18.0, t::TEXT))
                 .child(crate::ui::lift(home::SEARCH_MESSAGES))
                 .child(
-                    // `kbd`: the shortcut, in a pill.
                     div()
                         .rounded(px(t::radius_full()))
                         .border_1()
@@ -262,9 +233,6 @@ fn section(title: &str, count: usize, items: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// The avatar with its presence dot, cut out of whatever it sits on. Offline
-/// draws the face at 40%, which is how the Offline section reads as quiet
-/// without a second colour.
 fn face(view: &Shared, f: &Friend, size: f32, ring: u32) -> AnyElement {
     let offline = f.status.as_deref().is_none_or(|s| s == "offline");
     let disc = match crate::owls::designed_for(&f.name, view.worn_of(&f.server_user_id))
@@ -373,8 +341,6 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
                 ),
         )
         .child(
-            // The ⋯ says a click opens a menu. `Menu` there carries Message,
-            // Call and Open card; the card is what this client has.
             div()
                 .absolute()
                 .right(px(6.0))
@@ -428,7 +394,6 @@ fn voice_tile(
                 .items_center()
                 .gap_2()
                 .child(
-                    // `ServerMark` at 24px, radius `--gryt-radius-md * 0.75`.
                     div()
                         .flex_none()
                         .size(px(24.0))
@@ -484,8 +449,6 @@ fn voice_tile(
                 ),
         )
         .child(
-            // A row each, so two games, one game or none all read the same
-            // way. No speaking ring: you cannot hear a channel you are not in.
             div()
                 .flex()
                 .flex_col()

@@ -1,21 +1,15 @@
-//! The same environment variables the TS server reads, with its defaults.
-
 use std::collections::HashMap;
 
-/// The dev origins are matched exactly, so both spellings of loopback are listed.
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
-/// The TS release this port was last diffed against, reported when `SERVER_VERSION` is unset. Bump it when re-diffing.
 const PORTED_FROM: &str = "1.13.2";
 const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
-/// `GRYT_SERVER_ENABLED`, or the older `GRYT_AUTH_MODE`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Service {
     InService,
     Closed,
-    /// Neither answer is safe for a typo, so joins stop and say which line is wrong.
     Misconfigured { var: &'static str, value: String },
 }
 
@@ -29,42 +23,28 @@ pub struct Config {
     pub instance_id: Option<String>,
     pub cors_origins: Vec<String>,
     pub identity_tiers: Vec<&'static str>,
-    /// `GRYT_REQUIRE_SERVER_KEY=true` refuses joins from clients older than the `server_key` claim.
     pub require_server_key: bool,
     pub uploads_disabled: bool,
     pub production: bool,
     pub jwt_secret: String,
-    /// `process.env.JWT_SECRET || ""`, which member fingerprints are keyed on, placeholder or not.
     pub member_secret: String,
-    /// Trailing slashes stripped. The first owns the unqualified namespace, so add at the end.
     pub trusted_cert_issuers: Vec<String>,
     pub service: Service,
     pub refresh_token_ttl_days: i64,
-    /// `GRYT_TRUSTED_PROXY_HOPS`: zero unless set, since any client can write x-forwarded-for.
     pub trusted_proxy_hops: usize,
-    /// `GRYT_DISABLE_RATE_LIMITS=true`, or `--dev` unless the flag says false. Ignored in production.
     pub rate_limits_off: bool,
-    /// `getServerIdFromEnv`: the raw `PORT`, not the parsed one.
     pub server_id: String,
-    /// Told to members only: a build number lets anyone scan for a known hole.
     pub server_version: String,
     pub mls_retention_days: i64,
-    /// Advisory in the server proof: a relay passes a genuine one on unchanged.
     pub external_host: Option<String>,
-    /// `SFU_PUBLIC_HOST || SFU_WS_HOST`, split on commas. The first is the one clients use.
     pub sfu_hosts: Vec<String>,
-    /// Where this server registers its rooms; no SFU, no voice.
     pub sfu_ws_host: Option<String>,
-    /// Seeds the config row on first run: `SERVER_DISPLAY_NAME || SERVER_NAME`.
     pub display_name: Option<String>,
     pub discoverable: bool,
-    /// The key SFU join tokens are signed with. Unset, one is generated and stored.
     pub sfu_secret: Option<String>,
-    /// Not trimmed, as TS doesn't trim them.
     pub stun_hosts: Vec<String>,
     pub voice_seat_limit: Option<i64>,
     pub plan_video_max: Option<String>,
-    /// `parseInt(MAX_MEMBERS || "100")`, which is NaN, so null, for junk.
     pub max_members: Option<i64>,
     pub voice_channel_id: Option<String>,
     pub voice_channel_name: Option<String>,
@@ -109,7 +89,6 @@ impl Config {
             voice_channel_name: get("VOICE_CHANNEL_NAME").map(String::from),
             additional_channels: get("ADDITIONAL_CHANNELS").map(String::from),
             data_dir: get("DATA_DIR").unwrap_or("./data").into(),
-            // Number("abc") is NaN in the TS server and the listen fails; here it is the default.
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),
             server_name: get("SERVER_NAME").map(String::from),
             description: get("SERVER_DESCRIPTION").map(String::from),
@@ -126,10 +105,8 @@ impl Config {
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
             service: service(env),
-            // `parseInt(x || "7", 10) || 7`: "3d" is 3, and 0 or junk is 7.
             server_id: server_id(env),
             server_version: get("SERVER_VERSION").unwrap_or(PORTED_FROM).into(),
-            // Whole days from 1 to 30; anything else reads as 30.
             mls_retention_days: env
                 .get("MLS_RETENTION_DAYS")
                 .map(|v| crate::js::trim(v))
@@ -147,7 +124,6 @@ impl Config {
         }
     }
 
-    /// The TS server throws this at startup rather than sign tokens anybody could forge.
     pub fn startup_error(&self) -> Option<&'static str> {
         (self.production && self.jwt_secret == DEFAULT_JWT_SECRET).then_some(
             "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
@@ -157,7 +133,6 @@ impl Config {
 
 fn server_id(env: &HashMap<String, String>) -> String {
     let name = env.get("SERVER_NAME").filter(|v| !v.is_empty()).map_or("unknown_server", String::as_str);
-    // `.replace(/\s+/g, "_")`: each run of whitespace becomes one underscore.
     let mut out = String::new();
     let mut in_space = false;
     for c in name.chars() {
@@ -174,7 +149,6 @@ fn server_id(env: &HashMap<String, String>) -> String {
     format!("{}_{port}_{instance}", out.to_lowercase())
 }
 
-/// `??`, not `||`: an empty `GRYT_SERVER_ENABLED` still shadows `GRYT_AUTH_MODE`.
 fn service(env: &HashMap<String, String>) -> Service {
     let (var, raw) = match (env.get("GRYT_SERVER_ENABLED"), env.get("GRYT_AUTH_MODE")) {
         (Some(v), _) => ("GRYT_SERVER_ENABLED", v),
@@ -194,8 +168,6 @@ fn list(raw: &str, norm: fn(&str) -> &str) -> Option<Vec<String>> {
     (!v.is_empty()).then_some(v)
 }
 
-/// Defaults to `account` alone, and an unparseable value falls back to the
-/// same rather than to something more permissive.
 fn identity_tiers(raw: &str) -> Vec<&'static str> {
     let mut tiers = Vec::new();
     for t in raw.split(',').map(|s| s.trim().to_ascii_lowercase()) {

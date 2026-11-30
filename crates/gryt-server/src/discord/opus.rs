@@ -1,6 +1,3 @@
-//! libopus (built by `build.rs`) as `@gryt/voice/codec` wraps it: float PCM at 48 kHz, CELT-only
-//! low delay, the same calls `codec/opus/shim.c` makes.
-
 use std::os::raw::c_int;
 use std::ptr::NonNull;
 
@@ -32,11 +29,9 @@ pub(crate) struct Encoder {
     frame: c_int,
 }
 
-// libopus state is plain memory with no thread affinity.
 unsafe impl Send for Encoder {}
 
 impl Encoder {
-    /// `opus.encoder({ frame, bitrate, complexity, channels })`; complexity 5 is the TS default.
     pub(crate) fn new(frame: usize, bitrate: i32, complexity: i32, channels: usize) -> Option<Self> {
         if frame > MAX_FRAME || !(1..=2).contains(&channels) {
             return None;
@@ -50,7 +45,6 @@ impl Encoder {
         Some(Encoder { st, samples: frame * channels, frame: frame as c_int })
     }
 
-    /// One frame of PCM, interleaved when stereo, to one packet; a short frame is an error.
     pub(crate) fn encode(&mut self, pcm: &[f32]) -> Result<Vec<u8>, i32> {
         if pcm.len() < self.samples {
             return Err(-1);
@@ -80,7 +74,6 @@ pub(crate) struct Decoder {
 unsafe impl Send for Decoder {}
 
 impl Decoder {
-    /// `opus.decoder(frame, channels)`: mono and stereo packets alike, `frame` samples at most.
     pub(crate) fn new(frame: usize, channels: usize) -> Option<Self> {
         if frame > MAX_FRAME || !(1..=2).contains(&channels) {
             return None;
@@ -90,7 +83,6 @@ impl Decoder {
         Some(Decoder { st, channels, frame: frame as c_int })
     }
 
-    /// A packet to PCM; none, or an empty one, is a packet that never came and Opus fills the gap.
     pub(crate) fn decode(&mut self, packet: Option<&[u8]>) -> Result<Vec<f32>, i32> {
         let data = packet.map_or(&[][..], |p| &p[..p.len().min(MAX_PACKET)]);
         let mut pcm = vec![0f32; MAX_FRAME * self.channels];
@@ -114,7 +106,6 @@ impl Drop for Decoder {
 mod tests {
     use sha2::{Digest, Sha256};
 
-    /// `scripts/check-native-opus.ts`' two seconds of chords and noise, in f64 as JS computes it.
     fn signal(channels: usize) -> Vec<f32> {
         let mut seed = 11f64;
         let mut out = Vec::with_capacity(96000 * channels);
@@ -129,7 +120,6 @@ mod tests {
         out
     }
 
-    /// The WASM build's packets for the same signal, hashed with each packet's u16 length in front.
     #[test]
     fn makes_the_same_packets_as_the_wasm_build() {
         for (channels, bitrate, frame, want) in [

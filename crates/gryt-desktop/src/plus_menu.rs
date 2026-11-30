@@ -1,6 +1,3 @@
-//! `ChatEditor`'s + menu: Attach files and Poll, above the button and lined up with its left
-//! edge (`side="top" align="start" sideOffset={8}`), in `.chat-editor-plus-menu`'s sizes.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use crate::theme::rgb;
@@ -34,7 +31,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .size(px(34.0))
                     .rounded_full()
                     .bg(rgb(t::ACCENT_9))
-                    // `--gryt-accent-contrast`'s fallback.
                     .child(icons::icon(glyph, 18.0, 0x14161d)),
             )
             .child(crate::ui::lift(label.to_string()))

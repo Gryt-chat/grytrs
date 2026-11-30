@@ -1,12 +1,6 @@
-//! `@gryt/ui`'s `VideoPlayer` rules and `ChatMediaPlayer`'s labels, without the drawing.
-
-/// `HIDE_AFTER_MS`: the controls go this long after the pointer stops, while it plays.
 pub const HIDE_AFTER_MS: i64 = 2500;
-/// The arrow keys' jump, in seconds.
 pub const SEEK_STEP: f64 = 5.0;
-/// Unmuting from 0 turns it up to this, or nothing would be heard.
 pub const UNMUTE_TO: u8 = 50;
-/// `chatMediaVolume`'s default.
 pub const DEFAULT_VOLUME: u8 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +13,6 @@ pub enum State {
     Error,
 }
 
-/// `playerState`, in its order: a failure wins, then not started, then ended.
 pub fn state(failed: bool, loaded: bool, ended: bool, loading: bool, playing: bool) -> State {
     match () {
         _ if failed => State::Error,
@@ -31,7 +24,6 @@ pub fn state(failed: bool, loaded: bool, ended: bool, loading: bool, playing: bo
     }
 }
 
-/// `formatTime`: m:ss, or h:mm:ss past an hour.
 pub fn format_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
         return "0:00".into();
@@ -45,7 +37,6 @@ pub fn clamp_volume(v: f64) -> u8 {
     v.clamp(0.0, 100.0).round() as u8
 }
 
-/// `mediaLabel`: the name, and its size when known.
 pub fn media_label(name: Option<&str>, size: Option<u64>) -> Option<String> {
     let name = name.filter(|n| !n.is_empty())?;
     Some(match size {
@@ -54,8 +45,6 @@ pub fn media_label(name: Option<&str>, size: Option<u64>) -> Option<String> {
     })
 }
 
-/// `videoRatio`: width over height, kept between 1:4 and 4:1, since a sealed file's size is the
-/// sender's word for it.
 pub fn video_ratio(width: Option<u32>, height: Option<u32>) -> Option<f32> {
     match (width, height) {
         (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as f32 / h as f32).clamp(0.25, 4.0)),
@@ -63,7 +52,6 @@ pub fn video_ratio(width: Option<u32>, height: Option<u32>) -> Option<f32> {
     }
 }
 
-/// `controlsShown`: started, not failed, and paused, or recently touched, or held.
 pub fn controls_shown(state: State, awake: bool, pinned: bool, scrubbing: bool) -> bool {
     !matches!(state, State::Idle | State::Error) && (state != State::Playing || awake || pinned || scrubbing)
 }

@@ -1,6 +1,3 @@
-//! Gryt's `transition: background 0.15s` on rows and buttons. GPUI's `hover()` styles switch at
-//! once, so this wraps a `Stateful<Div>` and springs its fill and text colour on `QUICK`.
-
 use gpui::{
     prelude::*, AnyElement, App, Bounds, Div, ElementId, GlobalElementId, Hitbox, Hsla, InspectorElementId, Interactivity, LayoutId, Pixels,
     Rgba, Stateful, StyleRefinement, Window,
@@ -13,9 +10,7 @@ pub struct Fade {
     text: Option<(Hsla, Hsla)>,
 }
 
-/// `child` at `rest`, fading to `hover` under the pointer. `child` mustn't have a `hover()` of its own.
 pub fn fill(child: Stateful<Div>, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Fade {
-    // An empty hover style is what makes GPUI redraw when the pointer comes and goes.
     Fade { child: child.hover(|s| s), fill: (rest.into(), hover.into()), text: None }
 }
 

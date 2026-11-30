@@ -1,6 +1,3 @@
-//! An animated WebP through libwebp's WebPAnimEncoder, set up as libvips' webpsave sets it up for
-//! sharp's `webp({ quality: 75, effort: 4, loop: 0 })`. libwebp only encodes here; decoding is Rust.
-
 use image::RgbaImage;
 use libwebp_sys as w;
 
@@ -32,22 +29,19 @@ fn error(enc: &Encoder) -> String {
     unsafe { std::ffi::CStr::from_ptr(msg) }.to_string_lossy().into_owned()
 }
 
-/// Every frame the same size, looping forever. Delays are in milliseconds.
 pub fn encode(frames: &[(RgbaImage, u32)]) -> Result<Vec<u8>, String> {
     let (width, height) = frames.first().map(|(f, _)| f.dimensions()).ok_or("no frames")?;
     if frames.iter().any(|(f, _)| f.dimensions() != (width, height)) || width > 16383 || height > 16383 {
         return Err("frames of different sizes".into());
     }
     let (cw, ch) = (width as i32, height as i32);
-    // SAFETY: each struct is zeroed, then filled in by libwebp's own init function, which checks
-    // the ABI version, before anything reads it. Frame buffers outlive the calls that read them.
+    // SAFETY: each struct is zeroed then filled by libwebp's init, which checks the ABI version, before anything reads it.
     unsafe {
         let mut opts: w::WebPAnimEncoderOptions = std::mem::zeroed();
         if w::WebPAnimEncoderOptionsInitInternal(&mut opts, w::WEBP_MUX_ABI_VERSION as i32) == 0 {
             return Err("libwebp version mismatch".into());
         }
         opts.anim_params.loop_count = 0;
-        // libvips' defaults: no forced keyframes, no size search, lossy frames only.
         (opts.kmin, opts.kmax, opts.minimize_size, opts.allow_mixed) = (i32::MAX - 1, i32::MAX, 0, 0);
         let enc = Encoder(w::WebPAnimEncoderNewInternal(cw, ch, &opts, w::WEBP_MUX_ABI_VERSION as i32));
         if enc.0.is_null() {

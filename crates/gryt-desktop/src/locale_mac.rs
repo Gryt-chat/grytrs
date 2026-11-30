@@ -1,7 +1,3 @@
-//! Dates and times in the user's language on macOS, the way Chrome writes `toLocaleTimeString(undefined, …)`:
-//! an ICU skeleton resolved for the first preferred language, which CoreFoundation does with the same CLDR
-//! data. `jmm` is `{ hour: "numeric", minute: "2-digit" }`, so "21:47" in Norwegian and "9:47 PM" in en-US.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -27,7 +23,6 @@ unsafe extern "C" {
 }
 
 const UTF8: u32 = 0x0800_0100;
-/// Seconds from 1970 to CoreFoundation's 2001 epoch.
 const CF_EPOCH: f64 = 978_307_200.0;
 
 fn cf_string(s: &str) -> CFRef {
@@ -35,7 +30,6 @@ fn cf_string(s: &str) -> CFRef {
     unsafe { CFStringCreateWithBytes(std::ptr::null(), s.as_ptr(), s.len() as isize, UTF8, 0) }
 }
 
-/// Reads and releases `s`.
 fn rust_string(s: CFRef) -> String {
     if s.is_null() {
         return String::new();
@@ -54,7 +48,6 @@ fn rust_string(s: CFRef) -> String {
     }
 }
 
-/// The first preferred language, as Electron's `app.getLocale` takes it.
 fn language() -> CFRef {
     // SAFETY: CoreFoundation calls on objects made and released here; the returned string is retained.
     unsafe {
@@ -67,7 +60,6 @@ fn language() -> CFRef {
     }
 }
 
-/// `skeleton` resolved for `locale`, such as `HH:mm` or `h:mm a`.
 fn pattern_for(locale: CFRef, skeleton: &str) -> String {
     let template = cf_string(skeleton);
     // SAFETY: both arguments are live; the result is read and released.
@@ -75,7 +67,6 @@ fn pattern_for(locale: CFRef, skeleton: &str) -> String {
     // SAFETY: made above.
     unsafe { CFRelease(template) };
     let pattern = rust_string(pattern);
-    // Chrome asks ICU to match the hour's width to the skeleton's: `hour: "numeric"` is "0:24" in nb, not "00:24".
     if skeleton.matches('j').count() == 1 {
         return ["HH", "hh", "kk", "KK"].iter().fold(pattern, |p, two| p.replace(two, &two[..1]));
     }
@@ -97,17 +88,14 @@ fn pattern(locale: &str, skeleton: &str) -> String {
 }
 
 thread_local! {
-    /// One formatter per skeleton, for the language the app started in.
     static FORMATTERS: RefCell<HashMap<&'static str, usize>> = RefCell::new(HashMap::new());
 }
 
-/// `ms` since 1970 in local time, written as `skeleton` is for the user's language.
 pub fn format(ms: i64, skeleton: &'static str) -> String {
     let formatter = FORMATTERS.with(|all| {
         *all.borrow_mut().entry(skeleton).or_insert_with(|| {
             let id = language();
-            // SAFETY: CoreFoundation calls on objects made here. The formatter is kept for the
-            // life of the thread, so it is never released.
+            // SAFETY: CoreFoundation calls on objects made here; the formatter lives as long as the thread and is never released.
             unsafe {
                 let locale = CFLocaleCreate(std::ptr::null(), id);
                 let f = CFDateFormatterCreate(std::ptr::null(), locale, 0, 0);

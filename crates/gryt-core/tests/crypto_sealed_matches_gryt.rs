@@ -1,6 +1,3 @@
-//! DMs sealed before MLS, against `@gryt/crypto`'s `message-keys.ts` and
-//! `conversation-encryption.ts`, from `scripts/crypto-fixtures.ts`.
-
 use std::collections::BTreeMap;
 
 use gryt_core::dm_binding::Verified;
@@ -28,7 +25,6 @@ fn keys(r: &Value) -> DmKeyPair {
     DmKeyPair { private_key: key32(&r["keys"]["private"]), public_key: key32(&r["keys"]["public"]) }
 }
 
-/// Gryt's own words are matched exactly; an AES-GCM failure only has to fail.
 const OWN_WORDS: [&str; 2] = ["That message is not a sealed envelope.", "That is not a sealed message this version can read."];
 
 #[test]

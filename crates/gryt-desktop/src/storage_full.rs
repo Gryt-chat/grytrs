@@ -1,6 +1,3 @@
-//! `StorageFull.tsx`: above the composer once an upload is refused for space,
-//! until the app restarts. The owner gets Upgrade; everybody gets Free up space.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -10,7 +7,6 @@ use gryt_core::storage as sg;
 use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client, Shared};
 
-/// Keyed by the server's HTTP base, as uploads are.
 static FULL: Mutex<Option<HashMap<String, (u64, u64)>>> = Mutex::new(None);
 
 pub fn record(base: &str, used_limit: (u64, u64)) {

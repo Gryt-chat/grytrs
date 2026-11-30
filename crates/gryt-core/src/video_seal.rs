@@ -1,6 +1,3 @@
-//! The plain UDP session's seal, as the SFU's seal.go and @gryt/voice's seal.c have it: session u32,
-//! counter u32, the clear header as associated data, the payload under ChaCha20-Poly1305, a 16-byte tag.
-
 use base64::Engine;
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 
@@ -9,7 +6,6 @@ pub const TAG: usize = 16;
 pub const TO_SFU: u8 = 0;
 pub const FROM_SFU: u8 = 1;
 
-/// The direction, three zero bytes, then the counter as a u64.
 fn nonce(dir: u8, counter: u32) -> Nonce {
     let mut n = [0u8; 12];
     n[0] = dir;
@@ -25,26 +21,22 @@ pub struct Session {
 }
 
 impl Session {
-    /// The offer's session id and base64 key.
     pub fn new(session: u32, key_b64: &str) -> Option<Session> {
         let raw = base64::engine::general_purpose::STANDARD.decode(key_b64).ok()?;
         let key = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &raw).ok()?);
         Some(Session { key, session, counter: 0, replay: Replay::default() })
     }
 
-    /// One datagram to the SFU. None once the counter runs out, when the session needs a new offer.
     pub fn seal(&mut self, clear: &[u8], secret: &[u8]) -> Option<Vec<u8>> {
         self.counter = self.counter.checked_add(1)?;
         Some(seal_with(&self.key, TO_SFU, self.session, self.counter, clear, secret))
     }
 
-    /// One datagram from the SFU: (clear, payload), or None for a forgery, a replay or garbage.
     pub fn open(&mut self, b: &[u8], clear_len: usize) -> Option<(Vec<u8>, Vec<u8>)> {
         open_with(&self.key, FROM_SFU, b, clear_len, &mut self.replay)
     }
 }
 
-/// What the SFU sends, for tests standing in for it.
 #[cfg(test)]
 pub(crate) fn seal_from_sfu(key_b64: &str, session: u32, counter: u32, clear: &[u8]) -> Vec<u8> {
     let raw = base64::engine::general_purpose::STANDARD.decode(key_b64).unwrap();
@@ -80,7 +72,6 @@ fn open_with(key: &LessSafeKey, dir: u8, b: &[u8], clear_len: usize, replay: &mu
     Some((b[PREFIX..ad].to_vec(), secret))
 }
 
-/// Refuses a counter it has seen, or one more than 64 behind the newest. Only a genuine packet moves it.
 #[derive(Default)]
 struct Replay {
     top: u32,
@@ -120,7 +111,6 @@ mod tests {
         LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &[0; 32]).unwrap())
     }
 
-    /// Sealed by Go's chacha20poly1305 with a zero key: seal(aead, dirToSFU, 7, 1, [1 2 3], [4 5]).
     #[test]
     fn a_datagram_seals_as_the_sfu_opens_it() {
         let mut s = Session::new(7, KEY).unwrap();

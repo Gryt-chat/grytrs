@@ -1,8 +1,3 @@
-//! `ThreadPanel`: one message's replies, beside the conversation or over it.
-//!
-//! The rows are the channel's own `row_of`. The reply box is a composer of the
-//! thread's own, so its draft and its sends stay out of the channel's.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -13,11 +8,8 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-/// `THREAD_PANEL_WIDTH`.
 pub const WIDTH: f32 = 380.0;
 
-/// What the panel is holding. One thread at a time, the way one picker is
-/// open at a time.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Open {
     pub thread: Thread,
@@ -27,17 +19,13 @@ pub struct Open {
     pub loading_older: bool,
     pub has_older: bool,
     pub error: Option<String>,
-    /// Taking the whole chat pane rather than sitting beside it.
     pub expanded: bool,
 }
 
-/// What `chat:send` checks before it takes a reply. Drawing a composer the
-/// server will refuse is what GRYT-1389 was about.
 pub fn takes_replies(thread: &Thread) -> bool {
     thread.status != "closed" && !thread.locked
 }
 
-/// The line under the title: the count, then Solved or Closed.
 pub fn subtitle(thread: &Thread) -> (String, Option<(&'static str, u32)>) {
     let n = thread.reply_count;
     let count = format!("{n} {}", if n == 1 { "reply" } else { "replies" });
@@ -70,8 +58,6 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
         .border_b_1()
         .border_color(rgb(t::NEUTRAL_6));
 
-    // Taking the pane leaves nothing else on screen, so the icon gives way
-    // to the way back.
     bar = if beside {
         bar.child(
             div()
@@ -123,8 +109,6 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                     })),
             ),
     )
-    // Marking something solved is an ordinary action, so it takes the accent;
-    // the solved state keeps its own tone on the line above.
     .child(if thread.status == "open" {
         ui::button("thread-solve", Tone::Primary, Size::XSmall)
             .flex_none()
@@ -151,8 +135,6 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                 }),
             )
     })
-    // Closing was the one status the apps could not set, so the state the
-    // panel already drew was reachable by nothing but the API.
     .children((thread.status != "closed").then(|| {
         ui::icon_button("thread-more", Tone::Neutral, Size::XSmall)
             .aria_label("More for this topic")
@@ -200,9 +182,6 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     .into_any_element()
 }
 
-/// The tag row, which only a forum thread has. Without a way to set them
-/// these are labels rather than dead buttons: a disabled control still takes
-/// a tab stop and still announces itself as something you could press.
 fn tags(open: &Open, palette: &[Tag], may_set: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     if palette.is_empty() {
         return None;
@@ -249,9 +228,6 @@ fn note(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The whole panel. `beside` is whether the window is wide enough to put it
-/// next to the conversation; it takes the chat pane otherwise, rather than
-/// covering half a message row.
 pub fn panel(
     view: &Shared,
     beside: bool,
@@ -268,8 +244,6 @@ pub fn panel(
         .map(|c| c.forum_tags.clone())
         .unwrap_or_default();
 
-    // Every row needs the channel's own list for its reply quotes, so the
-    // root rides at the front of one list rather than being drawn apart.
     let mut rows: Vec<Message> = Vec::with_capacity(open.replies.len() + 1);
     if let Some(root) = open.root.clone() {
         rows.push(root);
@@ -283,9 +257,6 @@ pub fn panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.0))
-        // Over the list rather than in it: inside the scroller it added its
-        // own height while loading and took it away after, which moved the
-        // anchored content by exactly the banner.
         .children(open.loading_older.then(|| {
             div()
                 .absolute()
@@ -304,9 +275,6 @@ pub fn panel(
                 .flex_1()
                 .min_h(px(0.0))
                 .pb_2()
-                // 14 inline, matching the header, the tag row and the
-                // composer. Without it an avatar sits against the panel edge
-                // while the channel's does not.
                 .px(px(14.0))
                 .overflow_y_scroll()
                 .children(open.root.is_some().then(|| {
@@ -317,9 +285,6 @@ pub fn panel(
                         .border_color(rgb(t::BORDER))
                         .child(crate::chat::row_of(&rows, 0, view, actions, cx))
                 }))
-                // The root can be gone while the replies are not: deleting it
-                // takes the thread with it, but a blocked sender only hides
-                // it.
                 .children(
                     (open.root.is_none() && !open.loading && open.error.is_none()).then(|| {
                         div()
@@ -404,7 +369,6 @@ pub fn panel(
         .flex_col()
         .min_w(px(0.0))
         .bg(rgb(t::NEUTRAL_1));
-    // `.gryt-thread-panel`'s width transition, across the chat it sits in.
     let k = crate::panel_motion::expand(open.expanded).min(1.0);
     let room = crate::probe::bounds("thread-slot").map_or(WIDTH, |b| f32::from(b.size.width)).max(WIDTH);
     aside = if k >= 1.0 {
@@ -464,8 +428,6 @@ mod tests {
         let (count, badge) = subtitle(&thread("solved", false, 4));
         assert_eq!(count, "4 replies");
         assert_eq!(badge.expect("solved").0, "Solved");
-        // Locked is drawn as Closed, because that is what it means for a
-        // reply.
         assert_eq!(subtitle(&thread("open", true, 0)).1.expect("closed").0, "Closed");
     }
 }

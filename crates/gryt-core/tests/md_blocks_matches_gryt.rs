@@ -1,8 +1,3 @@
-//! `md_blocks_fixtures.jsonl` is what `MarkdownRenderer`'s own plugins,
-//! `remark-gfm` and `remark-breaks`, make of 59 messages with tables, rules and
-//! setext headings, read off the HTML: one entry per line of a paragraph or
-//! heading, and each table row as its cells come out.
-
 use gryt_core::md_blocks::{split, LineKind, Piece};
 use serde_json::{json, Value};
 
@@ -19,7 +14,6 @@ fn summary(src: &str) -> Vec<Value> {
             Piece::Blank => continue,
             Piece::Table(rows) => json!(["table", rows]),
         };
-        // A list or quote is one element there however many lines it has.
         if out.last() == Some(&entry) && entry.as_array().is_some_and(|a| a.len() == 1 && a[0] != "hr") {
             continue;
         }

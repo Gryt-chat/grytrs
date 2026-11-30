@@ -1,6 +1,3 @@
-//! DAVE's media frames as `@snazzah/davey` 0.1.12 has them (`cryptor/`): a hash ratchet per
-//! sender, AES-128-GCM with an 8-byte tag, and the nonce, ranges and `0xFAFA` marker after it.
-
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -9,7 +6,6 @@ use aes_gcm::aead::{AeadInPlace, KeyInit};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
-/// Sent and passed through as it is, encrypted or not.
 pub(crate) const SILENCE: [u8; 3] = [0xF8, 0xFF, 0xFE];
 const MARKER: [u8; 2] = [0xFA, 0xFA];
 const TAG: usize = 8;
@@ -19,7 +15,6 @@ const GENERATION_WRAP: u32 = 256;
 const EXPIRY: Duration = Duration::from_secs(10);
 const MAX_GENERATION_GAP: u32 = 250;
 const MAX_MISSING_NONCES: u64 = 1000;
-/// 50 audio frames and two 60 fps video streams a second.
 const MAX_FRAMES_PER_SECOND: u64 = 50 + 2 * 60;
 
 fn varint(n: usize, out: &mut Vec<u8>) {
@@ -30,7 +25,6 @@ fn varint(n: usize, out: &mut Vec<u8>) {
     }
 }
 
-/// MLS's `ExpandWithLabel` over HMAC-SHA256, with the generation as context.
 pub(crate) fn derive_tree_secret(secret: &[u8], label: &str, generation: u32, length: usize) -> Vec<u8> {
     let mut info = (length as u16).to_be_bytes().to_vec();
     let label = format!("MLS 1.0 {label}");
@@ -63,7 +57,6 @@ impl HashRatchet {
         HashRatchet { next_secret: secret, next_generation: 0, cache: HashMap::new() }
     }
 
-    /// A generation's key; one already erased, or passed without being kept, is gone.
     fn get(&mut self, generation: u32) -> Option<[u8; 16]> {
         if let Some(k) = self.cache.get(&generation) {
             return Some(*k);
@@ -92,8 +85,6 @@ fn nonce(truncated: u32) -> [u8; 12] {
     n
 }
 
-/// GCM is CTR underneath, so sealing the ciphertext gives the plaintext back, and sealing that
-/// again gives the full tag, whose first 8 bytes are the truncated one.
 fn open(cipher: &Aes128Gcm, truncated: u32, aad: &[u8], ciphertext: &[u8], tag: &[u8]) -> Option<Vec<u8>> {
     let n = nonce(truncated);
     let mut plain = ciphertext.to_vec();
@@ -120,7 +111,6 @@ fn leb128(mut v: u64, out: &mut Vec<u8>) {
     out.push(v as u8);
 }
 
-/// As davey's release build reads it: a shift past 63 wraps rather than panicking.
 fn read_leb128(b: &[u8]) -> Option<(u64, usize)> {
     let mut v = 0u64;
     for (i, &x) in b.iter().enumerate() {
@@ -132,7 +122,6 @@ fn read_leb128(b: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-/// One sender's outgoing Opus frames.
 #[derive(Default)]
 pub(crate) struct Encryptor {
     ratchet: Option<HashRatchet>,
@@ -146,7 +135,6 @@ impl Encryptor {
         *self = Encryptor { ratchet: Some(ratchet), ..Default::default() };
     }
 
-    /// Opus is encrypted whole: no clear ranges and nothing authenticated beside it.
     pub(crate) fn encrypt(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
         let ratchet = self.ratchet.as_mut()?;
         self.nonce = self.nonce.wrapping_add(1);
@@ -166,7 +154,6 @@ impl Encryptor {
     }
 }
 
-/// `InboundFrameProcessor.parse_frame`: `None` is a frame that isn't DAVE-encrypted.
 struct Parsed<'a> {
     nonce: u32,
     tag: &'a [u8],
@@ -213,7 +200,6 @@ fn parse(frame: &[u8]) -> Option<Parsed<'_>> {
     Some(Parsed { nonce: nonce as u32, tag: &sup[..TAG], ranges, authenticated, ciphertext })
 }
 
-/// `do_reconstruct`: the clear ranges back in place between the decrypted bytes.
 fn reconstruct(ranges: &[(usize, usize)], clear: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
     let (mut out, mut c, mut p) = (vec![], 0, 0);
     for &(offset, len) in ranges {
@@ -294,11 +280,9 @@ impl CipherManager {
     }
 }
 
-/// One sender's incoming frames, across the ratchets of the last few epochs.
 pub(crate) struct Decryptor {
     clock: Instant,
     managers: VecDeque<CipherManager>,
-    /// `None` passes clear frames through for good; a time, until then.
     passthrough_until: Option<Duration>,
 }
 
@@ -348,7 +332,6 @@ impl Decryptor {
             let Some(cipher) = m.cipher(generation, now) else { continue };
             if let Some(plain) = open(cipher, p.nonce, &p.authenticated, &p.ciphertext, p.tag) {
                 m.success(generation, p.nonce, now);
-                // Too big for the frame it came in, davey hands back nothing.
                 return Ok(if p.authenticated.len() + plain.len() > frame.len() { vec![] } else { reconstruct(&p.ranges, &p.authenticated, &plain).ok_or(())? });
             }
         }
@@ -360,7 +343,6 @@ impl Decryptor {
 mod tests {
     use super::*;
 
-    /// davey's own `hash_ratchet` test.
     #[test]
     fn the_ratchet_matches_davey() {
         let mut r = HashRatchet::new(vec![206, 221, 97, 177, 184, 161, 202, 105, 4, 101, 84, 40, 44, 247, 11, 123]);
@@ -372,7 +354,6 @@ mod tests {
         assert!(r.get(1).is_none());
     }
 
-    /// `dave-frame-vectors.cjs`: Node's AES-128-GCM with an 8-byte tag, on the key the ratchet above gives.
     #[test]
     fn frames_match_node_gcm() {
         let secret = vec![206, 221, 97, 177, 184, 161, 202, 105, 4, 101, 84, 40, 44, 247, 11, 123];

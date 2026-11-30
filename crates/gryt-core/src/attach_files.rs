@@ -1,7 +1,3 @@
-//! `ChatEditor`'s staged files and `uploadChatFile`: what a picked file is labelled as, and what a
-//! refused upload tells the person sending it.
-
-/// `File.type` as a browser fills it in from the extension, for what people send.
 pub fn mime_for(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
@@ -38,8 +34,6 @@ pub fn mime_for(name: &str) -> &'static str {
 const NO_STORAGE: &str = "This server can't store files yet, so pictures and files can't be sent here. Let whoever runs it know that file storage isn't set up.";
 const UPLOADS_OFF: &str = "File uploads are turned off on this server. Let whoever runs it know if you need them.";
 
-/// `uploadChatFile`'s error: the server's message unless it names storage config, then what a
-/// storage code means, then the code, then the status.
 pub fn upload_refused(body: &[u8], status: u16) -> String {
     let data: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
     let text = |k: &str| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());

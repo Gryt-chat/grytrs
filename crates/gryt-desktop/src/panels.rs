@@ -1,19 +1,3 @@
-//! The right-hand panel: search, pins, or settings.
-//!
-//! Search is `SearchPanel.tsx`: a 380px `--gryt-neutral-3` card at
-//! `--gryt-radius-lg`, a header with a 1px rule under it, and hit cards on
-//! `--gryt-neutral-2` with a `--gryt-neutral-6` border, matches marked in
-//! `--gryt-accent-5`.
-//!
-//! Pins is `PinsButton.tsx`'s popover list, which in the real client hangs off
-//! the header button. Here it is a panel so it has somewhere to live; the rows
-//! are that popover's — `px-3 py-2`, name over a three-line clamp, hovering to
-//! `--gryt-neutral-4`.
-//!
-//! Settings has no counterpart: Gryt's is a modal with its own fifty-odd
-//! components. What is here drives the voice engine and says what this client
-//! cannot decode, and it is this port's own.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -22,7 +6,6 @@ use crate::theme as t;
 use crate::ui;
 use crate::{clock, Client, Panel, Shared};
 
-/// `PANEL_WIDTH` in `SearchPanel.tsx`.
 const PANEL_WIDTH: f32 = 380.0;
 
 fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
@@ -83,15 +66,12 @@ pub(crate) fn close_pins(c: &Client) {
     c.shared.lock().expect("ui state").panel = Panel::None;
 }
 
-/// The pin button's press: a press with the list out is also a press outside it, which just shut it.
 pub(crate) fn toggle_pins(c: &Client) {
     if crate::now_ms() - PINS_CLOSED.load(std::sync::atomic::Ordering::Relaxed) >= 100 {
         c.open_panel(Panel::Pins);
     }
 }
 
-/// `PinsButton`'s popup: `w-80 p-0` under the button, `side="bottom" align="end" sideOffset={6}`.
-// shortcut: no Loading or failed state.
 pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id("pins-popover")
@@ -186,7 +166,6 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// One labelled control row.
 fn setting(label: &str, value: String, control: AnyElement) -> AnyElement {
     div()
         .flex()
@@ -215,8 +194,6 @@ fn setting(label: &str, value: String, control: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// A row of fixed steps rather than a drag handle. A slider in GPUI is its own
-/// element with its own hit testing, and steps are what these values take.
 fn steps(
     id: &'static str,
     options: &'static [(&'static str, f64)],
@@ -458,16 +435,12 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
 pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     match view.panel {
         Panel::None => None,
-        // `PinsButton` is a popover under its button, which `chat.rs` draws; the member list stays.
         Panel::Pins => None,
-        // `dmSpace`: the column takes the channel list's slot and the info
-        // panel the member list's, so this slot draws nothing of its own.
         Panel::Messages => view.dm_search.then(|| crate::search_panel::pane(this, view, cx)),
         Panel::Search => Some(crate::search_panel::pane(this, view, cx)),
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(
             "Server emoji",
-            // `ServerEmojisTab`: the upload box, then the list.
             div()
                 .id("emoji-tab")
                 .flex()

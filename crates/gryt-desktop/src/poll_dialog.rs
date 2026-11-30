@@ -1,24 +1,8 @@
-//! `PollDialog.tsx` and `.poll-dialog-*` in `style.css`: + → Poll in the
-//! composer (GRYT-1732). A question, 2 to 10 options, and who may answer.
-//!
-//! 440px wide at gap 14. An option row is 40px at radius 10 on
-//! `--gryt-neutral-2` behind a `--gryt-neutral-6` border, with the grip in
-//! `--gryt-neutral-8` and the field itself bare inside it. Pills are 32px at
-//! the pill radius, `--gryt-accent-9` on `--gryt-accent-4` when chosen.
-//!
-//! Options move by their grip, as `draggable` plus `onDrop` does there, through
-//! `drag_list`, so the row follows the pointer rather than a ghost. The role pills are
-//! the roles this client can see on the member list rather than the server's
-//! own role registry, so a role nobody present holds is not offered. The
-//! `Switch` is drawn here rather than taken from `@gryt/ui`, because nothing
-//! else in this client has one yet.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
 use crate::{icons, theme as t, Client, Shared};
 
-/// `POLL_DURATIONS`.
 pub const DURATIONS: [(&str, Option<i64>); 5] = [
     ("1 hour", Some(60 * 60)),
     ("1 day", Some(24 * 60 * 60)),
@@ -27,10 +11,8 @@ pub const DURATIONS: [(&str, Option<i64>); 5] = [
     ("Never", None),
 ];
 
-/// `DEFAULT_DURATION` is `POLL_DURATIONS[1]`, a day.
 pub const DEFAULT_DURATION: Option<i64> = DURATIONS[1].1;
 
-/// What the dialog is holding, apart from the fields themselves.
 #[derive(Clone)]
 pub struct Draft {
     pub multi: bool,
@@ -52,7 +34,6 @@ impl Default for Draft {
     }
 }
 
-/// `.poll-dialog-label`: 13px at weight 700 in `--gryt-neutral-11`.
 fn label(text: &'static str) -> AnyElement {
     div()
         .text_size(px(13.0))
@@ -63,8 +44,6 @@ fn label(text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
-/// `.poll-dialog-hint`: 13px `--gryt-neutral-11`, or `--gryt-danger-11` when
-/// it is saying something is wrong.
 fn hint(text: String, error: bool) -> AnyElement {
     div()
         .text_size(px(13.0))
@@ -73,8 +52,6 @@ fn hint(text: String, error: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `.poll-dialog-pill`: 32px tall, `0 14px`, pill radius, bordered, and
-/// `--gryt-accent-9` on `--gryt-accent-4` when it is the chosen one.
 fn pill(
     id: (&'static str, u64),
     text: String,
@@ -115,8 +92,6 @@ fn switch(id: &'static str, on: bool) -> AnyElement {
     crate::ui::switch(id, on).into_any_element()
 }
 
-/// One `.poll-dialog-toggle` row: the label and its hint on the left, the
-/// switch on the right.
 fn toggle(
     id: &'static str,
     title: &'static str,
@@ -153,8 +128,6 @@ fn toggle(
         .into_any_element()
 }
 
-/// The roles this client can offer: the distinct ones on the member list,
-/// minus `owner`, which `pickable` drops there too.
 pub fn pickable_roles(view: &Shared) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in &view.members {
@@ -166,15 +139,11 @@ pub fn pickable_roles(view: &Shared) -> Vec<String> {
     out
 }
 
-/// How many option rows to draw: every filled one, plus an empty one to type
-/// into, up to ten. `setOption` keeps that row there as you fill the last.
 pub fn rows_shown(options: &[String]) -> usize {
     let filled = options.iter().filter(|o| !o.trim().is_empty()).count();
     (filled + 1).clamp(2, gryt_core::polls::POLL_OPTIONS_MAX)
 }
 
-/// `canPost`: a question, two different options, and a role picked if the
-/// poll is limited to roles.
 pub fn can_post(question: &str, options: &[String], draft: &Draft) -> bool {
     let filled: Vec<String> = options
         .iter()
@@ -190,8 +159,6 @@ pub fn can_post(question: &str, options: &[String], draft: &Draft) -> bool {
         && (!draft.limit_roles || !draft.roles.is_empty())
 }
 
-/// Whether two options are the same, which is its own message rather than a
-/// silent refusal.
 pub fn repeated(options: &[String]) -> bool {
     let filled: Vec<String> = options
         .iter()
@@ -243,7 +210,6 @@ pub fn dialog(
                         .flex()
                         .items_center()
                         .gap_2()
-                        // `.poll-dialog-icon`: a 32px accent-9 disc.
                         .child(
                             div()
                                 .flex()
@@ -292,7 +258,6 @@ pub fn dialog(
                 .child(question.clone()),
         );
 
-    // The options, with their grips and their remove buttons.
     let mut list = div().flex().flex_col().gap(px(6.0)).child(label("Options"));
     let mut rows = Vec::new();
     for (i, field) in options.iter().enumerate().take(shown) {
@@ -495,7 +460,6 @@ pub fn dialog(
             .flex()
             .items_center()
             .justify_center()
-            // `Dialog.Backdrop`.
             .bg(crate::theme::rgba(0x06070ab8))
             .child(card)
             .into_any_element(),

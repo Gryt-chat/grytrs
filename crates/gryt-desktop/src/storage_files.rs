@@ -1,8 +1,3 @@
-//! `StorageTab.tsx`'s `FilesView`: every file, or one channel's, as a table
-//! that sorts by its headers, with a search, a type filter, a menu per row
-//! and a bar for the ticked ones. Ticks are kept per server until a restart,
-//! as `storageSelection.ts` keeps them until a reload.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -32,13 +27,9 @@ pub struct Files {
 #[derive(Clone, Default)]
 pub struct State {
     pub files: Option<Files>,
-    /// Ticked files and their sizes.
     pub picked: BTreeMap<String, u64>,
-    /// The row whose menu is open.
     pub menu: Option<String>,
-    /// The delete waiting for a yes: one file, or empty for the ticked ones.
     pub confirm: Option<Vec<sg::File>>,
-    /// Answers still to come for a delete, and what they've said so far.
     pub deleting: Option<(usize, sg::Deleted)>,
 }
 
@@ -49,7 +40,6 @@ fn payload(f: &Files, offset: u64) -> serde_json::Value {
     sg::files_payload(f.conversation.as_deref(), f.kind, &f.q, f.sort, f.ascending, offset)
 }
 
-/// An answer to `storage:files`. A later page is added to what's shown.
 pub fn page(st: &mut Shared, next: sg::FilesPage) {
     let Some(f) = st.storage_ui.view.files.as_mut() else { return };
     f.page = Some(match f.page.take() {
@@ -61,7 +51,6 @@ pub fn page(st: &mut Shared, next: sg::FilesPage) {
     });
 }
 
-/// An answer to `storage:delete`. Once the last one is in: the toast, and the first page again.
 pub fn deleted(st: &mut Shared, d: sg::Deleted) -> Option<serde_json::Value> {
     let (left, sum) = st.storage_ui.view.deleting.as_mut()?;
     *left -= 1;
@@ -376,7 +365,6 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
         .into_any_element()
 }
 
-/// The delete's confirmation, over the settings dialog.
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let list = view.storage_ui.view.confirm.clone()?;
     let picked = &view.storage_ui.view.picked;
@@ -415,7 +403,6 @@ impl Client {
         self.ask_storage(cx);
     }
 
-    /// A filter or the sort changed: the first page again.
     pub fn files_change(&self, change: impl Fn(&mut Files)) {
         let ask = {
             let mut st = self.shared.lock().expect("ui state");
@@ -444,7 +431,6 @@ impl Client {
         });
     }
 
-    /// Typing asks again 250ms after the last key.
     fn files_search(&self, typed: String, cx: &mut Context<Client>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -494,7 +480,6 @@ impl Client {
         }
     }
 
-    /// `settings storage files [conversation]|search <text>|kind <k|all>|sort <s>|more|tick <n>|menu <n>|delete <n>|picked|yes|no`.
     pub fn files_debug(&mut self, args: &[&str], cx: &mut Context<Client>) {
         let nth = |c: &Client, n: &str| -> Option<sg::File> {
             let st = c.shared.lock().expect("ui state");

@@ -1,15 +1,8 @@
-//! `reportDialog.tsx`, with `buildReport` and `describeAttached` from
-//! `@gryt/core` and `submit.ts`: the in-app bug report and feedback form,
-//! which posts to `packages/reports`.
-
 use serde::{Serialize, Serializer};
 
-/// `MESSAGE_MAX` and `TITLE_MAX`, in UTF-16 units as JS counts them.
 pub const MESSAGE_MAX: usize = 8000;
 pub const TITLE_MAX: usize = 120;
-/// `reportsConfig()`'s default. `GRYT_REPORTS_URL` overrides it for a dev box.
 pub const DEFAULT_URL: &str = "https://reports.gryt.chat";
-/// `X-Gryt-App`. The service only takes ids it has a key entry for.
 pub const APP: &str = "desktop";
 pub const TIMEOUT_MS: u64 = 15_000;
 
@@ -30,7 +23,6 @@ impl Kind {
     }
 }
 
-/// `COPY`. The same words the mobile form uses.
 pub struct Copy {
     pub title: &'static str,
     pub description: &'static str,
@@ -60,12 +52,9 @@ pub const SUMMARY_ATTACHED: &str = "What gets sent with this";
 pub const SUMMARY_JSON: &str = "Read the exact data";
 pub const LOGS_LABEL: &str = "Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.";
 
-/// The line under the checkbox, which changes with it.
-/// The line under the privacy note, around its link.
 pub const SCREENSHOT: (&str, &str, &str) = ("Want to add a screenshot? ", "Open an issue on GitHub", " instead.");
 const NEW_ISSUE: &str = "https://github.com/Gryt-chat/gryt/issues/new";
 
-/// `issueUrl`: the matching issue form on GitHub, filled in with what was typed.
 pub fn issue_url(r: &Report) -> String {
     let message = cap_utf16(&r.message, 2000).to_string();
     let join = |a: Option<&String>, b: Option<&String>| [a, b].into_iter().flatten().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
@@ -109,7 +98,6 @@ fn units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// The longest prefix of `s` that fits in `max` UTF-16 units.
 pub fn cap_utf16(s: &str, max: usize) -> &str {
     let mut used = 0;
     for (i, ch) in s.char_indices() {
@@ -121,7 +109,6 @@ pub fn cap_utf16(s: &str, max: usize) -> &str {
     s
 }
 
-/// `text()`: trimmed, capped, and nothing rather than empty.
 fn text(value: Option<&str>, max: usize) -> Option<String> {
     let t = value.unwrap_or("").trim();
     if t.is_empty() {
@@ -134,8 +121,6 @@ fn str_(value: &Option<String>) -> Option<String> {
     value.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// What the app knows about itself. Everything is optional; `build` drops
-/// what is missing.
 #[derive(Debug, Clone, Default)]
 pub struct Diagnostics {
     pub version: Option<String>,
@@ -168,7 +153,6 @@ pub struct Diagnostics {
 pub struct Screen {
     pub width: u32,
     pub height: u32,
-    /// JSON.stringify writes 1, not 1.0.
     #[serde(serialize_with = "js_number")]
     pub scale: f64,
 }
@@ -211,7 +195,6 @@ macro_rules! section {
             $(#[serde(skip_serializing_if = "Option::is_none")] pub $field: Option<$ty>,)*
         }
         impl $name {
-            /// `some()`: nothing at all when no field has a value.
             fn some(self) -> Option<Self> {
                 (self != Self::default()).then_some(self)
             }
@@ -240,7 +223,6 @@ section!(ReportContext {
 });
 section!(Extra { embedded_server: bool, embedded_server_version: String });
 
-/// `buildReport`. `type` and `message` always, the rest only when known.
 pub fn build(kind: Kind, message: &str, title: Option<&str>, d: &Diagnostics) -> Report {
     Report {
         kind,
@@ -290,7 +272,6 @@ pub fn build(kind: Kind, message: &str, title: Option<&str>, d: &Diagnostics) ->
     }
 }
 
-/// `uptime()`: "2 min", not "127 s".
 fn uptime(seconds: u64) -> String {
     if seconds < 90 {
         return format!("{seconds} sec");
@@ -321,7 +302,6 @@ fn js_scale(v: f64) -> String {
     if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") }
 }
 
-/// `describeAttached`, built from the report so it can't drift from what goes.
 pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let mut add = |label: &'static str, value: Option<String>| {
@@ -377,7 +357,6 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
     out
 }
 
-/// `JSON.stringify(report, null, 2)`, which is also what gets posted, compact.
 pub fn pretty(r: &Report) -> String {
     serde_json::to_string_pretty(r).unwrap_or_default()
 }
@@ -386,16 +365,12 @@ pub fn body(r: &Report) -> String {
     serde_json::to_string(r).unwrap_or_default()
 }
 
-/// `${config.url}/v1/reports`, with trailing slashes off the base.
 pub fn endpoint(base: &str) -> String {
     format!("{}/v1/reports", base.trim_end_matches('/'))
 }
 
-/// The ERR for a request that never got an answer.
 pub const NETWORK_FAILED: &str = "That did not send. Check your connection and try again.";
 
-/// `explain()`: nothing for 202, otherwise what to say. Every message keeps
-/// the typed text in the box.
 pub fn explain(status: u16, retry_after: Option<&str>, now_ms: i64) -> Option<String> {
     Some(match status {
         202 => return None,
@@ -409,7 +384,6 @@ pub fn explain(status: u16, retry_after: Option<&str>, now_ms: i64) -> Option<St
     })
 }
 
-/// `retryAfter()`: seconds or an HTTP date, as a duration somebody reads.
 pub fn wait(header: &str, now_ms: i64) -> Option<String> {
     let h = header.trim();
     let remaining = match h.parse::<f64>() {
@@ -425,7 +399,6 @@ pub fn wait(header: &str, now_ms: i64) -> Option<String> {
     Some(format!("{} minutes", (remaining / 60.0).round() as i64))
 }
 
-/// An IMF-fixdate, `Sun, 06 Nov 1994 08:49:37 GMT`, in ms since the epoch.
 fn http_date_ms(s: &str) -> Option<i64> {
     let parts: Vec<&str> = s.split_whitespace().collect();
     let [_, day, month, year, time, "GMT"] = parts.as_slice() else { return None };
@@ -436,7 +409,6 @@ fn http_date_ms(s: &str) -> Option<i64> {
     let (day, year): (i64, i64) = (day.parse().ok()?, year.parse().ok()?);
     let hms: Vec<i64> = time.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?;
     let [h, m, sec] = hms.as_slice() else { return None };
-    // Howard Hinnant's days_from_civil.
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -447,7 +419,6 @@ fn http_date_ms(s: &str) -> Option<i64> {
     Some(((days * 86_400) + h * 3600 + m * 60 + sec) * 1000)
 }
 
-/// `readPlatform()`'s three answers, from Rust's own name for the OS.
 pub fn platform(os: &str) -> Option<&'static str> {
     match os {
         "windows" => Some("win32"),
@@ -457,14 +428,12 @@ pub fn platform(os: &str) -> Option<&'static str> {
     }
 }
 
-/// `crypto.randomUUID()`.
 pub fn random_uuid() -> String {
     let mut b = [0u8; 16];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
     uuid_v4(b)
 }
 
-/// The same, from bytes given.
 pub fn uuid_v4(mut b: [u8; 16]) -> String {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;

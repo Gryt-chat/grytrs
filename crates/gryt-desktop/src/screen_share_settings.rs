@@ -1,5 +1,3 @@
-//! `ScreenShareSettings`: what a share starts with. The picker sets quality per window on top of it.
-
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use gryt_core::stream_quality as sq;
 use serde_json::json;
@@ -20,17 +18,14 @@ fn flag(key: &str, fallback: bool) -> bool {
     crate::user_store_file::read().get(key, json!(fallback)).as_bool().unwrap_or(fallback)
 }
 
-/// `screenShareQuality` and `screenShareFps`: where a newly picked window starts.
 pub fn default_preset() -> sq::ShareChoice {
     sq::ShareChoice::of(sq::known_quality(&text("screenShareQuality", "native")).unwrap_or("native"), number("screenShareFps", 30.0))
 }
 
-/// The bitrate a share of `choice` asks for, with gaming mode and Bitrate as stored.
 pub fn kbps(choice: sq::ShareChoice) -> u32 {
     choice.kbps(flag("screenShareGamingMode", true), number("screenShareMaxBitrate", 0.0))
 }
 
-/// `Field`: the title, the line under it, then the control.
 fn field(title: &'static str, description: &'static str, control: AnyElement) -> AnyElement {
     div()
         .flex()
@@ -42,7 +37,6 @@ fn field(title: &'static str, description: &'static str, control: AnyElement) ->
         .into_any_element()
 }
 
-/// A Select with its value set and nothing to pick, as `disabled` draws it.
 fn disabled_select(current: &str) -> AnyElement {
     div()
         .flex()
@@ -70,7 +64,6 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let fps = number("screenShareFps", 30.0);
     let experimental = flag("experimentalScreenShare", false);
     let gaming = flag("screenShareGamingMode", true);
-    // Only H.264 is encoded here, so the list is what a machine with nothing newer would show.
     let codec = text("screenShareCodec", "auto");
     let max_bitrate = number("screenShareMaxBitrate", 0.0);
     let svc = text("screenShareScalabilityMode", "L1T3");
@@ -78,7 +71,6 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let qualities = sq::QUALITIES.iter().map(|(q, _, _)| (sq::quality_label(q), *q == quality, store("screenShareQuality", json!(q)))).collect();
     let mut rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
     rates.sort_unstable();
-    // Past 60 is native capture, which this app has on every platform it shares from.
     let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
     let codecs: [(&str, &str); 2] = [("auto", "Auto (H.264)"), ("h264", "H.264")];

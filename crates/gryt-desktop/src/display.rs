@@ -1,6 +1,3 @@
-//! `DisplaySettings`, `@gryt/ui`'s Slider, and the two sizes the chat reads.
-//! One value each for the app, like `useTheme`'s; they live in memory here.
-
 use gpui::{div, prelude::*, px, relative, AnyElement, Bounds, Context, MouseButton, Pixels};
 use crate::theme::{rgb};
 use std::collections::HashMap;
@@ -9,11 +6,8 @@ use std::sync::Mutex;
 
 use crate::{theme as t, Client};
 
-/// `theme.chatFontSize`, 10 to 24, default 16.
 static CHAT_FONT: AtomicU32 = AtomicU32::new(16);
-/// `theme.emojiSize`, 12 to 96, default 64.
 static EMOJI_SIZE: AtomicU32 = AtomicU32::new(64);
-/// `theme.uiScale` in percent, 50 to 200: the window's zoom, as Electron's page zoom is Gryt's.
 static UI_SCALE: AtomicU32 = AtomicU32::new(100);
 
 pub fn ui_scale() -> f32 {
@@ -27,7 +21,6 @@ fn save_scale(write: impl FnOnce(&mut gryt_core::theme::settings::ThemeSettings)
     UI_SCALE.store((t.ui_scale * 100.0).round() as u32, Ordering::Relaxed);
 }
 
-/// `useZoomShortcuts`: Ctrl or Cmd with + / − / 0, wherever focus is.
 pub fn zoom_key(e: &gpui::KeyDownEvent) -> bool {
     let m = &e.keystroke.modifiers;
     if !(m.control || m.platform) {
@@ -60,14 +53,12 @@ pub fn set_emoji_size(px: u32) {
     crate::local_store::save(|t| t.set_emoji_size(f64::from(px)));
 }
 
-/// What was stored, before the first frame. `ThemeSettings` already clamped and rounded them.
 pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
     CHAT_FONT.store(t.chat_font_size.clamp(10.0, 24.0) as u32, Ordering::Relaxed);
     EMOJI_SIZE.store(t.emoji_size.clamp(12.0, 96.0) as u32, Ordering::Relaxed);
     UI_SCALE.store((t.ui_scale.clamp(0.5, 2.0) * 100.0).round() as u32, Ordering::Relaxed);
 }
 
-/// Each track's bounds from the last paint, so a press can be turned into a value.
 static TRACKS: Mutex<Option<HashMap<&'static str, Bounds<Pixels>>>> = Mutex::new(None);
 
 fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Option<u32> {
@@ -80,10 +71,6 @@ fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Optio
     Some(stepped.clamp(min, max))
 }
 
-/// `Slider`: a 6px track on `--gryt-surface-raised` with the accent filled up
-/// to the value, and a 16px thumb in the text colour centred on it, inside
-/// `py-2`. A press jumps to where it lands and a drag follows the pointer
-/// while it stays over the control.
 pub fn slider(
     id: &'static str,
     value: u32,
@@ -123,7 +110,6 @@ pub fn slider(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                // A press here is the slider's, not a click outside a menu it sits in.
                 cx.stop_propagation();
                 if let Some(v) = value_at(id, e.position.x, min, max, step) {
                     down(this, v);
@@ -159,7 +145,6 @@ fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::D
         .child(control)
 }
 
-/// `DisplaySettings`.
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let font = CHAT_FONT.load(Ordering::Relaxed);
     let emoji = EMOJI_SIZE.load(Ordering::Relaxed);

@@ -1,11 +1,7 @@
-//! `@gryt/core`'s `import/discordPackage.ts`: the DMs in Discord's own data
-//! package. Its JSON isn't always valid, so every read is forgiving.
-
 use std::collections::HashMap;
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A parsed JSON value that keeps a JS object's key order, which `field` depends on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum J {
     Null,
@@ -16,13 +12,11 @@ pub enum J {
     Obj(Vec<(String, J)>),
 }
 
-/// A key JS orders first, ascending: a canonical array index.
 fn index_key(k: &str) -> Option<u32> {
     let n: u32 = k.parse().ok()?;
     (n != u32::MAX && n.to_string() == k).then_some(n)
 }
 
-/// An object as JS builds one: a repeated key keeps its place and takes the last value.
 fn js_object(entries: Vec<(String, J)>) -> J {
     let mut out: Vec<(String, J)> = Vec::new();
     for (k, v) in entries {
@@ -86,7 +80,6 @@ impl<'de> Deserialize<'de> for J {
 }
 
 impl J {
-    /// `value?.[key]`: an object's own key, or an array's or string's index.
     pub fn get(&self, key: &str) -> Option<&J> {
         match self {
             J::Obj(o) => o.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -112,7 +105,6 @@ impl J {
         }
     }
 
-    /// `Object.entries`. A string's entries are its characters.
     fn entries(&self) -> Vec<(String, J)> {
         match self {
             J::Obj(o) => o.clone(),
@@ -123,7 +115,6 @@ impl J {
     }
 }
 
-/// `===` between two parsed values: separate objects are never the same one.
 fn strict_eq(a: &J, b: Option<&J>) -> bool {
     match (a, b) {
         (J::Null, Some(J::Null)) => true,
@@ -134,7 +125,6 @@ fn strict_eq(a: &J, b: Option<&J>) -> bool {
     }
 }
 
-/// `JSON.stringify`, for comparing with what Gryt parsed.
 pub fn stringify(j: &J) -> String {
     match j {
         J::Null => "null".into(),
@@ -147,7 +137,6 @@ pub fn stringify(j: &J) -> String {
     }
 }
 
-/// `parseLooseJson`: raw newlines and tabs in strings, and trailing commas, survive.
 pub fn parse_loose_json(text: &str) -> Result<J, String> {
     if let Ok(j) = serde_json::from_str::<J>(text) {
         return Ok(j);
@@ -178,7 +167,6 @@ pub fn parse_loose_json(text: &str) -> Result<J, String> {
             out.push(c);
         }
     }
-    // `/,\s*([}\]])/g`, which reaches inside strings too.
     let chars: Vec<char> = out.chars().collect();
     let mut fixed = String::with_capacity(out.len());
     let mut i = 0;
@@ -200,7 +188,6 @@ pub fn parse_loose_json(text: &str) -> Result<J, String> {
     serde_json::from_str::<J>(&fixed).map_err(|e| e.to_string())
 }
 
-/// `parseCsv`, RFC 4180. The first row is the header, and a row of empty fields is skipped.
 pub fn parse_csv(text: &str) -> Vec<J> {
     let chars: Vec<char> = text.chars().collect();
     let mut rows: Vec<Vec<String>> = Vec::new();
@@ -245,7 +232,6 @@ pub fn parse_csv(text: &str) -> Vec<J> {
         .collect()
 }
 
-/// `(Z|[+-]\d\d:?\d\d)$`.
 fn has_offset(s: &str) -> bool {
     if s.ends_with('Z') {
         return true;
@@ -258,8 +244,6 @@ fn has_offset(s: &str) -> bool {
     plain || colon
 }
 
-/// V8's fallback also reads an offset with no colon and a bare date with `Z`.
-/// A bare number, which it reads as a month of 2001, stays NaN here.
 fn date_parse(s: &str) -> f64 {
     let t = crate::js::date_parse(s);
     if !t.is_nan() {
@@ -276,7 +260,6 @@ fn date_parse(s: &str) -> f64 {
     }
 }
 
-/// `parseDiscordTime`: "2023-04-12 21:14:05" in UTC, sometimes with fractions and an offset.
 pub fn parse_discord_time(v: &J) -> Option<f64> {
     let s = crate::js::trim(v.str()?);
     if s.is_empty() {
@@ -289,7 +272,6 @@ pub fn parse_discord_time(v: &J) -> Option<f64> {
     Some(date_parse(&s)).filter(|t| t.is_finite())
 }
 
-/// `field`: the first key, in JS order, that matches ignoring case.
 fn field<'a>(row: &'a J, name: &str) -> Option<&'a J> {
     match row {
         J::Obj(o) => o.iter().find(|(k, _)| k.to_lowercase() == name).map(|(_, v)| v),
@@ -325,7 +307,6 @@ fn to_message(row: &J) -> Option<Message> {
     Some(Message { discord_id, sent_at, text, attachments: attachments_of(field(row, "attachments")) })
 }
 
-/// The files in a package, however it was opened.
 pub trait PackageFiles {
     fn names(&self) -> Vec<String>;
     fn read(&self, name: &str) -> Result<String, String>;
@@ -340,7 +321,6 @@ impl<S: crate::zip::Source + ?Sized> PackageFiles for crate::zip::Zip<S> {
     }
 }
 
-/// Lowercased, forward-slashed names, with a hand-made zip's one wrapping folder taken off.
 fn index_names(names: &[String]) -> HashMap<String, String> {
     let lower: Vec<String> = names.iter().map(|n| n.replace('\\', "/").to_lowercase()).collect();
     let roots: std::collections::HashSet<&str> = lower.iter().map(|n| n.split('/').next().unwrap_or("")).collect();
@@ -367,7 +347,6 @@ fn read_json(files: &dyn PackageFiles, idx: &HashMap<String, String>, path: &str
     }
 }
 
-/// Newer packages name folders `c<id>`, older ones just `<id>`.
 fn channel_folder(idx: &HashMap<String, String>, channel_id: &str) -> Option<String> {
     [format!("messages/c{channel_id}/"), format!("messages/{channel_id}/")].into_iter().find(|dir| idx.contains_key(&format!("{dir}channel.json")))
 }
@@ -388,7 +367,6 @@ fn messages_in(files: &dyn PackageFiles, idx: &HashMap<String, String>, dir: &st
     Ok(out)
 }
 
-/// "Direct Message with Ana#1234" is Ana.
 fn display_name(raw: &str) -> String {
     const LEAD: &str = "direct message with";
     let mut s = raw;
@@ -402,13 +380,11 @@ fn display_name(raw: &str) -> String {
     crate::js::trim(s).to_string()
 }
 
-/// `DiscordPackageDm`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageDm {
     pub channel_id: String,
     pub name: String,
     pub user_id: Option<String>,
-    /// Discord serves avatars by hash without a token. Only friends carry one.
     pub avatar_url: Option<String>,
     pub messages: usize,
     pub files: usize,
@@ -421,7 +397,6 @@ fn is_avatar_hash(h: &str) -> bool {
     h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// `listDiscordDms`: every one-to-one DM with a message in it, most messages first.
 pub fn list_discord_dms(files: &dyn PackageFiles) -> Result<Vec<PackageDm>, String> {
     let idx = index_names(&files.names());
     let user = read_json(files, &idx, "account/user.json")?;
@@ -507,7 +482,6 @@ fn people_in(files: &dyn PackageFiles, idx: &HashMap<String, String>, channel_id
     Ok(names)
 }
 
-/// `readDiscordDm`: one DM's messages, oldest first, with Discord's markup made readable.
 pub fn read_discord_dm(files: &dyn PackageFiles, channel_id: &str) -> Result<Vec<Message>, String> {
     let idx = index_names(&files.names());
     let Some(dir) = channel_folder(&idx, channel_id) else { return Ok(Vec::new()) };
@@ -519,7 +493,6 @@ pub fn read_discord_dm(files: &dyn PackageFiles, channel_id: &str) -> Result<Vec
     Ok(messages_in(files, &idx, &dir)?.into_iter().map(|m| Message { text: readable_discord_text(&m.text, &names, &channels), ..m }).collect())
 }
 
-/// Replaces each `<` + `body` + `>` that `matches` reads; the pattern is `<…>` with no nesting.
 fn replace_tags(text: &str, mut with: impl FnMut(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -545,7 +518,6 @@ fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// `readableDiscordText`. A custom emoji can't come over, so it keeps its name.
 pub fn readable_discord_text(text: &str, people: &HashMap<String, String>, channels: &J) -> String {
     let t = replace_tags(text, |body| {
         let body = body.strip_prefix("a:").or_else(|| body.strip_prefix(':'))?;
@@ -570,7 +542,6 @@ pub fn readable_discord_text(text: &str, people: &HashMap<String, String>, chann
     })
 }
 
-/// `parseInt(hex, 16)`, rounded to the nearest double the way V8 does for a power-of-two radix.
 fn hex_value(hex: &str) -> f64 {
     let hex = hex.trim_start_matches('0');
     let digit = |c: char| u128::from(c.to_digit(16).unwrap());
@@ -583,7 +554,6 @@ fn hex_value(hex: &str) -> f64 {
     v * 16f64.powi(rest.len() as i32 - 1)
 }
 
-/// `linksExpireAt`: the earliest `ex` among signed CDN links, as ms.
 pub fn links_expire_at(urls: &[String]) -> Option<f64> {
     let mut soonest: Option<f64> = None;
     for u in urls {

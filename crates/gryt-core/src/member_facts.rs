@@ -1,12 +1,3 @@
-//! `lib/memberFacts.ts`: the few things every surface showing a member has
-//! to answer the same way.
-//!
-//! Each had two or three copies before, which is how the hover card and the
-//! list drift.
-
-/// The ranks the built-in roles ship with, for a server that has not told
-/// us otherwise — one predating editable roles, or a menu with no known
-/// host.
 pub fn built_in_rank(role_id: &str) -> Option<i64> {
     match role_id {
         "owner" => Some(100),
@@ -25,11 +16,6 @@ pub struct RoleSummary {
     pub rank: i64,
 }
 
-/// Who may act on whom. Rank decides that; permissions decide what the
-/// action is. They used to be one question asked of a four-rung ladder.
-///
-/// A role nobody has heard of ranks below everything, so an unknown role
-/// cannot act on anybody.
 pub fn rank_of(roles: &[RoleSummary], role_id: Option<&str>) -> i64 {
     let Some(id) = role_id else {
         return -1;
@@ -49,7 +35,6 @@ pub fn outranks(roles: &[RoleSummary], mine: Option<&str>, theirs: Option<&str>)
     }
 }
 
-/// What is behind a member: an account, a key on one device, or a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     Account,
@@ -75,15 +60,11 @@ impl Tier {
         }
     }
 
-    /// Amber marks "no account" and nothing else, so it stays worth
-    /// noticing. An account and a bot are both ordinary.
     pub fn amber(self) -> bool {
         self == Tier::Local
     }
 }
 
-/// `describeRenames` in `MemberIdentityCard`: how often and when, never what the name was.
-/// `date` is the card's `toLocaleDateString` for a time over 30 days back.
 pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date: &dyn Fn(i64) -> String) -> Option<String> {
     let count = count.filter(|c| *c >= 1)?;
     let times = if count == 1 { "Renamed once".to_string() } else { format!("Renamed {count} times") };
@@ -103,9 +84,6 @@ pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date:
     Some(format!("{times}, last {}", date(when)))
 }
 
-/// Ban lengths, as minutes. `None` is permanent, which is what the server
-/// stores as a null expiry, so the two agree without the client knowing the
-/// encoding.
 pub const BAN_DURATIONS: &[(&str, &str, Option<i64>)] = &[
     ("1h", "1 hour", Some(60)),
     ("1d", "1 day", Some(1440)),
@@ -126,7 +104,6 @@ mod tests {
     fn a_server_that_defined_its_own_rank_overrides_the_built_in_one() {
         let roles = vec![role("mod", "Moderator", 95)];
         assert_eq!(rank_of(&roles, Some("mod")), 95);
-        // Not the built-in 60.
         assert_eq!(built_in_rank("mod"), Some(60));
     }
 
@@ -143,7 +120,6 @@ mod tests {
     fn a_role_nobody_has_heard_of_ranks_below_everything() {
         assert_eq!(rank_of(&[], Some("custom")), -1);
         assert_eq!(rank_of(&[], None), -1);
-        // So it cannot act on even a guest.
         assert!(!outranks(&[], Some("custom"), Some("guest")));
     }
 
@@ -151,7 +127,6 @@ mod tests {
     fn equal_rank_does_not_outrank() {
         assert!(outranks(&[], Some("admin"), Some("mod")));
         assert!(!outranks(&[], Some("mod"), Some("admin")));
-        // Two moderators cannot act on each other.
         assert!(!outranks(&[], Some("mod"), Some("mod")));
     }
 
@@ -185,7 +160,6 @@ mod tests {
             BAN_DURATIONS.iter().filter(|(_, _, m)| m.is_none()).collect();
         assert_eq!(permanent.len(), 1);
         assert_eq!(permanent[0].0, "permanent");
-        // The rest run shortest first.
         let minutes: Vec<i64> =
             BAN_DURATIONS.iter().filter_map(|(_, _, m)| *m).collect();
         let mut sorted = minutes.clone();

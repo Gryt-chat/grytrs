@@ -1,7 +1,3 @@
-//! motion's `Reorder.Group` for any list: the row you pick up follows the pointer along the list,
-//! the others make room on the `LIST` spring, and on release it settles from where it was let go
-//! at the speed it was moving. `on_drag` starts it and `on_drag_move` on the list follows it.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
@@ -14,11 +10,9 @@ pub enum Axis {
     Y,
 }
 
-/// What a row carries while it's dragged. Which list is in `LIVE`.
 #[derive(Clone, Debug)]
 pub struct Lift;
 
-/// The row itself moves, so nothing follows the pointer on its own.
 pub struct NoGhost;
 
 impl Render for NoGhost {
@@ -27,7 +21,6 @@ impl Render for NoGhost {
     }
 }
 
-/// Where each row's slot starts along the list, and how long it is.
 type Slots = Vec<(f32, f32)>;
 
 struct Live {
@@ -49,8 +42,6 @@ impl Live {
         (self.at - self.grab).clamp(first - start, last - start - len)
     }
 
-    /// Pointer speed over the last 100ms, which is what the release hands the spring. Nothing moved
-    /// for 50ms reads as held still, since GPUI sends no event while the pointer rests.
     fn velocity(&self, now: i64) -> f32 {
         let recent: Vec<&(i64, f32)> = self.trail.iter().filter(|(t, _)| now - t <= 100).collect();
         match (recent.first(), recent.last()) {
@@ -66,8 +57,6 @@ thread_local! {
     static SETTLING: RefCell<HashMap<(&'static str, String), (Spring, i64, bool)>> = RefCell::new(HashMap::new());
 }
 
-/// The row whose middle the dragged one's middle has reached: `Reorder`'s swap. Reached rather than
-/// passed, since the held row is stopped at the list's ends, where the last middle is exactly.
 pub fn over(slots: &Slots, from: usize, moved: f32) -> usize {
     let mid = slots[from].0 + slots[from].1 / 2.0 + moved;
     let mut to = from;
@@ -80,13 +69,11 @@ pub fn over(slots: &Slots, from: usize, moved: f32) -> usize {
     to
 }
 
-/// How far a row steps aside while another is held over it: the held row's length and the gap.
 fn room(slots: &Slots, from: usize) -> f32 {
     let gap = if slots.len() > 1 { slots[1].0 - (slots[0].0 + slots[0].1) } else { 0.0 };
     slots[from].1 + gap
 }
 
-/// Where row `j` should be drawn from its slot while `from` is held over `over`.
 pub fn aside(slots: &Slots, from: usize, over: usize, j: usize) -> f32 {
     if from < j && j <= over {
         -room(slots, from)
@@ -97,7 +84,6 @@ pub fn aside(slots: &Slots, from: usize, over: usize, j: usize) -> f32 {
     }
 }
 
-/// Where the held row's new slot starts once it's dropped at `over`.
 pub fn landing(slots: &Slots, from: usize, over: usize) -> f32 {
     if over > from { slots[over].0 + slots[over].1 - slots[from].1 } else { slots[over].0 }
 }
@@ -110,7 +96,6 @@ fn keep_drawing(now: i64) {
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The offset to draw a row at, and whether it's drawn over the others: held, or settling from a release.
 fn offset(list: &'static str, ix: usize, key: &str, now: i64) -> (f32, bool) {
     let held = LIVE.with(|l| {
         l.borrow().as_ref().filter(|l| l.list == list).map(|l| if l.from == ix { (l.moved(), true) } else { (aside(&l.slots, l.from, l.over, ix), false) })
@@ -141,8 +126,6 @@ fn offset(list: &'static str, ix: usize, key: &str, now: i64) -> (f32, bool) {
     })
 }
 
-/// Row `ix` of `n` in `list`, under `key`, which stays with it through a reorder. `lift` styles the
-/// held row (a shadow, `whileDrag`'s look); a row that can't move passes `movable: false`.
 pub fn row<V: 'static>(
     list: &'static str,
     axis: Axis,
@@ -173,10 +156,8 @@ pub fn row<V: 'static>(
         .into_any_element()
 }
 
-/// Makes `e` the handle that picks row `ix` up, for a row that isn't a handle all over.
 pub fn grab<E: StatefulInteractiveElement>(e: E, list: &'static str, axis: Axis, ix: usize, n: usize, key: &str) -> E {
     let key = key.to_string();
-    // From the press, not from where GPUI's threshold started the drag, so the row keeps under the pointer.
     e.on_mouse_down(MouseButton::Left, move |ev, _, _| PRESS.with(|p| p.set(coord(axis, ev.position))))
         .on_drag(Lift, move |_, _, window, cx| {
             let at = coord(axis, window.mouse_position());
@@ -211,8 +192,6 @@ fn follow(list: &'static str, p: gpui::Point<gpui::Pixels>) {
     });
 }
 
-/// Lets go. With `commit` the rows that stepped aside carry on from where they are drawn into their
-/// new slots; either way the held one springs from where it was let go, at the pointer's speed.
 fn release(list: &'static str, commit: bool) -> Option<(usize, usize)> {
     release_at(list, commit, crate::now_ms())
 }
@@ -240,7 +219,6 @@ fn release_at(list: &'static str, commit: bool, now: i64) -> Option<(usize, usiz
     (to != l.from).then_some((l.from, to))
 }
 
-/// The list the rows sit in: it follows the pointer and hands `commit` the move on release.
 pub fn list<V: 'static, E: InteractiveElement>(
     list: &'static str,
     e: E,
@@ -277,7 +255,6 @@ fn publish() {
     *SNAPSHOT.lock().expect("drag snapshot") = Some(serde_json::json!({ "lifted": live, "settling": settling }));
 }
 
-/// The drag going on and how many rows are still settling, for the debug socket's `state`.
 pub fn snapshot() -> serde_json::Value {
     SNAPSHOT.lock().expect("drag snapshot").clone().unwrap_or_default()
 }

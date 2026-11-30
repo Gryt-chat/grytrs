@@ -1,6 +1,3 @@
-//! `processAndUpload` and `handleRemoveAvatar` from `profileSettings`: a new picture, or none,
-//! for the servers the profile tab covers.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gryt_core::profile_settings as ps;
@@ -12,7 +9,6 @@ pub static UPLOADING: AtomicBool = AtomicBool::new(false);
 pub static REMOVING: AtomicBool = AtomicBool::new(false);
 pub static SYNCING: AtomicBool = AtomicBool::new(false);
 
-/// One server the change goes to, read off the UI state before the work leaves it.
 struct Target {
     host: String,
     base: String,
@@ -56,8 +52,6 @@ pub(crate) fn mime_of(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// `compressStaticAvatarToLimit`: cover-cropped to 256px and stepped down until it fits.
-/// Gryt tries WebP first; `image` only writes lossless WebP, so this is JPEG's steps alone.
 fn fit(bytes: Vec<u8>, limit: u64) -> (Vec<u8>, &'static str) {
     let Ok(picture) = image::load_from_memory(&bytes) else { return (bytes, "image/png") };
     let mut best: Option<Vec<u8>> = None;
@@ -79,7 +73,6 @@ fn fit(bytes: Vec<u8>, limit: u64) -> (Vec<u8>, &'static str) {
     (best.unwrap_or(bytes), "image/jpeg")
 }
 
-/// Whether each server the tab covers takes a picture.
 pub fn permitted(c: &Client, tab: &str) -> Vec<bool> {
     targets(c, tab).iter().map(|t| t.permitted).collect()
 }
@@ -94,14 +87,12 @@ fn say(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     crate::wake();
 }
 
-/// After a server took the change: the designed owl, or null to clear one, and the list again.
 fn tell(t: &Target, worn: Option<&str>) {
     let _ = t.commands.send(Command::AvatarWorn(worn.map(String::from)));
     let _ = t.commands.send(Command::AvatarUpdated);
     let _ = t.commands.send(Command::FetchMembers);
 }
 
-/// The camera badge: the platform picker, then `upload`.
 pub fn choose(c: &mut Client, tab: String, cx: &mut gpui::Context<Client>) {
     if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
         return;
@@ -148,8 +139,6 @@ pub fn upload_bytes(c: &Client, tab: &str, bytes: Vec<u8>) {
     start(c, all, None, video, move || Ok(bytes));
 }
 
-/// `handleUseOwl`: the owl's PNG to the servers that take a picture, and the worn code alone
-/// to those that don't, since every client draws it from the code.
 pub fn upload_owl(c: &Client, tab: &str, png: Vec<u8>, worn: String) {
     if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
         return;
@@ -168,7 +157,6 @@ pub fn upload_owl(c: &Client, tab: &str, png: Vec<u8>, worn: String) {
     start(c, all, Some(worn), false, move || Ok(png));
 }
 
-/// `handleSyncFromServer`: that server's own picture, fetched and put on every server. Names stay.
 pub fn copy_everywhere(c: &Client, host: &str) {
     if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
         return;
@@ -191,7 +179,6 @@ pub fn copy_everywhere(c: &Client, host: &str) {
         start(c, targets(c, "all"), worn, false, move || as_uploadable(get(&url, &token)?));
         return;
     }
-    // `copyVideoAvatar`: the video to servers that take one, its still to the rest.
     let (takes, rest): (Vec<Target>, Vec<Target>) = targets(c, "all").into_iter().filter(|t| t.host != host).partition(|t| t.video);
     if takes.is_empty() && rest.is_empty() {
         say(c, ps::NOWHERE_TO_COPY, toasts::Tone::Plain);
@@ -215,8 +202,6 @@ fn get(url: &str, token: &str) -> Result<Vec<u8>, String> {
     Ok(r.body)
 }
 
-/// `asUploadableAvatar`: GIF and WebP go as they are, anything else is drawn and sent as PNG. A
-/// server hands avatars back as AVIF, which no server takes as an upload.
 fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     if matches!(mime_of(&bytes), Some("image/gif" | "image/webp")) {
         return Ok(bytes);
@@ -227,8 +212,6 @@ fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
-/// The upload itself, on its own thread: `fetch` gives the picture or video, then each of
-/// `all` that takes it gets it.
 fn start(c: &Client, all: Vec<Target>, worn: Option<String>, video: bool, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
     let total = all.len();
     let mut permitted: Vec<Target> = all.into_iter().filter(|t| t.permitted).collect();
@@ -263,7 +246,6 @@ fn start(c: &Client, all: Vec<Target>, worn: Option<String>, video: bool, fetch:
                 return;
             }
         };
-        // Animation and video pass through: the server converts them.
         let moving = matches!(mime, "image/gif" | "image/webp") || mime.starts_with("video/");
         let (bytes, mime) = if moving || bytes.len() as u64 <= limit { (bytes, mime) } else { fit(bytes, limit) };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
@@ -313,7 +295,6 @@ fn ext_of(mime: &str) -> &str {
     }
 }
 
-/// `uploadAvatarToHost`: the server's answer, or why it said no.
 fn post(rt: &tokio::runtime::Runtime, base: &str, token: &str, bytes: &[u8], mime: &str) -> Result<serde_json::Value, String> {
     let boundary = gryt_core::http::boundary();
     let form = gryt_core::http::multipart(&[], "file", &format!("avatar.{}", ext_of(mime)), mime, bytes, &boundary);
@@ -335,7 +316,6 @@ fn delete(rt: &tokio::runtime::Runtime, base: &str, token: &str) -> Result<(), S
     }
 }
 
-/// Remove avatar: `DELETE /api/uploads/avatar` on each server the tab covers.
 pub fn remove(c: &Client, tab: &str) {
     if UPLOADING.load(Ordering::Relaxed) || REMOVING.swap(true, Ordering::Relaxed) {
         return;
@@ -380,9 +360,6 @@ pub fn remove(c: &Client, tab: &str) {
     });
 }
 
-/// `handleSyncToAll`'s picture half: this device's avatar to every connected server, or none
-/// anywhere when it keeps none. A server holding your video sends it instead, as the still is all
-/// this device has.
 pub fn sync_stored(c: &Client) {
     let live: Vec<&crate::Server> = c.servers.iter().filter(|s| s.shared.lock().expect("ui state").link == gryt_core::server_ring::Link::Up).collect();
     let worn = crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty());
@@ -437,15 +414,12 @@ pub fn sync_stored(c: &Client) {
     });
 }
 
-/// Hosts that joined and haven't had their member list looked at yet.
 static JOINED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub fn joined(host: &str) {
     JOINED.lock().expect("joined").push(host.to_string());
 }
 
-/// `syncAvatarToHost`, on the first member list after a join: a server with no picture of
-/// yours gets this device's. One it already has stays, since a server's own picture is per server.
 pub fn on_members(st: &crate::Shared, commands: &tokio::sync::mpsc::UnboundedSender<Command>) {
     let Some(me) = st.members.iter().find(|m| m.id == st.me) else { return };
     {

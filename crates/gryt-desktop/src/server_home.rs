@@ -1,8 +1,3 @@
-//! `ServerHomeTab.tsx`: the first page of server settings. The server's
-//! picture, name and address, three counts, how full it is, and what needs
-//! the owner. A column at `gap-5`; each card is a surface with an 11px
-//! uppercase label.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use gryt_core::server_home as sh;
@@ -37,7 +32,6 @@ fn stat(name: &str, value: String) -> AnyElement {
         .into_any_element()
 }
 
-/// `Meter`: a 6px track on `surface-raised` and a fill in the tone.
 pub fn meter(pct: f32) -> gpui::Div {
     let fill = match sg::tone(pct) {
         sg::Tone::Primary => t::ACCENT,
@@ -184,7 +178,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 }
 
 impl Client {
-    /// What the home page asks for on mount, each only where the role may.
     pub fn ask_home(&self) {
         let (requests, reports, storage) = {
             let st = self.shared.lock().expect("ui state");

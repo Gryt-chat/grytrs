@@ -1,5 +1,3 @@
-//! `SignInApproval` and the linked-device toast.
-
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -9,10 +7,8 @@ use gryt_core::pairing as p;
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// `needed`, with its `resetAt`.
     pub sign_in: Option<Option<i64>>,
     pub warning: Option<i64>,
-    /// `words !== null`, the words panel open.
     pub words: bool,
 }
 
@@ -24,7 +20,6 @@ pub enum Severity {
     Success,
 }
 
-/// `Alert`: a tinted note at radius-surface, `px-4 py-3 text-sm`.
 pub fn alert(severity: Severity, text: impl IntoElement) -> gpui::Div {
     let (border, bg, ink) = match severity {
         Severity::Info => (t::SECONDARY_6, t::SECONDARY_3, t::SECONDARY_11),
@@ -57,7 +52,6 @@ fn edit(c: &Client, f: impl FnOnce(&mut State)) {
     f(&mut c.shared.lock().expect("ui state").pairing);
 }
 
-/// `.gryt-link`: accent-11, underlined at rest in 42% of it.
 fn text_link(id: &'static str, label: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -76,8 +70,6 @@ fn text_link(id: &'static str, label: &'static str, on: impl Fn(&mut Client) + '
         )
 }
 
-/// The words panel both dialogs open. Gryt's field is `type="password"`;
-/// the port's field has no masked mode, so the words show as typed.
 fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut Context<Client>) -> gpui::Div {
     boxed()
         .gap_2()
@@ -103,7 +95,6 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
         )
 }
 
-/// `open`: the link dialog, with its warning first, since guest identities here would be lost.
 fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     button(id, tone, ui::Size::Medium, p::SHOW_CODE, |c| {
         let mut st = c.shared.lock().expect("ui state");
@@ -112,14 +103,12 @@ fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> gpui
     }, cx)
 }
 
-/// `listGuestScopes().length > 0`: linking here would replace guest identities, so it warns first.
 fn guests_here() -> bool {
     crate::local_store::get_item(gryt_core::guest_claims::HISTORY_KEY)
         .and_then(|h| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&h).ok())
         .is_some_and(|m| !m.is_empty())
 }
 
-/// `ApproveCode`'s `startInline`, once a frame: the sign-in dialog shows its code in place.
 pub fn start_inline(c: &Client) {
     {
         let mut st = c.shared.lock().expect("ui state");
@@ -134,7 +123,6 @@ pub fn start_inline(c: &Client) {
 
 static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `ApproveCode`: the link code in place; once it's typed, the link dialog takes over.
 fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     use crate::linking::NewDevice as N;
     let link = view.linking.link.as_ref().filter(|_| view.linking.inline);
@@ -185,7 +173,6 @@ fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Later, and closing the dialog: `stopInline` drops a code nobody scanned.
 fn later(c: &mut Client) {
     use crate::linking::NewDevice as N;
     let mut st = c.shared.lock().expect("ui state");
@@ -197,7 +184,6 @@ fn later(c: &mut Client) {
     }
 }
 
-/// `SignInApproval`'s first dialog, 28rem. Hidden while the link dialog is up.
 pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let reset_at = view.pairing.sign_in?;
     if crate::linking::dialog_open(&view.linking) {
@@ -237,7 +223,6 @@ pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mu
     Some(backdrop("sign-in-approval", popup(448.0).child(title(p::SIGN_IN_TITLE)).child(body)))
 }
 
-/// `SignInApproval`'s second dialog: somebody else asked for a reset.
 pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let at = view.pairing.warning?;
     let body = div()
@@ -257,8 +242,6 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(backdrop("sign-in-warning", popup(448.0).child(title(p::WARNING_TITLE)).child(body)))
 }
 
-/// `showLinkedDeviceToast`: 30 seconds, one per device, redrawn rather than
-/// stacked when the same install turns up on another server.
 pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, servers: usize, now: i64) {
     toasts::push(
         st,

@@ -1,6 +1,3 @@
-//! `jobs/mlsRetention.ts`: the MLS log, Welcomes and used KeyPackages past `MLS_RETENTION_DAYS`,
-//! and devices quiet that long, swept once at boot and then hourly.
-
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -20,7 +17,6 @@ struct Swept {
     file_ids: Vec<String>,
 }
 
-/// `sweepMls`, in one transaction.
 fn sweep(db: &Connection, cutoff_ms: i64, now_ms: i64) -> rusqlite::Result<Swept> {
     let tx = db.unchecked_transaction()?;
     let before = crate::time::iso(cutoff_ms);
@@ -34,7 +30,6 @@ fn sweep(db: &Connection, cutoff_ms: i64, now_ms: i64) -> rusqlite::Result<Swept
         )?
         .query_map([&before], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
-    // Expired ones lose their bytes like a replaced last-resort one, so a Welcome still routes.
     let expired = tx.execute(
         "UPDATE mls_key_packages SET data = NULL, claimed_at = ? WHERE claimed_at IS NULL AND not_after < ?",
         rusqlite::params![crate::time::iso(now_ms), now_ms.div_euclid(1000) + 60 * 60],
@@ -53,7 +48,6 @@ fn sweep(db: &Connection, cutoff_ms: i64, now_ms: i64) -> rusqlite::Result<Swept
     Ok(Swept { log, welcomes, key_packages, expired, groups: orphans.len(), file_ids })
 }
 
-/// `expireMlsDevices`: unlike a removed device, the id may register again when it comes back.
 fn expire_devices(db: &Connection, cutoff_ms: i64) -> rusqlite::Result<Vec<String>> {
     let tx = db.unchecked_transaction()?;
     let quiet = tx
@@ -80,7 +74,6 @@ fn run(state: &State, now_ms: i64) -> rusqlite::Result<()> {
     let db = db.lock().unwrap();
     let cutoff = now_ms - state.cfg.mls_retention_days * DAY_MS;
     let swept = sweep(&db, cutoff, now_ms)?;
-    // Past the cutoff its log is gone, so it couldn't follow its DMs anyway. Members take it out.
     let quiet = expire_devices(&db, cutoff)?;
     if !quiet.is_empty() {
         eprintln!("[mls-retention] expired quiet devices {}", quiet.len());
@@ -94,7 +87,6 @@ fn run(state: &State, now_ms: i64) -> rusqlite::Result<()> {
     if log + welcomes + key_packages + expired + groups > 0 {
         eprintln!("[mls-retention] swept log={log} welcomes={welcomes} keyPackages={key_packages} expired={expired} groups={groups} files={}", file_ids.len());
     }
-    // As a deleted message's files go: now if nothing else holds them, else the media sweep's.
     if !file_ids.is_empty()
         && let Err(e) = crate::media::delete_unreferenced(&db, &state.cfg.data_dir, file_ids)
     {
@@ -103,7 +95,6 @@ fn run(state: &State, now_ms: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// `startMlsRetention`: once now, then every hour.
 pub(crate) fn start(state: &Arc<State>) {
     let weak: Weak<State> = Arc::downgrade(state);
     tokio::spawn(async move {

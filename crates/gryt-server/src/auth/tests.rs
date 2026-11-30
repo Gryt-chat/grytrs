@@ -3,13 +3,10 @@ use serde_json::{Value, json};
 use super::identity::*;
 use super::tokens::*;
 
-/// Made by `scripts/server-parity/identity-corpus.cjs` from the TS server's own verifier.
 fn corpus() -> Value {
     serde_json::from_str(include_str!("identity_corpus.json")).unwrap()
 }
 
-/// Cases where Rust refuses what TS accepts. A padded coordinate is the same key
-/// under a second id there (GRYT-2291).
 const STRICTER: &[&str] = &["padded_coordinate"];
 
 fn obj(v: &Value) -> super::jws::Claims {
@@ -144,7 +141,6 @@ fn bot_shaped_names_are_caught_loosely() {
     }
 }
 
-/// Made by `scripts/server-parity/server-key-corpus.cjs`: a TS key rotated once.
 fn key_corpus() -> Value {
     serde_json::from_str(include_str!("server_key_corpus.json")).unwrap()
 }
@@ -173,7 +169,6 @@ fn a_ts_key_file_signs_the_same_proof_and_chain() {
     let signed = |t: &str| t.rsplit_once('.').unwrap().0.to_string();
     assert_eq!(signed(&proof), signed(str_of(&d["proof"])), "header and claims byte for byte");
 
-    // A client pinned to the key before the rotation follows the vouch to this one.
     use gryt_core::server_pins::{Decision, Pins};
     let mut pins = Pins::default();
     let prev = &d["previous"];

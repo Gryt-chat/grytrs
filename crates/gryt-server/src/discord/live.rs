@@ -1,6 +1,3 @@
-//! `discord/live.ts` and `layout.ts`: Discord's messages, edits, pins, deletes, reactions and
-//! profiles into Gryt as they happen, and its channel layout as it changes.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -22,8 +19,6 @@ pub(crate) struct Place {
     pub(crate) thread_id: Option<String>,
 }
 
-/// `placeOf`: Discord's view of where a message is, in Gryt's terms. None outside the linked
-/// server, for the bot's or the bridge's own messages, or for a channel not copied.
 pub(crate) fn place_of(db: &Connection, cache: &Cache, m: &Value) -> rusqlite::Result<Option<Place>> {
     let Some(b) = super::db::get(db)? else { return Ok(None) };
     if m["guild_id"].as_str() != b.guild_id.as_deref() || b.guild_id.is_none() || b.direction.as_deref() == Some("to_discord") {
@@ -56,7 +51,6 @@ pub(crate) fn place_of(db: &Connection, cache: &Cache, m: &Value) -> rusqlite::R
     Ok(Some(Place { conversation_id, discord_channel_id: channel_id, thread_id }))
 }
 
-/// `chat:new` to whoever the channel's messages reach, in history's shape.
 pub(crate) fn emit(state: &State, db: &Connection, conversation_id: &str, event: &str, message: crate::db::messages::Message, stamp: bool) -> rusqlite::Result<()> {
     let mut shown = crate::chat::enrich_attachments(db, crate::chat::enrich_senders(db, vec![message])?)?.pop().unwrap_or_default();
     if stamp && let Some(at) = shown.get("created_at").and_then(Value::as_str).map(crate::time::reiso) {
@@ -81,7 +75,6 @@ fn link(db: &Connection, discord_message: &Value, conversation_id: &str) -> rusq
     .map(drop)
 }
 
-/// `MessageCreate`.
 pub(crate) async fn created(state: &Arc<State>, cache: &std::sync::Mutex<Cache>, m: &Value) {
     let Some(db) = &state.db else { return };
     let (place, max) = {
@@ -95,7 +88,6 @@ pub(crate) async fn created(state: &Arc<State>, cache: &std::sync::Mutex<Cache>,
     };
     let dir = state.cfg.data_dir.join("tmp").join(format!("discord-live-{}-{}", crate::time::now_ms(), &crate::db::members::random_uuid()[..8]));
     let media = Media::Uploads(state.clone());
-    // TS means to copy a new thread's history here, but never does: GRYT-2321.
     let mut dce = super::adapter::to_dce(m);
     {
         let db = db.lock().unwrap();
@@ -132,7 +124,6 @@ pub(crate) async fn created(state: &Arc<State>, cache: &std::sync::Mutex<Cache>,
     }
 }
 
-/// The layout syncs once a copy has started, and only into Gryt.
 fn syncing(db: &Connection, guild_id: Option<&str>) -> bool {
     super::db::get(db).ok().flatten().is_some_and(|b| b.guild_id.as_deref() == guild_id && guild_id.is_some() && b.direction.as_deref() != Some("to_discord") && b.copy_status != "idle")
 }
@@ -146,7 +137,6 @@ fn kind_of(t: i64) -> Option<&'static str> {
     }
 }
 
-/// `renameServerChannel`: name and topic only; every other setting stays as the owner left it.
 fn rename(db: &Connection, channel_id: &str, name: &str, topic: Option<&str>) -> rusqlite::Result<bool> {
     let n = crate::js::slice(crate::js::trim(name), 80);
     if n.is_empty() {
@@ -156,8 +146,6 @@ fn rename(db: &Connection, channel_id: &str, name: &str, topic: Option<&str>) ->
     Ok(db.execute("UPDATE channels SET name = ?, description = ?, updated_at = ? WHERE channel_id = ?", rusqlite::params![n, d, crate::time::iso_now(), channel_id])? > 0)
 }
 
-/// `attachLayoutSync`: new channels, renames and topics. A deleted Discord channel stops syncing
-/// and keeps its Gryt channel; removing that is the owner's call.
 pub(crate) fn layout(state: &State, cache: &std::sync::Mutex<Cache>, t: &str, d: &Value, before: Option<&Value>) -> rusqlite::Result<()> {
     let Some(db) = &state.db else { return Ok(()) };
     let db = db.lock().unwrap();
@@ -177,7 +165,6 @@ pub(crate) fn layout(state: &State, cache: &std::sync::Mutex<Cache>, t: &str, d:
             let clip = |v: &Value, n| crate::discord_import::content::clip(Some(v), n);
             let parent = d["parent_id"].as_str().map(String::from);
             let parent_name = parent.as_deref().and_then(|p| cache.lock().unwrap().guild(gid.unwrap_or_default())?.channels.get(p).cloned()).and_then(|p| clip(&p["name"], 80));
-            // Passed as the owner's match even when it's new, so it gets no sidebar row: GRYT-2322.
             let plan = crate::discord_import::run::Channel::planned(id.into(), Some(target.clone()), clip(&d["name"], 80).unwrap_or_else(|| format!("channel-{id}")), kind, clip(&d["topic"], 200), parent, parent_name);
             crate::discord_import::run::create_channels(&db, &[plan])?;
             db.execute(
@@ -205,12 +192,10 @@ pub(crate) fn layout(state: &State, cache: &std::sync::Mutex<Cache>, t: &str, d:
     Ok(())
 }
 
-/// discord.js's `partial`: a message without its content or author.
 fn partial(m: &Value) -> bool {
     !m["content"].is_string() || !m["author"].is_object()
 }
 
-/// `MessageUpdate`: an edit and a pin change, each only when it changed or the old copy wasn't known.
 pub(crate) async fn updated(state: &Arc<State>, rest: &super::rest::Rest, cache: &std::sync::Mutex<Cache>, before: Option<Value>, d: &Value) {
     let Some(db) = &state.db else { return };
     let (channel, id) = (d["channel_id"].as_str().unwrap_or_default().to_string(), d["id"].as_str().unwrap_or_default().to_string());
@@ -264,7 +249,6 @@ pub(crate) async fn updated(state: &Arc<State>, rest: &super::rest::Rest, cache:
     }
 }
 
-/// `MessageDelete`: the copy goes the way a moderator's delete does it.
 pub(crate) fn deleted(state: &State, cache: &std::sync::Mutex<Cache>, before: Option<Value>, d: &Value) -> rusqlite::Result<()> {
     let Some(db) = &state.db else { return Ok(()) };
     let db = db.lock().unwrap();
@@ -278,7 +262,6 @@ pub(crate) fn deleted(state: &State, cache: &std::sync::Mutex<Cache>, before: Op
     crate::edits::delete_everywhere(state, &db, &place.conversation_id, &id, &message, false).map(drop)
 }
 
-/// `MessageReactionAdd` and `Remove`: a Discord person's reaction on the copy.
 pub(crate) fn reacted(state: &State, cache: &std::sync::Mutex<Cache>, d: &Value, add: bool) -> rusqlite::Result<()> {
     let Some(db) = &state.db else { return Ok(()) };
     let db = db.lock().unwrap();
@@ -331,8 +314,6 @@ pub(crate) fn reacted(state: &State, cache: &std::sync::Mutex<Cache>, d: &Value,
     emit(state, &db, &place.conversation_id, "chat:reaction", message, false)
 }
 
-/// `GuildMemberUpdate`: their copied messages take the name and picture they have now.
-/// shortcut: discord.js's `UserUpdate` isn't followed; a member update carries the same change.
 pub(crate) async fn profile(state: &Arc<State>, before: Option<Value>, d: &Value) {
     let Some(db) = &state.db else { return };
     let Some(gid) = d["guild_id"].as_str().filter(|g| super::db::get(&db.lock().unwrap()).ok().flatten().and_then(|b| b.guild_id).as_deref() == Some(*g)) else { return };

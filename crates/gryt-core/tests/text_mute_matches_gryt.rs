@@ -1,7 +1,3 @@
-//! `text_mute_fixtures.jsonl` is what the client's own `textMute.ts` gives under
-//! node, which is V8 as in Electron, with `TZ=UTC` and `Date.now` pinned per step.
-//! `expiry` rows are `parseMuteExpiry`; `run` rows are 40 seeded op sequences.
-
 use gryt_core::text_mute::{parse_mute_expiry, TextMute, TextMutes};
 use serde_json::Value;
 

@@ -1,6 +1,3 @@
-//! The spam filter: `moderation/spamFilter.ts`. Per sender, in memory, from time-decayed
-//! counts. DMs are judged on who, how many and how big, never on what was said.
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -17,7 +14,6 @@ const FUZZY_SIMILARITY: f64 = 0.8;
 pub const STRIKE_MEMORY_MS: i64 = 7 * 24 * 60 * 60_000;
 pub const TIMEOUT_LADDER_MINUTES: [i64; 4] = [1, 10, 60, 1440];
 
-/// Unknown reads as normal, so a typo neither switches it off nor turns it up.
 pub fn threshold(sensitivity: &str) -> f64 {
     match sensitivity {
         "low" => 15.0,
@@ -26,11 +22,9 @@ pub fn threshold(sensitivity: &str) -> f64 {
     }
 }
 
-// JS's `\s`, spelled out: Rust's White_Space differs at U+0085, U+180E and U+FEFF.
 const JS_SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
 static NOT_CONTENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}\p{S}]").unwrap());
 static PICTOGRAPH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Extended_Pictographic}").unwrap());
-// No `u` flag in TS, so `\b` and `\w` are ASCII.
 static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)(?:(?-u:\b)https?://|(?-u:\b)www\.|(?-u:\b)gryt://)[^{JS_SPACE}<>()\[\]]+")).unwrap());
 static INVITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
@@ -43,7 +37,6 @@ fn js_space(c: char) -> bool {
     crate::js::is_space(c)
 }
 
-/// `normalizeForSpam`: case, spacing, punctuation, invisible characters and repeats folded away.
 pub fn normalize(text: &str) -> String {
     let nfkc = icu_normalizer::ComposingNormalizerBorrowed::new_nfkc().normalize(text);
     let folded: String = nfkc.to_lowercase().chars().filter(|c| !matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')).collect();
@@ -59,13 +52,11 @@ pub fn normalize(text: &str) -> String {
     out
 }
 
-/// `countLinks`: invites count as links too.
 pub fn count_links(text: &str) -> (usize, usize) {
     let invites = INVITE.find_iter(text).count();
     (URL.find_iter(text).count().max(invites), invites)
 }
 
-/// `wallWeight`: 1 for a wall of one character or of emoji, 2 for a huge one.
 pub fn wall_weight(text: &str) -> u32 {
     let chars: Vec<char> = text.chars().filter(|c| !js_space(*c)).collect();
     if chars.len() < 30 {
@@ -90,7 +81,6 @@ pub fn wall_weight(text: &str) -> u32 {
     }
 }
 
-/// Somebody who joined minutes ago and starts messaging strangers is the classic shape.
 pub fn new_member_weight(member_since_ms: Option<i64>, now: i64, dm: bool) -> f64 {
     let Some(since) = member_since_ms else { return 1.0 };
     let age = now - since;
@@ -158,7 +148,6 @@ fn same_text(a: &Event, b: &Event) -> bool {
     if la.min(lb) as f64 / la.max(lb) as f64 >= 0.7 { dice(x, y) >= FUZZY_SIMILARITY } else { false }
 }
 
-/// `clampCount`.
 fn clamp(n: f64, max: f64) -> f64 {
     if n.is_finite() { n.floor().clamp(0.0, max) } else { 0.0 }
 }
@@ -193,7 +182,6 @@ fn above(total: f64, free: f64, per: f64) -> f64 {
     (total - free).max(0.0) * per
 }
 
-/// A group counts as two people however big it is.
 fn share(recipients: &[String]) -> f64 {
     if recipients.is_empty() { 0.0 } else { (2.0 / recipients.len() as f64).min(1.0) }
 }
@@ -277,9 +265,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Remembers the send unless it tripped. A trip clears the history, so one burst earns one timeout.
     pub fn evaluate(&mut self, sender: &str, member_since_ms: Option<i64>, send: &Send, sensitivity: &str, now: i64) -> Verdict {
-        // TS sweeps idle senders every minute; this does it as it goes.
         self.history.retain(|_, events| events.last().is_some_and(|e| now - e.at <= HISTORY_MS));
         let mut past: Vec<Event> = self.history.get(sender).map(|h| h.iter().filter(|e| now - e.at <= HISTORY_MS).cloned().collect()).unwrap_or_default();
         let cur = to_event(send, now);
@@ -299,7 +285,6 @@ impl Filter {
     }
 }
 
-/// The timeout for this many strikes in the past week; past the end it stays at the last step.
 pub fn timeout_minutes(prior_strikes: i64) -> i64 {
     TIMEOUT_LADDER_MINUTES[prior_strikes.clamp(0, TIMEOUT_LADDER_MINUTES.len() as i64 - 1) as usize]
 }
@@ -308,7 +293,6 @@ pub fn timeout_minutes(prior_strikes: i64) -> i64 {
 mod tests {
     use serde_json::Value;
 
-    /// Made by `scripts/server-parity/spam-corpus.cjs` from the TS filter.
     #[test]
     fn text_features_and_verdicts_match_ts() {
         let d: Value = serde_json::from_str(include_str!("spam_corpus.json")).unwrap();

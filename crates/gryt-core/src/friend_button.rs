@@ -1,13 +1,5 @@
-//! `utils/friendButtonSteps.ts`: what a friend state offers next, and what
-//! each offer should say (GRYT-1573).
-//!
-//! One step for most states, two for an incoming request, none once you are
-//! friends. The hint is the longer explanation: a tooltip where there is no
-//! room for a caption, a caption where there is.
-
 use crate::friend_list::State;
 
-/// Which icon a step draws. The component owns the mapping to a glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Add,
@@ -23,7 +15,6 @@ pub enum Tone {
     Ghost,
 }
 
-/// Set only for an action that should not fire on the first click.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
     pub title: String,
@@ -34,9 +25,6 @@ pub struct Confirm {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    /// `friend:request`, `friend:accept`, `friend:decline`, `friend:cancel`,
-    /// or `confirm` — which is not a server action at all, only
-    /// `confirmServerFriend` on this device.
     pub action: &'static str,
     pub label: &'static str,
     pub icon: Icon,
@@ -46,14 +34,11 @@ pub struct Step {
 }
 
 impl Step {
-    /// Whether this one goes through a confirm dialog rather than firing.
     pub fn asks_first(&self) -> bool {
         self.confirm.is_some()
     }
 }
 
-/// `name` is the other person's nickname, or "them" where the caller has
-/// none.
 pub const NOBODY: &str = "them";
 
 pub fn steps(state: State, name: &str) -> Vec<Step> {
@@ -106,21 +91,16 @@ pub fn steps(state: State, name: &str) -> Vec<Step> {
             hint: format!("{name} already has you as a friend on another device"),
             confirm: None,
         }],
-        // Nothing left to offer.
         State::Friend => Vec::new(),
     }
 }
 
-/// The caption under a single step, which only appears where there is room
-/// and only for a step that asks first. Today that is outgoing's cancel.
 pub fn caption(steps: &[Step], compact: bool) -> Option<&str> {
     if compact || steps.len() != 1 {
         return None;
     }
     steps.first().filter(|s| s.asks_first()).map(|s| s.hint.as_str())
 }
-
-// ── `FriendRequestDialog` ───────────────────────────────────────────────────
 
 pub fn request_title(nickname: Option<&str>) -> String {
     match nickname.map(str::trim).filter(|n| !n.is_empty()) {
@@ -133,26 +113,19 @@ pub fn request_server_line(server_name: &str) -> String {
     format!("On {server_name}")
 }
 
-/// A request already answered, from this device or another, still opens —
-/// with this instead of the two buttons.
 pub const ALREADY_ANSWERED: &str = "You\u{2019}ve already answered this one.";
 pub const ACCEPT: &str = "Accept";
 pub const DECLINE: &str = "Decline";
 
-/// Whether the dialog still offers an answer. `None` is a state this device
-/// has not worked out yet, which offers rather than refuses.
 pub fn can_answer(state: Option<State>) -> bool {
     matches!(state, Some(State::Incoming) | None)
 }
 
-/// The toast a new request raises, and the button that opens their card
-/// rather than nothing.
 pub fn toast_line(name: &str, server_name: &str) -> String {
     format!("{name} wants to be friends, on {server_name}.")
 }
 
 pub const SEE_WHO: &str = "See who it is";
-/// `useFriendsSync`: the name when the request carries no nickname.
 pub const SOMEBODY: &str = "Somebody";
 pub const TOAST_MS: i64 = 10_000;
 
@@ -183,7 +156,6 @@ mod tests {
         assert_eq!(s[0].tone, Tone::Primary);
         assert_eq!(s[1].action, "decline");
         assert_eq!(s[1].tone, Tone::Ghost);
-        // Neither asks first: the request is already in front of you.
         assert!(s.iter().all(|step| !step.asks_first()));
     }
 
@@ -196,8 +168,6 @@ mod tests {
         assert_eq!(c.title, "Cancel friend request?");
         assert_eq!(c.description, "Cancel your friend request to Kari?");
         assert_eq!(c.confirm_label, "Cancel request");
-        // The cancel button says what keeping it means rather than "Cancel",
-        // which would be the same word for both answers.
         assert_eq!(c.cancel_label, "Keep waiting");
     }
 
@@ -225,11 +195,8 @@ mod tests {
             caption(&outgoing, false),
             Some("Waiting for Kari to accept. Click to cancel.")
         );
-        // A compact row has no room for a line under it.
         assert_eq!(caption(&outgoing, true), None);
-        // Two steps share a row, so neither gets the caption.
         assert_eq!(caption(&steps(State::Incoming, "Kari"), false), None);
-        // One step with nothing to confirm has nothing extra to say.
         assert_eq!(caption(&steps(State::None, "Kari"), false), None);
         assert_eq!(caption(&[], false), None);
     }

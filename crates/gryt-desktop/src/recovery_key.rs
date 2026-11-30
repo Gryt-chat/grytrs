@@ -1,6 +1,3 @@
-//! `LocalIdentitySection`: the Security page's recovery key. View the 24 words, or restore from
-//! them, which replaces this device's seed and starts the app again, as Gryt reloads.
-
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -26,7 +23,6 @@ fn complain(c: &mut Client, text: String) {
     crate::toasts::push(&mut st, crate::toasts::line("recovery-key", text, crate::toasts::Tone::Bad, crate::now_ms()));
 }
 
-/// `handleShowWords`.
 fn show_words(c: &mut Client) {
     match crate::seed_store::seed().and_then(|s| gryt_core::seed::seed_to_words(&s)) {
         Ok(words) => *PANEL.lock().unwrap() = Some(Panel::Words(words)),
@@ -34,16 +30,13 @@ fn show_words(c: &mut Client) {
     }
 }
 
-/// `restoreIdentityFromWords`' writes. The caller starts the app again, since every key in memory is the old seed's.
 pub fn become_seed(seed: &[u8; gryt_core::seed::SEED_BYTES]) -> Result<(), String> {
     crate::seed_store::replace(seed)?;
     crate::account_key::set_words_unsaved(false);
-    // Knowing the words is what lets a device removed from MLS set up again.
     crate::mls_desktop::clear_removed_everywhere();
     Ok(())
 }
 
-/// `handleRestoreWords`: the words' seed in place of this one, then a fresh start.
 fn restore(c: &mut Client, cx: &mut Context<Client>) {
     let typed = c.recovery_input.read(cx).text().to_string();
     match gryt_core::seed::words_to_seed(&typed).and_then(|seed| become_seed(&seed)) {

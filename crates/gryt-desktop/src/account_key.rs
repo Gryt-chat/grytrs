@@ -1,6 +1,3 @@
-//! `accountKeyCall` and what `SignInApproval` and `SaveWordsDialog` do with it: a reset when every
-//! device is lost, stopping somebody else's, restoring with the 24 words, and the reminder to save them.
-
 use std::sync::{Arc, Mutex};
 
 use gryt_core::account_cert;
@@ -15,8 +12,6 @@ const WORDS_UNSAVED: &str = "gryt_words_unsaved";
 const REMIND_AFTER: &str = "gryt_words_remind_after";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// `POST /api/v1/account-key/<path>` with a fresh key's JWK and the seed's proof for it. The
-/// service reads only the seed key from the proof, so the JWK needn't be the stored one.
 fn call(path: &str, tokens: &Tokens, seed: &[u8; 32]) -> Option<Value> {
     let sub = oidc::claims(&tokens.access_token)?["sub"].as_str()?.to_string();
     let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE).ok()?;
@@ -29,7 +24,6 @@ fn call(path: &str, tokens: &Tokens, seed: &[u8; 32]) -> Option<Value> {
     (200..300).contains(&r.status).then(|| serde_json::from_slice(&r.body).ok()).flatten()
 }
 
-/// `sealedName`: what this device is called, for your other devices' list of keys.
 pub fn sealed_name(seed: &[u8; 32]) -> String {
     gryt_core::device_name::seal(seed, &crate::mls_desktop::device_name())
 }
@@ -41,7 +35,6 @@ fn toast(shared: &Arc<Mutex<Shared>>, text: &str, tone: toasts::Tone) {
     crate::wake();
 }
 
-/// `showKeptKey`: once, on the device that kept the account key. It stays until it's closed.
 fn kept_key(shared: &Arc<Mutex<Shared>>) {
     let mut st = shared.lock().expect("ui state");
     toasts::push(
@@ -61,8 +54,6 @@ fn kept_key(shared: &Arc<Mutex<Shared>>) {
     crate::wake();
 }
 
-/// Signed in, at launch: somebody else's reset under way, the one-time claim for an account with
-/// several keys, a key the service no longer knows, and the words reminder.
 pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
     let snoozed = local_store::get_item(REMIND_AFTER).and_then(|v| v.parse::<i64>().ok()).is_some_and(|t| t > crate::now_ms());
     if words_need_saving() && !snoozed {
@@ -77,7 +68,6 @@ pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
                 crate::wake();
             }
         }
-        // One key per account: the first device of a several-key account to get here keeps its key.
         if s["known"] == true && s["multi"] == true && call("claim", &tokens, &seed).is_some_and(|r| r["result"] == "kept") {
             kept_key(&shared);
         }
@@ -87,7 +77,6 @@ pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
     });
 }
 
-/// Set when this device made a brand-new seed, cleared once the words are saved or came from elsewhere.
 pub fn set_words_unsaved(unsaved: bool) {
     if unsaved {
         local_store::set_item(WORDS_UNSAVED, "1".into());
@@ -100,7 +89,6 @@ fn words_need_saving() -> bool {
     local_store::get_item(WORDS_UNSAVED).as_deref() == Some("1")
 }
 
-/// `SaveWordsDialog`'s Save my 24 words.
 pub fn show_words(c: &mut Client) {
     let words = crate::seed_store::seed().and_then(|s| gryt_core::seed::seed_to_words(&s));
     let mut st = c.shared.lock().expect("ui state");
@@ -110,19 +98,16 @@ pub fn show_words(c: &mut Client) {
     }
 }
 
-/// I've saved them.
 pub fn words_saved(c: &mut Client) {
     set_words_unsaved(false);
     c.shared.lock().expect("ui state").save_words = None;
 }
 
-/// Remind me tomorrow, and closing the dialog any other way.
 pub fn remind_later(c: &mut Client) {
     local_store::set_item(REMIND_AFTER, (crate::now_ms() + DAY_MS).to_string());
     c.shared.lock().expect("ui state").save_words = None;
 }
 
-/// I've lost every device: the 30-day reset, for the sign-in still waiting for approval.
 pub fn reset(c: &mut Client) {
     let shared = c.shared.clone();
     let Some((tokens, _)) = crate::account::pending() else { return toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad) };
@@ -138,7 +123,6 @@ pub fn reset(c: &mut Client) {
     });
 }
 
-/// It wasn't me, stop it.
 pub fn stop(c: &mut Client) {
     let shared = c.shared.clone();
     let Some(tokens) = crate::account::stored().map(|s| s.tokens) else { return };
@@ -153,8 +137,6 @@ pub fn stop(c: &mut Client) {
     });
 }
 
-/// Use these words: the words' seed in place of this one, the waiting sign-in certified under it,
-/// and a fresh start, as Gryt reloads.
 pub fn restore(c: &mut Client, typed: &str) {
     let shared = c.shared.clone();
     if typed.trim().is_empty() {
