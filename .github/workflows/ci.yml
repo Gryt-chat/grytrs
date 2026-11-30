@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: [self-hosted, gryt-private]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: node scripts/check-comments.mjs
+      - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
+      - run: cargo build --workspace
+      - run: cargo test --workspace
