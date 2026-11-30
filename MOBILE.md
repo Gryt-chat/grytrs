@@ -356,6 +356,12 @@ emulator when it's given one of each.
   `GRYT_IDENTITY_TIERS=local`.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
+- Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
+  phone backs them with its own store, and the seed can go to the Keychain or the Keystore on its own.
+  `gryt-session` keeps the seed and the server pins there. `tests/abi.c` runs the join on a store in C
+  memory, checks the pin was saved and joins again with it, and checks a connect without a secret
+  makes the seed once. `GrytSession` in Swift and Kotlin passes no store yet, so it saves nothing and makes a
+  new identity on each connect without a secret.
 
 ## Questions for Sivert
 

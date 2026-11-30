@@ -119,7 +119,7 @@ public final class GrytSession: @unchecked Sendable {
 
     public init(config: [String: String] = [:]) throws {
         let json = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
-        guard let handle = gryt_session_new(json) else { throw GrytError.badConfig }
+        guard let handle = gryt_session_new(json, nil) else { throw GrytError.badConfig }
         self.handle = handle
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
         sink = Unmanaged.passRetained(EventSink(continuation))
