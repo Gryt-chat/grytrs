@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
-use gryt_core::protocol::{Channel, MemberRoles, PublicClient, Role, ServerInfo};
+use gryt_core::message_merge::merge_messages;
+use gryt_core::protocol::{AttachmentsSettled, Channel, MemberRoles, Message, PublicClient, Role, ServerInfo, Typing};
 use gryt_core::server_plugins::Announced;
 
 #[derive(Debug, Default, Clone)]
@@ -20,6 +21,17 @@ pub struct ServerState {
     pub member_roles: HashMap<String, Vec<String>>,
     pub channels: Vec<ChannelRow>,
     pub sidebar: Vec<gryt_core::sidebar::Item>,
+    pub open: Option<String>,
+    pub messages: Vec<Message>,
+    pub cache: HashMap<String, Vec<Message>>,
+    pub cache_meta: HashMap<String, gryt_core::message_cache::Meta>,
+    pub deleted_ids: HashSet<String>,
+    // While history is open at an old message, `messages` is that window and this is the run to the present.
+    pub present: Option<(Vec<Message>, bool)>,
+    pub typing: Vec<(String, String)>,
+    pub unread: HashMap<String, usize>,
+    pub first_unread: HashMap<String, String>,
+    pub pins: Vec<Message>,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +108,69 @@ impl ServerState {
             .collect();
     }
 
+    pub fn lists_mut(&mut self) -> impl Iterator<Item = &mut Vec<Message>> {
+        std::iter::once(&mut self.messages).chain(self.present.as_mut().map(|p| &mut p.0)).chain(self.cache.values_mut())
+    }
+
+    pub fn apply_message(&mut self, m: Message) -> bool {
+        let open = self.open.as_deref() == Some(m.conversation_id.as_str());
+        if let Some((run, _)) = self.present.as_mut().filter(|_| open) {
+            *run = merge_messages(run, std::slice::from_ref(&m), &self.deleted_ids, &|_| false);
+            false
+        } else if open {
+            let before = self.messages.len();
+            self.messages = merge_messages(&self.messages, &[m], &self.deleted_ids, &|_| false);
+            self.messages.len() > before
+        } else {
+            self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
+            *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
+            self.cache_pages(vec![m]);
+            false
+        }
+    }
+
+    pub fn cache_pages(&mut self, elsewhere: Vec<Message>) {
+        let mut by_channel: HashMap<String, Vec<Message>> = HashMap::new();
+        for m in elsewhere {
+            by_channel.entry(m.conversation_id.clone()).or_default().push(m);
+        }
+        for (id, page) in by_channel {
+            let held = self.cache.remove(&id).unwrap_or_default();
+            let merged = merge_messages(&held, &page, &self.deleted_ids, &|_| false);
+            self.cache.insert(id, merged);
+        }
+    }
+
+    pub fn apply_edited(&mut self, m: Message) {
+        if let Some(slot) = self.lists_mut().flat_map(|l| l.iter_mut()).find(|old| old.message_id == m.message_id) {
+            *slot = m;
+        }
+    }
+
+    pub fn apply_attachments(&mut self, a: &AttachmentsSettled) {
+        let list = if self.open.as_deref() == Some(a.conversation_id.as_str()) { Some(&mut self.messages) } else { self.cache.get_mut(&a.conversation_id) };
+        for m in list.into_iter().flat_map(|l| l.iter_mut()).filter(|m| m.message_id == a.message_id) {
+            m.enriched_attachments = Some(a.enriched_attachments.clone());
+        }
+    }
+
+    pub fn apply_deleted(&mut self, message_id: &str) {
+        self.deleted_ids.insert(message_id.to_string());
+        for list in self.lists_mut() {
+            list.retain(|m| m.message_id != message_id);
+        }
+        self.pins.retain(|m| m.message_id != message_id);
+    }
+
+    pub fn apply_typing(&mut self, who: Typing, typing: bool) {
+        if self.open.as_deref() == Some(who.conversation_id.as_str()) {
+            self.typing.retain(|(id, _)| id != &who.server_user_id);
+            if typing {
+                self.typing.push((who.server_user_id, who.nickname));
+            }
+        }
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -142,6 +217,23 @@ mod tests {
         assert_eq!(st.channels[0].id, "c");
         assert_eq!(st.channels[0].description, "");
         assert_eq!(st.channels[0].answers.can_send, Some(false));
+    }
+
+    fn msg(conversation: &str, id: &str) -> Message {
+        serde_json::from_value(serde_json::json!({ "conversation_id": conversation, "message_id": id, "created_at": "2026-11-30T00:00:00Z" })).unwrap()
+    }
+
+    #[test]
+    fn a_message_lands_in_the_open_list_or_counts_as_unread_and_a_delete_sticks() {
+        let mut st = ServerState { open: Some("a".into()), ..Default::default() };
+        assert!(st.apply_message(msg("a", "1")));
+        assert!(!st.apply_message(msg("a", "1")));
+        assert!(!st.apply_message(msg("b", "2")));
+        assert!(!st.apply_message(msg("b", "3")));
+        assert_eq!((st.unread["b"], st.first_unread["b"].as_str(), st.cache["b"].len()), (2, "2", 2));
+        st.apply_deleted("2");
+        st.cache_pages(vec![msg("b", "2")]);
+        assert_eq!(st.cache["b"].len(), 1);
     }
 
     #[test]

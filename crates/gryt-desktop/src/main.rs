@@ -506,10 +506,6 @@ pub(crate) fn leave_window(st: &mut Shared) {
     }
 }
 
-fn message_lists(st: &mut Shared) -> impl Iterator<Item = &mut Vec<Message>> {
-    std::iter::once(&mut st.messages).chain(st.present.as_mut().map(|p| &mut p.0)).chain(st.cache.values_mut())
-}
-
 fn hang_up(st: &mut Shared, reason: &str) {
     st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
     let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
@@ -593,7 +589,6 @@ pub struct Shared {
     pub me: String,
     pub replying_to: Option<Message>,
     pub editing: Option<String>,
-    pub pins: Vec<Message>,
     pub jump_mark: Option<(String, i64)>,
     pub pending_jump: Option<String>,
     pub panel: Panel,
@@ -838,7 +833,6 @@ pub struct Shared {
     pub card_menu: bool,
     pub card_menu_at: usize,
     pub card_menu_keyed: bool,
-    pub first_unread: std::collections::HashMap<String, String>,
     pub divider: Option<String>,
     pub host: String,
     pub secure: bool,
@@ -860,22 +854,14 @@ pub struct Shared {
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
     pub senders_seen: u64,
-    pub open: Option<String>,
-    pub messages: Vec<Message>,
-    pub cache: std::collections::HashMap<String, Vec<Message>>,
-    pub cache_meta: std::collections::HashMap<String, gryt_core::message_cache::Meta>,
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
-    pub deleted_ids: std::collections::HashSet<String>,
     pub loading_older: bool,
     pub exhausted: bool,
-    pub present: Option<(Vec<Message>, bool)>,
     pub loading_newer: bool,
     pub to_present: bool,
     pub opening_at: Option<(String, i64)>,
     pub latency_ms: Option<i64>,
     pub server_clock_us: Option<i64>,
-    pub typing: Vec<(String, String)>,
-    pub unread: std::collections::HashMap<String, usize>,
     pub mentions: gryt_core::unread::Counts,
     pub rail_servers: Vec<(String, String)>,
     pub server_id: String,
@@ -11731,7 +11717,7 @@ fn spawn_session(
                             custom_emoji::cache().refresh(&st.http_base());
                         }
                         Event::PollUpdated(u) => {
-                            let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
+                            let hit = match st.state.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
                                 Some(m) => {
                                     m.poll = Some(u.poll);
                                     true
@@ -11752,7 +11738,7 @@ fn spawn_session(
                             }
                         }
                         Event::Pinned(ps) => {
-                            let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
+                            let hit = match st.state.lists_mut().flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
                                 Some(m) => {
                                     m.pinned_at = ps.pinned_at.clone().map(Into::into);
                                     true
@@ -11780,7 +11766,7 @@ fn spawn_session(
                             if of.around.is_some() || of.after.is_some() {
                                 window_page(&mut st, &page, &of);
                             } else if of.before.is_none() && st.present.is_some() {
-                                let st = &mut *st;
+                                let st = &mut st.state;
                                 let (run, _) = st.present.as_mut().expect("window open");
                                 *run = gryt_core::message_merge::merge_messages(run, &page, &st.deleted_ids, &|_| false);
                             } else {
@@ -11791,15 +11777,7 @@ fn spawn_session(
                                 st.loading_older = false;
                                 st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
                             }
-                            let mut by_channel: std::collections::HashMap<String, Vec<Message>> = Default::default();
-                            for m in elsewhere {
-                                by_channel.entry(m.conversation_id.clone()).or_default().push(m);
-                            }
-                            for (id, page) in by_channel {
-                                let held = st.cache.remove(&id).unwrap_or_default();
-                                let merged = gryt_core::message_merge::merge_messages(&held, &page, &st.deleted_ids, &|_| false);
-                                st.cache.insert(id, merged);
-                            }
+                            st.state.cache_pages(elsewhere);
                         }
                         Event::Message(m) => {
                             st.revision += 1;
@@ -11864,24 +11842,8 @@ fn spawn_session(
                                         open.replies.push(m);
                                     }
                                 }
-                            } else if st.open.as_deref() == Some(m.conversation_id.as_str()) && st.present.is_some() {
-                                let st = &mut *st;
-                                let (run, _) = st.present.as_mut().expect("window open");
-                                *run = gryt_core::message_merge::merge_messages(run, std::slice::from_ref(&m), &st.deleted_ids, &|_| false);
-                            } else if st.open.as_deref() == Some(m.conversation_id.as_str()) {
-                                let before = st.messages.len();
-                                st.messages = gryt_core::message_merge::merge_messages(&st.messages, &[m], &st.deleted_ids, &|_| false);
-                                if st.messages.len() > before {
-                                    st.appended += 1;
-                                }
-                            } else {
-                                st.first_unread
-                                    .entry(m.conversation_id.clone())
-                                    .or_insert(m.message_id.clone());
-                                *st.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
-                                let held = st.cache.remove(&m.conversation_id).unwrap_or_default();
-                                let merged = gryt_core::message_merge::merge_messages(&held, std::slice::from_ref(&m), &st.deleted_ids, &|_| false);
-                                st.cache.insert(m.conversation_id.clone(), merged);
+                            } else if st.state.apply_message(m) {
+                                st.appended += 1;
                             }
                         }
                         Event::Refused(why, refusal) => {
@@ -11926,20 +11888,11 @@ fn spawn_session(
                         }
                         Event::Edited(m) => {
                             st.revision += 1;
-                            if let Some(slot) = message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|old| old.message_id == m.message_id) {
-                                *slot = m;
-                            }
+                            st.state.apply_edited(m);
                         }
                         Event::AttachmentsSettled(a) => {
                             st.revision += 1;
-                            let list = if st.open.as_deref() == Some(a.conversation_id.as_str()) {
-                                Some(&mut st.messages)
-                            } else {
-                                st.cache.get_mut(&a.conversation_id)
-                            };
-                            for m in list.into_iter().flat_map(|l| l.iter_mut()).filter(|m| m.message_id == a.message_id) {
-                                m.enriched_attachments = Some(a.enriched_attachments.clone());
-                            }
+                            st.state.apply_attachments(&a);
                         }
                         Event::TokenError { message, terminal } => {
                             let host = st.host.clone();
@@ -12001,7 +11954,7 @@ fn spawn_session(
                         }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
-                            for list in message_lists(&mut st) {
+                            for list in st.state.lists_mut() {
                                 gryt_core::sender_merge::merge_senders(list, &from, &to);
                             }
                             if let Some(open) = st.thread.as_mut() {
@@ -12013,17 +11966,13 @@ fn spawn_session(
                         }
                         Event::PurgeUser { gone } => {
                             st.revision += 1;
-                            for list in message_lists(&mut st) {
+                            for list in st.state.lists_mut() {
                                 gryt_core::sender_merge::purge_user(list, &gone);
                             }
                         }
                         Event::Deleted(d) => {
                             st.revision += 1;
-                            st.deleted_ids.insert(d.message_id.clone());
-                            for list in message_lists(&mut st) {
-                                list.retain(|m| m.message_id != d.message_id);
-                            }
-                            st.pins.retain(|m| m.message_id != d.message_id);
+                            st.state.apply_deleted(&d.message_id);
                         }
                         Event::DirectMessages { conversations, allow_dms } => {
                             let host = st.host.clone();
@@ -12532,12 +12481,7 @@ fn spawn_session(
                                     now_ms(),
                                 );
                             }
-                            if st.open.as_deref() == Some(who.conversation_id.as_str()) {
-                                st.typing.retain(|(id, _)| id != &who.server_user_id);
-                                if typing {
-                                    st.typing.push((who.server_user_id, who.nickname));
-                                }
-                            }
+                            st.state.apply_typing(who, typing);
                         }
                         Event::Latency(ms) => st.latency_ms = Some(ms),
                         Event::ServerClock(us) => {
@@ -13291,7 +13235,7 @@ mod history_window_tests {
     }
 
     fn opened_at(id: &str) -> Shared {
-        let mut st = Shared { open: Some("c".into()), messages: run(100, 149), ..Default::default() };
+        let mut st = Shared { state: gryt_session::state::ServerState { open: Some("c".into()), messages: run(100, 149), ..Default::default() }, ..Default::default() };
         st.opening_at = Some((id.into(), i64::MAX));
         st.pending_jump = Some(id.into());
         st
