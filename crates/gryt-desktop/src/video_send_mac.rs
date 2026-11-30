@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gryt_core::video_wire::{Codec, Header};
@@ -24,6 +24,7 @@ static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
 static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+static VIEWER_RATE: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 pub static UNWATCHED: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -107,10 +108,7 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                 }
                 let began = Instant::now();
                 if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
-                    let loss = VIEWER_LOSS[track as usize].swap(0, Ordering::Relaxed) as f64 / 255.0;
-                    let delay = VIEWER_DELAY[track as usize].swap(0, Ordering::Relaxed) as f64 * 4.0;
-                    let heard = VIEWER_HEARD[track as usize].swap(false, Ordering::Relaxed);
-                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, heard.then_some((loss, delay))) / 1000.0) as u32;
+                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer_report(track)) / 1000.0) as u32;
                     if want != set_kbps && encoder.set_kbps(want).is_ok() {
                         set_kbps = want;
                         *TARGET_KBPS.lock().unwrap() = want;
@@ -267,16 +265,20 @@ pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand)
     if let (Some(loss), Some(delay), Some(heard)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize), VIEWER_HEARD.get(track as usize)) {
         loss.fetch_max(demand.loss, Ordering::Relaxed);
         delay.fetch_max(demand.delay, Ordering::Relaxed);
+        if demand.rate > 0 {
+            let _ = VIEWER_RATE[track as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
+        }
         heard.store(true, Ordering::Relaxed);
         UNWATCHED[track as usize].store(watchers == 0, Ordering::Relaxed);
     }
 }
 
-pub fn viewer_report(track: u8) -> Option<(f64, f64)> {
+pub fn viewer_report(track: u8) -> Option<(f64, f64, f64)> {
     let t = track as usize;
     let loss = VIEWER_LOSS[t].swap(0, Ordering::Relaxed) as f64 / 255.0;
     let delay = VIEWER_DELAY[t].swap(0, Ordering::Relaxed) as f64 * 4.0;
-    VIEWER_HEARD[t].swap(false, Ordering::Relaxed).then_some((loss, delay))
+    let rate = VIEWER_RATE[t].swap(0, Ordering::Relaxed) as f64 * 1000.0;
+    VIEWER_HEARD[t].swap(false, Ordering::Relaxed).then_some((loss, delay, rate))
 }
 
 pub fn keyframe_wanted_on(track: u8) {

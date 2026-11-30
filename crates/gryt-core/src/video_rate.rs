@@ -18,18 +18,28 @@ pub struct Tally {
     base_since: Option<Instant>,
     fast: bool,
     latest_us: (u64, u64),
+    reported_ms: f64,
+    bytes: u64,
+    mark: Option<(Instant, u64)>,
+    rate: u32,
 }
 
 impl Tally {
-    pub fn received(&mut self) {
+    pub fn received(&mut self, bytes: usize) {
         self.got += 1;
+        self.bytes += bytes as u64;
     }
 
     pub fn resent(&mut self, n: usize) {
         self.asked += n as u32;
     }
 
-    pub fn arrived(&mut self, timestamp: u32, at: Instant) {
+    pub fn arrived(&mut self, timestamp: u32, bytes: usize, at: Instant) {
+        let before = self.bytes.saturating_sub(bytes as u64);
+        if let Some((t, b)) = self.mark.filter(|(t, _)| at > *t) {
+            self.rate = (before.saturating_sub(b) as f64 * 8.0 / (at.duration_since(t).as_micros() as f64 / 1000.0)).round() as u32;
+        }
+        self.mark = Some((at, before));
         let epoch = *self.epoch.get_or_insert(at);
         let age = (at.duration_since(epoch).as_micros() as u32).wrapping_sub(timestamp);
         let rel = age.wrapping_sub(*self.first_age.get_or_insert(age)) as i32 as i64;
@@ -44,18 +54,19 @@ impl Tally {
         self.frames += 1;
     }
 
-    pub fn tick(&mut self, now: Instant) -> Option<(u8, u8)> {
+    pub fn tick(&mut self, now: Instant) -> Option<(u8, u8, u32)> {
         let since = *self.since.get_or_insert(now);
         let waited = now.duration_since(since);
         let floor = DELAY_FLOOR_MS as u64 * 1000;
-        let early = !self.fast && self.frames > 1 && waited >= EARLY_GAP && self.latest_us.0.min(self.latest_us.1) >= floor;
+        let early = self.reported_ms < DELAY_FLOOR_MS && self.frames > 1 && waited >= EARLY_GAP && self.latest_us.0.min(self.latest_us.1) >= floor;
         if waited < if self.fast { FAST_TICK } else { TICK } && !early {
             return None;
         }
         let loss = if self.got > 0 { (self.asked as f64 / self.got as f64).min(1.0) } else { 0.0 };
         let delay_ms = if early { self.latest_us.0 as f64 / 1000.0 } else if self.frames > 0 { self.excess_us as f64 / self.frames as f64 / 1000.0 } else { 0.0 };
         self.fast = loss > LOSS_LIMIT || delay_ms >= FAST_DELAY_MS;
-        let out = (self.got > 0).then(|| ((loss * 255.0).round() as u8, (delay_ms / 4.0).round().min(255.0) as u8));
+        self.reported_ms = delay_ms;
+        let out = (self.got > 0).then(|| ((loss * 255.0).round() as u8, (delay_ms / 4.0).round().min(255.0) as u8, self.rate));
         (self.since, self.got, self.asked, self.excess_us, self.frames) = (Some(now), 0, 0, 0, 0);
         out
     }
@@ -98,13 +109,13 @@ impl RateControl {
         RateControl { target, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, ceiling: None }
     }
 
-    pub fn update(&mut self, at: f64, bytes_sent: u64, viewer: Option<(f64, f64)>) -> f64 {
+    pub fn update(&mut self, at: f64, bytes_sent: u64, viewer: Option<(f64, f64, f64)>) -> f64 {
         let Some((p_at, p_bytes)) = self.last.replace((at, bytes_sent)) else { return self.target };
         if at <= p_at {
             return self.target;
         }
         let rate = (bytes_sent.saturating_sub(p_bytes) as f64 * 8.0 * 1000.0) / (at - p_at);
-        let (viewer_loss, delay) = viewer.unwrap_or((0.0, 0.0));
+        let (viewer_loss, delay, received) = viewer.unwrap_or((0.0, 0.0, 0.0));
         let rising = viewer.is_some() && delay >= DELAY_FLOOR_MS && delay >= self.delay + DELAY_RISE_MS;
         if viewer.is_some() {
             self.delay = delay;
@@ -113,7 +124,7 @@ impl RateControl {
         if queued || viewer_loss > OUTAGE_LOSS {
             let went = if rate > 0.0 { rate } else { self.target };
             let deeper = if !self.bad && viewer_loss > HEAVY_LOSS { 1.0 - viewer_loss / 2.0 } else { 1.0 };
-            let from = self.target.min(went);
+            let from = if received > 0.0 { self.target.min(went).min(received) } else { self.target.min(went) };
             let drain = 1.0 - (delay / 1000.0).min(0.5);
             self.target = self.min.max(from * BACK_OFF * deeper * drain);
             self.ceiling = Some(self.ceiling.filter(|_| at < self.hold_until).map_or(from, |c| c.max(from)));
@@ -144,18 +155,19 @@ mod tests {
         let mut t = Tally::default();
         assert_eq!(t.tick(t0), None);
         for i in 0..90u32 {
-            t.received();
             let late = if i >= 45 { 20_000 } else { 0 };
-            t.arrived(7_000_000 + i * 10_000, t0 + Duration::from_micros((i * 10_000 + late) as u64));
+            let at = t0 + Duration::from_micros((i * 10_000 + late) as u64);
+            t.received(1000);
+            t.arrived(7_000_000 + i * 10_000, 1000, at);
         }
         t.resent(9);
         assert_eq!(t.tick(t0 + Duration::from_millis(500)), None, "inside the second");
-        assert_eq!(t.tick(t0 + TICK), Some((26, 3)), "10% asked again, 10 ms behind");
-        t.received();
-        assert_eq!(t.tick(t0 + TICK + FAST_TICK), Some((0, 0)), "waited a second after a lossy one");
-        t.received();
+        assert_eq!(t.tick(t0 + TICK), Some((26, 3, 800)), "10% asked again, 10 ms behind, 1000 bytes in 10 ms");
+        t.received(1000);
+        assert_eq!(t.tick(t0 + TICK + FAST_TICK), Some((0, 0, 800)), "waited a second after a lossy one");
+        t.received(1000);
         assert_eq!(t.tick(t0 + TICK + FAST_TICK * 2), None, "hurried after a clean one");
-        assert_eq!(t.tick(t0 + TICK * 2 + FAST_TICK), Some((0, 0)), "a second after the clean one");
+        assert_eq!(t.tick(t0 + TICK * 2 + FAST_TICK), Some((0, 0, 800)), "a second after the clean one");
         assert_eq!(t.tick(t0 + TICK * 4), None, "nothing came");
     }
 
@@ -165,10 +177,10 @@ mod tests {
         let mut t = Tally::default();
         assert_eq!(t.tick(t0), None);
         for (i, late) in [0, 0, 0, 0, 50, 0, 30, 40].into_iter().enumerate() {
-            t.received();
-            t.arrived(i as u32 * 10_000, t0 + Duration::from_millis(i as u64 * 10 + late));
+            t.received(1000);
+            t.arrived(i as u32 * 10_000, 1000, t0 + Duration::from_millis(i as u64 * 10 + late));
             let at = t0 + Duration::from_millis(100 + i as u64);
-            assert_eq!(t.tick(at), if i == 7 { Some((0, 10)) } else { None }, "frame {i}");
+            assert_eq!(t.tick(at), if i == 7 { Some((0, 10, 400)) } else { None }, "frame {i}");
         }
         assert_eq!(t.tick(t0 + Duration::from_millis(200)), None, "fast now, and not due");
     }
@@ -176,7 +188,7 @@ mod tests {
     #[test]
     fn rate_control_matches_the_web_sender() {
         let bytes = |at: f64, mbit: f64| (mbit * 1e6 * at / 8000.0) as u64;
-        let run = |rc: &mut RateControl, steps: &[(f64, Option<(f64, f64)>, f64, &str)]| {
+        let run = |rc: &mut RateControl, steps: &[(f64, Option<(f64, f64, f64)>, f64, &str)]| {
             for &(at, viewer, want, why) in steps {
                 assert_eq!(rc.update(at, bytes(at, 6.0), viewer), want, "{why} at {at} ms");
             }
@@ -184,24 +196,29 @@ mod tests {
         run(&mut RateControl::new(4e6, 3e5, 8e6), &[
             (0.0, None, 4e6, "first reading"),
             (250.0, None, 4_185_000.0, "grew 16% and 100 kbit/s a second"),
-            (500.0, Some((0.15, 4.0)), 4_377_400.0, "cut on loss with no queueing"),
-            (750.0, Some((0.0, 20.0)), 4_577_496.0, "cut on jitter"),
-            (1000.0, Some((0.0, 40.0)), 3_735_236.736, "didn't cut on a rising delay, by its share of a second"),
-            (1250.0, Some((0.0, 45.0)), 3_735_236.736, "grew inside the hold, or cut on a steady delay"),
-            (1500.0, Some((0.2, 45.0)), 2_728_870.5784032, "didn't cut deeper on loss with a queue"),
+            (500.0, Some((0.15, 4.0, 0.0)), 4_377_400.0, "cut on loss with no queueing"),
+            (750.0, Some((0.0, 20.0, 0.0)), 4_577_496.0, "cut on jitter"),
+            (1000.0, Some((0.0, 40.0, 0.0)), 3_735_236.736, "didn't cut on a rising delay, by its share of a second"),
+            (1250.0, Some((0.0, 45.0, 0.0)), 3_735_236.736, "grew inside the hold, or cut on a steady delay"),
+            (1500.0, Some((0.2, 45.0, 0.0)), 2_728_870.5784032, "didn't cut deeper on loss with a queue"),
             (3000.0, None, 3_533_799.517219968, "didn't grow by the time since the last reading"),
-            (3250.0, Some((0.0, 120.0)), 2_643_282.038880536, "didn't cut on a long queue"),
-            (3500.0, Some((0.6, 0.0)), 2_246_789.7330484553, "didn't cut on a link going out"),
+            (3250.0, Some((0.0, 120.0, 0.0)), 2_643_282.038880536, "didn't cut on a long queue"),
+            (3500.0, Some((0.6, 0.0, 0.0)), 2_246_789.7330484553, "didn't cut on a link going out"),
         ]);
         assert_eq!((keyframe_bitrate(6e6), keyframe_bitrate(8e5)), (1.5e6, 3e5), "a keyframe's share, over the floor");
-        run(&mut RateControl::new(4e5, 3e5, 8e6), &[(0.0, None, 4e5, "first reading"), (250.0, Some((0.9, 0.0)), 3e5, "went under the floor")]);
+        run(&mut RateControl::new(4e5, 3e5, 8e6), &[(0.0, None, 4e5, "first reading"), (250.0, Some((0.9, 0.0, 0.0)), 3e5, "went under the floor")]);
         run(&mut RateControl::new(5.5e6, 3e5, 8e6), &[
             (0.0, None, 5.5e6, "first reading"),
-            (250.0, Some((0.0, 120.0)), 4_114_000.0, "didn't cut on a long queue"),
+            (250.0, Some((0.0, 120.0, 0.0)), 4_114_000.0, "didn't cut on a long queue"),
             (1750.0, None, 5_251_360.0, "didn't grow as usual under the knee"),
             (2000.0, None, 5_356_387.2, "grew more than 8% a second near the rate cut from"),
             (5250.0, None, 6_749_047.872, "grew more than 8% a second near the rate cut from"),
             (5500.0, None, 7_044_009.786_880_000_5, "didn't grow as usual past the rate cut from"),
+        ]);
+        run(&mut RateControl::new(6e6, 3e5, 8e6), &[
+            (0.0, None, 6e6, "first reading"),
+            (250.0, Some((0.0, 120.0, 9e6)), 4_488_000.0, "cut from more than went"),
+            (2000.0, Some((0.0, 120.0, 2e6)), 1_496_000.0, "didn't cut from what the slowest viewer received"),
         ]);
     }
 }
