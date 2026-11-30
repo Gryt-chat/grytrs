@@ -337,7 +337,8 @@ emulator when it's given one of each.
   `ANDROID_NDK_HOME`. API 26 is Android 8.0.
 - `video_link::tests::the_websocket_is_paced_too` failed on Android until the `/video-ws` socket set
   `TCP_NODELAY`: Nagle held the paced pieces back and let them go in one burst (GRYT-2487).
-- `x86_64-linux-android`, for an Intel emulator, isn't tried. The emulator here is arm64.
+- `x86_64-linux-android`, for an Intel emulator, builds with the same settings (`android/build-native.sh`). Its tests
+  haven't run, because the emulator here is arm64.
 - `gryt-ffi` is the C ABI, with its header in `include/gryt.h`. It builds `libgryt_ffi.a` and
   `libgryt_ffi.so` for all three. With `ABI_PORT` set to a local gryt-server, `tests/abi.c` joins it,
   opens a text channel and reads its own message back, on macOS, the simulator and the emulator.
@@ -348,6 +349,11 @@ emulator when it's given one of each.
   is set, against a gryt-server started with `GRYT_IDENTITY_TIERS=local`. It passes on macOS and an
   iOS 27 simulator: `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port> xcodebuild test -scheme Gryt
   -destination <platform=macOS, or platform=iOS Simulator,id=<udid>>` in `apple/`.
+- `android/` is the Kotlin library (step 8): `GrytSession` with `send`, `events` as a Flow and `close`, over a JNI
+  shim in C. Gradle runs `build-native.sh`, which links the shim and `libgryt_ffi.a` into one `libgryt.so` per ABI.
+  `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
+  runs the same join as `abi.c` on the emulator, against a gryt-server started with
+  `GRYT_IDENTITY_TIERS=local`. The ABI has no event callback yet, so the Flow polls every 20 ms.
 
 ## Questions for Sivert
 
