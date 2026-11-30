@@ -172,6 +172,7 @@ newpoll                   open the New poll dialog
 doctor                    run Check the connection\npollfill <q>|<a>|<b>      type into the open dialog
 pollpost                  press Post poll
 playing <json>            send a Rich Presence card for yourself
+presence [consent on|off|hide <id>|unhide <id>]  Rich Presence socket, card and log
 select <from> <to>        select bytes in the composer, to show the format bar
 format <name>             press a format bar button
 menu <id> [file id]       open the right-click menu on a message
@@ -260,6 +261,11 @@ fn snapshot(st: &Shared) -> Value {
             "presence": m.presence, "level": m.level,
             "avatar": m.avatar, "activity": m.activity,
             "game": m.game.as_ref().map(|g| g.name.clone()),
+            "gameCard": m.game.as_ref().map(|g| json!({
+                "type": g.kind, "name": g.name, "appId": g.app_id, "details": g.details, "state": g.state, "startedAt": g.started_at,
+                "party": g.party.as_ref().map(|p| json!({ "size": p.size, "max": p.max })),
+                "buttons": g.buttons.as_ref().map(|b| b.iter().map(|b| json!({ "label": b.label, "url": b.url })).collect::<Vec<_>>()),
+            })),
         })).collect::<Vec<_>>(),
         "sidebar": st.sidebar.iter().map(|i| json!({
             "id": i.id, "kind": format!("{:?}", i.kind),
@@ -521,6 +527,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
         "playing" => send(Request::Playing(rest.to_string())),
+        "presence" => crate::rich_presence::verb(rest).to_string(),
         "format" => send(Request::Format(rest.trim().to_string())),
         "select" => {
             let mut parts = rest.split_whitespace();

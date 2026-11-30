@@ -3134,7 +3134,32 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
       it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
       than the top of the rail.
-- [ ] `richPresence`, `presenceHelper`. Blocked on Discord's local IPC connection.
+- [x] `richPresence`, the socket half (GRYT-2446), as `discord_ipc.rs` and
+      `rich_presence.rs` in Core and `rich_presence.rs` in the desktop crate.
+      Core has the frames, one game's connection, the card a game's activity
+      becomes and the board (newest card wins, hidden apps, the 15 second
+      throttle, the log), none of it with a socket or a timer. The desktop owns
+      `discord-ipc-0` when nobody listens on it and yields to whoever does,
+      looks again every 3 seconds once that program is gone, and removes the
+      file when it lets go. The card and the line go to every server as one
+      `presence:activity`, and a join sends both again. Nothing starts until
+      `richPresenceConsent` is set. `GRYT_RS_DISCORD_IPC_DIR` moves the
+      socket to a folder of its own, so a test never touches the Discord that
+      runs here. `presence [consent on|off|hide <id>|unhide <id>]` on the debug
+      socket answers with the state, holder, card and log.
+      Checked against `discordIpc.ts` and `richPresence.ts` from main two ways.
+      `scripts/presence-fixture.ts` runs them over 100 random game
+      conversations and 100 random board runs and Core's test replays both: 0
+      diffs. Then a fake game on both sockets, one that sets, changes and
+      clears and one that listens: the replies are the same bytes, the cards
+      are the same and arrive 15 and 3 seconds apart on both, the log and the
+      seen list are the same, and the Rust server shows the card on the member.
+      Still open: Windows (the pipe, and finding who holds it), the switch and
+      "What Gryt receives" in settings, hiding apps from the UI, a name for a
+      game no list knows, `unknownApps`, and the game list for names and icons.
+- [ ] `presenceHelper`. Not ported. It registers `gryt-helper` as a login item
+      so a game started before Gryt still finds the socket, which needs the
+      helper binary and a startup entry written for real.
 - [x] `watchedPrograms` and `howItWorks`, as `watched_programs.rs` in Core
       and on the Profile page under What you're playing. It asks first and
       reads nothing until you allow it. After that it reads the running
