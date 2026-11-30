@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,19 +46,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
@@ -65,6 +76,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlin.math.abs
 import kotlin.math.round
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,22 +102,25 @@ object Bar {
 @Composable
 fun ShellView(shell: Shell) {
     val pager = rememberPagerState(initialPage = shell.tab.ordinal) { Tab.entries.size }
-    LaunchedEffect(shell.tab) { if (pager.currentPage != shell.tab.ordinal) pager.animateScrollToPage(shell.tab.ordinal) }
+    LaunchedEffect(shell.tab) { if (pager.currentPage != shell.tab.ordinal || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(shell.tab.ordinal) }
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
     BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
     BackHandler(shell.sheet != null) { shell.sheet = null }
 
+    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1) { page ->
             when (Tab.entries[page]) {
-                Tab.Server -> ServerScreen(shell)
+                Tab.Server -> ServerTab(shell)
                 Tab.Messages -> MessagesScreen(shell)
                 Tab.Search -> SearchScreen(shell)
                 Tab.You -> YouScreen(shell)
             }
         }
         TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
+        MembersDrawer(shell)
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (!shell.welcomeSeen) Welcome(shell)
@@ -114,13 +129,67 @@ fun ShellView(shell: Shell) {
     }
 }
 
+class SwitcherPull(private val atStart: () -> Boolean, private val width: () -> Float, private val open: () -> Unit) : NestedScrollConnection {
+    private var pulled = 0f
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (available.x < 0) pulled = (pulled + available.x).coerceAtLeast(0f)
+        return Offset.Zero
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && available.x > 0 && atStart()) pulled += available.x
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        val w = width()
+        if (pulled > 0 && w > 0 && pulled / w * RESIST + available.x / w * FLICK >= SWITCHER_PULL) open()
+        pulled = 0f
+        return Velocity.Zero
+    }
+}
+
+private const val RESIST = 0.25f
+private const val FLICK = 0.2f
+private const val SWITCHER_PULL = 0.1f
+
+fun selectTab(shell: Shell, tab: Tab, from: Tab = shell.tab) {
+    if (from != tab) shell.tab = tab else if (tab == Tab.Server) shell.switcherOpen = true
+}
+
 @Composable
 fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
     val c = colors
     val pill = RoundedCornerShape(30.dp)
+    val scope = rememberCoroutineScope()
     BoxWithConstraints(
         modifier.padding(start = Bar.inset, end = Bar.inset, bottom = Bar.bottom()).fillMaxWidth().height(Bar.height)
-            .clip(pill).background(c.barFill).border(1.dp, c.neutralAlpha3, pill),
+            .clip(pill).background(c.barFill).border(1.dp, c.neutralAlpha3, pill)
+            .pointerInput(pager) {
+                val last = Tab.entries.size - 1f
+                val slotPx = size.width.toFloat() / Tab.entries.size
+                val tracker = VelocityTracker()
+                var at = 0f
+                var start = Tab.Server
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        at = pager.currentPage + pager.currentPageOffsetFraction
+                        start = shell.tab
+                        tracker.resetTracking()
+                    },
+                    onHorizontalDrag = { change, dx ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        at = (at + dx / slotPx).coerceIn(0f, last)
+                        pager.requestScrollToPage(round(at).toInt(), at - round(at))
+                    },
+                    onDragEnd = {
+                        val settled = round(at + tracker.calculateVelocity().x / slotPx * FLICK).coerceIn(0f, last).toInt()
+                        scope.launch { pager.animateScrollToPage(settled) }
+                        selectTab(shell, Tab.entries[settled], start)
+                    },
+                )
+            },
     ) {
         val slot = maxWidth / Tab.entries.size
         val at = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, Tab.entries.size - 1f)
@@ -135,9 +204,7 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .semantics { contentDescription = tab.name; selected = shell.tab == tab }
-                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) {
-                            if (shell.tab != tab) shell.tab = tab else if (tab == Tab.Server) shell.switcherOpen = true
-                        },
+                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { selectTab(shell, tab) },
                     contentAlignment = Alignment.Center,
                 ) {
                     when (tab) {
