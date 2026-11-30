@@ -227,6 +227,14 @@ pub struct Driver {
     seen: HashSet<String>,
     reconciled: HashSet<String>,
     asked: HashMap<String, std::time::Instant>,
+    joins: HashMap<String, HashMap<String, Join>>,
+}
+
+#[derive(Clone, Copy)]
+struct Join {
+    seq: u64,
+    epoch: u64,
+    by_this_device: bool,
 }
 
 impl Driver {
@@ -268,6 +276,7 @@ impl Driver {
             seen: HashSet::new(),
             reconciled: HashSet::new(),
             asked: HashMap::new(),
+            joins: HashMap::new(),
         };
         if sealed.is_none() {
             d.persist();
@@ -320,6 +329,17 @@ impl Driver {
     fn note_people(&mut self, conversation_id: &str, group: &MlsGroup) {
         for p in self.people_in(conversation_id, group).into_iter().flatten() {
             self.mark_seen(&p);
+        }
+    }
+
+    fn device_ids(&self, group: &MlsGroup) -> HashSet<String> {
+        self.mls.members(group).unwrap_or_default().into_iter().map(|(_, c)| c.device_id).collect()
+    }
+
+    fn note_joins(&mut self, conversation_id: &str, had: &HashSet<String>, group: &MlsGroup, seq: u64, by_this_device: bool) {
+        let join = Join { seq, epoch: group.epoch().as_u64(), by_this_device };
+        for device in self.device_ids(group).into_iter().filter(|d| !had.contains(d)) {
+            self.joins.entry(conversation_id.to_string()).or_default().insert(device, join);
         }
     }
 
@@ -401,7 +421,9 @@ impl Driver {
         let current = group.epoch().as_u64();
         match e.kind.as_str() {
             "commit" => {
-                if rec.pending_commit.as_deref() == Some(hex(&e.data).as_str()) {
+                let had = self.device_ids(group);
+                let ours = rec.pending_commit.as_deref() == Some(hex(&e.data).as_str());
+                if ours {
                     if self.mls.merge(group).is_err() {
                         self.events.on_group_lost(conversation_id, "out_of_sync");
                         return false;
@@ -428,6 +450,7 @@ impl Driver {
                 if let Some(r) = self.records.groups.get_mut(conversation_id) {
                     r.pending_commit = None;
                 }
+                self.note_joins(conversation_id, &had, group, e.seq, ours);
                 self.note_people(conversation_id, group);
             }
             "proposal" => {
@@ -636,9 +659,18 @@ pub struct GroupPosition {
     pub epoch: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnDeviceOutcome {
+    Added,
+    AddedByOther,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnDeviceAdd {
     pub conversation_id: String,
+    pub group_id: String,
+    pub outcome: OwnDeviceOutcome,
     pub error: Option<&'static str>,
     pub add: Option<(u64, u64)>,
 }
@@ -743,9 +775,11 @@ impl Driver {
                 payload["welcome"] = placeholder(1);
                 attachments.push(w);
             }
+            let had = self.device_ids(group);
             let r = self.call("mls:commit", payload, attachments).await;
-            if r.is_ok() {
+            if let Ok(answer) = &r {
                 self.mls.merge(group).map_err(|e| DriverError::new("not_in_group", &e))?;
+                self.note_joins(conversation_id, &had, group, answer.body["seq"].as_u64().unwrap_or(0), true);
             } else {
                 let _ = self.mls.clear_pending(group);
             }
@@ -1199,33 +1233,88 @@ impl Driver {
             .collect()
     }
 
+    async fn claim_own(&mut self, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<Option<Vec<u8>>, DriverError> {
+        for _ in 0..2 {
+            let devices = json!([{ "serverUserId": self.me, "deviceId": device_id }]);
+            let claim = self.call("mls:keypackages:claim", json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "devices": devices }), vec![]).await?;
+            let found = claim.body["keyPackages"].as_array().into_iter().flatten().find(|k| k["serverUserId"] == self.me.as_str() && k["deviceId"] == device_id);
+            let Some(bytes) = found.and_then(|k| bytes_of(&k["keyPackage"], &claim.binary)) else { return Ok(None) };
+            let Ok(info) = self.mls.read_key_package(bytes, now_s()) else { continue };
+            if info.certificate.device_id != device_id || &info.certificate.person_public_key != own {
+                return Err(DriverError::new("not_own_device", "That device's certificate isn't signed by your person key."));
+            }
+            return Ok(Some(bytes.to_vec()));
+        }
+        Ok(None)
+    }
+
+    async fn add_own_device_to(&mut self, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<OwnDeviceAdd, DriverError> {
+        let group_id = self.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default();
+        let result = |d: &Self, outcome: OwnDeviceOutcome, error: Option<&'static str>| {
+            let join = d.joins.get(conversation_id).and_then(|j| j.get(device_id)).copied();
+            let outcome = match (outcome, join) {
+                (OwnDeviceOutcome::Failed, _) => OwnDeviceOutcome::Failed,
+                (_, Some(j)) if j.by_this_device => OwnDeviceOutcome::Added,
+                _ => OwnDeviceOutcome::AddedByOther,
+            };
+            let add = join.filter(|_| outcome != OwnDeviceOutcome::Failed).map(|j| (j.seq, j.epoch));
+            OwnDeviceAdd { conversation_id: conversation_id.into(), group_id: group_id.clone(), outcome, error, add }
+        };
+        let Some(mut group) = self.load(conversation_id) else { return Ok(result(self, OwnDeviceOutcome::Failed, Some("not_in_group"))) };
+        if !self.catch_up(conversation_id, &mut group).await? {
+            return Ok(result(self, OwnDeviceOutcome::Failed, Some("not_in_group")));
+        }
+        let in_tree = |d: &Self, g: &MlsGroup| d.device_ids(g).contains(device_id);
+        let mut full = false;
+        for _ in 0..2 {
+            if in_tree(self, &group) {
+                break;
+            }
+            let Some(key_package) = self.claim_own(conversation_id, device_id, own).await? else {
+                return Ok(result(self, OwnDeviceOutcome::Failed, Some("no_key_package")));
+            };
+            let mut stale = false;
+            self.commit_with_retry(conversation_id, &mut group, |d, g| {
+                if in_tree(d, g) {
+                    return None;
+                }
+                let mine = d.mls.members(g).ok()?.iter().filter(|(_, c)| &c.person_public_key == own).count();
+                full = mine >= MAX_DEVICES_PER_PERSON;
+                if full {
+                    return None;
+                }
+                d.mls.add(g, std::slice::from_ref(&key_package), now_s()).map_err(|_| stale = true).ok()
+            })
+            .await?;
+            if !stale {
+                break;
+            }
+        }
+        if in_tree(self, &group) {
+            return Ok(result(self, OwnDeviceOutcome::Added, None));
+        }
+        Ok(result(self, OwnDeviceOutcome::Failed, Some(if full { "too_many_devices" } else { "no_key_package" })))
+    }
+
     pub async fn add_own_device(&mut self, device_id: &str) -> Result<Vec<OwnDeviceAdd>, DriverError> {
         let r = self.call("mls:devices", json!({}), vec![]).await?;
         let listed = r.body["devices"].as_array().into_iter().flatten().any(|d| d["serverUserId"] == self.me.as_str() && d["deviceId"] == device_id);
         if device_id == self.device_id() || !listed {
             return Err(DriverError::new("not_own_device", "The server doesn't list that device as one of yours."));
         }
-        let me = self.me.clone();
+        let own = person_key::derive(&self.seed, &self.scope).map_err(|e| DriverError::new("error", &e))?.public_key;
         let ids: Vec<String> = self.records.groups.keys().cloned().collect();
         let mut out = Vec::new();
         for c in ids {
-            let outcome = match self.load(&c) {
-                None => Err("not_in_group"),
-                Some(mut group) => match self.catch_up(&c, &mut group).await {
-                    Ok(true) => match self.peer_in(&c, &group, &me) {
-                        Some(peer) => match self.reconcile(&c, &mut group, &peer, true).await {
-                            Ok(()) if self.mls.members(&group).unwrap_or_default().iter().any(|(_, cert)| cert.device_id == device_id) => Ok(()),
-                            Ok(()) => Err("no_key_package"),
-                            Err(e) => Err(e.code),
-                        },
-                        None => Err("not_in_group"),
-                    },
-                    Ok(false) => Err("not_in_group"),
-                    Err(e) => Err(DriverError::from(e).code),
-                },
+            let add = match self.add_own_device_to(&c, device_id, &own).await {
+                Err(e) if e.code == "not_own_device" => return Err(e),
+                Err(e) => {
+                    let group_id = self.group_record(&c).map(|g| g.group_id.clone()).unwrap_or_default();
+                    OwnDeviceAdd { conversation_id: c, group_id, outcome: OwnDeviceOutcome::Failed, error: Some(e.code), add: None }
+                }
+                Ok(add) => add,
             };
-            let add = outcome.is_ok().then(|| Some((self.group_record(&c)?.cursor, self.load(&c)?.epoch().as_u64()))).flatten();
-            out.push(OwnDeviceAdd { conversation_id: c, error: outcome.err(), add });
+            out.push(add);
         }
         Ok(out)
     }
