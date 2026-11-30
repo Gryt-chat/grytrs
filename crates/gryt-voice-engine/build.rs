@@ -26,6 +26,9 @@ fn main() {
 
     let mut c = cc::Build::new();
     c.std("c11").warnings(false).define("OPUS_BUILD", "1").define("USE_ALLOCA", "1").define("HAVE_LRINTF", "1").define("HAVE_LRINT", "1");
+    if os == "android" {
+        c.file(root.join("native/core/tls_android.c"));
+    }
     if os != "windows" {
         c.define("_DEFAULT_SOURCE", None);
     } else {
@@ -68,7 +71,8 @@ fn main() {
             println!("cargo::rustc-link-lib={l}");
         }
     } else {
-        for l in ["m", "dl", "pthread"] {
+        let libs: &[&str] = if os == "android" { &["m", "dl"] } else { &["m", "dl", "pthread"] };
+        for l in libs {
             println!("cargo::rustc-link-lib={l}");
         }
     }

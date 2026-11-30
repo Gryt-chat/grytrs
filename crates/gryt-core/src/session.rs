@@ -358,6 +358,7 @@ pub enum Command {
     Typing { conversation_id: String, typing: bool },
     JoinVoice(String),
     VoiceJoined(bool),
+    VoiceStream(String),
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
     Presence { activity: String, rich: Option<serde_json::Value> },
@@ -745,6 +746,7 @@ impl Session {
                 events::VOICE_CHANNEL_JOINED,
                 &[json!(joined)],
             ))),
+            Command::VoiceStream(id) => Some(Action::Send(socketio::encode_event(events::VOICE_STREAM_SET, &[json!(id)]))),
             Command::VoiceState { muted, deafened, afk } => {
                 Some(Action::Send(socketio::encode_event(
                     events::VOICE_STATE_UPDATE,
@@ -2487,6 +2489,12 @@ mod tests {
         assert_eq!(s.info().unwrap().name, "Home");
         assert!(s.can("send_messages"));
         assert!(!s.can("manage_server"));
+    }
+
+    #[test]
+    fn the_voice_stream_is_announced_as_a_bare_id() {
+        let Some(Action::Send(frame)) = session().apply(Command::VoiceStream("gryt-voice:7".into())) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["voice:stream:set","gryt-voice:7"]"#);
     }
 
     #[test]

@@ -303,7 +303,7 @@ Each step is one PR-sized piece.
 9. An Expo module over 7 and 8. The connection provider moves onto it behind a switch, beta
    first. The Maestro flows run on both settings.
 10. MLS and pairing onto core, then `@gryt/crypto` and `@gryt/core` leave the app.
-11. Voice through core's engine path, on by default in beta (GRYT-2392).
+11. Voice through core's engine path, on by default in beta (GRYT-2392, GRYT-2542).
 
 **Native apps (iOS and Android in the same push for each step)**
 
@@ -362,6 +362,15 @@ emulator when it's given one of each.
   `Storage`. `push_open` takes a push's `tag` and `blob` and needs no connection, so a notification extension can call it
   on a session made with the same store. Sent DMs seal their line to the other person's phones. With a relay port,
   `tests/dm.c` checks a line Ada seals opens on Bo's store.
+- `voice_join` (a `channel_id`) asks the server for a seat. Once it's granted, the session joins the SFU and starts the C
+  voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
+  with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and
+  `voice_report` comes 20 times a second with the mic's level and each person's level, buffer and round trip by user id.
+  `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `voice_gains` a volume per user id, and
+  `voice_leave` hangs up. When the SFU answers, the session sends `voice:stream:set` as `gryt-voice:<session>`, so other
+  apps draw a tile for it. On Android the engine has no TLS, so the `/audio-ws` fallback only works over `ws://`. With
+  `GRYT_VOICE_SRC` set and a server with an SFU, `tests/abi.sh` also runs `tests/voice.c`: two members on the test tone
+  device, each hearing the other.
 - `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the
   desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
   the phone's nickname, picked from core's name list the first time and kept under `profile` in `Storage`;
