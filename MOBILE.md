@@ -343,8 +343,11 @@ emulator when it's given one of each.
   `libgryt_ffi.so` for all three. With `ABI_PORT` set to a local gryt-server, `tests/abi.c` joins it,
   opens a text channel and reads its own message back, on macOS, the simulator and the emulator.
   It needs `-lm` on Android.
-- A session with storage (so a seed) also runs gryt-core's MLS driver (`gryt-session`'s `mls_dm`): `dm_open` and `dm_send`
-  in, `mls_ready`, `dm_sent`, `dm_failed` and `dm_message` out. Its MLS state stays in memory; saving it through `Storage` is GRYT-2506. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM each other.
+- A session with storage (so a seed) also runs gryt-core's MLS driver (`gryt-session`'s `mls_dm`): `dm_open`, `dm_send` and
+  `dm_history` in, `mls_ready` (with the device id), `dm_sent`, `dm_failed`, `dm_message`, `dm_history` and `mls_removed` out.
+  It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
+  `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
+  each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
@@ -372,7 +375,7 @@ emulator when it's given one of each.
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
   phone backs them with its own store, and the seed can go to the Keychain or the Keystore on its own.
-  `gryt-session` keeps the seed and the server pins there. `tests/abi.c` runs the join on a store in C
+  `gryt-session` keeps the seed, the server pins and the MLS state there. `tests/abi.c` runs the join on a store in C
   memory, checks the pin was saved and joins again with it, and checks a connect without a secret
   makes the seed once. Swift's `DeviceStorage` keeps the values as files under Application Support and the seed in
   the Keychain (this device only, after first unlock).
