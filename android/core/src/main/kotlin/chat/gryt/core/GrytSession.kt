@@ -10,20 +10,24 @@ internal object GrytNative {
         System.loadLibrary("gryt")
     }
 
-    external fun sessionNew(config: ByteArray): Long
+    external fun sessionNew(config: ByteArray, store: Long): Long
     external fun sessionSendJson(session: Long, command: ByteArray): Int
     external fun sessionPollEventJson(session: Long): ByteArray?
     external fun sessionFree(session: Long)
     external fun sessionSetEventReceiver(session: Long, receiver: Any): Long
     external fun receiverFree(receiver: Long)
+    external fun storeNew(storage: DeviceStorage): Long
+    external fun storeFree(store: Long)
 }
 
-class GrytSession(config: JSONObject = JSONObject()) : AutoCloseable {
-    private var handle = GrytNative.sessionNew(config.toString().toByteArray())
+class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = null) : AutoCloseable {
+    private val store = storage?.let { GrytNative.storeNew(it).also { s -> check(s != 0L) { "the storage couldn't be bound" } } } ?: 0L
+    private var handle = GrytNative.sessionNew(config.toString().toByteArray(), store)
     private val received = Channel<JSONObject>(Channel.UNLIMITED)
     private val receiver: Long
 
     init {
+        if (handle == 0L) GrytNative.storeFree(store)
         check(handle != 0L) { "gryt_session_new refused the config" }
         receiver = GrytNative.sessionSetEventReceiver(handle, this)
         check(receiver != 0L) { "the event receiver couldn't be set" }
@@ -45,6 +49,7 @@ class GrytSession(config: JSONObject = JSONObject()) : AutoCloseable {
         if (handle != 0L) {
             GrytNative.sessionFree(handle)
             GrytNative.receiverFree(receiver)
+            GrytNative.storeFree(store)
             received.close()
         }
         handle = 0L

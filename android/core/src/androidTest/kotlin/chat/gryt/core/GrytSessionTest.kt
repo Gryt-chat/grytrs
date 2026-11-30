@@ -1,11 +1,15 @@
 package chat.gryt.core
 
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -35,6 +39,32 @@ class GrytSessionTest {
             val said = "kotlin 🦉 ${System.currentTimeMillis()}"
             s.send(JSONObject(mapOf("type" to "send", "conversation_id" to text, "text" to said)))
             withTimeout(10_000) { s.events.first { it.getString("type") == "message" && it.getString("text") == said } }
+        }
+    }
+
+    @Test
+    fun aSessionWithStorageKeepsItsIdentityAcrossARestart(): Unit = runBlocking {
+        val host = InstrumentationRegistry.getArguments().getString("grytHost")
+        assumeTrue("pass -e grytHost <host:port> to join a server", host != null)
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, UUID.randomUUID().toString())
+        val alias = "chat.gryt.test.${UUID.randomUUID()}"
+        val seedFile = File(dir, "seed")
+        suspend fun me(storage: DeviceStorage?): String = GrytSession(storage = storage).use { s ->
+            s.send(JSONObject(mapOf("type" to "connect", "host" to host, "nickname" to "kotlin")))
+            val event = withTimeout(20_000) { s.events.first { it.getString("type") in setOf("ready", "error", "refused", "identity_refused") } }
+            assertEquals(event.toString(), "ready", event.getString("type"))
+            event.getString("me")
+        }
+        try {
+            val first = me(DeviceStorage(File(dir, "values"), seedFile, alias))
+            assertEquals(12 + 32 + 16, seedFile.length().toInt())
+            val again = me(DeviceStorage(File(dir, "values"), seedFile, alias))
+            val stranger = me(null)
+            assertEquals(first, again)
+            assertNotEquals(first, stranger)
+        } finally {
+            dir.deleteRecursively()
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
         }
     }
 
