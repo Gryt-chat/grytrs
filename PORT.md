@@ -1107,7 +1107,7 @@ here, ahead of everything else, against the TSX.
       Default and every device. A mic that arrived since the last open is
       marked new. The engine lists its devices now and takes a chosen mic
       and speaker, from Gryt-chat/voice#139. On macOS the port reads the
-      lists from CoreAudio itself each time a menu opens, so they fill with no helper; elsewhere it sends `devices`. A moved system default, or the helper exiting, restarts the helper and re-sends a call's `start` line. A pick sends `mic` or `speaker`, which moves a
+      lists from CoreAudio itself at launch and each time a menu opens, so they fill with no helper, system defaults first; elsewhere it sends `devices`. The lists are the app's, so every server sees them (GRYT-2479). A moved system default, or the helper exiting, restarts the helper and re-sends a call's `start` line. A pick sends `mic` or `speaker`, which moves a
       running call. The pick is stored as `micID` and `outputDeviceID`, by
       the device's name, since the engine has no browser device ids. The
       level bar reads the mic before the gate and the mute, so it moves

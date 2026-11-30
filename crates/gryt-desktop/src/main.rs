@@ -1669,6 +1669,8 @@ struct Client {
     /// The `devices` answer being read, capture then playback, and the mics the menu last saw.
     listing: (Vec<String>, Vec<String>),
     mics_seen: Option<Vec<String>>,
+    /// The last device lists, for every server's state; None until asked once at launch.
+    devices: Option<(Vec<String>, Vec<String>)>,
     /// When the pending folder move asked for its channel's scope.
     folder_move_asked: i64,
     /// The voice AFK watch, while in a call, and its timeout from `afkTimeoutMinutes`.
@@ -4070,8 +4072,15 @@ impl Client {
             self.answer_folder_move(Some(follow));
         }
         // The Audio page reads the devices once each time it opens, as `getDevices` on mount.
+        if self.devices.is_none() {
+            self.devices = Some(Default::default());
+            self.ask_devices();
+        }
         let on_audio = {
             let mut st = self.shared.lock().expect("ui state");
+            if let Some((mics, speakers)) = self.devices.as_ref().filter(|(m, s)| st.mic_devices != *m || st.speaker_devices != *s) {
+                (st.mic_devices, st.speaker_devices) = (mics.clone(), speakers.clone());
+            }
             let open = st.user_settings.as_deref().map(gryt_core::user_settings::resolve) == Some(("sound-video", Some("audio")));
             if open && !self.audio_devices_asked {
                 (st.mic_name, st.speaker_name) = user_store_file::devices();
@@ -4606,8 +4615,9 @@ impl Client {
             st.fresh_mics = gryt_core::call_devices::fresh(self.mics_seen.as_deref(), &mics);
             self.mics_seen = Some(mics.clone());
         }
-        st.mic_devices = mics;
-        st.speaker_devices = speakers;
+        st.mic_devices = mics.clone();
+        st.speaker_devices = speakers.clone();
+        self.devices = Some((mics, speakers));
     }
 
     /// A fresh helper on the current devices. A call in progress gets its `start` line again.
@@ -14680,6 +14690,7 @@ fn main() {
                     senders_applied: 0,
                     listing: (Vec::new(), Vec::new()),
                     mics_seen: None,
+                    devices: None,
                     folder_move_asked: 0,
                     voice_afk: None,
                     afk_minutes: user_store_file::afk_minutes(),
