@@ -95,8 +95,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         _ => t::DANGER_11,
     };
     let causes = [icons::CREDIT_CARD_FILL, icons::SHIELD_WARNING_FILL, icons::PROHIBIT_FILL];
-    // shortcut: no Cloud usage asked for here, so the line names no amount or day until it is.
-    let what = pm::what_happened(&server, None, None);
+    let what = pm::what_happened(&server, view.plan_usage.as_ref().and_then(|u| u.amount), view.plan_usage.as_ref().and_then(|u| u.failed_on));
     let popup = div()
         .flex()
         .flex_col()
@@ -191,8 +190,7 @@ pub fn paused(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.open_url(&format!("{}/servers", gryt_core::cloud::CONSOLE))),
             ))
-            // shortcut: Renew names no amount, since Cloud usage isn't asked for outside settings yet.
-            .child(billing("paused-renew", pm::renew_label(None), cx))
+            .child(billing("paused-renew", pm::renew_label(view.plan_usage.as_ref().and_then(|u| u.amount)), cx))
     } else {
         div().flex().justify_center().pt(px(6.0)).child(ui::button("paused-leave", ui::Tone::Neutral, ui::Size::Medium).child(pm::LEAVE).on_mouse_down(
             MouseButton::Left,

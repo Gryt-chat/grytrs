@@ -103,6 +103,31 @@ pub fn hosting(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+fn fetch(host: &str) -> Option<cl::Usage> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    rt.block_on(async {
+        let token = crate::account::fresh_access_token().await?;
+        let r = gryt_core::http::send("GET", &cl::usage_url(host), 64 * 1024, Some(&token), None).await.ok()?;
+        (200..300).contains(&r.status).then(|| cl::usage_from(&r.body)).flatten()
+    })
+}
+
+/// `useCloudUsage(host, owner && banner)`: the amount and failed day the plan screens name.
+pub fn ask_plan_usage(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, host: &str) {
+    if host.is_empty() || crate::account::stored().is_none() {
+        return;
+    }
+    let (shared, host) = (shared.clone(), host.to_string());
+    std::thread::spawn(move || {
+        let usage = fetch(&host);
+        let mut st = shared.lock().expect("ui state");
+        if st.host == host {
+            st.plan_usage = usage;
+            crate::wake();
+        }
+    });
+}
+
 impl Client {
     /// `useCloudUsage` while settings are open: nothing unless signed in and Cloud knows this server.
     pub fn ask_cloud_usage(&self) {
@@ -116,12 +141,7 @@ impl Client {
         }
         let shared = self.shared.clone();
         std::thread::spawn(move || {
-            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-            let usage = rt.block_on(async {
-                let token = crate::account::fresh_access_token().await?;
-                let r = gryt_core::http::send("GET", &cl::usage_url(&host), 64 * 1024, Some(&token), None).await.ok()?;
-                (200..300).contains(&r.status).then(|| cl::usage_from(&r.body)).flatten()
-            });
+            let usage = fetch(&host);
             let mut st = shared.lock().expect("ui state");
             if st.host == host && st.server_settings_open {
                 st.cloud_usage = usage;

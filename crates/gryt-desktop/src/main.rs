@@ -853,6 +853,8 @@ pub struct Shared {
     pub plan_mode: Option<String>,
     pub plan_dates: gryt_core::plan_mode::Dates,
     pub plan_why: bool,
+    /// What Cloud says this server costs and when its payment failed, asked for the owner while the plan has a problem.
+    pub plan_usage: Option<gryt_core::cloud::Usage>,
     /// `CloudWelcome`'s Copy invite turned to Copied.
     pub cloud_welcome_copied: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
@@ -3075,7 +3077,10 @@ impl Client {
                     ["plan", mode] => self.shared.lock().expect("ui state").plan_mode = Some(mode.to_string()),
                     // The answer Gryt Cloud would give, since this machine can't ask it.
                     ["cloud", ref json @ ..] => {
-                        self.shared.lock().expect("ui state").cloud_usage = gryt_core::cloud::usage_from(json.join(" ").as_bytes());
+                        let usage = gryt_core::cloud::usage_from(json.join(" ").as_bytes());
+                        let mut st = self.shared.lock().expect("ui state");
+                        st.plan_usage = usage.clone();
+                        st.cloud_usage = usage;
                     }
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
@@ -12863,6 +12868,11 @@ fn spawn_session(
                                 st.discord_bridge = info.discord_bridge;
                                 (st.discord_offer, st.discord_live) = (info.discord_offer, info.discord_live);
                                 st.plan_mode = info.plan_mode.clone();
+                                if st.plan_mode.is_some() && st.role == "owner" {
+                                    cloud_usage::ask_plan_usage(&shared, &st.host);
+                                } else {
+                                    st.plan_usage = None;
+                                }
                                 st.plan_dates = gryt_core::plan_mode::Dates {
                                     read_only_at: info.plan_read_only_at.map(|v| v as i64),
                                     paused_at: info.plan_paused_at.map(|v| v as i64),
