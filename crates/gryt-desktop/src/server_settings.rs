@@ -8,9 +8,8 @@
 //! A 200px rail on the left, the open tab's pages listed under it, then the
 //! version lines in the code font at `12px 16px`. The page takes the rest.
 //!
-//! `useRoomForSettingsRail` swaps the rail for a picker below a width, which
-//! `narrow_layout.rs` already answers. The picker is `SettingsPicker` and has
-//! no row yet, so a narrow window keeps the rail here.
+//! `useRoomForSettingsRail` turns the rail into a drawer below a width
+//! (`settings_drawer.rs`), which `narrow_layout.rs` already answers.
 //!
 //! Which tabs exist is `server_settings.rs` in Core. Every page inside them
 //! is its own row; this draws the shell, the rail and an empty page.
@@ -59,6 +58,10 @@ pub fn dialog(
     // No height override, and the window is the one `restart.sh` opens.
     let h = ss::height(832.0);
 
+    let drawer = !rail_fits(view.window_width());
+    let title = div().text_size(px(18.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ss::TITLE);
+    let tabs = ss::visible(known, &has, hosted);
+    let open = ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, known, &has);
     let mut card = div()
         .relative()
         .flex()
@@ -72,13 +75,12 @@ pub fn dialog(
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
-        .child(
-            div()
-                .text_size(px(18.0))
-                .font_family(t::font_body_bold())
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(ss::TITLE),
-        )
+        .child(if drawer && ss::can_manage(known, has, hosted) {
+            let here = open.map(|(t, p)| if p.label != t.label { format!("{} \u{203a} {}", t.label, p.label) } else { t.label.to_string() }).unwrap_or_default();
+            crate::settings_drawer::header(title, &here, cx)
+        } else {
+            title.into_any_element()
+        })
         .child(
             div()
                 .id("server-settings-close")
@@ -110,19 +112,14 @@ pub fn dialog(
                 .child(ss::NO_PERMISSIONS),
         );
     } else {
-        let tabs = ss::visible(known, &has, hosted);
-        let open = ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, known, &has);
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
-        card = card.child(
-            div()
-                .flex()
-                .gap_4()
-                .flex_1()
-                .min_h(px(0.0))
-                .min_w(px(0.0))
-                .child(rail(view, &tabs, open, &pages, cx))
-                .child(page(view, known, open, emoji, overview, scroll, cx)),
-        );
+        let rail = rail(view, &tabs, open, &pages, drawer, cx);
+        let page = page(view, known, open, emoji, overview, scroll, cx);
+        card = card.child(if drawer {
+            crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
+        } else {
+            div().flex().gap_4().flex_1().min_h(px(0.0)).min_w(px(0.0)).child(rail).child(page).into_any_element()
+        });
     }
 
     Some(
@@ -144,19 +141,22 @@ fn rail(
     tabs: &[ss::Tab],
     open: Option<(ss::Tab, ss::Page)>,
     pages: &[ss::Page],
+    drawer: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let mut rail = div()
         .id("server-settings-rail")
         .flex()
-        .flex_none()
         .flex_col()
         .gap_1()
-        .w(px(RAIL))
-        .overflow_y_scroll();
+        .overflow_y_scroll()
+        .when(drawer, |d| d.flex_1().min_h_0())
+        .when(!drawer, |d| d.flex_none().w(px(RAIL)));
+    let has = |p: &str| holds(view, p);
 
     for tab in tabs.iter().copied() {
         let active = open.is_some_and(|(o, _)| o.value == tab.value);
+        let multi = ss::pages(view.permissions_known, &has, &tab).len() > 1;
         rail = rail.child(
             div()
                 .id(gpui::SharedString::from(format!("tab-{}", tab.value)))
@@ -177,6 +177,7 @@ fn rail(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         this.set_server_settings_tab(tab.value, "", cx);
+                        this.shared.lock().expect("ui state").settings_drawer_open &= multi;
                         cx.notify();
                     }),
                 ),
@@ -205,6 +206,7 @@ fn rail(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             this.set_server_settings_tab(tab.value, value, cx);
+                            this.shared.lock().expect("ui state").settings_drawer_open = false;
                             cx.notify();
                         }),
                     )
@@ -392,9 +394,7 @@ pub fn page_width(view: &Shared) -> f32 {
     ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 16.0
 }
 
-/// The rail swaps for `SettingsPicker` below this width. Its row has not
-/// landed, so the rail stays and this is here to be used when it does.
-#[allow(dead_code)]
+/// The rail becomes a drawer below this width.
 pub fn rail_fits(window_width: i64) -> bool {
     gryt_core::narrow_layout::has_room_for_settings_rail(
         window_width,

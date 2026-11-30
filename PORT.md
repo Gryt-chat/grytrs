@@ -1657,8 +1657,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       need.", `manage_roles` alone opens Members, Role editor and Channel
       permissions across three groups, and a server that sent no list shows
       all fourteen — `findings/server-settings.md`.
-      Two gaps. `SettingsPicker` replaces the rail below a width and has no
-      row, so a narrow window keeps the rail. And the version lines draw the
+      One gap: the version lines draw the
       server's own version only; the SFU and media worker come from
       `useVersionStatus`, which asks a release feed this port does not call.
 - [x] `ServerSettingsModal`'s newer layout (GRYT-2442, part 1): nine tabs
@@ -2416,15 +2415,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the page and says it isn't ported. A hit lands on the page but has
       nothing to scroll to or highlight yet. Enter doesn't jump to the
       first hit. A category's pages open without the 180ms slide.
-- [x] `SettingsPicker`, in `user_settings.rs`. Below
-      `useRoomForSettingsRail`'s width the rail becomes one select, with
-      each category's pages under its name and the category's icon on each.
-      Search results then take the page's place, until one is picked. The
-      port's `window_width()` now reads the real window each frame. It used
-      to fall back to a fixed 1282, so every narrow-layout check ran as if
-      the window were 1282 wide. 1 test.
-      `node scripts/gq.mjs width 650` with `usersettings account/security open`.
-      Checked the picker open on Security.
+- [x] The settings drawer (GRYT-2468), `settings_drawer.rs`. Below
+      `useRoomForSettingsRail`'s width both dialogs put the rail in a drawer
+      behind a menu button, over a scrim, sliding on `PANEL` rather than
+      180ms ease-out. Replaces `SettingsPicker`. User settings' search
+      sits in the drawer. Picking a page shuts it; a category with pages
+      keeps it open. `settings drawer` opens it from the debug socket.
+      Checked mid-slide and settled at width 700.
       `settingsComponents` moves to the account and profile row below,
       since nothing uses it until a page does.
 - [x] `yourDevicesSettings`, `serverIdentitySettings`, and the parts of
