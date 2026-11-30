@@ -712,7 +712,6 @@ pub struct Shared {
     pub edit_text_in_voice: bool,
     pub edit_bitrate: Option<i64>,
     pub edit_tags: Vec<gryt_core::forum_tags::Tag>,
-    pub scope: scope_picker::State,
     pub scope_menu: bool,
     pub create_open: bool,
     pub create_kind: gryt_core::channel_kind::Kind,
@@ -11380,28 +11379,9 @@ fn spawn_session(
                                     Some((state.scope_id.as_deref(), Some(state.follows_folder))),
                                 ));
                             }
-                            if about.is_some() && about == want {
-                                st.scope.choice = gryt_core::scope::choice_value(
-                                    state.scope_id.as_deref(),
-                                    state.is_template,
-                                );
-                                st.scope.rules = state.rules;
-                                st.scope.templates = state
-                                    .templates
-                                    .into_iter()
-                                    .map(|t| (t.id, t.name))
-                                    .collect();
-                                if !state.permissions.is_empty() {
-                                    st.scope.permissions = state.permissions;
-                                }
-                                st.scope.folder = state.folder.map(|f| (f.id, f.name));
-                                st.scope.follows_folder = state.follows_folder;
-                                st.scope.loading = false;
-                            }
+                            st.state.apply_scope(state, want);
                         }
-                        Event::Sidebar(items) => {
-                            st.sidebar = items;
-                        }
+                        Event::Sidebar(items) => st.state.apply_sidebar(items),
                         Event::Channels(cs) => {
                             st.state.apply_channels(cs);
                             let next = {

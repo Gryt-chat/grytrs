@@ -7,18 +7,7 @@ use gryt_core::scope::{self, Cell, Rule};
 use crate::theme as t;
 use crate::{icons, Client, Shared};
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct State {
-    pub choice: String,
-    pub rules: Vec<Rule>,
-    pub permissions: Vec<String>,
-    pub roles: Vec<Role>,
-    pub templates: Vec<(String, Option<String>)>,
-    pub folder: Option<(String, Option<String>)>,
-    pub follows_folder: bool,
-    pub loading: bool,
-}
-
+pub use gryt_session::state::ScopePicker as State;
 pub use gryt_session::state::TemplateRole as Role;
 
 pub fn cell_label(state: Cell) -> &'static str {
