@@ -125,6 +125,7 @@ pub mod message_style;
 pub mod lan_discovery;
 pub mod invites;
 pub mod js;
+pub mod key_book;
 pub mod key_wording;
 pub mod last_view;
 pub mod lightbox_track;

@@ -1,8 +1,9 @@
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::identity_prompts::short_date;
+use gryt_core::key_book;
 use gryt_core::pairing as p;
 
 #[derive(Debug, Clone, Default)]
@@ -10,6 +11,7 @@ pub struct State {
     pub sign_in: Option<Option<i64>>,
     pub warning: Option<i64>,
     pub words: bool,
+    pub new_key: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -240,6 +242,29 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 }, cx)),
         );
     Some(backdrop("sign-in-warning", popup(448.0).child(title(p::WARNING_TITLE)).child(body)))
+}
+
+pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let day = view.pairing.new_key.clone()?;
+    let date = key_book::day_ms(&day).map_or(day, |ms| crate::locale_skeleton(ms, "MMMd", "%b %-d"));
+    let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(key_book::CHANGE_PASSWORD).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|c, _, _, cx| {
+            edit(c, |s| s.new_key = None);
+            cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));
+            cx.notify();
+        }),
+    );
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .text_size(px(t::TEXT_SM))
+        .child(div().text_color(rgb(t::MUTED)).child(key_book::body(&date)))
+        .child(row().justify_end().child(change).child(button("new-key-me", ui::Tone::Primary, ui::Size::Medium, key_book::I_RESET_IT, |c| {
+            edit(c, |s| s.new_key = None);
+        }, cx)));
+    Some(backdrop("key-book-new-key", popup(448.0).child(title(key_book::TITLE)).child(body)))
 }
 
 pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, servers: usize, now: i64) {
