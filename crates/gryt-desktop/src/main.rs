@@ -620,7 +620,6 @@ pub struct Shared {
     pub plan_why: bool,
     pub plan_usage: Option<gryt_core::cloud::Usage>,
     pub cloud_welcome_copied: bool,
-    pub overview: Overview,
     pub member_invites: Option<std::collections::HashMap<String, gryt_core::gallery::MemberInvite>>,
     pub roles_query: String,
     pub role_editing: Option<String>,
@@ -927,35 +926,8 @@ pub struct ContextMenu {
     pub file: Option<String>,
 }
 
-#[derive(Clone, Default)]
-pub struct Overview {
-    pub display_name: String,
-    pub description: String,
-    pub avatar_max_mb: String,
-    pub upload_max_mb: String,
-    pub emoji_max_mb: String,
-    pub profanity: gryt_core::server_overview::Profanity,
-    pub censor: gryt_core::server_overview::CensorStyle,
-    pub sensitivity: gryt_core::server_overview::Sensitivity,
-    pub join: gryt_core::server_overview::JoinPolicy,
-    pub system_channel: Option<String>,
-    pub spam_filter: bool,
-    pub lan_open: bool,
-    pub discoverable: bool,
-    pub video_profiles: bool,
-    pub media: Option<(bool, bool)>,
-    pub external_emojis: Option<bool>,
-    pub uploading_icon: bool,
-    pub clearing_icon: bool,
-    pub has_icon: bool,
-    pub confirm_clear_icon: bool,
-    pub saving: bool,
-    pub saves: gryt_core::server_overview::Saves,
-    pub filled: u64,
-    pub message_count: Option<u64>,
-}
-
 pub use gryt_session::state::MemberRow as Row;
+pub use gryt_session::state::Overview;
 
 pub struct Server {
     pub host: String,
@@ -11761,35 +11733,9 @@ fn spawn_session(
                             settle_new_message(&mut st);
                         }
                         Event::ServerSettings(s) => {
-                            use gryt_core::server_overview as so;
-                            let toast = st.overview.saves.answered(&s);
-                            let o = &mut st.overview;
-                            o.profanity = s.profanity;
-                            o.censor = s.censor;
-                            o.system_channel = s.system_channel.clone();
-                            o.lan_open = s.lan_open;
-                            o.join = s.join;
-                            o.discoverable = s.discoverable;
-                            o.spam_filter = s.spam_filter;
-                            o.sensitivity = s.sensitivity;
-                            o.video_profiles = s.video_profiles;
-                            o.external_emojis = s.external_emojis;
-                            o.media = s.media;
-                            o.has_icon = s.has_icon;
-                            if s.message_count.is_some() {
-                                o.message_count = s.message_count;
-                            }
-                            if !toast {
-                                o.display_name = s.display_name.clone();
-                                o.description = s.description.clone();
-                                o.avatar_max_mb = so::bytes_to_mb(s.avatar_max_bytes);
-                                o.upload_max_mb = so::bytes_to_mb(s.upload_max_bytes);
-                                o.emoji_max_mb = so::bytes_to_mb(s.emoji_max_bytes);
-                                o.filled += 1;
-                            }
-                            o.saving = o.saves.saving();
-                            if toast {
-                                toasts::push(&mut st, toasts::line("overview-saved", so::SAVED, toasts::Tone::Good, now_ms()));
+                            if st.state.apply_server_settings(&s) {
+                                let saved = gryt_core::server_overview::SAVED;
+                                toasts::push(&mut st, toasts::line("overview-saved", saved, toasts::Tone::Good, now_ms()));
                             }
                         }
                         Event::StorageOverview(o) => st.storage = Some(*o),

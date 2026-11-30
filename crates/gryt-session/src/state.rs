@@ -59,6 +59,7 @@ pub struct ServerState {
     pub version: Option<String>,
     pub sfu_hosts: Vec<String>,
     pub forum: Forum,
+    pub overview: Overview,
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
     pub thread: Option<OpenThread>,
     pub loading_older: bool,
@@ -77,6 +78,34 @@ pub struct OpenThread {
     pub has_older: bool,
     pub error: Option<String>,
     pub expanded: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Overview {
+    pub display_name: String,
+    pub description: String,
+    pub avatar_max_mb: String,
+    pub upload_max_mb: String,
+    pub emoji_max_mb: String,
+    pub profanity: gryt_core::server_overview::Profanity,
+    pub censor: gryt_core::server_overview::CensorStyle,
+    pub sensitivity: gryt_core::server_overview::Sensitivity,
+    pub join: gryt_core::server_overview::JoinPolicy,
+    pub system_channel: Option<String>,
+    pub spam_filter: bool,
+    pub lan_open: bool,
+    pub discoverable: bool,
+    pub video_profiles: bool,
+    pub media: Option<(bool, bool)>,
+    pub external_emojis: Option<bool>,
+    pub uploading_icon: bool,
+    pub clearing_icon: bool,
+    pub has_icon: bool,
+    pub confirm_clear_icon: bool,
+    pub saving: bool,
+    pub saves: gryt_core::server_overview::Saves,
+    pub filled: u64,
+    pub message_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -545,6 +574,37 @@ impl ServerState {
         None
     }
 
+    pub fn apply_server_settings(&mut self, s: &gryt_core::server_overview::Settings) -> bool {
+        use gryt_core::server_overview as so;
+        let toast = self.overview.saves.answered(s);
+        let o = &mut self.overview;
+        o.profanity = s.profanity;
+        o.censor = s.censor;
+        o.system_channel = s.system_channel.clone();
+        o.lan_open = s.lan_open;
+        o.join = s.join;
+        o.discoverable = s.discoverable;
+        o.spam_filter = s.spam_filter;
+        o.sensitivity = s.sensitivity;
+        o.video_profiles = s.video_profiles;
+        o.external_emojis = s.external_emojis;
+        o.media = s.media;
+        o.has_icon = s.has_icon;
+        if s.message_count.is_some() {
+            o.message_count = s.message_count;
+        }
+        if !toast {
+            o.display_name = s.display_name.clone();
+            o.description = s.description.clone();
+            o.avatar_max_mb = so::bytes_to_mb(s.avatar_max_bytes);
+            o.upload_max_mb = so::bytes_to_mb(s.upload_max_bytes);
+            o.emoji_max_mb = so::bytes_to_mb(s.emoji_max_bytes);
+            o.filled += 1;
+        }
+        o.saving = o.saves.saving();
+        toast
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -609,6 +669,17 @@ mod tests {
         let rows = [gryt_core::unread::MentionRow { conversation_id: "e".into(), kind: None }];
         assert!(st.apply_mention_counts(&[("e".to_string(), 1)].into(), &rows, false).is_none());
         assert_eq!(st.mentions.get("e"), Some(&1));
+    }
+
+    #[test]
+    fn server_settings_fill_the_overview_until_a_save_answers() {
+        let mut st = ServerState::default();
+        let s = gryt_core::server_overview::Settings { display_name: "Kari's".into(), upload_max_bytes: Some(5 * 1024 * 1024), message_count: Some(4), ..Default::default() };
+        assert!(!st.apply_server_settings(&s));
+        assert_eq!((st.overview.display_name.as_str(), st.overview.upload_max_mb.as_str(), st.overview.filled), ("Kari's", "5", 1));
+        assert_eq!(st.overview.message_count, Some(4));
+        st.apply_server_settings(&gryt_core::server_overview::Settings::default());
+        assert_eq!(st.overview.message_count, Some(4));
     }
 
     #[test]
