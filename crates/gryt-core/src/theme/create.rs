@@ -1,6 +1,3 @@
-//! `@gryt/theme`'s `createGrytTheme.ts`: the tokens Gryt ships, and the CSS
-//! variables a theme turns into, scales and all.
-
 use super::motion::{DURATIONS, SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
 use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, Anchors};
 use crate::card_colour::to_fixed;
@@ -14,7 +11,6 @@ pub enum Appearance {
     Light,
 }
 
-/// `grytTokens.color`, in Gryt's order.
 pub const TOKENS: [(&str, &str); 20] = [
     ("bg", "#111318"),
     ("surface", "#1a1d24"),
@@ -38,10 +34,8 @@ pub const TOKENS: [(&str, &str); 20] = [
     ("onUnread", "#2a0c0a"),
 ];
 
-/// `grytTokens.radius`.
 pub const RADIUS: [(&str, f64); 5] = [("sm", 8.0), ("md", 12.0), ("lg", 20.0), ("xl", 28.0), ("full", 999.0)];
 
-/// `grytLightTokens`: the neutrals a light page names directly.
 pub const LIGHT_TOKENS: [(&str, &str); 6] = [
     ("bg", "#f1f2f7"),
     ("surface", "#ffffff"),
@@ -51,7 +45,6 @@ pub const LIGHT_TOKENS: [(&str, &str); 6] = [
     ("text", "#1f2129"),
 ];
 
-/// Light's `accentLight`, which needs its own value to clear AA on a light page.
 pub const LIGHT_ACCENT_LIGHT: &str = "#4e42ff";
 pub const LIGHT_UNREAD: &str = "#d15c56";
 
@@ -63,7 +56,6 @@ pub fn light_token(key: &str) -> &'static str {
     LIGHT_TOKENS.iter().find(|(k, _)| *k == key).map_or("", |(_, v)| v)
 }
 
-/// `grytLightSurfaceHover`: step 4 of the light neutral scale.
 pub fn light_surface_hover() -> String {
     neutral_scale_light(&anchors(&|k| light_token(k).to_string()))[3].clone()
 }
@@ -72,30 +64,25 @@ fn anchors(get: &dyn Fn(&str) -> String) -> Anchors {
     Anchors { bg: get("bg"), surface: get("surface"), surface_raised: get("surfaceRaised"), border: get("border"), muted: get("muted"), text: get("text") }
 }
 
-/// `GrytMotion["curve"]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Curve {
     Spring,
     Smooth,
     Linear,
-    /// x1, y1, x2, y2.
     Bezier([f64; 4]),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
-    /// Multiplier on every duration; 0 is no animation.
     pub scale: f64,
     pub curve: Curve,
 }
 
-/// `GrytThemeOptions`. `color` and `radius` override by Gryt's key names.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThemeOptions {
     pub appearance: Appearance,
     pub color: Vec<(String, String)>,
     pub radius: Vec<(String, f64)>,
-    /// Role and stack, `body`, `display` or `mono`.
     pub fonts: Vec<(String, String)>,
     pub motion: Option<Motion>,
 }
@@ -109,7 +96,6 @@ fn kebab(name: &str) -> String {
     name.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['-', c.to_ascii_lowercase()] } else { vec![c] }).collect()
 }
 
-/// `createGrytTheme`: every CSS variable a theme root carries.
 pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     let light = o.appearance == Appearance::Light;
     let mut color: BTreeMap<&str, String> = TOKENS.iter().map(|(k, v)| (*k, v.to_string())).collect();

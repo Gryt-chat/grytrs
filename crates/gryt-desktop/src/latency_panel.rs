@@ -1,6 +1,3 @@
-//! `LatencyPanel`, on the Advanced page. Gryt reads WebRTC's stats; here the numbers come from
-//! the voice engine on Gryt's own transport, and what it has no counterpart for reads "—".
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -9,7 +6,6 @@ use gryt_core::debug_overlay as dbg;
 use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client};
 
-/// Hidden to start, so a screen share of Settings doesn't show them.
 static ADDRESSES_SHOWN: AtomicBool = AtomicBool::new(false);
 
 fn chip(text: &'static str) -> gpui::Div {
@@ -56,7 +52,6 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let connected = c.shared.lock().expect("ui state").voice_state == gryt_core::voice_lifecycle::Connection::Connected;
     let (rtt, buffered) = if connected { (rtt, buffered) } else { (None, None) };
     let one_way = rtt.map(|r| r / 2.0);
-    // `estimatedOneWayMs`: the local pipeline, which the engine doesn't report, plus half the round trip.
     let estimated = one_way;
     let rating = dbg::rating(estimated);
     let sfu = c.shared.lock().expect("ui state").sfu_hosts.first().cloned();
@@ -157,7 +152,6 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .gap_1()
                     .child(heading("Transport"))
                     .child(row("Codec", "audio/opus".into(), None))
-                    // Gryt measures what went out; the engine doesn't count bytes, so there's nothing to show.
                     .child(row("Bitrate", dash(), None))
                     .child(row("Available out", dash(), None))
                     .child(row("Packets sent / recv", format!("{} / {}", dash(), dash()), None))

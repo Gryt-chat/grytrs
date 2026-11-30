@@ -1,6 +1,3 @@
-//! `utils/profanityFilter.ts` over a port of obscenity 0.4.6, Copyright © 2025 Joseph Liu, MIT (`LICENSE-obscenity`).
-//! Indices are UTF-16 code units with an inclusive end, as in JS.
-
 mod data;
 
 use std::collections::HashMap;
@@ -37,7 +34,6 @@ pub enum ProfanityMode {
 }
 
 impl ProfanityMode {
-    /// `normalizeProfanityMode` in `db/sqlite/servers.ts`: unknown reads as censor.
     pub fn from_setting(v: &str) -> Self {
         match v.to_lowercase().as_str() {
             "off" => Self::Off,
@@ -58,7 +54,6 @@ pub enum CensorStyle {
 }
 
 impl CensorStyle {
-    /// `normalizeCensorStyle`: unknown reads as emoji.
     pub fn from_setting(v: &str) -> Self {
         match v.to_lowercase().as_str() {
             "grawlix" => Self::Grawlix,
@@ -96,7 +91,6 @@ static MATCHER: LazyLock<Matcher> = LazyLock::new(|| Matcher {
     leetspeak: remap(data::LEETSPEAK),
 });
 
-// Later entries win, as with obscenity's Map.set.
 fn remap(table: &[(char, &str)]) -> HashMap<u32, u32> {
     let mut m = HashMap::new();
     for (to, from) in table {
@@ -155,7 +149,6 @@ fn parse_node(cs: &[char], i: &mut usize, src: &str) -> Node {
     }
 }
 
-// JS `\b` without the `u` flag: ASCII word characters only.
 fn is_word(u: u16) -> bool {
     u < 0x80 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16)
 }
@@ -166,7 +159,6 @@ fn at_boundary(s: &[u16], i: usize) -> bool {
     before != after
 }
 
-// Backtracks like the JS regex: an optional tries with its child first.
 fn match_from(p: &Pattern, s: &[u16], node: usize, pos: usize) -> Option<usize> {
     let Some(n) = p.nodes.get(node) else {
         return (!p.boundary_end || at_boundary(s, pos)).then_some(pos);
@@ -187,7 +179,6 @@ fn step(n: &Node, s: &[u16], pos: usize) -> Option<usize> {
     }
 }
 
-// `String.prototype.matchAll` with flags `gs`: leftmost, non-overlapping, in code units.
 fn find_all(p: &Pattern, s: &[u16]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -207,7 +198,6 @@ fn find_all(p: &Pattern, s: &[u16]) -> Vec<(usize, usize)> {
     out
 }
 
-/// obscenity's `CollapseDuplicatesTransformer`; `None` is an infinite threshold.
 struct Collapse {
     last: Option<u32>,
     remaining: Option<i64>,
@@ -250,7 +240,6 @@ impl Matcher {
         ascii_lower(self.leetspeak.get(&c).copied().unwrap_or(c))
     }
 
-    /// `applyTransformers`: the transformed text and, per code unit of it, the original index.
     fn transform(&self, input: &[u16], blacklist: bool) -> (Vec<usize>, Vec<u16>) {
         let mut collapse = Collapse {
             last: None,
@@ -312,7 +301,6 @@ impl Matcher {
     }
 }
 
-// The end index is inclusive, so a match ending on a surrogate pair takes both halves.
 fn widen_end(input: &[u16], end: usize) -> usize {
     let pair = end + 1 < input.len()
         && (0xD800..=0xDBFF).contains(&input[end])
@@ -327,12 +315,10 @@ fn index_of(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     (from..=hay.len() - needle.len()).find(|&i| hay[i..].starts_with(needle))
 }
 
-/// `RegExpMatcher.getAllMatches` with the english dataset and recommended transformers.
 pub fn get_all_matches(text: &str, sorted: bool) -> Vec<Match> {
     MATCHER.get_all_matches(&text.encode_utf16().collect::<Vec<_>>(), sorted)
 }
 
-/// `TextCensor.applyTo`. The strategy sees each match with its start moved past any overlap.
 pub fn censor(text: &str, matches: &[Match], mut strategy: impl FnMut(&Match) -> String) -> String {
     if matches.is_empty() {
         return text.to_owned();
@@ -359,7 +345,6 @@ pub fn censor(text: &str, matches: &[Match], mut strategy: impl FnMut(&Match) ->
 
 const GRAWLIX: [char; 7] = ['$', '#', '@', '!', '%', '&', '*'];
 
-/// `censorReplacement`. `pick(n)` returns an index below `n`, standing in for `Math.random`.
 fn replacement(length: usize, style: CensorStyle, pick: &mut dyn FnMut(usize) -> usize) -> String {
     match style {
         CensorStyle::Emoji => "\u{1F92C}".repeat(length.div_ceil(2).max(1)),
@@ -370,12 +355,10 @@ fn replacement(length: usize, style: CensorStyle, pick: &mut dyn FnMut(usize) ->
     }
 }
 
-/// `processProfanity`, with grawlix drawn from the OS.
 pub fn process(text: &str, mode: ProfanityMode, style: CensorStyle) -> Outcome {
     process_with(text, mode, style, &mut |n| OsRng.next_u32() as usize % n)
 }
 
-/// `processProfanity` with the grawlix source given: `pick(n)` returns an index below `n`.
 pub fn process_with(text: &str, mode: ProfanityMode, style: CensorStyle, pick: &mut dyn FnMut(usize) -> usize) -> Outcome {
     if mode == ProfanityMode::Off {
         return Outcome::Pass { text: text.to_owned(), matches: None };
@@ -417,7 +400,6 @@ mod tests {
         json!([m.start_index, m.end_index, m.match_length, m.term_id])
     }
 
-    /// Made by `scripts/server-parity/profanity-corpus.cjs` from obscenity and `profanityFilter.ts`.
     #[test]
     fn matches_and_censoring_match_ts() {
         let d: Value = serde_json::from_str(include_str!("../profanity_corpus.json")).unwrap();

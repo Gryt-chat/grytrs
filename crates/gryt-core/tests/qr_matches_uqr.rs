@@ -1,6 +1,3 @@
-//! Every code in `qr_fixtures.tsv` was drawn by uqr, the encoder Gryt uses,
-//! and its SHA-256 written down by `scripts/qr-fixtures.ts`.
-
 use gryt_core::qr::{encode, Ecc};
 use sha2::{Digest, Sha256};
 

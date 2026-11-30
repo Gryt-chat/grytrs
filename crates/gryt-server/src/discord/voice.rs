@@ -1,6 +1,3 @@
-//! `discord/voice.ts`: the bot sits in the one bridged voice channel where both sides have
-//! people, puts each Discord speaker into the Gryt room, and speaks one Gryt voice into Discord.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,29 +11,22 @@ use crate::discord_import::imported_id;
 use crate::http::State;
 
 const FRAME: u32 = 960;
-/// The bot's own voice member in the Gryt room, which hears it and speaks into Discord.
 pub(crate) const BRIDGE_LISTENER: &str = "discord-bridge";
-/// How long the current speaker keeps the floor after their last packet.
 const FLOOR_MS: i64 = 400;
-/// About 200 ms of audio waiting; past that, packets are dropped so Discord doesn't fall behind.
 const MAX_QUEUED: usize = 10;
-/// `SpeakingMap.DELAY`: a user's "start" comes again after this long without a packet.
 const SPEAKING_DELAY: Duration = Duration::from_millis(100);
 const MAX_MISSED: u8 = 5;
 const SILENCE: [u8; 3] = [0xF8, 0xFF, 0xFE];
 
-/// `voicePacket`: version, flags (speaking), seq, timestamp, then the Opus packet.
 pub(crate) fn voice_packet(seq: u16, timestamp: u32, opus: &[u8]) -> Vec<u8> {
     [&[1u8, 1][..], &seq.to_be_bytes(), &timestamp.to_be_bytes(), opus].concat()
 }
 
-/// `nextTimestamp`: real time across a pause, so the listener's jitter buffer keeps the gap.
 pub(crate) fn next_timestamp(previous: u32, last_at: i64, now: i64) -> u32 {
     let frames = ((now - last_at) as f64 / 20.0 + 0.5).floor().max(1.0) as u32;
     previous.wrapping_add(frames.wrapping_mul(FRAME))
 }
 
-/// `Floor`: whoever talks keeps it until they've been quiet for `FLOOR_MS`.
 #[derive(Default)]
 pub(crate) struct Floor {
     speaker: Option<String>,
@@ -44,7 +34,6 @@ pub(crate) struct Floor {
 }
 
 impl Floor {
-    /// Whether this packet plays, and whether it starts a new speaker.
     pub(crate) fn take(&mut self, speaker: &str, now: i64) -> (bool, bool) {
         if self.speaker.as_deref() == Some(speaker) {
             self.last_at = now;
@@ -68,8 +57,6 @@ struct Speaker {
     reframe: Option<Reframer>,
 }
 
-/// `AudioPlayer` with `maxMissedFrames: 6`: from the first queued packet, every 20 ms sends the next
-/// one, or a silence frame when none is waiting; after five in a row it ends with speaking 0 (GRYT-2428).
 struct Outbound {
     queue: VecDeque<Vec<u8>>,
     started: bool,
@@ -84,7 +71,6 @@ struct Bridged {
     discord_channel_id: String,
     gryt_channel_id: String,
     self_mute: bool,
-    /// Off when the bridge only speaks into Discord: nobody there is listened to.
     listen: bool,
     voice: Option<Voice>,
     session_id: Option<String>,
@@ -106,7 +92,6 @@ fn excluded(state: &State, kind: &str, id: &str) -> bool {
     state.db.as_ref().is_some_and(|db| super::db::excluded(&db.lock().unwrap(), kind, id))
 }
 
-/// `humans`: who's in the channel by the voice states, in their order, without bots or the excluded.
 fn humans(state: &State, guild: &super::cache::Guild, channel_id: &str) -> Vec<String> {
     guild
         .voice_states
@@ -122,7 +107,6 @@ fn gryt_voice_count(state: &State, gryt_channel_id: &str) -> usize {
     state.clients.lock().unwrap().values().filter(|c| c.voice.has_joined_channel && c.voice.voice_channel_id == gryt_channel_id).count()
 }
 
-/// `pick`: the matched voice channel with people on both sides, the busiest on Gryt first.
 fn pick(state: &State, guild: &super::cache::Guild) -> Option<(String, String)> {
     let mut best: Option<(String, String, usize)> = None;
     for (id, ch) in &guild.channels {
@@ -173,7 +157,6 @@ fn leave(state: &State) {
         if let Some(sfu) = state.sfu.get() {
             sfu.virtual_voice_leave(BRIDGE_LISTENER);
         }
-        // The player stopping: `_signalStopSpeaking`, before the connection goes.
         if let Some(v) = &b.voice {
             v.set_speaking(false);
         }
@@ -181,7 +164,6 @@ fn leave(state: &State) {
     super::bridge::send_gateway(json!({ "op": 4, "d": { "guild_id": b.guild_id, "channel_id": null, "self_deaf": false, "self_mute": b.self_mute } }));
 }
 
-/// `hearGryt`: one voice at a time into Discord, since a bot is one speaker there.
 pub(crate) fn hear_gryt(state: &State, listener: &str, speaker: &str, datagram: &[u8]) {
     // Flag 2 is the transport's once-a-second round-trip probe, not Opus.
     if listener != BRIDGE_LISTENER || datagram.len() <= 8 || datagram[0] != 1 || datagram[1] & 2 != 0 {
@@ -205,8 +187,6 @@ pub(crate) fn hear_gryt(state: &State, listener: &str, speaker: &str, datagram: 
     }
 }
 
-/// Discord into the room: the first packet after a pause is `speaking`'s "start", which adds the
-/// person and listens to them. Their 20 ms packets go on as 2.5 ms ones, which Gryt's engines play (GRYT-2427).
 fn heard(state: &State, id: u64, user: &str, opus: &[u8]) {
     let mut current = CURRENT.lock().unwrap();
     let Some(b) = current.as_mut().filter(|b| b.id == id) else { return };
@@ -267,8 +247,6 @@ async fn run_connection(state: Arc<State>, id: u64, mut events: tokio::sync::mps
     }
 }
 
-/// The adapter's half: Discord answers op 4 with the bot's voice state and the voice server;
-/// with both, the voice connection opens.
 pub(crate) fn voice_update(state: &Arc<State>, t: &str, d: &Value, bot_id: Option<&str>) {
     let mut current = CURRENT.lock().unwrap();
     let Some(b) = current.as_mut().filter(|b| d["guild_id"].as_str() == Some(b.guild_id.as_str())) else { return };
@@ -322,7 +300,6 @@ fn join(state: &Arc<State>, cfg: &super::db::Bridge, guild: &super::cache::Guild
     *CURRENT.lock().unwrap() = Some(b);
 }
 
-/// `reconcileVoice`: joins, moves or leaves so the bot sits where both sides have people.
 pub(crate) fn reconcile(state: &Arc<State>) {
     let Some((cfg, guild)) = guild_of(state).filter(|(c, _)| c.status == "linked") else { return leave(state) };
     let Some((channel_id, gryt_channel_id)) = pick(state, &guild) else { return leave(state) };
@@ -354,7 +331,6 @@ pub(crate) fn stop(state: &State) {
 
 #[cfg(test)]
 mod tests {
-    /// `voice.test.ts`, case for case.
     #[test]
     fn packets_timestamps_and_the_floor_match_voice_ts() {
         assert_eq!(super::voice_packet(0x1_0005u32 as u16, 0x1_0000_0003u64 as u32, &[0xfc, 1, 2]), [1, 1, 0, 5, 0, 0, 0, 3, 0xfc, 1, 2]);

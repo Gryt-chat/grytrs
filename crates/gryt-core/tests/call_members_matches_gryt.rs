@@ -1,8 +1,3 @@
-//! `call_members_fixtures.jsonl` is what the client's own `callMembers.ts` gives
-//! for 300 runs, in Gryt's dev Electron through a dynamic import over CDP: a few
-//! `voice:call:members` in a row, some empty, then a roster with members in and out
-//! of a channel, already carrying the id, or carrying something else.
-
 use gryt_core::call_members::{apply_call_memberships, remember_call_members, CallMemberships};
 use gryt_core::held_presence::Roster;
 use serde_json::Value;

@@ -1,9 +1,3 @@
-//! `zip_fixtures.json` comes from Gryt's dev Electron over CDP. 120 deflate
-//! streams from Chrome's `CompressionStream` and fflate at levels 0 to 9, some
-//! flipped, cut, zeroed or with junk after them, as Chrome's
-//! `DecompressionStream` reads them. And 90 zips from fflate's `zipSync`, some
-//! damaged, as the client's own `zipReader.ts` opens and reads them.
-
 use base64::Engine;
 use gryt_core::zip::{inflate, Zip, ZipError};
 use serde_json::Value;

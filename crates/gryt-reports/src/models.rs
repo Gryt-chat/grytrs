@@ -1,6 +1,3 @@
-//! `models.ts`: the two things that can read a report and say what it is, against one schema.
-//! Anthropic and Ollama, over plain HTTP(S) through gryt_core's client.
-
 use std::time::Duration;
 
 use gryt_core::http;
@@ -18,7 +15,6 @@ pub enum Purpose {
 #[derive(Debug)]
 pub struct ModelError {
     pub message: String,
-    /// `err.name === "TimeoutError"`.
     pub timeout: bool,
 }
 
@@ -33,7 +29,6 @@ pub struct Model {
     cfg: TriageConfig,
 }
 
-/// Greedy decoding in thinking mode can loop until the timeout, so thinking gets Qwen's sampling.
 fn sampling(think: bool) -> Vec<(&'static str, Value)> {
     if think {
         vec![("temperature", Value::Num(0.6)), ("top_p", Value::Num(0.95)), ("top_k", Value::Num(20.0))]
@@ -58,7 +53,6 @@ impl Model {
         Model { name, cfg: cfg.clone() }
     }
 
-    /// Returns whatever the model said, which the schema constrains to JSON.
     pub async fn classify(&self, system: &str, prompt: &JsStr, schema: &Value, purpose: Purpose) -> Result<JsStr, ModelError> {
         if self.cfg.provider == "ollama" {
             let think = if purpose == Purpose::Draft { self.cfg.draft_think } else { self.cfg.think };
@@ -110,7 +104,6 @@ impl Model {
                 }
             }
         }
-        // Belt and braces for a thinking model that narrates anyway.
         Ok(json::trim(&strip_think(&content)).to_vec())
     }
 
@@ -130,7 +123,6 @@ impl Model {
         ]);
         let text = json::stringify(&body);
         let headers = [("x-api-key", key.as_str()), ("anthropic-version", "2023-06-01")];
-        // The SDK tries three times: a connection error, a 408, 409, 429 or a 5xx is worth another go.
         let mut attempt = 0;
         let res = loop {
             let sent = tokio::time::timeout(Duration::from_secs(600), http::post_with_headers(&url, CAP, &http::Body::json(text.as_bytes()), &headers)).await;
@@ -158,7 +150,6 @@ impl Model {
             return Err(fail(api_error(res.status, parsed.as_ref(), &raw)));
         }
         let Some(msg) = parsed.and_then(json::into_obj) else { return Err(fail("Unexpected end of JSON input")) };
-        // A safety classifier can decline outright, and it arrives as a 200 with no content.
         if msg.get("stop_reason") == Some(&json::s("refusal")) {
             let category = match msg.get("stop_details") {
                 Some(Value::Obj(d)) => d.get("category").filter(|c| !matches!(c, Value::Null)).map(js_string),
@@ -182,7 +173,6 @@ impl Model {
     }
 }
 
-/// `APIError.makeMessage`.
 fn api_error(status: u16, body: Option<&Value>, raw: &str) -> String {
     let msg = match body {
         Some(Value::Obj(o)) => match o.get("message") {
@@ -199,7 +189,6 @@ fn api_error(status: u16, body: Option<&Value>, raw: &str) -> String {
     }
 }
 
-/// `String(value)` for what a model or Ollama puts in a field.
 fn js_string(v: &Value) -> String {
     match v {
         Value::Str(s) => json::utf8(s),
@@ -211,7 +200,6 @@ fn js_string(v: &Value) -> String {
     }
 }
 
-/// `.replace(/<think>[\s\S]*?<\/think>/g, "")`.
 fn strip_think(s: &[u16]) -> JsStr {
     let (open, close) = (json::u("<think>"), json::u("</think>"));
     let find = |from: usize, pat: &[u16]| s[from..].windows(pat.len()).position(|w| w == pat).map(|i| i + from);

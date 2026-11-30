@@ -1,6 +1,3 @@
-//! `config.ts`, for what the slices ported so far read. The defaults suit the real deployment:
-//! an open POST endpoint is the failure mode.
-
 use std::collections::HashMap;
 
 use crate::json;
@@ -37,7 +34,6 @@ pub struct AscConfig {
     pub key_path: String,
     pub app_id: String,
     pub poll_minutes: i64,
-    /// Apple's address, unless REPORTS_ASC_API_URL points a test at a stand-in.
     pub api: String,
 }
 
@@ -54,7 +50,6 @@ pub struct Smtp {
 
 pub struct Digest {
     pub enabled: bool,
-    /// Day of week to send on, 0 = Sunday.
     pub day: i64,
     pub hour: i64,
     pub smtp: Smtp,
@@ -111,7 +106,6 @@ pub(crate) fn trimmed(name: &str) -> Option<String> {
     env(name).map(|v| json::utf8(json::trim(&json::u(&v)))).filter(|v| !v.is_empty())
 }
 
-/// `Math.max(min, Math.min(max, Math.floor(Number(raw))))`, or the fallback where it isn't a number.
 fn int(name: &str, fallback: i64, min: i64, max: i64) -> i64 {
     let Some(raw) = env(name) else { return fallback };
     let n = json::to_number(&json::u(&raw));
@@ -133,7 +127,6 @@ fn list(name: &str) -> Vec<String> {
     env(name).unwrap_or_default().split(',').map(|s| json::utf8(json::trim(&json::u(s)))).filter(|s| !s.is_empty()).collect()
 }
 
-/// `REPORTS_APP_KEYS=mobile:key1,desktop:key2`.
 fn app_keys(raw: &str) -> HashMap<String, String> {
     let mut keys = HashMap::new();
     for entry in raw.split(',') {
@@ -152,7 +145,6 @@ fn app_keys(raw: &str) -> HashMap<String, String> {
     keys
 }
 
-/// Quotes survive being read out of a .env by some shells, and an address wrapped in them bounces.
 fn unquote(name: &str) -> Option<String> {
     let v = env(name)?;
     let t = json::trim(&json::u(&v)).to_vec();
@@ -192,7 +184,6 @@ fn asc() -> Option<AscConfig> {
 fn triage() -> TriageConfig {
     let key = trimmed("ANTHROPIC_API_KEY");
     let ollama_url = trimmed("REPORTS_OLLAMA_URL").unwrap_or_default();
-    // A URL is all Ollama needs, so having one picks it; naming the provider outright wins.
     let provider = trimmed("REPORTS_TRIAGE_PROVIDER").unwrap_or(if ollama_url.is_empty() { "anthropic" } else { "ollama" }.into());
     let configured = if provider == "ollama" { !ollama_url.is_empty() } else { key.is_some() };
     let enabled = bool("REPORTS_TRIAGE_ENABLED", configured);

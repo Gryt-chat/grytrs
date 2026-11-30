@@ -1,24 +1,14 @@
-//! Puts a sender's pieces back into frames for the decoder. A frame goes out the moment its last
-//! piece lands, in order. A hole asks the SFU for the piece again, and a frame that stays broken asks
-//! the sender for a keyframe, dropping everything until it arrives. Once a second each stream sends a
-//! demand saying how it's arriving, for the sender's bitrate.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::video_rate::Tally;
 use crate::video_wire::{self, Demand, Header, LAYERS_ALL, after};
 
-/// How long a frame may sit with a hole before the missing pieces are asked for, and how often after.
 pub const RESEND_AFTER: Duration = Duration::from_millis(15);
 pub const RESEND_EVERY: Duration = Duration::from_millis(40);
-/// A frame still not whole after this is lost, and the stream waits for a keyframe.
 pub const GIVE_UP: Duration = Duration::from_millis(250);
-/// The SFU passes on one keyframe request per sender and track in 300 ms, so asking faster is wasted.
 pub const KEYFRAME_EVERY: Duration = Duration::from_millis(300);
-/// Room for a GIVE_UP's worth of frames at 240 fps, so a keyframe waiting on a resend isn't cleared first.
 const MAX_PENDING: usize = 64;
-/// A frame number this far behind the last one delivered means the sender restarted, not a late piece.
 const RESTART_GAP: u16 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +24,6 @@ pub struct Frame {
 
 struct Partial {
     frame: u16,
-    /// None for a frame none of whose pieces came, known only from the gap in frame numbers.
     head: Option<Header>,
     parts: Vec<Option<Vec<u8>>>,
     have: usize,
@@ -58,12 +47,10 @@ impl Partial {
 struct Stream {
     last: Option<u16>,
     broken: bool,
-    /// The top layer asked for. Under all of them a skipped frame number may be on purpose, not a loss.
     top: u8,
     pending: Vec<Partial>,
     keyframe_asked: Option<Instant>,
     tally: Tally,
-    /// The newest frame number a piece came for.
     newest: Option<u16>,
 }
 
@@ -79,7 +66,6 @@ pub struct Assembler {
 }
 
 impl Assembler {
-    /// What we asked the SFU for, so a frame the SFU skips on purpose isn't taken for a lost one.
     pub fn set_layers(&mut self, sender: u32, track: u8, top: u8) {
         self.streams.entry((sender, track)).or_default().top = top;
     }
@@ -88,7 +74,6 @@ impl Assembler {
         self.streams.retain(|(s, _), _| *s != sender);
     }
 
-    /// One forwarded piece, sender id already taken off. Returns the frames it finished, oldest first.
     pub fn push(&mut self, sender: u32, piece: &[u8], now: Instant) -> Vec<Frame> {
         let Some(h) = Header::parse(piece) else { return Vec::new() };
         let s = self.streams.entry((sender, h.track)).or_default();
@@ -97,10 +82,8 @@ impl Assembler {
             if last.wrapping_sub(h.frame) < RESTART_GAP {
                 return Vec::new();
             }
-            // Far behind what was delivered: the sender started its count over, so this is a new stream.
             *s = Stream { top: s.top, ..Stream::default() };
         }
-        // Queueing is timed on a frame's first piece: the last can be a resend, and a broken stream completes none.
         if s.newest.is_none_or(|n| after(h.frame, n) || n.wrapping_sub(h.frame) >= RESTART_GAP) {
             s.newest = Some(h.frame);
             s.tally.arrived(h.timestamp, now);
@@ -141,7 +124,6 @@ impl Assembler {
         drain(sender, h.track, s)
     }
 
-    /// The requests that are due: resends for holes, keyframes for broken streams. Drops frames given up on.
     pub fn poll(&mut self, now: Instant) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
         for (&(sender, track), s) in &mut self.streams {

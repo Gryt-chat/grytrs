@@ -1,6 +1,3 @@
-//! `limits.ts`: counts per key over a sliding window, in memory. A restart forgetting them costs
-//! at most one window.
-
 use std::collections::HashMap;
 
 pub struct RateLimiter {
@@ -14,7 +11,6 @@ impl RateLimiter {
         RateLimiter { window_ms, max, hits: HashMap::new() }
     }
 
-    /// Records the attempt when it's allowed. A refused one costs nothing more. 0 is no limit.
     pub fn take(&mut self, key: &str, now: i64) -> bool {
         if self.max == 0 {
             return true;

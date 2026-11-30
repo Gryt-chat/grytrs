@@ -1,8 +1,3 @@
-//! `CreateChannelDialog`, `ChannelKindPicker` and `ChannelDescription`.
-//!
-//! The Tags block is not here: `ForumTagsField` is its own row, so a forum
-//! channel is created without any and they are added afterwards.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -12,14 +7,10 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-/// What a control hands back when it is used. `Rc`, because a picker makes
-/// one closure per card and a menu one per row.
 pub type OnKind = std::rc::Rc<dyn Fn(&mut Client, Kind)>;
 pub type OnToggle = std::rc::Rc<dyn Fn(&mut Client, bool)>;
 pub type OnPick = std::rc::Rc<dyn Fn(&mut Client, Option<String>)>;
 
-/// Which dropdown is open. `Select` is a popup there; GPUI has no select, so
-/// this is the trigger and a list under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
     Folder,
@@ -35,9 +26,6 @@ fn glyph(kind: Kind) -> &'static str {
     }
 }
 
-/// `ChannelKindPicker`: four cards two to a row, 10px apart, 12px inside, the
-/// glyph at 22 on `--gryt-accent-11` and a 13.5/11.5 pair beside it. The
-/// picked one takes accent-3 behind accent-9.
 pub fn kind_picker(
     chosen: Kind,
     id: &'static str,
@@ -116,8 +104,6 @@ pub fn kind_picker(
         .into_any_element()
 }
 
-/// A field's own label: `text-sm font-medium`, with an optional "(optional)"
-/// in `--gryt-neutral-10` at normal weight.
 pub fn field_label(text: &str, optional: bool) -> AnyElement {
     div()
         .flex()
@@ -138,10 +124,6 @@ pub fn field_label(text: &str, optional: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `Select`: the trigger is `--gryt-radius-field` over `--gryt-surface-raised`
-/// behind a hairline, `min-h-9 px-3 text-sm`, with a caret on the right. The
-/// popup is the popup surface with 4px of padding and its rows at
-/// `--gryt-radius-md`.
 pub fn menu(
     id: &'static str,
     chosen: String,
@@ -182,9 +164,6 @@ pub fn menu(
     );
 
     if open {
-        // `deferred` paints it after everything else in the frame. Without
-        // it the popup is a child of the Folder block, and the blocks below
-        // are later siblings, so they paint over it.
         wrap = wrap.child(gpui::deferred(
             div()
                 .id(gpui::SharedString::from(format!("{id}-popup")))
@@ -232,8 +211,6 @@ pub fn menu(
     wrap.into_any_element()
 }
 
-/// The dialog. `Dialog.Popup` is a 32rem card at `--gryt-radius-surface` with
-/// 20px of padding and 16px between its parts, over `bg-black/60`.
 pub fn dialog(
     view: &Shared,
     name: &gpui::Entity<crate::composer::Composer>,
@@ -248,8 +225,6 @@ pub fn dialog(
     let level = view.create_level.unwrap_or_else(|| kinds::default_level(kind));
     let can_create = !name.read(cx).text().trim().is_empty();
 
-    // `flattenSidebar(...).filter(kind === "folder")`: the folders in drawn
-    // order rather than in the order the server stored them.
     let folders: Vec<(String, String)> =
         gryt_core::sidebar::flatten(&view.sidebar, &[], false)
             .into_iter()
@@ -479,9 +454,6 @@ pub fn dialog(
     )
 }
 
-/// `ChannelDescription`: what a channel is for, beside its name in the
-/// header. One line, on `--gryt-neutral-11`, behind a 1px rule on its left
-/// with 10px of padding and 2px of margin.
 pub fn beside_the_name(text: &str) -> Option<AnyElement> {
     if text.is_empty() {
         return None;
@@ -503,9 +475,6 @@ pub fn beside_the_name(text: &str) -> Option<AnyElement> {
     )
 }
 
-/// `uuidv4().slice(0, 10)`: eight hex digits, a dash and one more, which is
-/// the shape of the ids the web client makes. From the clock and a counter
-/// rather than from a uuid crate, since nothing here needs it to be a uuid.
 pub fn short_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

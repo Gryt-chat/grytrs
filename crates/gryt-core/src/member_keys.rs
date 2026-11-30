@@ -1,6 +1,3 @@
-//! `@gryt/crypto`'s `member-keys.ts`: what a member list does to the pins (GRYT-727). A key is
-//! pinned on first sight only, never on a change, and never from your own row.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -16,15 +13,11 @@ use crate::{dm_binding, person_key, seed};
 pub struct MemberKeyState {
     pub decision: Decision,
     pub is_self: bool,
-    /// Only on your own row, when the list disagrees with the key you worked out: this server
-    /// rewriting it. Catches the careless version only.
     pub own_key_rewritten: Option<bool>,
     pub person_key: PersonDecision,
     pub own_person_key_rewritten: Option<bool>,
 }
 
-/// `first` is pinned here; `changed` is left for the person to look at, since re-pinning
-/// throws away the only protection.
 pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_person_key: Option<[u8; 32]>, members: &[Member], me: Option<&str>, now: i64) -> BTreeMap<String, MemberKeyState> {
     let mine = own_key.filter(|_| me.is_some()).map(|k| b64url(&k));
     let mine_person = own_person_key.filter(|_| me.is_some()).map(|k| b64url(&k));
@@ -36,7 +29,6 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
             peer_pins::pin_peer_key(pins, scope, &m.server_user_id, v, now);
         }
         let person = peer_pins::evaluate_person(pins, scope, &m.server_user_id, m.person_key_binding.as_deref());
-        // Not while the DM key is in dispute: a person key would let MLS go ahead where sealing won't.
         if let (PersonDecision::First { verified, .. }, false, Decision::First(_) | Decision::Known { .. }) = (&person, is_self, &decision) {
             peer_pins::pin_person_key(pins, scope, &m.server_user_id, verified, now);
         }
@@ -59,8 +51,6 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
     states
 }
 
-/// This device's DM key binding, then its person key binding, as the client does on every
-/// join. `mls:person:publish` wants the DM key there first, so a `no_dm_key` gets one retry.
 pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
     let dm = seed::dm_key_pair(seed, scope).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
     let binding = dm_binding::sign(identity, &dm.public_key, scope, now);
@@ -76,8 +66,6 @@ pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str,
     }
 }
 
-/// The driver's `MlsPins` from the pins: which member of a conversation holds a person key,
-/// you included. Members per conversation come from the DM list.
 pub struct PinnedPeople {
     pub pins: Arc<Mutex<Pins>>,
     pub scope: String,
@@ -85,7 +73,6 @@ pub struct PinnedPeople {
     pub own_person_key: [u8; 32],
     pub members: Mutex<HashMap<String, Vec<String>>>,
     pub seen: Mutex<HashSet<String>>,
-    /// Called with the whole set when someone is first seen, to keep it (`seenOnMls.ts`).
     pub save_seen: Option<Box<dyn Fn(&HashSet<String>) + Send + Sync>>,
 }
 
@@ -151,7 +138,6 @@ mod tests {
         assert_eq!((s[&me.id].own_key_rewritten, s[&me.id].own_person_key_rewritten), (Some(false), Some(false)));
         assert_eq!(s[&them.id].own_key_rewritten, None);
 
-        // The server swaps their DM key: not re-pinned, and their person key isn't recorded under it.
         let mut pins = Pins::new();
         let first: Member = { let mut m = row(&them, &them, &them); m.person_key_binding = None; m };
         evaluate(&mut pins, SCOPE, None, None, &[first], Some(&me.id), 5);
@@ -159,7 +145,6 @@ mod tests {
         assert!(matches!(s[&them.id].decision, Decision::Changed { changed_key: true, .. }));
         assert_eq!(peer_pins::get(&pins, SCOPE, &them.id).unwrap().person_public_key, None);
 
-        // Your own row showing a key you didn't publish is flagged.
         let s = evaluate(&mut Pins::new(), SCOPE, Some(own), Some(own_person), &[row(&me, &them, &them)], Some(&me.id), 7);
         assert_eq!((s[&me.id].own_key_rewritten, s[&me.id].own_person_key_rewritten), (Some(true), Some(true)));
     }

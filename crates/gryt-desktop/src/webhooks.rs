@@ -1,16 +1,3 @@
-//! `ServerWebhooksTab.tsx`: a URL per webhook that lets something outside
-//! post into a text channel.
-//!
-//! A `gap-4` column: the intro, a header row with Create on the right, the
-//! empty lines, then a `gap-3` list of cards. Each card is the avatar, then
-//! the name and channel fields with copy and delete beside them, and the
-//! URL under all of it at 0.6.
-//!
-//! Three gaps. The name field draws its text rather than taking the caret,
-//! so there is nothing to start the 600ms wait and only leaving the field
-//! saves. The channel `Select` draws its current option, with the menu its
-//! own row. And the avatar upload is `uploadWebhookAvatar`, not ported.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -134,8 +121,6 @@ fn card(
                                                 cx.notify();
                                             }),
                                         ))
-                                        // Deletes on the first click. There is no
-                                        // confirmation there either.
                                         .child(icon_button(
                                             format!("webhook-delete-{delete_id}"),
                                             icons::TRASH_SIMPLE_FILL,
@@ -169,8 +154,6 @@ fn card(
         .into_any_element()
 }
 
-/// `Avatar size="large"`: 48 across, `text-base`, the first letter of the
-/// name or W.
 fn avatar(view: &Shared, hook: &wh::Webhook, name: &str) -> AnyElement {
     let picture = hook
         .avatar_file_id
@@ -186,8 +169,6 @@ fn avatar(view: &Shared, hook: &wh::Webhook, name: &str) -> AnyElement {
     }
 }
 
-/// A labelled field drawing its value. `flex: 1`, at least 160 wide, and the
-/// channel one at most 320.
 fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> AnyElement {
     let empty = value.is_empty();
     let mut col = div()
@@ -225,7 +206,6 @@ fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> Any
     col.into_any_element()
 }
 
-/// `IconButton size="xsmall"` with a 16px glyph.
 fn icon_button(
     id: String,
     glyph: &'static str,
@@ -246,8 +226,6 @@ fn icon_button(
         .into_any_element()
 }
 
-/// `text-sm` and not muted: this tab writes its lines in the body colour,
-/// where the other settings tabs use the muted one.
 fn text(content: &str) -> AnyElement {
     div()
         .w_full()

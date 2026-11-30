@@ -1,5 +1,3 @@
-//! `gryt-reports`: the reports binary, configured from the environment like the TS service.
-
 async fn shutdown() {
     #[cfg(unix)]
     if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {

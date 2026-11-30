@@ -1,8 +1,3 @@
-//! `Discovery`, `useLanDiscovery` and the browse in `electron/lanDiscovery.ts`.
-//! The browse is Gryt's raw mDNS one: a socket on 5353 in the multicast
-//! group, a `_gryt._tcp` PTR query every 15 seconds, and the replies parsed
-//! by `gryt_core::lan_discovery`.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
@@ -14,19 +9,13 @@ use std::sync::{Mutex, OnceLock};
 
 struct Browse {
     found: Found,
-    /// Keys looked at in the pane, so the rail's count is of new ones only.
     seen: HashSet<String>,
-    /// New when the pane opened, or while it was open. Cleared on the next open.
     new_this_visit: HashSet<String>,
     rescan: bool,
-    /// The card whose join is out. One at a time, as in Gryt.
     joining: Option<String>,
-    /// Whichever card's join failed, and why.
     errors: std::collections::HashMap<String, String>,
 }
 
-/// `lanServerMemory.ts`: the device's seen and dismissed lists, under Gryt's own
-/// keys, so a server already looked at isn't new again after a restart.
 fn memory_path() -> Option<std::path::PathBuf> {
     let base = crate::local_store::config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("lan-servers.json"))
@@ -40,12 +29,10 @@ fn read_memory() -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
-/// `read`: a list of strings, anything else in it dropped.
 fn remembered(key: &str) -> HashSet<String> {
     read_memory().get(key).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
-/// A full or blocked disk loses the memory, not the pane.
 fn remember_seen(seen: &HashSet<String>) {
     let mut all = read_memory();
     let mut keys: Vec<&String> = seen.iter().collect();
@@ -71,8 +58,6 @@ fn browse() -> &'static Mutex<Browse> {
         }))
 }
 
-/// Port 5353 is shared with the OS's own responder and every server on this
-/// machine, so it has to be bound with SO_REUSEADDR, which std can't set.
 #[cfg(windows)]
 fn mdns_socket() -> std::io::Result<UdpSocket> {
     use std::os::windows::io::FromRawSocket;
@@ -90,12 +75,10 @@ fn mdns_socket() -> std::io::Result<UdpSocket> {
         fn bind(s: usize, addr: *const SockAddrIn, len: i32) -> i32;
         fn closesocket(s: usize) -> i32;
     }
-    // std starts Winsock on its first socket, and the raw calls need it started.
     drop(UdpSocket::bind("127.0.0.1:0")?);
     let addr = SockAddrIn { family: 2, port: ld::MDNS_PORT.to_be(), addr: 0, zero: [0; 8] };
     let one: i32 = 1;
-    // SAFETY: plain Winsock calls on a socket this function owns until it's
-    // handed to std, and closed on every path that doesn't hand it over.
+    // SAFETY: Winsock calls on a socket owned here until handed to std, and closed on every other path.
     unsafe {
         let s = socket(2, 2, 17);
         if s == usize::MAX {
@@ -115,8 +98,6 @@ fn mdns_socket() -> std::io::Result<UdpSocket> {
     UdpSocket::bind((Ipv4Addr::UNSPECIFIED, ld::MDNS_PORT))
 }
 
-/// Started once, the first time the pane opens, and left running: Gryt's
-/// browse runs for the life of the app too.
 pub fn start() {
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::SeqCst) {
@@ -154,8 +135,6 @@ pub fn start() {
     });
 }
 
-/// Opening the pane starts a fresh visit.
-/// A card's Join. One join at a time across the pane.
 pub fn press_join(c: &mut Client, key: &str, host: &str) {
     let mut b = browse().lock().expect("browse");
     if b.joining.is_some() {
@@ -167,7 +146,6 @@ pub fn press_join(c: &mut Client, key: &str, host: &str) {
     crate::add_server::start_join(c, crate::add_server::Origin::Discovery(key.to_string()), host.to_string(), None, String::new());
 }
 
-/// The debug verb's way in: the card named `name`.
 pub fn press_join_named(c: &mut Client, name: &str) {
     let found = browse().lock().expect("browse").found.servers().into_iter().find(|s| s.name == name);
     if let Some(s) = found {
@@ -188,7 +166,6 @@ pub fn new_visit() {
     browse().lock().expect("browse").new_this_visit.clear();
 }
 
-/// `rescan`: forget what was found and ask again.
 pub fn rescan() {
     let mut b = browse().lock().expect("browse");
     b.found = Found::default();
@@ -204,13 +181,11 @@ fn undiscovered(view: &Shared, hosts: &[String]) -> (Vec<LanServer>, usize) {
     (left, hidden)
 }
 
-/// `newLanServers`: found, not joined, and not looked at yet.
 pub fn new_count(hosts: &[String]) -> usize {
     let b = browse().lock().expect("browse");
     b.found.servers().iter().filter(|s| !b.seen.contains(&ld::key(s)) && !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).count()
 }
 
-/// The rail's broadcast button, with its count of new servers.
 pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> AnyElement {
     let count = if open { 0 } else { new_count(hosts) };
     div()
@@ -218,7 +193,6 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
                 .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
-                // `tone="neutral"`: muted until hovered.
                 .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
@@ -249,14 +223,11 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
         .into_any_element()
 }
 
-/// `Discovery`: the pane that takes the server view's place.
 pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option<AnyElement> {
     let opened = view.discovery_opened?;
     let (left, hidden) = undiscovered(view, hosts);
     let expired = crate::now_ms() - opened >= ld::EMPTY_AFTER_MS;
     {
-        // Arriving is the look the rail's count is measured against, and a
-        // server that turns up while it's open counts as seen too.
         let mut b = browse().lock().expect("browse");
         let mut grew = false;
         for s in &left {
@@ -265,7 +236,6 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 grew = true;
             }
         }
-        // `rememberLanServersSeen` accumulates: one that drops off the network and comes back isn't new.
         if grew {
             remember_seen(&b.seen);
         }
@@ -324,7 +294,6 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 )),
         );
     }
-    // `repeat(auto-fill, minmax(280px, 1fr))` as a wrap of 280px-based cards.
     pane = pane.child(div().flex().flex_wrap().gap_3().children(left.iter().enumerate().map(|(i, s)| card(i, s, fresh.contains(&ld::key(s)), cx))));
     Some(pane.into_any_element())
 }
@@ -363,7 +332,6 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                                 .gap_2()
                                 .child(div().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).overflow_hidden().text_ellipsis().whitespace_nowrap().child(s.name.clone()))
                                 .children(new.then(|| {
-                                    // `Chip tone="primary"`.
                                     div()
                                         .flex_none()
                                         .px_3()
@@ -398,8 +366,6 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                 ),
         )
         .children(error.map(|e| {
-            // An invite can't be typed here, so a refusal for want of one
-            // offers the dialog that takes it.
             let wants_invite = e.to_lowercase().contains("invite");
             crate::pairing::alert(
                 crate::pairing::Severity::Error,

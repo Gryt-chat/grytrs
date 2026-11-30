@@ -1,11 +1,7 @@
-//! `lightboxGallery.ts` and `memberInvite.ts`: a message's pictures and videos
-//! for the lightbox, and how a member's invite reads on the Members tab.
-
 use crate::protocol::Attachment;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GalleryItem {
-    /// "image" or "video".
     pub kind: &'static str,
     pub name: String,
     pub file_id: String,
@@ -13,9 +9,6 @@ pub struct GalleryItem {
     pub has_thumbnail: bool,
 }
 
-/// `galleryOf`: the message's pictures and videos in the order they were sent.
-/// Anything still processing, refused, or sealed and not decrypted yet stays out,
-/// and so does everything when there's no server to load from.
 pub fn gallery_of(file_ids: &[String], enriched: &[Attachment], has_host: bool) -> Vec<GalleryItem> {
     if !has_host {
         return Vec::new();
@@ -26,7 +19,6 @@ pub fn gallery_of(file_ids: &[String], enriched: &[Attachment], has_host: bool) 
         .enumerate()
         .filter_map(|(i, file_id)| {
             let meta = enriched.get(i)?;
-            // A sealed file not decrypted yet would load as ciphertext from the server.
             if meta.refused || meta.processing || (meta.open_sealed && local_of(meta).is_none()) {
                 return None;
             }
@@ -44,8 +36,6 @@ pub fn gallery_of(file_ids: &[String], enriched: &[Attachment], has_host: bool) 
         .collect()
 }
 
-/// A member's invite as `members:list` carries it. `revoked` is None when the invite
-/// is gone altogether, which is a third state, not a false.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberInvite {
     pub code: String,
@@ -57,18 +47,12 @@ pub struct MemberInvite {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InviteState {
-    /// The note when it has one, the code when not.
     pub label: String,
-    /// Whether nobody can arrive on it any more.
     pub dead: bool,
-    /// "revoked" or "deleted" beside a dead one.
     pub reason: Option<&'static str>,
-    /// The code, and the use count while the invite still exists.
     pub hint: String,
 }
 
-/// `inviteState`. `revoked != Some(false)`: a deleted invite is every bit as
-/// shut, and would otherwise draw as live (GRYT-923).
 pub fn invite_state(invite: &MemberInvite) -> InviteState {
     let dead = invite.revoked != Some(false);
     let mut hint = vec![invite.code.clone()].into_iter().filter(|c| !c.is_empty()).collect::<Vec<_>>();

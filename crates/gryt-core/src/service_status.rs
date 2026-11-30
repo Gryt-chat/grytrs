@@ -1,14 +1,9 @@
-//! `lib/serviceStatus.ts` and what `ServiceStatusBanner` says: whether to
-//! tell somebody Gryt is having a problem, and in what words.
-
 pub const STATUS_API_URL: &str = "https://status.gryt.chat/api/v1/config";
 pub const STATUS_PAGE: &str = "https://status.gryt.chat";
 pub const POLL_INTERVAL_MS: i64 = 60_000;
-/// One failure is a blip. Two in a row, a minute apart, is worth saying.
 pub const FAILURES_BEFORE_BANNER: u32 = 2;
 const MAX_MESSAGE: usize = 240;
 
-/// Gatus's severities. `Operational` is the all-clear and never raises one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Outage,
@@ -37,8 +32,6 @@ pub struct Announcement {
     pub timestamp: String,
 }
 
-/// The announcement worth showing: not archived, not the all-clear, newest
-/// first. Gatus renders markdown; this keeps it as text, cut at 240.
 pub fn pick_announcement(raw: &serde_json::Value) -> Option<Announcement> {
     let list = raw.get("announcements")?.as_array()?;
     list.iter()
@@ -62,7 +55,6 @@ pub enum Reach {
     Offline,
 }
 
-/// Down only when the issuer fails and another host answers.
 pub fn classify_reach(os_offline: bool, issuer_ok: bool, internet_ok: bool) -> Reach {
     if os_offline {
         Reach::Offline
@@ -82,7 +74,6 @@ pub enum Banner {
     Offline,
 }
 
-/// An announcement wins even while everything's reachable.
 pub fn decide_banner(announcement: Option<Announcement>, failures: u32, launch_trouble: Option<Reach>) -> Option<Banner> {
     if let Some(a) = announcement {
         return Some(Banner::Announced(a));
@@ -114,8 +105,6 @@ pub enum Tone {
     Accent,
 }
 
-/// What the strip says, its glyph and tone, and whether it links the status
-/// page. There's no page to open without a connection.
 pub fn content(banner: &Banner) -> (&str, Glyph, Tone, bool) {
     match banner {
         Banner::Announced(a) => {

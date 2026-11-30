@@ -1,14 +1,8 @@
-//! The client's `hooks/mergeMessages.ts`: history and live messages as one
-//! list, however they arrived. Live messages can land before the first page,
-//! and appending the page after them would draw the history below them.
-
 use crate::protocol::{iso_to_ms, Message};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-/// `millis`: `new Date(value).getTime()`, 0 for nothing or a date that doesn't read.
-/// Strings are the server's `toISOString()` form, which is all it sends.
 fn millis(v: Option<&Value>) -> f64 {
     match v {
         Some(Value::String(s)) if !s.is_empty() => iso_to_ms(s).map_or(0.0, |ms| ms as f64),
@@ -17,9 +11,6 @@ fn millis(v: Option<&Value>) -> f64 {
     }
 }
 
-/// `mergeMessages`: one entry per id, a later edit winning over an earlier
-/// copy, nothing in `deleted`, sorted with anything still sending last, then
-/// by time, then by id.
 pub fn merge_messages(held: &[Message], incoming: &[Message], deleted: &HashSet<String>, pending: &dyn Fn(&Message) -> bool) -> Vec<Message> {
     let mut out: Vec<Message> = Vec::with_capacity(held.len() + incoming.len());
     let mut at = std::collections::HashMap::<String, usize>::new();

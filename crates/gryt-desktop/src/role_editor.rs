@@ -1,23 +1,3 @@
-//! `ServerRoleEditorTab.tsx`: the roles down the left, the one you picked
-//! on the right.
-//!
-//! A column at `gap-6`: the heading, then a two-column row. The list is a
-//! `Surface` per role, highest rank first, draggable except for the owner.
-//! Each row carries the colour dot, the name, a clock where the role is
-//! given out automatically, and the member count.
-//!
-//! The owner's panel offers a colour and nothing else, with the reason
-//! written out: the server takes a colour-only save for it and refuses the
-//! rest.
-//!
-//! `RolePermissionGrid` draws in its own Surface under the two columns.
-//!
-//! A new role is held in `role_new` until its name field loses focus, then
-//! saved under the slug of that name.
-//!
-//! Gaps. An existing role's name field draws its text rather than taking the
-//! caret, and so do the two auto-grant fields.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
@@ -29,7 +9,6 @@ use crate::{icons, theme as t, toasts, ui, Client, Shared};
 const LIST: f32 = 260.0;
 
 impl Client {
-    /// `createRole`: a colour nobody has yet, and nothing granted.
     pub fn new_role(&self, cx: &mut Context<Client>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -49,7 +28,6 @@ impl Client {
         self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
 
-    /// `commitSettings` while creating: the slug becomes the id, once.
     pub fn commit_new_role(&self, cx: &mut Context<Client>) {
         let name = self.overview_fields.role_name.read(cx).text().to_string();
         let id = ro::slugify(&name);
@@ -75,7 +53,6 @@ impl Client {
         let _ = self.commands.send(gryt_core::session::Command::SaveRole(payload));
     }
 
-    /// `handleReorder`: the ranks the drop changed, saved one role at a time, and shown at once.
     pub fn reorder_roles(&self, active: &str, over: &str) {
         let payloads = {
             let mut st = self.shared.lock().expect("ui state");
@@ -102,7 +79,6 @@ impl Client {
         }
     }
 
-    /// The bin on a role nobody has saved: back to the first role that isn't the owner.
     pub fn discard_new_role(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.role_new = None;
@@ -251,7 +227,6 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .border_color(rgb(if picked { t::ACCENT_9 } else { t::BORDER }))
         .px_3()
         .py_2()
-        // The handle is the whole row, as there; GPUI's 3px threshold keeps a click a click.
         .cursor_pointer()
         .child(
             div()
@@ -270,7 +245,6 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
                 .text_color(rgb(t::TEXT))
                 .child(role.name.clone()),
         )
-        // A clock where the role is handed out without anybody doing it.
         .children(auto.then(|| icons::icon(icons::CLOCK_FILL, 12.0, t::MUTED)))
         .child(
             div()
@@ -316,8 +290,6 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut 
         return page.into_any_element();
     };
 
-    // The server takes a colour-only save for the owner and refuses the
-    // rest, so this panel offers that and says why.
     if ro::read_only(id) {
         return page
             .child(
@@ -373,7 +345,6 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut 
                             .child(ro::id_line(false, &role.id, &role.name, role.is_system)),
                     ),
             )
-            // A built-in role has no delete: the server would refuse it.
             .children((!role.is_system).then(|| {
                 div()
                     .id("role-delete")
@@ -393,7 +364,6 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut 
     .into_any_element()
 }
 
-/// A role nobody has saved: the name takes the caret, and the id line follows it.
 fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let typed = name.read(cx).text().to_string();
     let colour = view.role_new.as_ref().and_then(|d| d.color.clone());
@@ -442,8 +412,6 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
     .into_any_element()
 }
 
-/// Mention, invite and auto-grant, from the role definition. Without the
-/// definitions there is nothing true to draw, so nothing is.
 fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::role_settings as rs;
     let Some(def) = view.role_defs.iter().find(|d| d.id == id) else {
@@ -493,7 +461,6 @@ fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) 
                         .w_full()
                         .flex_col()
                         .child(bold(rs::AUTO_TITLE))
-                        // `<em>and</em>`.
                         .child(
                             div()
                                 .w_full()
@@ -551,7 +518,6 @@ fn check_row(
         .into_any_element()
 }
 
-/// `w-20` with a bottom border, the way the number inputs are drawn.
 fn count_field(name: &str, value: &str) -> AnyElement {
     let empty = value.is_empty();
     div()
@@ -594,8 +560,6 @@ fn bold(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// "When somebody joins": the role a new member starts in, by how they
-/// signed in. Its own Surface under the grid.
 fn joins(view: &Shared) -> Option<AnyElement> {
     use gryt_core::role_settings as rs;
     if view.role_defs.is_empty() {
@@ -663,8 +627,6 @@ fn label(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// Swatches first, since these ten are one family by construction. Marked
-/// with a ring, because no tick colour reads on all ten.
 fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     let _ = cx;
     let held = current.map(str::to_lowercase);
@@ -693,7 +655,6 @@ fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `#rrggbb` as the server stores it.
 fn hex(value: &str) -> Option<u32> {
     let raw = value.strip_prefix('#')?;
     (raw.len() == 6).then(|| u32::from_str_radix(raw, 16).ok())?

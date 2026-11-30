@@ -1,12 +1,8 @@
-//! The server's own tokens: `server/src/utils/jwt.ts`. Both servers sign with
-//! `JWT_SECRET`, so a token from either verifies on the other.
-
 use serde_json::Value;
 
 use super::jws::{self, Claims};
 
 const ACCESS_TOKEN_SECS: i64 = 15 * 60;
-/// Long because an `<img>` can't notice a 401 and retry. `tokenVersion` still ends them all.
 const FILE_TOKEN_SECS: i64 = 12 * 3600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +12,6 @@ pub struct TokenPayload {
     pub nickname: String,
     pub server_host: String,
     pub token_version: i64,
-    /// Absent reads as 0, so the deploy that added it signed nobody out.
     pub user_token_version: Option<i64>,
 }
 
@@ -36,7 +31,6 @@ impl TokenPayload {
 
     fn from_claims(c: &Claims) -> Option<Self> {
         let s = |k: &str| c.get(k).and_then(Value::as_str).map(String::from);
-        // `?? 0` in the TS server, which reads these without checking their type.
         let n = |k: &str| c.get(k).and_then(Value::as_i64);
         Some(Self {
             gryt_user_id: s("grytUserId")?,
@@ -53,7 +47,6 @@ pub fn access_token(p: &TokenPayload, secret: &str, now: i64) -> String {
     jws::sign_hs256(&p.to_claims(), secret, now, ACCESS_TOKEN_SECS)
 }
 
-/// A file token shares the secret, so any `scope` is refused here, not only `file`.
 pub fn verify_access_token(token: &str, secret: &str, now: i64, ignore_expiration: bool) -> Option<TokenPayload> {
     let c = jws::verify_hs256(token, secret, now, ignore_expiration)?;
     if crate::js::truthy(c.get("scope")) {
@@ -62,7 +55,6 @@ pub fn verify_access_token(token: &str, secret: &str, now: i64, ignore_expiratio
     TokenPayload::from_claims(&c)
 }
 
-/// Its own token because it rides in a URL, which ends up in logs and referrers.
 pub fn file_token(p: &TokenPayload, secret: &str, now: i64) -> String {
     let mut c = p.to_claims();
     c.insert("scope".into(), "file".into());
@@ -81,20 +73,17 @@ fn hmac(key: &[u8], msg: &str) -> Vec<u8> {
     m.finalize().into_bytes().to_vec()
 }
 
-/// `deriveKey`: either version counter moving changes the key, which kills every URL signed with it.
 fn url_key(secret: &str, host: &str, server_user_id: &str, token_version: i64, user_token_version: i64, until: i64) -> Vec<u8> {
     let root = hmac(secret.as_bytes(), "gryt-file-url-secret");
     hmac(&root, &["file-url-key", "v1", host, server_user_id, &token_version.to_string(), &user_token_version.to_string(), &until.to_string()].join("\n"))
 }
 
-/// Signs file URLs, so no token rides in one. Its own root, so it's never a JWT signature.
 pub fn file_url_key(p: &TokenPayload, secret: &str, now_ms: i64) -> serde_json::Value {
     let until = now_ms.div_euclid(1000) + FILE_TOKEN_SECS;
     let key = jws::b64url(&url_key(secret, &p.server_host, &p.server_user_id, p.token_version, p.user_token_version.unwrap_or(0), until));
     serde_json::json!({ "key": key, "user": p.server_user_id, "until": until, "now": now_ms })
 }
 
-/// A file URL's signed parameters: who, the key's end, the URL's end and the signature.
 pub struct SignedUrl {
     pub user: String,
     pub until: i64,
@@ -102,8 +91,6 @@ pub struct SignedUrl {
     pub sig: String,
 }
 
-/// `checkSignedFileUrl`: made with this member's current key, for this file, and not expired.
-/// The URL may run ten minutes ahead, with a minute's slack for the client's clock.
 pub fn check_signed_file_url(secret: &str, s: &SignedUrl, file_id: &str, thumb: bool, host: &str, token_version: i64, user_token_version: i64, now_ms: i64) -> bool {
     let now = now_ms.div_euclid(1000);
     if s.expires < now || s.until < now || s.expires > now + 600 + 60 {

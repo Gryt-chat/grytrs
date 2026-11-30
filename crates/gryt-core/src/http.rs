@@ -1,11 +1,3 @@
-//! A GET, for reading an upload off a Gryt server. Not a client library: one
-//! method, no redirects, no keep-alive, no compression, no cookies.
-//!
-//! Written rather than pulled in because the WebSocket already brings rustls
-//! and tokio, so this costs nothing new in the tree, and because an HTTP client
-//! crate would also bring a connection pool, a middleware stack and a
-//! redirect policy that avatars have no use for.
-
 use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,9 +7,7 @@ use tokio::net::TcpStream;
 pub struct Response {
     pub status: u16,
     pub content_type: String,
-    /// `Retry-After`, as sent. The reports service puts it on a 429.
     pub retry_after: Option<String>,
-    /// Where a redirect points.
     pub location: Option<String>,
     pub body: Vec<u8>,
 }
@@ -41,10 +31,6 @@ struct Parts<'a> {
     secure: bool,
     host: &'a str,
     port: u16,
-    /// Host and port as the URL wrote them, which is what goes in the Host
-    /// header. Gryt signs a file URL against the host the client was pointed
-    /// at, so dropping the port here makes the server derive a different key
-    /// and answer 401 with nothing saying why.
     authority: &'a str,
     path: &'a str,
 }
@@ -70,7 +56,6 @@ fn split(url: &str) -> Result<Parts<'_>, Error> {
     Ok(Parts { secure, host, port, authority, path })
 }
 
-/// A request body: what it is, and the bytes.
 pub struct Body<'a> {
     pub content_type: &'a str,
     pub bytes: &'a [u8],
@@ -105,7 +90,6 @@ fn request(
         ),
         None => String::new(),
     };
-    // Connection: close, so the body ends at EOF and there is no pool to keep.
     let mut out = format!(
         "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: gryt-desktop\r\nAccept: */*\r\n{auth}{sent}Connection: close\r\n\r\n"
     )
@@ -116,8 +100,6 @@ fn request(
     out
 }
 
-/// A chunked body, joined. Only reached when the server says chunked, which the
-/// uploads route does for a streamed file.
 fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     loop {
@@ -201,14 +183,10 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
     )
 }
 
-/// The whole body in memory. Avatars and thumbnails are small; this is not for
-/// a video, and `cap` is the ceiling that keeps it honest.
 pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
     get_with(url, cap, None).await
 }
 
-/// A GET that follows up to five redirects, for GitHub's release downloads, which send you to
-/// another host. Every hop is https, or http on the same host for a local stand-in.
 pub async fn get_following(url: &str, cap: usize) -> Result<Response, Error> {
     let mut url = url.to_string();
     for _ in 0..5 {
@@ -227,21 +205,15 @@ pub async fn get_following(url: &str, cap: usize) -> Result<Response, Error> {
     Err(err("too many redirects"))
 }
 
-/// `scheme://host:port` of a URL.
 fn origin(url: &str) -> &str {
     let after = url.find("://").map_or(0, |i| i + 3);
     url[after..].find('/').map_or(url, |i| &url[..after + i])
 }
 
-/// The same, with an access token. `GET /api/link-preview` wants one, and
-/// unlike a signed upload URL it takes it in the header rather than the query.
 pub async fn get_with(url: &str, cap: usize, bearer: Option<&str>) -> Result<Response, Error> {
     send("GET", url, cap, bearer, None).await
 }
 
-/// A method other than GET, with an optional JSON body. The emoji page deletes
-/// and renames through this; nothing else writes over HTTP, since the rest of
-/// what the client does goes over the socket.
 pub async fn send(
     method: &str,
     url: &str,
@@ -252,9 +224,6 @@ pub async fn send(
     send_watched(method, url, cap, bearer, body, None).await
 }
 
-/// How far a body has gone out, in bytes sent and bytes in all. An upload is
-/// the only place this is worth anything, and it is what fills the bar over
-/// the picture while it goes.
 pub type Watcher<'a> = &'a (dyn Fn(u64, u64) + Sync);
 
 pub async fn send_watched(
@@ -268,8 +237,6 @@ pub async fn send_watched(
     send_full(method, url, cap, bearer, body, watch, &[]).await
 }
 
-/// A POST with headers of its own and no token: the reports service wants
-/// `X-Gryt-App`, and the token there is a different thing entirely.
 pub async fn post_with_headers(
     url: &str,
     cap: usize,
@@ -310,8 +277,6 @@ async fn send_full(
     parse(raw)
 }
 
-/// 64 KiB at a time, so a watched upload hears about it more than once. With
-/// no watcher it is one write, which is what every other call wants.
 const CHUNK: usize = 64 * 1024;
 
 async fn write_body<S>(
@@ -327,7 +292,6 @@ where
         return stream.write_all(head).await.map_err(err);
     };
     let bytes = body.map(|b| b.bytes).unwrap_or(&[]);
-    // The head already carries the body, so only its own part goes first.
     let headers = head.len() - bytes.len();
     stream.write_all(&head[..headers]).await.map_err(err)?;
     let total = bytes.len() as u64;
@@ -341,14 +305,6 @@ where
     Ok(())
 }
 
-/// One `multipart/form-data` body: the text fields, then one file. Written
-/// out rather than pulled in, since this is the only place that posts a file
-/// and the shape is four lines of it.
-///
-/// The boundary is caller-supplied so it can be checked, and it must not
-/// appear in the bytes. A random one from the clock is what `FormData` does
-/// in effect; sixteen hex digits is enough that a collision is not a thing
-/// that happens.
 pub fn multipart(
     fields: &[(&str, &str)],
     file_field: &str,
@@ -377,7 +333,6 @@ pub fn multipart(
     out
 }
 
-/// A boundary nothing in a picture will match: a fixed marker and the clock.
 pub fn boundary() -> String {
     // macOS's clock moves in microseconds, so two calls in a row read the same time: the count keeps them apart.
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -397,8 +352,6 @@ where
     loop {
         let n = match stream.read(&mut buf).await {
             Ok(n) => n,
-            // Some servers (Google's font CDN) close TLS without close_notify. That's fine once
-            // the response is all there, and still an error when it was cut off.
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && complete(into) => 0,
             Err(e) => return Err(err(e)),
         };
@@ -412,7 +365,6 @@ where
     }
 }
 
-/// Whether a raw response has all its body: its `Content-Length` met, or a chunked one ended.
 fn complete(raw: &[u8]) -> bool {
     let Some(at) = raw.windows(4).position(|w| w == b"\r\n\r\n") else { return false };
     let head = String::from_utf8_lossy(&raw[..at]).to_ascii_lowercase();
@@ -450,18 +402,13 @@ mod tests {
         assert!(!p.secure);
         assert_eq!(p.host, "127.0.0.1");
         assert_eq!(p.port, 5099);
-        // The header keeps the port: a signed Gryt file URL is bound to it.
         assert_eq!(p.authority, "127.0.0.1:5099");
         assert!(String::from_utf8_lossy(&request("GET", p.authority, p.path, None, None, &[]))
             .contains("Host: 127.0.0.1:5099\r\n"));
-        // The token goes in a header, which is what the link-preview route
-        // wants; a signed upload URL carries its access in the query instead.
         let signed = String::from_utf8_lossy(&request("GET", p.authority, p.path, Some("tok"), None, &[])).to_string();
         assert!(signed.contains("Authorization: Bearer tok\r\n"));
         assert_eq!(p.path, "/api/uploads/files/x?t=1");
 
-        // A body brings its own two headers and goes after the blank line,
-        // which is what the emoji rename sends.
         let written =
             String::from_utf8_lossy(&request("PATCH", p.authority, p.path, None, Some(&Body::json(b"{}")), &[]))
                 .to_string();
@@ -470,9 +417,6 @@ mod tests {
         assert!(written.contains("Content-Length: 2\r\n"));
         assert!(written.ends_with("\r\n\r\n{}"));
 
-        // One multipart body: the fields, then the file with its own type,
-        // then the closing boundary. The picture's bytes go through as they
-        // are.
         let b = "----test";
         let form = multipart(&[("name", "parrot")], "file", "a.png", "image/png", b"\x89PNG", b);
         let text = String::from_utf8_lossy(&form).to_string();
@@ -482,7 +426,6 @@ mod tests {
         assert!(text.contains(
             "name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n"
         ));
-        // The bytes themselves are not text, so they are checked as bytes.
         assert!(form.windows(5).any(|w| w == b"\x89PNG\r"));
         assert!(form.ends_with(b"\r\n------test--\r\n"));
         assert_ne!(boundary(), boundary(), "a fresh one each time");

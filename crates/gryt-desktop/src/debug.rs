@@ -1,14 +1,3 @@
-//! A line protocol on a loopback socket, so the window can be read and driven
-//! from a terminal instead of from the mouse.
-//!
-//!   gryt-desktop 127.0.0.1:5099 --debug-port 7777
-//!   echo state | nc 127.0.0.1 7777
-//!
-//! Off unless `--debug-port` is given, and loopback only. Reads answer from
-//! the shared state straight away; anything that changes something goes on a
-//! channel the window drains on its next frame, so every mutation still
-//! happens on the UI thread.
-
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
 use std::sync::{Arc, Mutex};
@@ -18,7 +7,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::Shared;
 
-/// Something for the window to do on its next frame.
 #[derive(Debug, Clone)]
 pub enum Request {
     Open(String),
@@ -75,7 +63,6 @@ pub enum Request {
     Notice(String),
     Plugins(String),
     Discord(String),
-    /// `media open <path>|play|pause|seek <s>|volume <0-100>|state`: one AVPlayer, outside any chat.
     Media(String),
     Identity(String),
     Game(String),
@@ -92,7 +79,6 @@ pub enum Request {
     LeaveServer(String),
     Discovery,
     UserSettings(String),
-    /// A synthetic pointer move to window coordinates, for hover and tooltips.
     Pointer(String),
     MlsProblem(String),
     MlsDiagnose(String),
@@ -104,7 +90,6 @@ pub enum Request {
     Volume(String),
     Animate(String),
     SharePicker(String),
-    /// Turns the camera on or off, as the call bar's button will.
     Camera(bool),
     AddServer(String),
     AddServerDialog(String),
@@ -148,25 +133,16 @@ pub enum Request {
     Picker(String),
     Hover(String),
     Lightbox(String),
-    /// A rail drag: the first host takes the second one's place.
     RailOrder(String, String),
-    /// The Retry on the server's failure card.
     Retry,
-    /// Panics on the main thread, to see the crash screen.
     Panic,
-    /// The voice panel's fullscreen, `on` or `off`.
     Fullscreen(bool),
-    /// The profile page's avatar, for its tab: a file's path, or `remove`.
     Avatar(String),
     Jump(String),
-    /// Print the composer, or press `backspace`, `delete`, `left` or `right` in it.
     Composer(String),
-    /// The rail's Merge: `<host>` asks, `yes` or `no` answers.
     Merge(String),
-    /// The Server identities page: `unblock N`, `forget N`, `yes` or `no`.
     Identities(String),
     Older,
-    /// The page below an open history window, and the way back to the present.
     Newer,
     Present,
     JoinVoice(String),
@@ -180,9 +156,7 @@ pub enum Request {
     MoreMenu,
     Sound(String),
     Shot(String),
-    /// Every element of one frame as JSON, written to this file: bounds, nesting, source line and text.
     Tree(String),
-    /// The accessibility tree a screen reader would get, as JSON, written to this file.
     A11y(String),
 }
 
@@ -287,9 +261,6 @@ fn snapshot(st: &Shared) -> Value {
             "avatar": m.avatar, "activity": m.activity,
             "game": m.game.as_ref().map(|g| g.name.clone()),
         })).collect::<Vec<_>>(),
-        // Flat as the server stores them. A script that wants the row menu
-        // needs the item id, which is not the channel id once a server sends
-        // a sidebar of its own.
         "sidebar": st.sidebar.iter().map(|i| json!({
             "id": i.id, "kind": format!("{:?}", i.kind),
             "channelId": i.channel_id, "label": i.label,
@@ -417,7 +388,6 @@ fn snapshot(st: &Shared) -> Value {
         "pins": st.pins.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>(),
         "messageCount": st.messages.len(),
     });
-    // Outside the macro, which is already at its recursion limit.
     out["leftOpen"] = json!(st.left_fold.amount(crate::now_ms()).0);
     out["search"] = json!({
         "filters": st.search.filters.iter().map(|f| format!("{}:{}", f.key, f.label)).collect::<Vec<_>>(),
@@ -463,7 +433,6 @@ fn snapshot(st: &Shared) -> Value {
 }
 
 fn messages(st: &Shared, n: usize) -> Value {
-    // What the window shows, so an open DM reads as its archive.
     let shown = crate::shown(st.clone());
     let st = &shown;
     let from = st.messages.len().saturating_sub(n);
@@ -504,8 +473,6 @@ fn on_off(word: Option<&str>, default: bool) -> bool {
     }
 }
 
-/// One line in, one line out. Reads answer here; anything that changes
-/// something is handed to the window.
 fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>) -> String {
     let line = line.trim();
     let (word, rest) = match line.split_once(' ') {
@@ -523,13 +490,11 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "" => String::new(),
         "help" => HELP.replace('\n', "\\n"),
         "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
-        // localhistory retry|clear: LocalHistoryProblem's two buttons
         "localhistory" => {
             let tx = shared.lock().expect("ui state").mls.clone();
             let sent = tx.is_some_and(|tx| tx.send(if rest.trim() == "clear" { crate::mls_desktop::Job::ClearArchive } else { crate::mls_desktop::Job::RetryArchive }).is_ok());
             json!({ "ok": sent }).to_string()
         }
-        // discordpeople <json>: stands in for /api/discord/people on the server on screen
         "discordpeople" => match serde_json::from_str(rest.trim()) {
             Ok(body) => {
                 let mut st = shared.lock().expect("ui state");
@@ -541,7 +506,6 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         },
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
-        // camera on|off|stats
         "camera" => match rest.trim() {
             #[cfg(target_os = "macos")]
             "stats" => crate::camera::stats().to_string(),
@@ -553,8 +517,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             messages(&shared.lock().expect("ui state"), n).to_string()
         }
         "open" => send(Request::Open(rest.into())),
-        // The protocol is one command per line, so a multi-line message comes
-        // in with its newlines escaped. Nothing else needs unescaping.
+        // One command per line, so a multi-line message arrives with its newlines escaped.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
         "playing" => send(Request::Playing(rest.to_string())),
@@ -627,220 +590,100 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "reply" => send(Request::Reply(rest.into())),
         "delete" => send(Request::Delete(rest.into())),
         "card" => send(Request::Card(rest.into())),
-        // emoji list | emoji rename <from> <to> | emoji drop <name> | emoji all | emoji yes | emoji no
         "emoji" => send(Request::Emoji(rest.trim().into())),
-        // embed load <url> | embed trust <host> | embed drop <url> | embed auto <on|off>
         "embed" => send(Request::Embed(rest.trim().into())),
-        // emote fetch <url> | emote pick <n> | emote all | emote none | emote import | emote clear
         "emote" => send(Request::Emote(rest.trim().into())),
-        // rowmenu <item id>          the right-click menu on a sidebar row\nhide <id> [name]          hide a conversation, with the Undo toast\nfold <sidebar item id>: shuts or opens a folder
         "fold" => send(Request::Fold(rest.trim().into())),
-        // rowmenu <sidebar item id>: the right-click menu on that row
         "rowmenu" => send(Request::RowMenu(rest.trim().into())),
-        // servermenu [notify] | servermenu off: the menu under the server name
         "servermenu" => send(Request::ServerMenu(rest.trim().into())),
-        // plusmenu [on|off|toggle] | plusmenu stage <path,path>: what the picker hands back
         "plusmenu" => send(Request::PlusMenu(rest.trim().into())),
-        // accountmenu | accountmenu off: the menu behind your avatar on the rail
         "accountmenu" => send(Request::AccountMenu(rest.trim().into())),
-        // railmenu <ix> [@x,y] | railmenu off: the right-click menu on a server in the rail
         "railmenu" => send(Request::RailMenu(rest.trim().into())),
-        // hidemuted on|off: Hide muted channels, for the server on screen
         "hidemuted" => send(Request::HideMuted(rest.trim() == "on")),
-        // suppress on|off: Suppress @everyone and @here, for the server on screen
         "suppress" => send(Request::Suppress(rest.trim() == "on")),
-        // listmenu [@x,y] [notify|messages|calls] | listmenu off: the channel list's own right-click
         "listmenu" => send(Request::ListMenu(rest.trim().into())),
-        // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
-        // fake <n> [muted]: dev voice participants, as ?fake=n does there
         "fake" => send(Request::Fake(rest.trim().into())),
-        // alone <seconds>: what the SFU says its call-alone timeout is
         "alone" => send(Request::Alone(rest.trim().into())),
-        // grip: the call panel's next stop
         "grip" => match rest.trim() {
             "" => send(Request::Grip),
-            // grip wider | narrower | drag <x> | release
             other => send(Request::GripAt(other.into())),
         },
-        // tiles bento|meet: voiceTileLayout, which is bento out of the box
         "tiles" => send(Request::Tiles(rest.trim().into())),
-        // ring <nickname> [title] | ring off: an incoming call card
         "ring" => send(Request::Ring(rest.trim().into())),
-        // bubble <tile id> <text> | bubble typing <tile id> | bubble clear
         "bubble" => send(Request::Bubble(rest.trim().into())),
-        // capsule: open or shut the rail capsule's card
         "capsule" => send(Request::Capsule),
-        // reencrypt <done> <total> | reencrypt off: the archive rewrite's
-        // line in the DM info panel
         "reencrypt" => send(Request::Reencrypt(rest.trim().into())),
-        // contact messages|calls everyone|friends|nobody — the contact
-        // settings the guard checks against; `contact filtered` toggles
-        // the strip, `contact clear` empties it
         "contact" => send(Request::Contact(rest.trim().into())),
-        // friend list | friend <request|accept|decline|cancel|remove> <id>
-        // | friend fake — the panel with rows, since the dev server has no
-        // second account to be friends with
         "friend" => send(Request::Friend(rest.trim().into())),
-        // fb step <id> | fb <n> <id> — take the first (or nth) friend step
-        // | fb request <id> | fb close — the request dialog
         "fb" => send(Request::FriendStep(rest.trim().into())),
-        // group open <conversation id> | group name <text> | group add <id>
-        // | group leave | group close
         "group" => send(Request::Group(rest.trim().into())),
-        // settings [tab] | settings close | settings perms <names...>
-        // | settings scroll <px>
         "settings" => send(Request::Settings(rest.trim().into())),
-        // overview media <checked> <video> | overview emoji on|off|absent
-        // | overview join invite|request|open | overview profanity <mode>
-        // | overview limits <avatar> <upload> <emoji> | overview saving
         "overview" => send(Request::Overview(rest.trim().into())),
-        // role <id> | role none — which role the editor's panel shows
         "role" => send(Request::Role(rest.trim().into())),
-        // mod bans|audit|requests: fill one of the three moderation tabs
-        // | mod empty bans|requests: the list arrived with nothing in it
-        // | mod deciding <id>|none: a join request mid-decision
         "mod" => send(Request::Moderation(rest.trim().into())),
-        // serverconfirm disconnect|kick|ban <member id> | reason <text> | phrase <text> | duration <i> | delete | yes | no
         "serverconfirm" => send(Request::ServerConfirm(rest.trim().into())),
-        // devicemenu mic|speaker | devicemenu select | devicemenu mic <name>|speaker <name>|speaker
         "devicemenu" => send(Request::DeviceMenu(rest.trim().into())),
-        // bots fill | bots empty | bots token | bots copy | bots busy on|off
-        // | bots policy on|off: the bots tab without a real bot
         "bots" => send(Request::Bots(rest.trim().into())),
-        // hook create | hook delete <id> | hook copy <id> | hook blur <id>
-        // | hook name <id> <text> | hook channel <id> <channel id>
-        // | hook load | hook fake: the webhooks tab, over real HTTP
         "hook" => send(Request::Hook(rest.trim().into())),
-        // invite max|hours|code|note|role <text> | invite infinite
-        // | invite create | invite revoke <code> | invite copy <code>
-        // | invite open on|off: the invites tab, over the real socket; open sends joinPolicy as the overview picker does
         "invite" => send(Request::Invite(rest.trim().into())),
-        // replace focus 0|1 | replace pick 0|1 <id> | replace type 0|1 <text>
-        // | replace confirm on|off | replace go | replace busy: the user
-        // replace tab, with go sending the real emit
         "replace" => send(Request::Replace(rest.trim().into())),
-        // tpl fake | tpl load | tpl select <id> | tpl new | tpl cancel
-        // | tpl name <text> | tpl cell <role> <permission> | tpl saving
         "tpl" => send(Request::Templates(rest.trim().into())),
-        // grid fake | grid query <text> | grid compare on|off
-        // | grid pair <left> <right> | grid tick <role> <permission> (local only)
         "grid" => send(Request::Grid(rest.trim().into())),
-        // reports fake | reports error <text> | reports loading
-        // | reports confirm ban|delete <message id> | reports confirm kick|ban <user id>
-        // | reports close: the queue without anybody reporting anything
         "reports" => send(Request::Reports(rest.trim().into())),
-        // reportuser open <id> <nick> | block <id> | unblock | tick | fill <text>
-        // | submit | close: the dialog a member card's Report opens
         "reportuser" => send(Request::ReportUser(rest.trim().into())),
-        // bugreport open bug|feedback [draft] | fill <text> | logs | attached | json
-        // | send | url [base] | close: the bug report and feedback form
         "bugreport" => send(Request::BugReport(rest.trim().into())),
-        // notice <json> | notice off: what `server:notice` would hand the panel
         "notice" => send(Request::Notice(rest.trim().into())),
-        // plugins open | close | set <json> | panel <addon id> <json> | nopanels:
-        // what a server runs, and a client plugin's panel under the members
         "plugins" => send(Request::Plugins(rest.trim().into())),
-        // discord open | error <text> | dms [expired] | next | close | receipt [off]
-        // | job running|paused|asked|missing|stopped|done|off: the Discord import
         "discord" => send(Request::Discord(rest.trim().into())),
         "media" => send(Request::Media(rest.trim().into())),
-        // identity claim [never] | words [shown] | off: the guest-claim
-        // question and the 24-words dialog
         "identity" => send(Request::Identity(rest.trim().into())),
-        // game <app id> [name] | game off: GameDetectPrompt, as if the scan saw it
         "game" => send(Request::Game(rest.trim().into())),
-        // pairing signin [reset]|warning|words|linked [n]|off
         "pairing" => send(Request::Pairing(rest.trim().into())),
-        // link new <phase> | link approve <phase> | link off: the two linking dialogs
         "link" => send(Request::Link(rest.trim().into())),
-        // firstrun splash [slow|down|offline] | welcome | off
         "firstrun" => send(Request::FirstRun(rest.trim().into())),
-        // tour [n|off]: OnboardingTour from step one, or from step n
         "tour" => send(Request::Tour(rest.trim().into())),
-        // terms [off]: TermsPrompt over a waiting "hello". Agree really sends it.
         "terms" => send(Request::Terms(rest.trim().into())),
-        // whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off
         "whatsnew" => send(Request::WhatsNew(rest.trim().into())),
-        // banner outage|warning|information <message> | unreachable | offline | off
         "banner" => send(Request::Banner(rest.trim().into())),
-        // update announce <v> [store|waiting] | download <pct> | ready | installing | failed | uptodate | off
         "update" => send(Request::Update(rest.trim().into())),
-        // accept <host> [code|-] [refused] [asked] [guest] | accept join | accept off: InviteAcceptModal, looked up for real
         "accept" => send(Request::InviteAccept(rest.trim().into())),
-        // tray toggle|mute|deafen|quit|hide|visible|close|menu [n]: what the tray's menu would do, and close the red button (macOS)
         "tray" => {
             crate::tray::verb(rest.trim());
             json!({"ok": true}).to_string()
         }
-        // leaveserver leave|remove|off: LeaveServer for the server on screen
         "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
-        // discovery: the rail's broadcast button, opening or closing the pane
         "discovery" => send(Request::Discovery),
-        // discoveryjoin <name>: the Join on that discovery card
         "discoveryjoin" => send(Request::DiscoveryJoin(rest.trim().into())),
-        // usersettings [tab] [open] | usersettings off | usersettings scroll <px>: the user settings dialog, on a tab like "account/security"; open drops the narrow picker
         "usersettings" => send(Request::UserSettings(rest.trim().into())),
-        // hotkey listen <mute|deafen|disconnect> | hotkey set <action> <combo> | hotkey clear <action>
         "hotkey" => send(Request::Hotkey(rest.trim().into())),
-        // usermenu <server user id>: the member right-click menu, at a fixed spot
         "usermenu" => send(Request::UserMenu(rest.trim().into())),
-        // mentions <conversation id> <n>: as if mentions:list had said so
         "mentions" => send(Request::Mentions(rest.trim().into())),
-        // notify global <level> | notify server <level|default> | notify channel|folder <id> <level|default>
         "notify" => send(Request::Notify(rest.trim().into())),
-        // display <chat font px> <emoji px>
         "display" => send(Request::Display(rest.trim().into())),
-        // msgstyle cozy|compact|bubbles [left|right]: MessageStyleSettings' two choices
         "msgstyle" => send(Request::MessageStyle(rest.trim().into())),
-        // dev voice|members|muted <n> | dev deafened|speak|share|chat on|off | dev every <s>: the Developer page
         "dev" => send(Request::Dev(rest.trim().into())),
-        // profile tab <host|all> | profile name|activity <text> | profile save name|activity: the Profile page
         "profile" => send(Request::Profile(rest.trim().into())),
-        // volume <member id> <0..200>
         "volume" => send(Request::Volume(rest.trim().into())),
-        // animate <ms>: redraw every frame for that long, to measure the rate
         "animate" => {
             crate::frame_timing::reset();
             send(Request::Animate(rest.trim().into()))
         }
-        // addserver <host> [invite code]: a session for it, and the window on it
         "addserver" => send(Request::AddServer(rest.trim().into())),
-        // hosting | hosting create <port> <name> | start|stop|dismiss|clear <id> | autostart <id> on|off
-        // | pane <id> open|shut|source <s>|level <l>: the card's Server logs
-        // | logs <id> [all|server|sfu|worker] [debug|info|warn|error]: the servers this machine runs
         "hosting" => crate::embedded_server::debug(rest).to_string(),
-        // addons | addons on|off <id>: the Addons page switch, and the addons started
         "addons" => crate::addons::debug(rest).to_string(),
-        // adddialog [address] [refused] | join | off: the add-server dialog with
-        // that typed in, `refused` as a join turned away for want of a code
-        // | step choose|create|host|join | name <text> | port <n> | lan | create: the create steps
         "adddialog" => send(Request::AddServerDialog(rest.trim().into())),
-        // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
-        // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
-        // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
-        // newmsg open|close | newmsg mode message|group | newmsg find <text>
-        // | newmsg pick <id> | newmsg go <id> | newmsg create
         "newmsg" => send(Request::NewMessage(rest.trim().into())),
-        // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
-        // servermute mic|headset|off: an admin's no on the call bar
         "servermute" => send(Request::ServerMute(rest.trim().into())),
-        // width <px> | width off: what narrow_layout is asked about
         "width" => send(Request::Width(rest.trim().into())),
-        // voicefail <error> | voicefail reconnect-failed: how a call ended
         "voicefail" => send(Request::VoiceFail(rest.trim().into())),
-        // voicestate connecting|connected|reconnecting|failed|disconnected
         "voicestate" => send(Request::VoiceState(rest.trim().into())),
-        // dm list | dm open <server user id>
         "dm" => send(Request::Dm(rest.trim().into())),
-        // fakedms [off]: the boards' conversations, as ?fakedms does there
         "fakedms" => send(Request::FakeDms(rest.trim().into())),
-        // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
-        // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
         "reorder" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
             [active, over] => send(Request::Reorder {
                 active: active.into(),
@@ -849,36 +692,21 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             _ => json!({"ok": false, "error": "usage: reorder <dragged id> <dropped on id>"})
                 .to_string(),
         },
-        // hide <conversation id> [name]: hide it with the Undo toast
         "hide" => send(Request::Hide(rest.trim().into())),
-        // newchannel [chat|voice|forum|automated] [folder id]
         "newchannel" => send(Request::NewChannel(rest.trim().into())),
-        // thread open <message id> | thread solved | thread open! | thread closed
-        // | thread tag <id> | thread expand | thread close | thread retry
         "thread" => send(Request::Thread(rest.trim().into())),
-        // tag add <create|edit> | tag pop <create|edit> | tag type <create|edit> <text>
         "tag" => send(Request::Tag(rest.trim().into())),
-        // sidebar scroll <px> | sidebar folder | sidebar edit <item id> | sidebar switch <name>
-        // | sidebar level <all|mentions|none> | sidebar bitrate <n|default>
-        // | sidebar name <text> | sidebar save | sidebar close
         "sidebar" => send(Request::Sidebar(rest.trim().into())),
-        // create name <text> | create desc <text> | create menu <folder|level>
-        // | create pick <value> | create go | create cancel
         "create" => send(Request::Create(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
-        // pointer press|hold|release x y: a drag a step at a time; `bounds drag-<list>-` finds the rows
         "pointer" => send(Request::Pointer(rest.trim().into())),
-        // mlsproblem undecryptable <n> | lost <reason> | removed | clear: the open DM's MLS state
         "mlsproblem" => send(Request::MlsProblem(rest.trim().into())),
-        // mlsdiag <file>: the open DM as the MLS driver sees it (`diagnose`)
         "mlsdiag" => send(Request::MlsDiagnose(rest.trim().into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
         "panic" => send(Request::Panic),
-        // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it
         "effect" => send(Request::Effect(rest.trim().into())),
-        // switch <key> on|off: one of prefs' stored switches, by Gryt's key
         "switch" => {
             let (key, word) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
             let ok = crate::prefs::set_key(key, on_off(Some(word), true));
@@ -892,7 +720,6 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             crate::wake();
             json!({"ok": true, "mic": on}).to_string()
         }
-        // notice-dialog <title>|<message>: `NoticeDialog`
         "notice-dialog" => {
             let (title, message) = rest.trim().split_once('|').unwrap_or((rest.trim(), ""));
             crate::confirm_dialog::notice(title.to_string(), message.to_string());
@@ -900,7 +727,6 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         }
         "fullscreen" => send(Request::Fullscreen(on_off(Some(rest), true))),
         "avatar" => send(Request::Avatar(rest.trim().into())),
-        // jump <message id>: what a pin or a search hit does
         "jump" => send(Request::Jump(rest.trim().into())),
         "composer" => send(Request::Composer(rest.trim().into())),
         "merge" => send(Request::Merge(rest.trim().into())),
@@ -915,11 +741,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "newer" => send(Request::Newer),
         "present" => send(Request::Present),
         "quit" => send(Request::Quit),
-        // leftlist [right] pin|enter|leave: a side list's pin and the pointer over its edge
         "leftlist" => send(Request::LeftList(rest.trim().into())),
-        // moremenu: opens or shuts the channel header's ⋯ menu
         "moremenu" => send(Request::MoreMenu),
-        // sound message | sound ring: queue the message sound, or ring until `sound ring` again
         "sound" => send(Request::Sound(rest.trim().into())),
         "shot" => send(Request::Shot(rest.into())),
         "tree" => send(Request::Tree(rest.into())),
@@ -964,9 +787,6 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
     }
 }
 
-/// Listens on loopback. Never on another interface: this drives the window and
-/// reads the session's state, so it is for this machine only.
-/// Reads whichever server the window is showing, so `state` follows `server next`.
 pub fn serve(port: u16, target: Arc<Mutex<crate::ActiveTarget>>, tx: UnboundedSender<Request>) {
     std::thread::spawn(move || {
         let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);

@@ -1,16 +1,3 @@
-//! `ServerRolesTab.tsx`: who holds which role.
-//!
-//! A column at `gap-4`: the heading, a search beside Refresh, then one
-//! `Surface` per member. Each row is `items-center justify-between gap-3`
-//! wrapping, with the name, the identity chip and the join date on the left
-//! and the role chips, the picker and the actions menu on the right.
-//!
-//! Rank decides who may be acted on and permissions decide what the action
-//! is. The server enforces both again, so nothing here is the only check.
-//!
-//! Two gaps. The search draws its text rather than taking the caret, and
-//! the invite's code-and-uses hint has no tooltip.
-
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -22,8 +9,6 @@ use gryt_core::server_roles as sr;
 use crate::{emoji, icons, theme as t, toasts, ui, Client, Shared};
 
 impl Client {
-    /// `send`: `server:roles:add` or `server:roles:remove`. No toast here; the one on
-    /// `server:role:updated` is the confirmation.
     pub fn member_role(&self, add: bool, server_user_id: &str, role: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let refused = if st.failed {
@@ -175,7 +160,6 @@ fn row(
     };
     let tier = mf::Tier::parse(&m.tier);
 
-    // `Surface`: a card at `--gryt-radius-lg` on `--gryt-surface`.
     div()
         .flex()
         .w_full()
@@ -207,8 +191,6 @@ fn row(
                                 .text_color(rgb(t::TEXT))
                                 .child(emoji::shortcodes(&m.name).to_string()),
                         )
-                        // Amber marks "no account" and nothing else, so it
-                        // stays worth noticing.
                         .children(tier.map(|tier| {
                             chip(
                                 tier.label(),
@@ -252,8 +234,6 @@ fn row(
                         .collect();
                     crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx)
                 }))
-                // Rank decides who may be acted on: no menu where somebody
-                // is not outranked, whatever permissions are held.
                 .children(can_act.then(|| {
                     let _ = is_owner;
                     let open = view.roles_menu.as_deref() == Some(m.id.as_str());
@@ -352,8 +332,6 @@ fn row(
         .into_any_element()
 }
 
-/// How they got in (GRYT-923): the note or the code, struck through once the
-/// invite is dead. Nobody who joined without one gets a line at all.
 fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let may = view.permissions_known && view.permissions.iter().any(|p| p == "manage_invites");
     let invite = view.member_invites.as_ref()?.get(member).filter(|_| may)?.clone();
@@ -403,7 +381,6 @@ fn chip(label: &str, colour: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// The select keys its open state by a `&'static str`, so each member's is made once.
 fn give_id(member: &str) -> &'static str {
     static IDS: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
     IDS.lock()
@@ -427,8 +404,6 @@ fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) ->
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(if owner { t::ON_ACCENT } else { t::TEXT }))
         .child(label.to_string())
-        // The owner's chip has no remove: ownership lives in the server's
-        // configuration rather than in this list.
         .children((!owner).then(|| {
             div()
                 .id(gpui::SharedString::from(format!("roles-take-{member}-{role}")))

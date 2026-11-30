@@ -1,6 +1,3 @@
-//! Message and member reports and the moderators' queue: `socket/handlers/reports.ts`,
-//! `db/sqlite/reports.ts` and `userReports.ts`.
-
 use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
@@ -30,7 +27,6 @@ struct Report {
     created_at: String,
 }
 
-/// `listReports("pending")`: the newest hundred of any status, then the pending ones (GRYT-2302).
 fn pending(db: &Connection) -> rusqlite::Result<Vec<Report>> {
     let mut stmt = db.prepare(
         "SELECT report_id, message_id, conversation_id, reporter_server_user_id, message_text, message_attachments, message_sender_server_id,
@@ -74,7 +70,6 @@ struct Aggregate {
     ids: Vec<String>,
 }
 
-/// One card per message: most reporters first, then the newest first report.
 fn aggregated(db: &Connection) -> rusqlite::Result<Vec<Aggregate>> {
     let mut out: Vec<Aggregate> = Vec::new();
     for r in pending(db)? {
@@ -121,7 +116,6 @@ pub(crate) fn auth_with(state: &State, db: &Connection, conn: &Conn, p: &Value, 
     Ok(Some((a, st)))
 }
 
-/// The server never had an MLS message, so it keeps the reporter's copy, marked unverified.
 fn report_mls_copy(db: &Connection, conn: &Conn, reporter: &str, conversation_id: &str, p: &Value) -> rusqlite::Result<()> {
     let copy = p["mls"].as_object().and_then(|m| {
         let sender = m.get("senderServerUserId")?.as_str().filter(|s| !s.is_empty())?;
@@ -135,7 +129,6 @@ fn report_mls_copy(db: &Connection, conn: &Conn, reporter: &str, conversation_id
     };
     let members_of = crate::dm::member_ids(db, conversation_id)?;
     let exists: bool = db.query_row("SELECT count(*) FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get::<_, i64>(0))? > 0;
-    // One answer for "no such DM" and "not yours", so neither can be probed.
     if !exists || !members_of.iter().any(|m| m == reporter) || !members_of.contains(&sender) {
         chat_error(conn, "Message not found".into());
         return Ok(());
@@ -170,7 +163,6 @@ pub(crate) fn report_message(state: &State, conn: &Conn, p: &Value) {
         let Some((auth, _)) = auth_with(state, &db, conn, p, None)? else { return Ok(()) };
         let me = auth.server_user_id.as_str();
         let conversation_id = crate::js::string(&p["conversationId"]);
-        // The permission only, not whether they can read it, as in TS (GRYT-2301).
         if !permissions::may_in_channel(&db, &conversation_id, Some(me), "report_messages", Some(&auth.gryt_user_id)) {
             chat_error(conn, json!({ "error": "forbidden", "message": "You do not have permission to report messages here.", "permission": "report_messages" }));
             return Ok(());
@@ -209,7 +201,6 @@ pub(crate) fn report_message(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// No rank check: reporting somebody who outranks you is the report that mustn't be refused.
 pub(crate) fn report_user(state: &State, conn: &Conn, p: &Value) {
     let reason = p.get("reason").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
     if !crate::js::truthy(p.get("serverUserId")) || !crate::js::truthy(p.get("accessToken")) || reason.is_empty() {
@@ -245,7 +236,6 @@ pub(crate) fn report_user(state: &State, conn: &Conn, p: &Value) {
             params![members::random_uuid(), target_id, target.nickname, auth.server_user_id, auth.nickname, reason, crate::time::iso_now()],
         )?;
         conn.emit("report:user_submitted", json!({ "serverUserId": p["serverUserId"] }));
-        // The reason stays out of the audit log, which a wider set of roles reads.
         audit(&db, Some(&auth.server_user_id), "user_report", Some(&target_id), None);
         Ok(())
     })();
@@ -272,7 +262,6 @@ fn user_reports(db: &Connection) -> rusqlite::Result<Vec<Value>> {
             }
         };
         let e = &mut by[i];
-        // The newest nickname wins, so a rename since the first report is the name a moderator finds.
         if nick.is_some() {
             e.1 = nick;
         }
@@ -297,7 +286,6 @@ fn user_reports(db: &Connection) -> rusqlite::Result<Vec<Value>> {
         .collect())
 }
 
-/// `view_reports` isn't `read_messages`, so a report in a channel the moderator can't see is left out.
 pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -361,7 +349,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `requireOutranks`: never yourself, and only somebody ranked below you.
 pub(crate) fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Standing, target: &str, action: &str) -> bool {
     let refuse = |m: String| conn.emit("server:error", json!({ "error": "forbidden", "message": m }));
     if target == me.server_user_id {
@@ -381,8 +368,6 @@ fn everyone(state: &State) -> Vec<Conn> {
     s
 }
 
-/// Approve, delete, or delete everything they wrote and ban them. Deletions go to every
-/// socket, as TS sends them (GRYT-2300).
 pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
     let field = |k: &str| p.get(k).filter(|v| crate::js::truthy(Some(v)));
     if field("messageId").is_none() || field("action").is_none() || field("accessToken").is_none() {
@@ -404,7 +389,6 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
             }
             Some("delete") => {
                 resolve_for_message(&db, &message_id, "deleted", me, conversation_id.as_deref())?;
-                // An MLS message was never here to delete.
                 if let Some(c) = &conversation_id
                     && crate::db::messages::message_by_id(&db, c, &message_id)?.is_some()
                 {
@@ -471,7 +455,6 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `JSON.stringify` leaves an undefined value out.
 fn drop_null(mut v: Value) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.retain(|_, x| !x.is_null());
@@ -479,7 +462,6 @@ fn drop_null(mut v: Value) -> Value {
     v
 }
 
-/// `manage_reports` gets the card, not the buttons: a kick still needs `kick_members`.
 pub(crate) fn resolve_user(state: &State, conn: &Conn, p: &Value) {
     let field = |k: &str| p.get(k).filter(|v| crate::js::truthy(Some(v)));
     if field("reportedServerUserId").is_none() || field("action").is_none() || field("accessToken").is_none() {
@@ -513,11 +495,9 @@ pub(crate) fn resolve_user(state: &State, conn: &Conn, p: &Value) {
         if !outranks(&db, conn, &auth, &st, &target, action) {
             return Ok(());
         }
-        // Before the eviction, which can fail partway and leave a card no button clears.
         close("actioned")?;
         let gryt = crate::moderation::gryt_of(state, &db, &target)?;
         if let Some(g) = &gryt {
-            // TS calls `.trim()` on whatever came, so a reason that isn't text throws here.
             let given = match p.get("reason") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(r)) => Some(crate::js::slice(crate::js::trim(r), REASON_MAX).to_string()),

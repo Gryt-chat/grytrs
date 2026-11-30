@@ -1,7 +1,3 @@
-//! Joining and leaving voice: `socket/handlers/voice.ts`, with `voiceCapabilities.ts`,
-//! `voiceRooms.ts`, `screenShares.ts` and `blockedInVoice.ts`'s hidden peers.
-//! The reconnect stash and the SFU sync are `voiceStash.ts` and `setupSFUSync`.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -12,12 +8,10 @@ use crate::socket::Conn;
 const MAX_SCREEN_SHARES: usize = 8;
 const MAX_ID_LENGTH: usize = 128;
 
-/// The socket.io room a voice channel's participants are joined to.
 fn room_name(state: &State, channel_id: &str) -> String {
     format!("voice:{}:{channel_id}", state.cfg.server_id)
 }
 
-/// The room id the SFU knows the channel by.
 pub(crate) fn sfu_room_id(state: &State, channel_id: &str) -> String {
     format!("{}_{channel_id}", state.cfg.server_id)
 }
@@ -40,7 +34,6 @@ fn identified(c: Option<&Client>) -> Option<String> {
     c.and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"))
 }
 
-/// `mayInChannel` against a room, the socket's own one by default.
 fn may_in_room(db: &Connection, c: Option<&Client>, permission: &'static str, room: &str) -> bool {
     crate::permissions::may_in_channel(db, room, c.and_then(|c| c.server_user_id.as_deref()), permission, c.and_then(|c| c.gryt_user_id.as_deref()))
 }
@@ -49,8 +42,6 @@ fn room_error(conn: &Conn, v: Value) {
     conn.emit("voice:room:error", v);
 }
 
-/// `session:restore` and the voice re-announce race, and `forbidden` is the one answer a
-/// client won't retry. Its own code, which backs off.
 fn refused_as_unidentified(conn: &Conn, c: Option<&Client>) -> bool {
     if identified(c).is_some() {
         return false;
@@ -59,7 +50,6 @@ fn refused_as_unidentified(conn: &Conn, c: Option<&Client>) -> bool {
     true
 }
 
-/// `socket.to(room).emit`: everybody in the room but this socket.
 fn to_room(state: &State, conn: &Conn, room: &str, event: &str, payload: Value) {
     let rooms = state.rooms.lock().unwrap();
     let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().filter(|c| c.id != conn.id && rooms.get(&c.id).is_some_and(|r| r.contains(room))).cloned().collect();
@@ -84,8 +74,6 @@ fn in_room(state: &State, conn: &Conn, room: &str) -> bool {
     state.rooms.lock().unwrap().get(&conn.id).is_some_and(|r| r.contains(room))
 }
 
-/// What a member's SFU token carries in one channel. The token and every later push come
-/// from here, so the two can't disagree.
 pub(crate) fn capabilities(db: &Connection, state: &State, channel_id: &str, sid: Option<&str>, gryt: Option<&str>) -> Vec<String> {
     let may = |p: &'static str| crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
     let mut caps: Vec<String> = Vec::new();
@@ -123,7 +111,6 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
         _ => crate::js::truthy(p.get("enabled")),
     };
     let stream = if p.is_object() { p.get("streamId").filter(|v| crate::js::truthy(Some(v))).map(crate::js::string).unwrap_or_default() } else { String::new() };
-    // Turning a camera off is never refused, or a permission taken mid-call couldn't be undone.
     if enabled && refused_as_unidentified(conn, c.as_ref()) {
         return;
     }
@@ -141,7 +128,6 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
     crate::members::sync_all_clients(state);
 }
 
-/// `screenSharesFrom`: `shares` from an app that shares several windows, else the single pair.
 fn screen_shares(p: &Value) -> Vec<Value> {
     let Some(o) = p.as_object() else { return Vec::new() };
     let single = [json!({ "videoStreamId": o.get("videoStreamId"), "audioStreamId": o.get("audioStreamId") })];
@@ -186,7 +172,6 @@ pub(crate) fn screen(state: &State, conn: &Conn, p: &Value) {
     crate::members::sync_all_clients(state);
 }
 
-/// `join_voice` without `speak` records them as muted rather than refusing, so mute still works.
 pub(crate) fn state_update(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn) else { return };
     let mut muted = crate::js::truthy(p.get("isMuted"));
@@ -211,15 +196,12 @@ pub(crate) fn state_update(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Not part of `voice:state:update`, which rebuilds the member list: this arrives several
-/// times a second per camera, and isn't stored.
 pub(crate) fn framing(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn).filter(|c| c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty()) else { return };
     let clamp = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|n| n.is_finite()).map_or(0.5, |n| n.clamp(0.0, 1.0));
     to_room(state, conn, &room_name(state, &c.voice.voice_channel_id), "voice:framing", json!({ "clientId": conn.id, "x": clamp(p.get("x")), "y": clamp(p.get("y")) }));
 }
 
-/// The stream a joined client announces. A second device joining takes the seat from the first.
 pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn) else { return };
     let Some(stream) = p.as_str() else { return };
@@ -283,7 +265,6 @@ fn public_urls(state: &State) -> (Value, Value) {
     (state.cfg.sfu_hosts.first().cloned().into(), json!(state.cfg.sfu_hosts))
 }
 
-/// A room of one, because reaching the SFU over HTTP proves nothing.
 pub(crate) fn doctor(state: &State, conn: &Conn) {
     let c = client(state, conn);
     let refuse = |v: Value| conn.emit("voice:doctor:error", v);
@@ -301,7 +282,6 @@ pub(crate) fn doctor(state: &State, conn: &Conn) {
         return refuse(json!({ "error": "failed", "message": e }));
     }
     let (url, urls) = public_urls(state);
-    // Always allowed to speak: hearing your own microphone back is the point.
     conn.emit("voice:doctor:granted", json!({ "room_id": room, "join_token": sfu.join_token(&room, &sid, &[CAP_SPEAK]), "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
 }
 
@@ -315,7 +295,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
-        // A DM's id is computable from a member list, so whether it's theirs comes first.
         let kind = match crate::chat::conversation_access(&db, room, &sid)? {
             Err(refusal) => {
                 let mut r = json!({ "error": refusal["error"], "message": refusal["message"] });
@@ -331,7 +310,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
             let members = crate::dm::member_ids(&db, room)?;
             let mut blocked = crate::db::messages::blockers_of_sender(&db, &sid)?;
             blocked.extend(crate::db::messages::blocked_server_ids_for(&db, &sid)?);
-            // The answer a stranger gets, so a block isn't given away.
             if members.iter().any(|m| *m != sid && blocked.contains(m)) {
                 return Ok(Some(json!({ "error": "not_found", "message": "No such conversation" })));
             }
@@ -343,7 +321,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 }
             }
         }
-        // The room's answer alone, so an allow opens a room to a role without join_voice elsewhere.
         if !may_in_room(&db, c.as_ref(), "join_voice", room) {
             let message = if kind == "channel" { "You do not have permission to join this voice channel." } else { "You do not have permission to join voice on this server." };
             return Ok(Some(json!({ "error": "forbidden", "message": message, "permission": "join_voice" })));
@@ -353,7 +330,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
             return Ok(Some("Voice service temporarily unavailable".into()));
         }
         if let Some(limit) = state.cfg.voice_seat_limit {
-            // Their own seat isn't another one: a switch or a re-announce keeps it.
             let active = sfu.active_users();
             let used = active.len() as i64 - i64::from(active.contains_key(&sid));
             if used >= limit {
@@ -376,7 +352,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
         drop(db);
         resume_held_voice(state, conn, room);
         let db = state.db.as_ref().unwrap().lock().unwrap();
-        // A camera or share carried in from the last room answers to this one, quietly.
         let carried = client(state, conn);
         let drop_camera = carried.as_ref().is_some_and(|c| c.voice.camera_enabled) && !may_in_room(&db, carried.as_ref(), "share_video", room);
         let drop_share = carried.as_ref().is_some_and(|c| c.voice.screen_share_enabled) && !may_in_room(&db, carried.as_ref(), "share_screen", room);
@@ -406,7 +381,6 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The SFU keeps who a member blocked per user and room, so every join into a call sends it.
 pub(crate) fn sync_hidden_peers(state: &State, db: &Connection, sid: &str) -> rusqlite::Result<()> {
     let Some(sfu) = state.sfu.get() else { return Ok(()) };
     let call = state.clients.lock().unwrap().values().find(|c| c.server_user_id.as_deref() == Some(sid) && c.voice.has_joined_channel && is_conversation_id(&c.voice.voice_channel_id)).map(|c| c.voice.voice_channel_id.clone());
@@ -417,14 +391,12 @@ pub(crate) fn sync_hidden_peers(state: &State, db: &Connection, sid: &str) -> ru
     Ok(())
 }
 
-/// What puts somebody in the member list's voice view. Joining is refused, leaving never is.
 pub(crate) fn channel_joined(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn) else { return };
     let was = c.voice.has_joined_channel;
     let joining = crate::js::truthy(Some(p));
     let channel = c.voice.voice_channel_id.clone();
     let room = if channel.is_empty() { String::new() } else { room_name(state, &channel) };
-    // A switch announces a join while already in one, so the flag doesn't move.
     let switched = joining && was && !room.is_empty() && !in_room(state, conn, &room);
     if was == joining && !switched {
         return;
@@ -447,7 +419,6 @@ pub(crate) fn channel_joined(state: &State, conn: &Conn, p: &Value) {
         if !room.is_empty() {
             join_room(state, conn, &room);
         }
-        // Answering is joining the room; there is no `call:accept`.
         if is_conversation_id(&channel)
             && let Some(sid) = &c.server_user_id
         {
@@ -486,11 +457,9 @@ pub(crate) fn channel_joined(state: &State, conn: &Conn, p: &Value) {
     } else if !joining && was && !room.is_empty() {
         to_room(state, conn, &room, "voice:peer:left", json!({ "clientId": conn.id, "nickname": nickname, "channelId": channel }));
     }
-    // Last: TS sends the client list after its synchronous emits.
     crate::members::sync_all_clients(state);
 }
 
-/// The browser's media connection came up or went down, by stream id.
 pub(crate) fn peer_connected(state: &State, p: &Value, up: bool) {
     let Some(stream) = p.as_str() else { return };
     let found = {
@@ -507,7 +476,6 @@ pub(crate) fn peer_connected(state: &State, p: &Value, up: bool) {
 const VOICE_RECOVERY_GRACE_MS: i64 = 45_000;
 const SFU_RECONNECT_GRACE_MS: i64 = 10_000;
 
-/// A dropped socket's call, held against the member: the stream id is why a sync can't rebuild it.
 #[derive(Clone)]
 pub struct Stash {
     voice_channel_id: String,
@@ -533,7 +501,6 @@ impl Stash {
     }
 }
 
-/// `voiceStateOf`.
 fn stash_of(c: &Client, now: i64) -> Stash {
     let v = &c.voice;
     Stash {
@@ -543,7 +510,6 @@ fn stash_of(c: &Client, now: i64) -> Stash {
     }
 }
 
-/// Never shortens one already running, so a short wait inside a recovery keeps the long one.
 fn begin_grace(state: &State, sid: &str, now: i64, duration: i64) {
     if sid.is_empty() {
         return;
@@ -569,13 +535,11 @@ fn grace_active(state: &State, sid: &str, now: i64) -> bool {
     }
 }
 
-/// So the next sync can't put back somebody who left on purpose while their media closes.
 fn forget_stash(state: &State, sid: &str) {
     state.stash.lock().unwrap().remove(sid);
     clear_grace(state, sid);
 }
 
-/// `recoveringSocketId`: the newest socket of theirs, not in a call, that connected after the drop.
 fn recovering_socket(state: &State, sid: &str, held_at: i64) -> Option<Conn> {
     let clients = state.clients.lock().unwrap();
     let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
@@ -583,8 +547,6 @@ fn recovering_socket(state: &State, sid: &str, held_at: i64) -> Option<Conn> {
     sockets.into_iter().filter(|s| clients.get(&s.id).is_some_and(|c| c.server_user_id.as_deref() == Some(sid) && !c.voice.has_joined_channel) && s.connected_at >= held_at).last()
 }
 
-/// `applyVoiceState`: puts a held call back on a socket. No `voice:peer:joined`, since nobody
-/// was told they left.
 fn apply_stash(state: &State, conn: &Conn, s: &Stash, channel: &str) {
     update(state, conn, |c| {
         let v = &mut c.voice;
@@ -606,7 +568,6 @@ fn apply_stash(state: &State, conn: &Conn, s: &Stash, channel: &str) {
     conn.emit("voice:state:restored", json!({ "channelId": channel, "streamID": s.stream_id }));
 }
 
-/// `io.to(room).emit`: everybody in the room.
 fn to_whole_room(state: &State, room: &str, event: &str, payload: Value) {
     let rooms = state.rooms.lock().unwrap();
     let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().filter(|c| rooms.get(&c.id).is_some_and(|r| r.contains(room))).cloned().collect();
@@ -617,14 +578,11 @@ fn to_whole_room(state: &State, room: &str, event: &str, payload: Value) {
     }
 }
 
-/// `resumeHeldVoice`: asking for the channel again after a drop is the sure sign the app is
-/// still in that call. A reload never asks, so it's never put back.
 fn resume_held_voice(state: &State, conn: &Conn, channel: &str) {
     let Some(c) = client(state, conn) else { return };
     let Some(sid) = c.server_user_id.clone() else { return };
     let Some(held) = state.stash.lock().unwrap().remove(&sid) else { return };
     if held.voice_channel_id != channel {
-        // Gone somewhere else, so the channel they dropped out of hears it now.
         let room = room_name(state, &held.voice_channel_id);
         return to_whole_room(state, &room, "voice:peer:left", json!({ "clientId": "", "nickname": held.nickname, "channelId": held.voice_channel_id }));
     }
@@ -636,8 +594,6 @@ fn resume_held_voice(state: &State, conn: &Conn, channel: &str) {
     crate::members::announce(state);
 }
 
-/// `removeFromVoice`: out of the call on the server's say. The SFU, the room and the socket
-/// are all told. TS leaves `screenShares` as it was here (GRYT-2303).
 pub(crate) fn remove_from_voice(state: &State, socket_id: &str) -> bool {
     let Some(c) = state.clients.lock().unwrap().get(socket_id).cloned() else { return false };
     if !c.voice.has_joined_channel || c.voice.voice_channel_id.is_empty() {
@@ -678,7 +634,6 @@ pub(crate) fn remove_from_voice(state: &State, socket_id: &str) -> bool {
     true
 }
 
-/// Every socket of a member, out of voice.
 pub(crate) fn remove_member_from_voice(state: &State, matches: impl Fn(&Client) -> bool) {
     let mut ids: Vec<(u64, String)> = state.clients.lock().unwrap().iter().filter(|(_, c)| matches(c)).map(|(id, c)| (c.seq, id.clone())).collect();
     ids.sort();
@@ -687,14 +642,12 @@ pub(crate) fn remove_member_from_voice(state: &State, matches: impl Fn(&Client) 
     }
 }
 
-/// `endOneToOneCall`: a block ends their one-to-one call, the ring and both of them in the room.
 pub(crate) fn end_one_to_one_call(state: &State, a: &str, b: &str) {
     let pair = crate::dm::direct_conversation_id(a, b);
     crate::calls::withdrawn(state, &pair);
     remove_member_from_voice(state, |c| matches!(c.server_user_id.as_deref(), Some(s) if s == a || s == b) && c.voice.has_joined_channel && c.voice.voice_channel_id == pair);
 }
 
-/// `disconnect_members`, and only somebody ranked below you.
 pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
     let Some(target) = p.get("targetServerUserId").and_then(Value::as_str) else {
         return conn.emit("server:error", json!({ "error": "invalid_payload", "message": "targetServerUserId required." }));
@@ -728,7 +681,6 @@ pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
             conn.emit("server:error", json!({ "error": "not_found", "message": "User is not in a voice channel." }));
             return Ok(());
         };
-        // A deliberate leave: no reconnect protection, or a just-recovered user ignores the kick.
         forget_stash(state, target);
         if let Some(sfu) = state.sfu.get().filter(|_| !tc.voice.stream_id.is_empty()) {
             sfu.disconnect_user(&sfu_room_id(state, &tc.voice.voice_channel_id), target);
@@ -758,7 +710,6 @@ pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
         }
         crate::moderation::audit(&db, Some(&auth.server_user_id), "voice_disconnect", Some(target), None);
         drop(db);
-        // Before the lists: TS sends those after its synchronous emits.
         conn.emit("voice:disconnect:success", json!({ "targetServerUserId": target }));
         crate::members::announce(state);
         Ok(())
@@ -769,8 +720,6 @@ pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The socket went. A call is held rather than ended, whatever took the socket: the SFU
-/// decides when it's over. Returns whether a call was held.
 pub(crate) fn socket_gone(state: &State, conn: &Conn, c: &Client) -> bool {
     let Some(sid) = c.server_user_id.clone().filter(|s| !s.is_empty() && !s.starts_with("temp_")) else { return false };
     let sfu = state.sfu.get();
@@ -778,7 +727,6 @@ pub(crate) fn socket_gone(state: &State, conn: &Conn, c: &Client) -> bool {
         state.stash.lock().unwrap().insert(sid.clone(), stash_of(c, crate::time::now_ms()));
         begin_grace(state, &sid, crate::time::now_ms(), VOICE_RECOVERY_GRACE_MS);
         crate::members::announce(state);
-        // The SFU may have dropped the peer first, and then no peer_left is coming.
         if let Some(sfu) = sfu.filter(|s| s.connected()) {
             sfu.request_sync();
         }
@@ -791,14 +739,11 @@ pub(crate) fn socket_gone(state: &State, conn: &Conn, c: &Client) -> bool {
     false
 }
 
-/// An unregistered socket that was somehow in a room still tells it it's gone.
 pub(crate) fn left_on_disconnect(state: &State, conn: &Conn, c: &Client) {
     let room = room_name(state, &c.voice.voice_channel_id);
     to_room(state, conn, &room, "voice:peer:left", json!({ "clientId": conn.id, "nickname": c.nickname, "channelId": c.voice.voice_channel_id }));
 }
 
-/// `pushVoiceCapabilitiesFor` and `pushVoiceCapabilities`: what the SFU lets a member send,
-/// told again whenever it may have moved. The doctor's room always speaks.
 pub(crate) fn push_capabilities(state: &State, room: &str, user: &str, always: bool) {
     let prefix = format!("{}_", state.cfg.server_id);
     let Some(channel) = room.strip_prefix(&prefix) else { return };
@@ -819,7 +764,6 @@ pub(crate) fn push_capabilities(state: &State, room: &str, user: &str, always: b
     }
     let refs: Vec<&str> = caps.iter().map(String::as_str).collect();
     sfu.capabilities(room, user, &refs);
-    // The SFU already stopped forwarding it; this makes the member list say so.
     let mut changed = false;
     for c in state.clients.lock().unwrap().values_mut() {
         if c.server_user_id.as_deref() != Some(user) || !c.voice.has_joined_channel || c.voice.voice_channel_id != channel {
@@ -846,7 +790,6 @@ pub(crate) fn push_capabilities(state: &State, room: &str, user: &str, always: b
     }
 }
 
-/// The SFU has the peer, so any recovery is over and the seat follows it here.
 pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
     clear_grace(state, user);
     if let Some(sfu) = state.sfu.get() {
@@ -856,7 +799,6 @@ pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
     push_capabilities(state, room, user, true);
 }
 
-/// Takes nobody out: switching channels closes the old peer first. The sync decides.
 pub(crate) fn on_peer_left(state: &State, user: &str) {
     state.caps_sent.lock().unwrap().retain(|k, _| !k.ends_with(&format!("|{user}")));
     let in_call = state.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(user) && c.voice.has_joined_channel);
@@ -877,7 +819,6 @@ pub(crate) fn on_peer_left(state: &State, user: &str) {
     }
 }
 
-/// `onSyncResponse`: the SFU's list of who has media is the truth, and this server follows it.
 pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
     let Some(sfu) = state.sfu.get() else { return };
     let prefix = format!("{}_", state.cfg.server_id);
@@ -913,7 +854,6 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
             changed = true;
         }
     }
-    // Put back anyone the SFU carries that the socket layer lost.
     for uid in &users {
         let live = state.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(uid.as_str()) && c.voice.has_joined_channel);
         if live {
@@ -926,7 +866,6 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
         apply_stash(state, &sock, &held, &channel);
         changed = true;
     }
-    // Gone for good, so drop what's held, or a later reconnect puts them back into a call that ended.
     let now = crate::time::now_ms();
     let held: Vec<(String, Stash)> = state.stash.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     for (uid, s) in held {
@@ -940,7 +879,6 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
             to_whole_room(state, &room_name(state, &s.voice_channel_id), "voice:peer:left", json!({ "clientId": "", "nickname": s.nickname, "channelId": s.voice_channel_id }));
         }
     }
-    // Anybody this server has in a call that the SFU no longer knows.
     let mut stale: Vec<(u64, String)> = state.clients.lock().unwrap().iter().filter(|(_, c)| c.voice.has_joined_channel && !has(c.server_user_id.as_deref().unwrap_or(""))).map(|(id, c)| (c.seq, id.clone())).collect();
     stale.sort();
     for (_, id) in stale {
@@ -976,7 +914,6 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
     }
 }
 
-/// `pushVoiceCapabilities`: everyone in voice, after a change that can move what they may do.
 pub(crate) fn push_all_capabilities(state: &State) {
     let Some(sfu) = state.sfu.get() else { return };
     for (user, t) in sfu.active_users() {
@@ -984,8 +921,6 @@ pub(crate) fn push_all_capabilities(state: &State) {
     }
 }
 
-/// Out of a channel they may no longer see, or one being deleted: the room and the socket are
-/// told, the SFU stops tracking them, and no peer hears a leave. `forget` drops the held call too.
 pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
     let Some(c) = state.clients.lock().unwrap().get(socket_id).cloned() else { return };
     let room = room_name(state, &c.voice.voice_channel_id);

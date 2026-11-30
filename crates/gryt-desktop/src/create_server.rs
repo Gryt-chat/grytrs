@@ -1,6 +1,3 @@
-//! `CreateServerPanel`, and the choose and create steps of `AddNewServer` in front of it,
-//! on a build with `gryt-server` beside it.
-
 use crate::add_server::Step;
 use crate::embedded_server as es;
 use crate::theme::{rgb, rgba};
@@ -23,7 +20,6 @@ pub enum PortState {
 pub struct Draft {
     pub lan: bool,
     pub port: PortState,
-    /// The port field as last seen, so a change is told apart from the offered port.
     pub port_text: String,
     pub touched: bool,
     pub creating: bool,
@@ -40,10 +36,8 @@ static SUGGESTED: Mutex<Option<Option<u16>>> = Mutex::new(None);
 static CHECKED: Mutex<Option<(u64, bool)>> = Mutex::new(None);
 static CHECKS: AtomicU64 = AtomicU64::new(0);
 static CREATED: Mutex<Option<Option<es::State>>> = Mutex::new(None);
-/// `setPendingServerIcon`: a picture picked on Create waits for the first join, which makes its creator owner.
 static PENDING_ICON: Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(Vec::new());
 
-/// Into the host step: the name back to My Server, and a free port offered.
 pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
     c.host_name.update(cx, |f, cx| f.set_text_quietly(h::DEFAULT_NAME, cx));
     c.host_port.update(cx, |f, cx| f.set_text_quietly("", cx));
@@ -58,7 +52,6 @@ pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
     });
 }
 
-/// Before the frame: the offered port, the field kept to digits, the debounced check, and a finished create.
 pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     if let Some(made) = CREATED.lock().expect("created").take() {
         match made {
@@ -124,7 +117,6 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     });
 }
 
-/// `uploadPendingServerIcon`, once the server has given this app its access token.
 fn upload_pending_icon(c: &Client) {
     let mut pending = PENDING_ICON.lock().expect("pending icon");
     let Some(ix) = pending.iter().position(|(host, _)| c.servers.iter().any(|s| &s.host == host && !s.shared.lock().expect("ui state").token.is_empty())) else { return };
@@ -154,7 +146,6 @@ fn name_of(c: &Client, cx: &gpui::App) -> String {
     c.host_name.read(cx).text().trim().to_string()
 }
 
-/// Create: writes the config, starts it, and hands the address back to go in the rail.
 pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
     let name = name_of(c, cx);
     let port = c.host_port.read(cx).text().parse::<u16>().ok();
@@ -173,7 +164,6 @@ pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
     });
 }
 
-/// `DoorRow`: one of the two ways in on the first screen.
 fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), to: Step, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(id)
@@ -204,7 +194,6 @@ fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'sta
         .into_any_element()
 }
 
-/// Moves the dialog to a step, the host step with its fields reset.
 pub fn go(c: &mut Client, to: Step, cx: &mut Context<Client>) {
     if to == Step::Host {
         return enter(c, cx);
@@ -214,7 +203,6 @@ pub fn go(c: &mut Client, to: Step, cx: &mut Context<Client>) {
     }
 }
 
-/// `EntryCard`: one way to run a server, on the create step.
 fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), external: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -242,13 +230,11 @@ fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'st
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_11)).child(hint))
 }
 
-/// `OrRule`.
 fn or_rule() -> AnyElement {
     let line = || div().h(px(1.0)).flex_1().bg(rgb(t::BORDER));
     div().flex().items_center().gap_3().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_11)).child(line()).child("OR").child(line()).into_any_element()
 }
 
-/// `CommunityChip`: the server we run, as one small line under the two doors.
 fn community_chip(cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
@@ -277,7 +263,6 @@ fn community_chip(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The first screen: Join or Create, the community server, and a way to the ones already running.
 pub fn choose(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
     let mut body = div()
         .flex()
@@ -307,7 +292,6 @@ pub fn choose(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
     body.into_any_element()
 }
 
-/// The create step: this computer, or Gryt Cloud in the browser.
 pub fn create_step(cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
@@ -322,7 +306,6 @@ pub fn create_step(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The picture beside the name, with a camera badge: the generated icon until one is picked.
 fn picture_button(seed: &str, creating: bool, side: f32, cx: &mut Context<Client>) -> AnyElement {
     let image = match crate::picture_crop::picked() {
         Some(p) => gpui::ImageSource::Render(p.shown),
@@ -366,7 +349,6 @@ fn port_line(state: PortState) -> AnyElement {
     }
 }
 
-/// `CreateServerPanel`: the picture, name, port, whether the network can find it, and Create.
 pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let Some(d) = view.add_server.as_ref().map(|s| s.draft.clone()) else { return div().into_any_element() };
     let name = name_of(c, cx);

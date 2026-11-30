@@ -1,8 +1,3 @@
-//! `card_vars_fixtures.jsonl` is what `@gryt/ui`'s own `cardVars` gives for
-//! 12 styles, 3 owls and both appearances, none with a pattern.
-//! `card_vars_pattern_fixtures.jsonl` draws one: every kind over the five
-//! colourings, with tiles and marks. Both were written by running it under bun.
-
 use gryt_core::card_colour::to_fixed;
 use gryt_core::card_marks::{gryt_mark, owl_mark, unicode_emoji_mark};
 use gryt_core::card_pattern::tile;

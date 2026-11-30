@@ -1,5 +1,3 @@
-//! `testflight.ts`: TestFlight crash and screenshot feedback from App Store Connect into the inbox.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,13 +17,11 @@ fn b64(v: &Value) -> String {
     URL_SAFE_NO_PAD.encode(json::stringify(v))
 }
 
-/// The PEM body of a PKCS#8 key.
 fn pkcs8(pem: &str) -> Option<Vec<u8>> {
     let body: String = pem.lines().filter(|l| !l.starts_with("-----")).flat_map(|l| l.chars().filter(|c| !c.is_whitespace())).collect();
     STANDARD.decode(body).ok()
 }
 
-/// An ES256 token for App Store Connect. Apple calls a DER signature a malformed token, so this is the fixed form.
 pub fn token(asc: &AscConfig, pem: &str, now_ms: i64) -> Result<String, String> {
     let iat = now_ms.div_euclid(1000) as f64;
     let head = format!(
@@ -39,7 +35,6 @@ pub fn token(asc: &AscConfig, pem: &str, now_ms: i64) -> Result<String, String> 
     Ok(format!("{head}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref())))
 }
 
-/// `text`: a string with something in it, as it came.
 fn text(v: Option<&Value>) -> Option<JsStr> {
     match v {
         Some(Value::Str(s)) if !json::trim(s).is_empty() => Some(s.clone()),
@@ -66,7 +61,6 @@ fn line_starts(s: &[u16]) -> impl Iterator<Item = usize> + '_ {
     std::iter::once(0).chain((0..s.len()).filter(|&i| line_break(s[i])).map(|i| i + 1)).filter(|&p| p <= s.len())
 }
 
-/// `/^Exception Type:\s*(.+)$/m`, group 1. `\s*` can cross lines and gives back one character if it has to.
 fn exception_type(log: &[u16]) -> Option<JsStr> {
     let key = json::u("Exception Type:");
     for p in line_starts(log).filter(|&p| log[p..].starts_with(&key)) {
@@ -89,7 +83,6 @@ fn exception_type(log: &[u16]) -> Option<JsStr> {
     None
 }
 
-/// `/^Version:\s*(\S+)\s*\((\d+)\)/m`, groups 1 and 2.
 fn version(log: &[u16]) -> Option<(JsStr, JsStr)> {
     let key = json::u("Version:");
     let n = log.len();
@@ -147,7 +140,6 @@ struct Built {
     payload: String,
 }
 
-/// One TestFlight submission as a report. The id comes from Apple's, so a second poll skips it.
 fn to_report(crash: bool, s: &Value, crash_log: Option<&JsStr>, st: &State) -> Result<Built, String> {
     let attrs = match get(s, "attributes") {
         None | Some(Value::Null) => return Err("Cannot read properties of undefined (reading 'screenshots')".into()),

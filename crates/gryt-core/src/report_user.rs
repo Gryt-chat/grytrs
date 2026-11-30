@@ -1,12 +1,7 @@
-//! `ReportUserDialog.tsx` and `useReportUser.ts`: reporting a person rather
-//! than a message, and `useBlocks.ts`, the list the dialog's block offer reads.
-
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// `REPORT_REASON_MAX`. Counted the way JS counts `length`, in UTF-16 units.
 pub const REASON_MAX: usize = 1000;
-/// `NO_ANSWER_MS`: a server that predates `user:report` never answers.
 pub const NO_ANSWER_MS: i64 = 6_000;
 
 pub const FIELD_LABEL: &str = "What happened?";
@@ -34,7 +29,6 @@ fn units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// `{trimmed.length}/{REPORT_REASON_MAX}`.
 pub fn counter(reason: &str) -> String {
     format!("{}/{REASON_MAX}", units(reason.trim()))
 }
@@ -50,8 +44,6 @@ pub struct Target {
     pub nickname: String,
 }
 
-/// The dialog while it's open. The offer to block starts ticked unless they
-/// are blocked already, and then it isn't drawn at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
     pub target: Target,
@@ -71,7 +63,6 @@ pub struct Submit {
     pub also_block: bool,
 }
 
-/// What Report sends, or nothing when the reason is empty or too long.
 pub fn submit(draft: &Draft, reason: &str, already_blocked: bool) -> Option<Submit> {
     if !can_submit(reason) {
         return None;
@@ -83,24 +74,18 @@ pub fn submit(draft: &Draft, reason: &str, already_blocked: bool) -> Option<Subm
     })
 }
 
-/// Reports waiting on an answer, keyed by who they're about, with the time
-/// the "too old" toast is due.
 #[derive(Debug, Default, Clone)]
 pub struct Waiting(HashMap<String, i64>);
 
 impl Waiting {
-    /// A second report about the same person restarts the clock.
     pub fn start(&mut self, server_user_id: &str, now: i64) {
         self.0.insert(server_user_id.to_string(), now + NO_ANSWER_MS);
     }
 
-    /// True when this answer belongs to a report still waiting. A late answer
-    /// after the toast has fired, or one nobody asked for, says nothing.
     pub fn settle(&mut self, server_user_id: &str) -> bool {
         self.0.remove(server_user_id).is_some()
     }
 
-    /// Who has gone unanswered by `now`, removed as they're returned.
     pub fn expired(&mut self, now: i64) -> Vec<String> {
         let due: Vec<String> =
             self.0.iter().filter(|(_, at)| **at <= now).map(|(id, _)| id.clone()).collect();
@@ -110,8 +95,6 @@ impl Waiting {
         due
     }
 
-    /// A disconnect isn't evidence the server is too old, so everything is
-    /// dropped without a toast.
     pub fn clear(&mut self) {
         self.0.clear();
     }
@@ -121,8 +104,6 @@ impl Waiting {
     }
 }
 
-/// `BlockedPerson`. Keyed on the account, so `server_user_id` is null once
-/// they have left.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedPerson {

@@ -1,7 +1,3 @@
-//! GrytRS updating itself from Gryt's releases, as `electron/main.ts`'s updater does, but with no
-//! window going away: the new app is fetched, checked and unpacked in the background, swapped in
-//! while nobody's in a call and the window is behind something, and the app comes straight back.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -10,17 +6,12 @@ use std::time::Duration;
 use gryt_core::update_check as uc;
 use gryt_core::update_toast::Status;
 
-/// The release waiting to go in: its version and the unpacked, checked app.
 static STAGED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
-/// Set before the swap, read by the launch after it: the version this app was updated to.
 const UPDATED_TO: &str = "gryt_rs_updated_to";
-/// Where the window was and which server was open, for the launch after the swap to come back to.
 const RESUME: &str = "gryt_rs_resume";
-/// Electron's `autoUpdate` and `betaChannel` config, for this app.
 const AUTO_UPDATE: &str = "gryt_rs_auto_update";
 const BETA_CHANNEL: &str = "gryt_rs_beta_channel";
 
-/// What the Updates page says, as `UpdateStatus` carries it.
 #[derive(Clone, PartialEq)]
 pub enum State {
     Checking,
@@ -32,10 +23,8 @@ pub enum State {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// Statuses for the toast, taken by `pump` on the next frame.
 static TOAST: Mutex<Vec<Status>> = Mutex::new(Vec::new());
 static BUSY: AtomicBool = AtomicBool::new(false);
-/// Restart and update was asked for: the swap needn't wait for the window to go behind.
 static NOW: AtomicBool = AtomicBool::new(false);
 
 pub fn state() -> Option<State> {
@@ -48,7 +37,6 @@ fn report(state: State, toast: Option<Status>) {
     crate::wake();
 }
 
-/// Each frame: the updater's statuses into the toast.
 pub fn pump(st: &mut crate::Shared) {
     for status in std::mem::take(&mut *TOAST.lock().unwrap()) {
         crate::service_banner::feed(st, status, crate::now_ms());
@@ -59,7 +47,6 @@ pub fn auto_update() -> bool {
     crate::local_store::get_item(AUTO_UPDATE).is_none_or(|v| v != "false")
 }
 
-/// `isOnBetaChannel`: the stored choice, or whether this build is a beta.
 pub fn beta() -> bool {
     match crate::local_store::get_item(BETA_CHANNEL) {
         Some(v) => v == "true",
@@ -67,7 +54,6 @@ pub fn beta() -> bool {
     }
 }
 
-/// `set-auto-update`. Turned on, it looks straight away rather than at the next tick.
 pub fn set_auto_update(on: bool) {
     crate::local_store::set_item(AUTO_UPDATE, on.to_string());
     if on {
@@ -75,7 +61,6 @@ pub fn set_auto_update(on: bool) {
     }
 }
 
-/// `switch-update-channel`: the newest release on the other channel, and the app restarts into it.
 pub fn switch_channel(beta: bool) {
     crate::local_store::set_item(BETA_CHANNEL, beta.to_string());
     *STAGED.lock().unwrap() = None;
@@ -83,17 +68,14 @@ pub fn switch_channel(beta: bool) {
     spawn(true, true);
 }
 
-/// Check for Updates: downloads only with automatic updates on.
 pub fn check_now() {
     spawn(auto_update(), true);
 }
 
-/// The toast's download now and try again.
 pub fn download_now() {
     spawn(true, true);
 }
 
-/// Restart and update: swaps what's staged on the next frame, after downloading it if need be.
 pub fn restart_now() {
     NOW.store(true, Ordering::Relaxed);
     if STAGED.lock().unwrap().is_none() {
@@ -106,7 +88,6 @@ fn spawn(download: bool, asked: bool) {
     std::thread::Builder::new().name("update check".into()).spawn(move || run(download, asked)).ok();
 }
 
-/// One look, and what it found said to the page and the toast. Skipped while another runs.
 fn run(download: bool, asked: bool) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
@@ -123,7 +104,6 @@ fn run(download: bool, asked: bool) {
     BUSY.store(false, Ordering::Release);
 }
 
-/// What the next launch comes back to after an update.
 pub struct Resume {
     pub bounds: gpui::WindowBounds,
     pub host: String,
@@ -133,7 +113,6 @@ fn bounds_json(b: gpui::Bounds<gpui::Pixels>) -> serde_json::Value {
     serde_json::json!([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)])
 }
 
-/// The window and server the swap left, once: read and forgotten.
 pub fn resume() -> Option<Resume> {
     let raw = crate::local_store::get_item(RESUME)?;
     crate::local_store::remove_item(RESUME);
@@ -153,12 +132,10 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Gryt's feed, or a stand-in for testing (`GRYT_RS_UPDATE_FEED`).
 fn feed() -> String {
     std::env::var("GRYT_RS_UPDATE_FEED").unwrap_or_else(|_| uc::FEED.to_string())
 }
 
-/// The `.app` this process runs from, when it runs from one.
 fn bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let app = exe.parent()?.parent()?.parent()?;
@@ -169,7 +146,6 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
 }
 
-/// The team a bundle is signed by, from `codesign`, once its signature holds up.
 fn signed_team(app: &Path) -> Option<String> {
     let ok = std::process::Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(app).status().ok()?.success();
     if !ok {
@@ -179,8 +155,6 @@ fn signed_team(app: &Path) -> Option<String> {
     String::from_utf8_lossy(&out.stderr).lines().find_map(|l| l.strip_prefix("TeamIdentifier=").map(str::to_string))
 }
 
-/// One look: the newest release with a GrytRS manifest on this channel, and with `download`,
-/// fetched, checked and unpacked. Leaving beta takes the newest stable even when it's older.
 fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     report(State::Checking, None);
     let feed = feed();
@@ -213,7 +187,6 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         if !unpacked.success() || !app.is_dir() {
             return Err(format!("{version} didn't unpack"));
         }
-        // Never swap in an app this team didn't sign, whatever the feed says.
         if signed_team(&app).as_deref() != Some(TEAM) {
             return Err(format!("{version} isn't signed by Gryt"));
         }
@@ -228,7 +201,6 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Looks after a short wait at launch and then every ten minutes, from a bundle Gryt signed.
 pub fn start() {
     let Some(app) = bundle() else { return };
     if signed_team(&app).as_deref() != Some(TEAM) {
@@ -246,9 +218,6 @@ pub fn start() {
         .ok();
 }
 
-/// Each frame: a staged release goes in once nobody would notice, out of a call with the window
-/// behind something else, or straight away when asked. The new app is renamed into place and
-/// started with the same arguments.
 pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host: &str) {
     if (in_call || window_active) && !NOW.load(Ordering::Relaxed) {
         return;
@@ -280,7 +249,6 @@ pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host
     crate::crash::relaunch();
 }
 
-/// The launch after an update: "Gryt updated to vX", with What's new, once the window is looked at.
 pub fn announce(st: &mut crate::Shared) {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {

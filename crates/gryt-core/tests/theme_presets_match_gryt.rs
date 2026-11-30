@@ -1,7 +1,3 @@
-//! `theme_preset_fixtures.jsonl` is what `@gryt/theme` gives for every preset:
-//! the picker's grouping, each one's link, and the variables `createGrytTheme`
-//! makes from it in both appearances, as a SHA-256 of the sorted list.
-
 use gryt_core::js::search_string;
 use gryt_core::theme::create::{create_gryt_theme, Appearance};
 use gryt_core::theme::document::{encode_gryt_theme, theme_to_options};

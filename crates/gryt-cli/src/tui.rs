@@ -1,5 +1,3 @@
-//! The interactive manager, `gryt` with no arguments: internal/app's model, update and views.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -134,7 +132,6 @@ fn shared_is_up() -> bool {
     http::get("http://127.0.0.1:5005/health", Duration::from_millis(900)).is_ok_and(|r| (200..300).contains(&r.status))
 }
 
-/// docker compose logs / docker logs: the output, trimmed, or it as the error.
 fn combined(args: &[String]) -> Result<String, String> {
     let out = std::process::Command::new("docker").args(args).output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).trim().to_string();
@@ -318,7 +315,6 @@ impl App {
                     None => (self.notice, self.err) = (message, String::new()),
                 }
                 self.load_profiles();
-                // Go sends only the states 800 ms later, which blanks voice and versions (GRYT-2412).
                 let states = self.states.clone();
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
@@ -374,7 +370,6 @@ impl App {
         }
     }
 
-    /// The periodic refresh: statuses on the dashboard, the log tail on the logs page.
     pub fn tick(&mut self) -> Duration {
         if self.busy || self.refreshing {
             return STATUS_INTERVAL;
@@ -424,7 +419,6 @@ impl App {
         self.profiles.get(self.selected).cloned()
     }
 
-    /// The remove screen: the server's id typed out before enter does anything.
     fn remove_key(&mut self, key: &str, text: &str) -> bool {
         let Some(profile) = self.selected_profile() else {
             self.mode = Mode::Dashboard;
@@ -455,7 +449,6 @@ impl App {
         false
     }
 
-    /// saveProfile: write the files, and recreate the server when it runs and they changed.
     fn save_profile(&mut self, mut profile: Profile) {
         let running = self.states.get(&profile.id) == Some(&State::Running);
         let store = self.store.clone();
@@ -508,7 +501,6 @@ impl App {
         spawn(&self.tx, move || Msg::Settings(management::call(&profile, patch, limit)));
     }
 
-    /// The settings screen: one key changed at a time, shown at once, then what the server says.
     fn settings_key(&mut self, key: &str, profile: Profile) {
         let rows = self.setting_rows();
         match key {
@@ -536,7 +528,6 @@ impl App {
         }
     }
 
-    /// Handles one key, named as bubbletea names it, with the text it types. True means quit.
     pub fn key(&mut self, key: &str, text: &str) -> bool {
         if self.mode == Mode::Wizard {
             return self.wizard_key(key, text);
@@ -661,7 +652,6 @@ impl App {
 
 }
 
-/// Runs the manager until q or ctrl+c, in the alternate screen.
 pub fn run(store: Store, version: &str) -> Result<(), String> {
     use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
     use crossterm::{cursor, execute, terminal};
@@ -733,8 +723,6 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
     result
 }
 
-/// Paints a whole frame from the top. A frame taller than the screen loses its top lines,
-/// as bubbletea's renderer does.
 fn draw(out: &mut impl std::io::Write, frame: &str, height: usize) {
     let lines: Vec<&str> = frame.split('\n').collect();
     let lines = &lines[lines.len().saturating_sub(height.max(1))..];

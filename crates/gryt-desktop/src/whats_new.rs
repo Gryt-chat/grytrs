@@ -1,6 +1,3 @@
-//! `WhatsNewDialog` and `whatsNew`. The releases come from the same
-//! `changelog.json` fetch the security notice uses.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -11,7 +8,6 @@ use std::sync::{Arc, OnceLock};
 pub struct Ahead {
     pub running: String,
     pub latest: String,
-    /// Said in place of the list while there is none.
     pub empty: String,
 }
 
@@ -46,8 +42,6 @@ fn area_icon(area: &str) -> &'static str {
     }
 }
 
-/// The pill column is `max-content` in Gryt. GPUI can't size a column to its
-/// widest cell, so this is the widest label at 12px medium, plus the padding.
 fn chip_column(changes: &[Change]) -> f32 {
     changes
         .iter()
@@ -61,7 +55,6 @@ fn chip_column(changes: &[Change]) -> f32 {
         + 26.0
 }
 
-/// `Chip`: a pill at radius-control, `px-3 py-1 text-xs font-medium`.
 fn chip(kind: &str) -> gpui::Div {
     let (border, bg, ink) = match kind {
         "new" => (t::ACCENT_6, t::ACCENT_3, t::ACCENT_11),
@@ -122,8 +115,6 @@ fn area_heading(icon: &'static str, label: impl Into<gpui::SharedString>, ink: u
         .child(label.into().to_uppercase())
 }
 
-/// A paragraph with " Read the post" on its end, inline and underlined, the
-/// way `PostLink` sits inside the `<p>`.
 fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
     let Some(post) = post else { return div().child(line.to_string()).into_any_element() };
     let href = wn::blog_href(post);
@@ -195,7 +186,6 @@ fn release_body(r: &Release, cx: &mut Context<Client>) -> gpui::Div {
     body
 }
 
-/// `.whats-new-command`: a raised block in the code font.
 fn command(text: &str) -> gpui::Div {
     div()
         .mt(px(7.0))
@@ -211,8 +201,6 @@ fn command(text: &str) -> gpui::Div {
         .children(text.lines().map(|l| div().child(l.to_string())))
 }
 
-/// `UpdateSteps` for a server this app doesn't host, which is every server:
-/// the port has no embedded one.
 fn update_steps() -> gpui::Div {
     let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
@@ -293,7 +281,6 @@ fn head(title: String, meta: String) -> gpui::Div {
         )
 }
 
-/// The newest release's picture, only from gryt.chat.
 fn picture(releases: &[Release]) -> Option<AnyElement> {
     let url = releases.iter().find_map(|r| r.image.clone().filter(|u| u.starts_with("https://gryt.chat/")))?;
     let image = crate::images::cache().get(&url)?;
@@ -316,8 +303,6 @@ fn close(c: &Client) {
     c.shared.lock().expect("ui state").whats_new = None;
 }
 
-/// `WhatsNewDialog`: 28.75rem, at most 38rem tall, the body scrolling between
-/// the greeting and the foot.
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.whats_new.clone()?;
     let newest = shown.releases.first().cloned().unwrap_or_default();
@@ -393,8 +378,6 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(crate::identity_prompts::backdrop("whats-new", popup))
 }
 
-/// `whatsNew` from About, or as if this were the version just updated to:
-/// the running version alone, or everything since `seen`.
 pub fn open(st: &mut Shared, running: Option<&str>, seen: Option<&str>) -> Result<(), &'static str> {
     let (app, _) = crate::notices::releases().ok_or("changelog not loaded yet")?;
     let running = running.map(str::to_string).or_else(|| app.iter().find(|r| r.channel.is_none()).map(|r| r.version.clone())).ok_or("no releases")?;
@@ -407,8 +390,6 @@ pub fn open(st: &mut Shared, running: Option<&str>, seen: Option<&str>) -> Resul
     Ok(())
 }
 
-/// The same dialog for a server that's behind, the way `ServerReleaseNotes`
-/// opens it.
 pub fn open_ahead(st: &mut Shared, running: &str, latest: Option<&str>, beta: bool) -> Result<(), &'static str> {
     let (_, server) = crate::notices::releases().ok_or("changelog not loaded yet")?;
     let latest = match latest {

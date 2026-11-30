@@ -1,6 +1,3 @@
-//! `routes/linkHistory.ts`: sealed history chunks one device leaves for another of the same
-//! member. Held for an hour, in memory and on disk, and all of it lost on a restart, as in TS.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -34,7 +31,6 @@ fn path(state: &State, id: &str, n: u32) -> std::path::PathBuf {
     state.cfg.data_dir.join(BUCKET).join(id).join(n.to_string())
 }
 
-/// Every transfer is lost on a restart, so whatever is on disk from before goes too.
 pub(crate) fn clear_on_start(state: &State) {
     let _ = std::fs::remove_dir_all(state.cfg.data_dir.join(BUCKET));
 }
@@ -59,7 +55,6 @@ fn valid_id(id: &str) -> bool {
     (22..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `Number(req.params.n)`, kept only as a slot when it's a whole number in range.
 fn slot(raw: &str) -> Option<u32> {
     let n = crate::polls::js_number(&Value::String(raw.into()));
     (n.fract() == 0.0 && (0.0..SLOTS).contains(&n)).then_some(n as u32)
@@ -109,7 +104,6 @@ fn put(state: &State, owner: &str, id: &str, n: Option<u32>, body: &[u8]) -> Res
     Ok(())
 }
 
-/// `/api/link-history`: the token, then link history being on, then the route.
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
     let (parts, body) = req.into_parts();
     let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());

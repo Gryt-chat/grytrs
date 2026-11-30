@@ -1,22 +1,10 @@
-//! `RolePermissionGrid.tsx`, with `permissionGridLayout.ts` and
-//! `groupPermissions` from `permissions.ts`: every role's permissions at
-//! once, as a matrix where there's room and as a ladder where there isn't.
-
 use crate::permission_labels::{describe, GROUPS};
 
-/// The permission name column: long labels, the info mark, the danger edge.
 pub const PERMISSION_COLUMN: f32 = 220.0;
-/// One role column: a name, a rank under it, and a checkbox.
 pub const ROLE_COLUMN: f32 = 76.0;
-/// The table's own padding inside the surface.
 pub const GUTTER: f32 = 16.0;
-/// Below three roles a grid is a list with extra chrome, so the ladder wins
-/// however wide the window is.
 pub const MIN_ROLE_COLUMNS: usize = 3;
 
-/// `hasRoomForPermissionMatrix`, keyed off the container rather than the
-/// window, because it lives inside a dialog. Only the first three role
-/// columns have to fit. Past that, the grid scrolls sideways.
 pub fn has_room_for_matrix(container_width: f32, role_count: usize) -> bool {
     if role_count < MIN_ROLE_COLUMNS {
         return false;
@@ -26,14 +14,10 @@ pub fn has_room_for_matrix(container_width: f32, role_count: usize) -> bool {
     container_width >= needed
 }
 
-/// The width that shows every role without scrolling.
 pub fn preferred_width(role_count: usize) -> f32 {
     PERMISSION_COLUMN + role_count as f32 * ROLE_COLUMN + GUTTER
 }
 
-/// The permissions that take something away from somebody, rather than let
-/// the holder do more. Drawn with a danger edge and a danger checkbox. The
-/// server has one flat list, so this is presentation only.
 pub const DESTRUCTIVE: [&str; 5] =
     ["replace_identity", "manage_roles", "manage_server", "ban_members", "manage_bots"];
 
@@ -59,9 +43,6 @@ pub const NEWER_TITLE: &str = "Newer than this client";
 pub const NEWER_DESCRIPTION: &str =
     "This server knows about these and this build does not. They still save.";
 
-/// `groupPermissions`: the catalogue the server sent, in this client's
-/// groups. Anything this build has no word for goes in a last group rather
-/// than being dropped, so it can still be ticked and saved.
 pub fn group_permissions(available: &[String]) -> Vec<Group> {
     let mut groups: Vec<Group> = GROUPS
         .iter()
@@ -95,7 +76,6 @@ pub fn group_permissions(available: &[String]) -> Vec<Group> {
     groups
 }
 
-/// The filter: the label, the id or the description, ignoring case.
 pub fn matches(permission: &Meta, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -115,9 +95,6 @@ pub struct GridRole {
     pub permissions: Vec<String>,
 }
 
-/// The comparison's starting pair: the two editable roles closest in rank,
-/// which are the two somebody is most likely deciding between. The first
-/// such pair wins a tie.
 pub fn default_pair(roles: &[GridRole], read_only: &[&str]) -> Option<(String, String)> {
     let mut editable: Vec<&GridRole> =
         roles.iter().filter(|r| !read_only.contains(&r.id.as_str())).collect();
@@ -141,8 +118,6 @@ fn holds(roles: &[GridRole], role_id: &str, permission: &str) -> bool {
         .is_some_and(|r| r.permissions.iter().any(|p| p == permission))
 }
 
-/// What's left after the filter and, when comparing, only the rows where
-/// the two roles disagree. Empty groups go.
 pub fn visible(
     groups: &[Group],
     query: &str,
@@ -172,7 +147,6 @@ pub fn shown(groups: &[Group]) -> usize {
     groups.iter().map(|g| g.permissions.len()).sum()
 }
 
-/// "12 of 45", or "3 differ" while comparing.
 pub fn count_line(comparing: bool, shown: usize, total: usize) -> String {
     if comparing { format!("{shown} differ") } else { format!("{shown} of {total}") }
 }
@@ -181,9 +155,6 @@ pub fn empty_line(comparing: bool) -> &'static str {
     if comparing { SAME } else { NO_MATCH }
 }
 
-/// One role in the ladder: what it adds to the rank below and what it takes
-/// away from it, counted over the visible permissions only. The count beside
-/// the name is everything it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub role: GridRole,
@@ -192,7 +163,6 @@ pub struct Step {
     pub removed: Vec<String>,
 }
 
-/// Low rank first, each role against the one under it.
 pub fn ladder(roles: &[GridRole], visible_ids: &[String]) -> Vec<Step> {
     let mut ordered = roles.to_vec();
     ordered.sort_by_key(|r| r.rank);
@@ -220,7 +190,6 @@ pub fn ladder(roles: &[GridRole], visible_ids: &[String]) -> Vec<Step> {
     out
 }
 
-/// `withPermission`: on adds it once, off takes every copy out.
 pub fn with_permission(list: &[String], permission: &str, on: bool) -> Vec<String> {
     let mut out: Vec<String> = list.iter().filter(|p| *p != permission).cloned().collect();
     if on {
@@ -229,9 +198,6 @@ pub fn with_permission(list: &[String], permission: &str, on: bool) -> Vec<Strin
     out
 }
 
-/// What one tick sends: the role and everything about it, with the new
-/// permissions. Every field goes, or the server would read a missing one
-/// as off and the tick would reset it.
 pub fn save_payload(role: &crate::invites::Definition, permissions: &[String]) -> serde_json::Value {
     let mut out = serde_json::json!({
         "roleId": role.id,
@@ -249,8 +215,6 @@ pub fn save_payload(role: &crate::invites::Definition, permissions: &[String]) -
     out
 }
 
-/// The sentence under each rung, around the bold name of the role below.
-/// `None` for the lowest rung, which reads as the floor instead.
 pub fn rung_line(step: &Step) -> Option<(&'static str, String, &'static str)> {
     let below = step.below.clone()?;
     Some((
@@ -301,7 +265,6 @@ mod tests {
 
     #[test]
     fn only_three_role_columns_have_to_fit() {
-        // 220 + 3 * 76 + 16 = 464, whatever the role count past three.
         assert!(has_room_for_matrix(464.0, 3));
         assert!(!has_room_for_matrix(463.0, 3));
         assert!(has_room_for_matrix(464.0, 9));
@@ -314,7 +277,6 @@ mod tests {
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].title, "Text");
         assert_eq!(groups[1].title, "Voice");
-        // Voice's own order, not the order the server sent.
         let voice: Vec<&str> = groups[1].permissions.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(voice, ["join_voice", "speak"]);
     }

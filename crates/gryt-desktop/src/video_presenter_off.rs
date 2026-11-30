@@ -1,8 +1,5 @@
-//! `video_presenter` where frames aren't decoded yet: the tile stays empty.
-
 use gpui::{IntoElement, div};
 
-/// One layer per stream here, so no second view.
 pub fn second_view(_: u64) -> Option<u64> {
     None
 }

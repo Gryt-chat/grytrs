@@ -1,7 +1,3 @@
-//! `routes/management.ts` on its own listener: settings and usage for whoever runs the box,
-//! started only when `GRYT_ADMIN_TOKEN` is set. shortcut: a refused body's page names the status,
-//! as Express's does in production; in development Express prints the stack there instead.
-
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -20,7 +16,6 @@ fn token() -> Option<String> {
     std::env::var("GRYT_ADMIN_TOKEN").ok().map(|t| crate::js::trim(&t).to_string()).filter(|t| !t.is_empty())
 }
 
-/// `requireAdminToken`: digests, so the comparison takes the same time whatever the length.
 fn refused(header: Option<&str>, expected: &str) -> Option<Res> {
     let presented = header.and_then(|h| {
         let (scheme, rest) = h.split_at_checked(6)?;
@@ -35,7 +30,6 @@ fn refused(header: Option<&str>, expected: &str) -> Option<Res> {
     (!same).then(|| json(StatusCode::UNAUTHORIZED, &json!({ "error": "token_invalid", "message": "Invalid management token." })))
 }
 
-/// `usageNumbers`: stored bytes by what they were for, members, and messages a day for 30 days.
 fn usage(state: &State, db: &Connection) -> rusqlite::Result<Value> {
     let since = crate::time::iso(crate::time::now_ms() - 30 * 24 * 60 * 60 * 1000);
     let mut by_kind = Map::new();
@@ -81,7 +75,6 @@ async fn handle(state: &Arc<State>, req: Request<Incoming>, expected: &str) -> R
         return crate::http::cannot(req.method(), &path);
     };
     let (parts, body) = req.into_parts();
-    // This app has no JSON error handler, so a refused body gets Express's own page.
     let body = match crate::json_body::read(&parts.headers, body, 64 * 1024).await {
         Ok(v) => v,
         Err(res) => return crate::http::error_page(&parts.method, res.status(), res.status().canonical_reason().unwrap_or("Error")),
@@ -126,7 +119,6 @@ async fn handle(state: &Arc<State>, req: Request<Incoming>, expected: &str) -> R
     }
 }
 
-/// Its own listener, because the main port binds to `HOST`. Publish it to loopback only.
 pub(crate) fn start(state: &Arc<State>) {
     let Some(expected) = token() else { return };
     let port: u16 = std::env::var("GRYT_ADMIN_PORT").ok().filter(|p| !p.is_empty()).and_then(|p| p.parse().ok()).unwrap_or(5099);

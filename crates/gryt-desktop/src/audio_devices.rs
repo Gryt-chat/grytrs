@@ -1,10 +1,7 @@
-//! The system's input and output devices, read from CoreAudio so the pickers fill without the helper.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static DEFAULT_CHANGED: AtomicBool = AtomicBool::new(false);
 
-/// True once after the system default input or output moved.
 pub fn default_changed() -> bool {
     DEFAULT_CHANGED.swap(false, Ordering::Relaxed)
 }
@@ -100,7 +97,6 @@ mod mac {
                 speakers.push(n);
             }
         }
-        // The defaults go first, as the browser lists them, so a picker with nothing chosen names the device in use.
         for (list, selector) in [(&mut mics, DEFAULT_IN), (&mut speakers, DEFAULT_OUT)] {
             if let Some(i) = default(selector).and_then(name).and_then(|n| list.iter().position(|x| *x == n)) {
                 let n = list.remove(i);
@@ -124,7 +120,6 @@ mod mac {
     }
 }
 
-/// None where there is no way to read them without the helper.
 pub fn list() -> Option<(Vec<String>, Vec<String>)> {
     #[cfg(target_os = "macos")]
     return Some(mac::list());
@@ -132,7 +127,6 @@ pub fn list() -> Option<(Vec<String>, Vec<String>)> {
     None
 }
 
-/// Starts telling `default_changed` when the system default input or output moves.
 pub fn watch() {
     #[cfg(target_os = "macos")]
     mac::watch();

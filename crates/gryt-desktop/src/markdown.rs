@@ -1,11 +1,3 @@
-//! The subset of Markdown Gryt's messages actually carry, turned into one
-//! string plus highlight ranges. One text element per line rather than a row of
-//! styled spans, because GPUI only wraps inside a single text element: a row of
-//! spans breaks lines at span boundaries and nowhere else.
-//!
-//! Hand-written rather than pulled in. A Markdown crate brings HTML output, a
-//! CommonMark AST and a reference-link resolver, and Gryt sends none of that.
-
 use std::ops::Range;
 
 use gpui::{FontStyle, FontWeight, HighlightStyle, Hsla, StrikethroughStyle, UnderlineStyle};
@@ -15,40 +7,23 @@ use crate::theme as t;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Body,
-    /// `> quoted`, drawn with a rule down the left.
     Quote,
-    /// `- item`, drawn with a bullet.
     Bullet,
-    /// `#`, `##`, `###`, carrying the level.
     Heading(u8),
-    /// A fenced block. Monospace, on its own background, not re-parsed.
     Code,
-    /// `<hr />`.
     Rule,
-    /// `![alt](src)` on the message's own server. `line.text` is the address.
     Image,
-    /// A GFM table, in `Block::cells`, header row first.
     Table,
 }
 
-/// One rendered line: its text with the markers taken out, the highlights to
-/// apply to it, and the links in it with their targets.
 #[derive(Debug, Clone, Default)]
 pub struct Line {
     pub text: String,
     pub highlights: Vec<(Range<usize>, HighlightStyle)>,
     pub links: Vec<(Range<usize>, String)>,
-    /// The face each run needs, because the shipped TTFs are one family per
-    /// weight and a `font_weight` on its own picks nothing. Sorted and
-    /// non-overlapping, which is what `with_font_family_overrides` wants.
     pub faces: Vec<(Range<usize>, &'static str)>,
-    /// The bold and italic runs, for a theme's own face, which has one family for every weight.
     pub weights: Vec<(Range<usize>, bool, bool)>,
-    /// Each mention pill's tint. A highlight's background can't be rounded,
-    /// so `chat::Pills` paints these behind the text instead.
     pub pills: Vec<(Range<usize>, gpui::Hsla)>,
-    /// A custom emoji's picture address, over a blank run of the same range. A text run takes no
-    /// inline picture, so `chat::Pills` paints these over the gap.
     pub emoji: Vec<(Range<usize>, String)>,
 }
 
@@ -56,14 +31,10 @@ pub struct Line {
 pub struct Block {
     pub kind: Kind,
     pub line: Line,
-    /// A table's rows, each the header's width. Empty for anything else.
     pub cells: Vec<Vec<Line>>,
-    /// Whether a blank line came before it, which makes a body line a new paragraph.
     pub after_blank: bool,
 }
 
-/// The space above each block, in units of the chat font. Gryt's blocks carry CSS margins
-/// that collapse into the larger of the two; GPUI collapses nothing, so it's worked out here.
 pub fn gaps(blocks: &[Block]) -> Vec<f32> {
     let margins = |k: Kind| match k {
         Kind::Heading(1) => (1.25, 0.25),
@@ -89,8 +60,6 @@ pub fn gaps(blocks: &[Block]) -> Vec<f32> {
     out
 }
 
-/// `MentionView`'s three pills: one that named this reader, one that named
-/// somebody else, and a channel they cannot see.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Pill {
     #[default]
@@ -109,32 +78,17 @@ struct Marks {
     spoiler: bool,
     link: bool,
     mention: Pill,
-    /// `NameTag` inside a pill: mono, medium, neutral-10. Gryt also draws it at 0.85em, which a
-    /// run can't.
     name_tag: bool,
-    /// A word the server flagged. Covered until it is clicked.
     blurred: bool,
     revealed: bool,
 }
 
-/// What a mention needs to know about who is reading. `MentionViewer` in
-/// `mentionViewerContext.ts`, minus the role registry: the server writes the
-/// role's name into the link's label, so a port with no role list still draws
-/// the right word.
 pub struct Ctx<'a> {
-    /// Our own id on this server. A user mention of it is a hit.
     pub me: &'a str,
-    /// The channels this reader can see, as `(id, name)`. One that is not
-    /// here draws as `#private-channel`, so its name never reaches them.
     pub channels: &'a [(String, String)],
-    /// The per-server "Suppress @everyone and @here" setting.
     pub suppress_everyone: bool,
-    /// Which blurred words have been clicked open, by their order in the
-    /// message.
     pub revealed: &'a [usize],
-    /// `getServerHttpBase` for the server the message came from, which images are checked against.
     pub server_base: &'a str,
-    /// Who's here, for a user pill's current name and its `#1`, `#2` tag.
     pub members: &'a [crate::Row],
 }
 
@@ -144,14 +98,9 @@ impl Default for Ctx<'_> {
     }
 }
 
-/// `MarkdownRenderer`'s private-use markers. The server hands back byte ranges
-/// and the renderer puts them into the text before parsing, so a flagged word
-/// survives emphasis and links around it.
 pub const BLUR_START: char = '\u{e000}';
 pub const BLUR_END: char = '\u{e001}';
 
-/// `insertProfanityMarkers`: the ranges are inclusive at both ends, and one
-/// that starts inside an earlier one is dropped rather than nested.
 pub fn with_profanity(text: &str, matches: &[(usize, usize)]) -> String {
     if matches.is_empty() {
         return text.to_string();
@@ -183,9 +132,6 @@ fn rgba(hex: u32, alpha: f32) -> Hsla {
 }
 
 impl Marks {
-    /// `--gryt-accent-a5` when the pill named this reader, `--gryt-accent-a3`
-    /// when it named somebody else, `--gryt-neutral-a3` for a hidden channel.
-    /// A blurred or spoilered pill keeps its cover instead.
     fn tint(self) -> Option<gpui::Hsla> {
         if self.blurred || self.spoiler {
             return None;
@@ -216,15 +162,10 @@ impl Marks {
             });
         }
         if self.code {
-            // `--gryt-neutral-4` behind the text it inherits, which is what
-            // `MarkdownRenderer`'s inline `code` draws.
             s.background_color = Some(rgba(t::NEUTRAL_4, 1.0));
         }
         if self.link {
-            // `--gryt-accent-11`, underlined. The underline is at rest, not on
-            // hover: that is the interface rule for links in prose.
             s.color = Some(rgba(t::ACCENT_11, 1.0));
-            // Underlined at rest, which is the interface rule for prose links.
             s.underline = Some(UnderlineStyle {
                 thickness: gpui::px(1.0),
                 color: None,
@@ -232,36 +173,26 @@ impl Marks {
             });
         }
         match self.mention {
-            // `pillStyle`'s text, at weight 600. Its background is `tint`.
             Pill::No => {}
             Pill::Hit | Pill::Plain if self.name_tag => {
                 s.color = Some(rgba(t::NEUTRAL_10, 1.0));
                 s.font_weight = Some(FontWeight::MEDIUM);
-                // `.gryt-name-tag` is 0.85em of the message text.
                 s.font_size = Some(gpui::px(crate::display::chat_font() * 0.85));
             }
             Pill::Hit | Pill::Plain => {
                 s.color = Some(rgba(t::ACCENT_11, 1.0));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
             }
-            // `--gryt-neutral-9` on `--gryt-neutral-a3`.
             Pill::Private => {
                 s.color = Some(rgba(t::NEUTRAL_9, 1.0));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
             }
         }
         if self.blurred {
-            // `BlurredWord`: `blur(4px)` over `--gryt-neutral-5`. GPUI has no
-            // filter on a text run, so the word is covered in its own
-            // background colour rather than smeared. Still unreadable, still
-            // the same shape, and it reveals on click the way the real one
-            // does.
             s.background_color = Some(rgba(t::NEUTRAL_5, 1.0));
             s.color = Some(rgba(t::NEUTRAL_5, 1.0));
         }
         if self.revealed {
-            // `--gryt-danger-11` under a dotted `--gryt-danger-8` rule. The
-            // dots are not available, so the rule is solid.
             s.color = Some(rgba(t::DANGER_11, 1.0));
             s.underline = Some(UnderlineStyle {
                 thickness: gpui::px(1.0),
@@ -270,8 +201,6 @@ impl Marks {
             });
         }
         if self.spoiler {
-            // Not a real spoiler: there is nothing to click yet, so it reads as
-            // covered rather than hidden.
             s.background_color = Some(rgba(t::NEUTRAL_7, 1.0));
             s.color = Some(rgba(t::NEUTRAL_7, 1.0));
         }
@@ -279,8 +208,6 @@ impl Marks {
     }
 }
 
-/// Everything between `d` and the next `d`, with what follows. None without a
-/// closing one, so a lone `**` stays literal rather than swallowing the line.
 fn fenced<'a>(s: &'a str, d: &str) -> Option<(&'a str, &'a str)> {
     let body = s.strip_prefix(d)?;
     let end = body.find(d)?;
@@ -290,8 +217,6 @@ fn fenced<'a>(s: &'a str, d: &str) -> Option<(&'a str, &'a str)> {
     Some((&body[..end], &body[end + d.len()..]))
 }
 
-/// Where a bare URL stops. Trailing punctuation is left out so "see https://x.com."
-/// does not link the full stop.
 fn url_end(s: &str) -> usize {
     let mut end = s
         .find(|c: char| c.is_whitespace() || c == '<' || c == '>' || c == '"')
@@ -307,7 +232,6 @@ fn url_end(s: &str) -> usize {
     end
 }
 
-/// `[a-zA-Z0-9_+-]+`, what `remarkEmoji` reads between two colons.
 fn is_shortcode(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
 }
@@ -322,13 +246,10 @@ struct Out {
     weights: Vec<(Range<usize>, bool, bool)>,
     pills: Vec<(Range<usize>, gpui::Hsla)>,
     emoji: Vec<(Range<usize>, String)>,
-    /// Pictures on the message's own server, drawn under the line.
     images: Vec<String>,
 }
 
 impl Out {
-    /// A blank run the picture is painted over: `.inline-emoji` is 1.4em tall, and the
-    /// face has no em space, so it is five no-break spaces (about 1.4em in Atkinson).
     fn emoji(&mut self, url: String, marks: Marks) {
         let start = self.text.len();
         self.push("\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}", marks, None);
@@ -347,14 +268,10 @@ impl Out {
         }
         if let Some(tint) = marks.tint() {
             match self.pills.last_mut() {
-                // A pill's name and its tag are one span in Gryt, so one rounded box here.
                 Some((last, t)) if last.end == range.start && *t == tint => last.end = range.end,
                 _ => self.pills.push((range.clone(), tint)),
             }
         }
-        // Inline code is the mono face; everything else picks by weight and
-        // slant. A plain run takes the body face, which it would inherit
-        // anyway — naming it keeps the overrides contiguous.
         let face = if marks.code || marks.name_tag {
             t::font_mono()
         } else {
@@ -370,8 +287,6 @@ impl Out {
     }
 }
 
-/// Which pill a mention draws as, the word it shows, and a user's name tag. A user pill
-/// says their name as it is now, the way `MarkdownRenderer` reads it from `membersById`.
 fn pill_for<'a>(
     target: &gryt_core::mentions::Target,
     label: &'a str,
@@ -386,18 +301,12 @@ fn pill_for<'a>(
                 None => (pill, label.into(), None),
             };
         }
-        // Mass mentions are allowed everywhere here: `massAllowed` is false
-        // only in a DM, and this client has none yet.
         Target::Everyone | Target::Here => (
             if ctx.suppress_everyone { Pill::Plain } else { Pill::Hit },
             label.into(),
         ),
-        // A role mention hits whoever holds the role. There is no role list
-        // on this client, so it draws as somebody else's.
         Target::Role(_) => (Pill::Plain, label.into()),
         Target::Channel { id, host } => {
-            // Another server's channel is never in this list, which is right:
-            // its name is not ours to show.
             let name = host
                 .is_none()
                 .then(|| ctx.channels.iter().find(|(c, _)| c == id))
@@ -429,13 +338,11 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                 *blurs += 1;
                 let revealed = ctx.revealed.contains(&n);
                 let word = Marks { blurred: !revealed, revealed, ..marks };
-                // A click target either way: revealing is a toggle.
                 out.push(&after[..end], word, Some(&format!("blur:{n}")));
                 rest = &after[end + BLUR_END.len_utf8()..];
                 continue;
             }
         }
-        // Code takes no nesting, which is the whole point of it.
         if let Some((inner, tail)) = fenced(rest, "`") {
             flush!();
             out.push(inner, Marks { code: true, ..marks }, None);
@@ -462,7 +369,6 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
         if matched {
             continue;
         }
-        // ![alt](src), as `MarkdownRenderer`'s `img` decides it.
         if let Some(after) = rest.strip_prefix("![") {
             if let Some((alt, tail)) = after.split_once("](") {
                 if let Some(end) = tail.find(')') {
@@ -471,7 +377,6 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                     use gryt_core::md_image::{is_emoji_alt, is_local};
                     let local = !src.is_empty() && is_local(src, ctx.server_base);
                     if is_emoji_alt(alt) {
-                        // One that isn't ours reads as its name, so no stranger's address is fetched.
                         if local {
                             out.emoji(src.to_string(), marks);
                         } else {
@@ -488,7 +393,6 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                 }
             }
         }
-        // [label](target)
         if let Some(after) = rest.strip_prefix('[') {
             if let Some(close) = after.find("](") {
                 let label = &after[..close];
@@ -497,15 +401,10 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                     flush!();
                     let href = &tail[..end];
                     match gryt_core::mentions::target(href) {
-                        // A user or role pill has `cursor: default` and goes
-                        // nowhere. A channel pill is a link, and `channel:`
-                        // is what the click handler routes on.
                         Some(target) => {
                             let (pill, word, tag) = pill_for(&target, label, ctx);
                             let click = matches!(pill, Pill::Plain)
                                 && matches!(target, gryt_core::mentions::Target::Channel { .. });
-                            // `pillStyle`'s 2px side padding is in the flow there; a thin space
-                            // (2.2px in Atkinson at 16px) on each side, outside the tint, does that here.
                             out.push(PILL_SIDE, marks, None);
                             out.push(
                                 &word,
@@ -553,11 +452,6 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
     flush!();
 }
 
-/// One block per source line, so a newline is a hard break. That is what Gryt's
-/// composer sends and what the web client draws.
-///
-/// `remarkEmoji` runs first, as it does in `MarkdownRenderer`'s plugin list,
-/// so `:tada:` is a glyph before anything is marked up.
 pub fn parse(text: &str) -> Vec<Block> {
     parse_with(text, &Ctx::default())
 }
@@ -565,8 +459,6 @@ pub fn parse(text: &str) -> Vec<Block> {
 pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     let text: &str = &crate::emoji::shortcodes(text);
     let mut out = Vec::new();
-    // Counted across the whole message, so the second flagged word keeps its
-    // number when the first one is revealed.
     let mut blurs = 0usize;
     let mut styled = |body: &str, blurs: &mut usize| {
         let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), emoji: Vec::new(), images: Vec::new() };
@@ -593,7 +485,6 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
             }),
             Piece::Line(kind, body) => {
                 let (line, images) = styled(&body, &mut blurs);
-                // A line that was only a picture leaves nothing to draw above it.
                 if !(images.len() > 0 && line.text.trim().is_empty()) {
                     out.push(Block {
                         kind: match kind {
@@ -617,15 +508,7 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     out
 }
 
-/// Whether anything in the text would render differently from plain text. A
-/// message with no markers skips the parse and goes straight to a string.
-///
-/// The line prefixes are checked per line rather than by looking for their
-/// characters anywhere: `-` and `#` are ordinary in prose, and treating every
-/// message with a hyphen in it as Markdown would parse most of them.
 pub fn is_plain(text: &str) -> bool {
-    // A shortcode is not plain either: it has to go through the parser to
-    // come out as a glyph.
     if text.contains(':') && (crate::emoji::shortcodes(text) != text || text.split(':').skip(1).any(is_shortcode)) {
         return false;
     }
@@ -640,7 +523,6 @@ pub fn is_plain(text: &str) -> bool {
     }
     !text.lines().any(|line| {
         let line = line.trim_end();
-        // A rule, or the `===` and `---` under a line that make it a heading.
         let underline = !line.trim().is_empty() && line.trim().chars().all(|c| c == '=' || c == '-');
         underline
             || gryt_core::md_blocks::is_rule(line)
@@ -683,8 +565,7 @@ three")), [0.0, 0.0, 1.5]);
 
     #[test]
     fn every_run_names_a_face() {
-        // A weight on its own picks nothing, so every run has to say which
-        // file it wants. The ranges have to be sorted and not overlap.
+        // Every run names its file, and the ranges must be sorted and not overlap.
         let l = one("plain **bold** `code`");
         assert!(!l.faces.is_empty());
         let mut last = 0;
@@ -752,7 +633,6 @@ three")), [0.0, 0.0, 1.5]);
     fn nesting_keeps_both_marks() {
         let l = one("**bold _and thin_**");
         assert_eq!(l.text, "bold and thin");
-        // The outer run, then the inner one on top of it.
         assert_eq!(l.highlights.len(), 2);
     }
 
@@ -776,7 +656,6 @@ three")), [0.0, 0.0, 1.5]);
         assert!(!is_plain("## heading"));
         assert!(!is_plain("first line
 - then a bullet"));
-        // The common case: a hyphen or a hash in the middle of a sentence.
         assert!(is_plain("the well-known case, issue #4, a - b"));
     }
 
@@ -785,7 +664,6 @@ three")), [0.0, 0.0, 1.5]);
         let ctx = Ctx { me: "abc", ..Ctx::default() };
         let mine = parse_with("[@me](mention:abc)", &ctx)[0].line.clone();
         let theirs = parse_with("[@you](mention:xyz)", &ctx)[0].line.clone();
-        // A thin space either side stands in for the pill's padding, outside the tint.
         assert_eq!(mine.text, "\u{2009}@me\u{2009}");
         assert_eq!(theirs.text, "\u{2009}@you\u{2009}");
         assert_ne!(mine.pills[0].1, theirs.pills[0].1, "accent-a5 when it named you, accent-a3 when it did not");
@@ -867,7 +745,6 @@ three")), [0.0, 0.0, 1.5]);
         let line = &b[0].line;
         assert_eq!(line.emoji, vec![(3..13, url.to_string())]);
         assert_eq!(line.text, "hi \u{a0}\u{a0}\u{a0}\u{a0}\u{a0} there");
-        // Somebody else's address stays as the name.
         let b = parse_with("![:zork:](https://other.example/a.png)", &ctx);
         assert!(b[0].line.emoji.is_empty());
         assert_eq!(b[0].line.text, ":zork:");

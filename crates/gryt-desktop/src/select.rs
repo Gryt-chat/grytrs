@@ -1,6 +1,3 @@
-//! `@gryt/ui`'s `Select` for the pages that only need a value and a list: the trigger with its
-//! caret, and the list drawn over whatever follows. One open at a time, by id.
-
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -22,13 +19,10 @@ pub fn close() {
     *OPEN.lock().expect("select") = None;
 }
 
-/// `current` is the picked option's label. Each option is its label, whether it's the picked
-/// one, and what picking it does.
 pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
     sized(id, current, options, false, cx)
 }
 
-/// `size="small"`: 36px tall with 12px sides.
 pub fn select_small(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
     sized(id, current, options, true, cx)
 }
@@ -72,7 +66,6 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
             .border_1()
             .border_color(rgb(t::BORDER))
             .shadow_lg()
-            // A pick mustn't also reach what the list is drawn over.
             .occlude()
             .children(options.into_iter().enumerate().map(|(ix, (label, on, pick))| {
                 div()
@@ -99,8 +92,6 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
     div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(2))).into_any_element()
 }
 
-/// `Combobox`, small: the trigger turns into a field you type in, and the list shows what matches.
-/// `query` is one field shared by every combobox, since only one is open at a time.
 pub fn combobox_small(
     id: &'static str,
     current: impl Into<String>,

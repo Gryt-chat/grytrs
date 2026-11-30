@@ -1,12 +1,7 @@
-//! `discord/adapter.ts`: a gateway or API message in the export's shape, so one row builder
-//! serves both. Reaction users aren't in a message; live events add people.
-
 use serde_json::{Value, json};
 
-/// When Discord's epoch starts, for the time a snowflake carries.
 const EPOCH_MS: i64 = 1_420_070_400_000;
 
-/// `createdTimestamp`: read off the id, as discord.js does, not the payload's timestamp.
 pub(crate) fn created_ms(id: &str) -> i64 {
     (id.parse::<u64>().unwrap_or(0) >> 22) as i64 + EPOCH_MS
 }
@@ -20,7 +15,6 @@ fn type_name(t: &Value) -> String {
     }
 }
 
-/// `user.displayAvatarURL({ extension: "png", size: 128 })`.
 fn avatar(u: &Value) -> String {
     let id = u["id"].as_str().unwrap_or_default();
     match u["avatar"].as_str() {
@@ -74,7 +68,6 @@ fn sticker(s: &Value) -> Value {
     json!({ "id": id, "name": s["name"], "format": if format == 3 { "Lottie" } else { "PngImage" }, "sourceUrl": url })
 }
 
-/// `toDceMessage`.
 pub(crate) fn to_dce(m: &Value) -> Value {
     let id = m["id"].as_str().unwrap_or_default();
     let mut out = json!({

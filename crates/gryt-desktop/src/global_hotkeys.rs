@@ -1,7 +1,3 @@
-//! Hotkeys that work while the port is in the background, as uiohook does for Gryt: a
-//! low-level keyboard and mouse hook on Windows, a CGEventTap on macOS, on a thread of
-//! its own. It only watches, and passes every event on.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -10,7 +6,6 @@ use gryt_core::hotkey_match::{Input, Matcher, Mods};
 static MATCHER: Mutex<Option<Matcher>> = Mutex::new(None);
 static FIRED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-/// A mouse button pressed while an action was listening for its combo, as `buildMouseCombo`.
 static CAUGHT: Mutex<Option<String>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -18,7 +13,6 @@ pub fn running() -> bool {
     RUNNING.load(Ordering::Relaxed)
 }
 
-/// `registerHotkeys`, by action index.
 pub fn set_bindings(combos: &[String]) {
     *MATCHER.lock().expect("hotkeys") = Some(Matcher::new(combos));
     // `hotkeys-set`: macOS asks for the permission once a hotkey is set, and the tap starts once it's granted.
@@ -29,12 +23,10 @@ pub fn set_bindings(combos: &[String]) {
     }
 }
 
-/// The actions pressed since last asked.
 pub fn take() -> Vec<usize> {
     std::mem::take(&mut *FIRED.lock().expect("hotkeys"))
 }
 
-/// The actions let go of since last asked, which only push to talk acts on.
 pub fn take_released() -> Vec<usize> {
     std::mem::take(&mut *RELEASED.lock().expect("hotkeys"))
 }
@@ -43,8 +35,6 @@ pub fn take_caught() -> Option<String> {
     CAUGHT.lock().expect("hotkeys").take()
 }
 
-/// A hook event, matched. Keys aren't matched while an action listens, since the window
-/// takes that key as the new combo.
 fn seen(input: Input, down: bool, mods: Mods) {
     let listening = crate::hotkeys::listening().is_some() || crate::ptt_modal::open();
     if listening {
@@ -175,8 +165,6 @@ mod mac {
         pub static kCFRunLoopCommonModes: Ref;
     }
 
-    /// Whether a listen-only tap may watch other apps: Input Monitoring, or Accessibility, which
-    /// covers it. `prompt` asks for Input Monitoring with the system's own dialog (GRYT-1286).
     pub fn trusted(prompt: bool) -> bool {
         // SAFETY: permission checks with no arguments.
         unsafe { CGPreflightListenEventAccess() || AXIsProcessTrusted() || (prompt && CGRequestListenEventAccess()) }
@@ -188,7 +176,6 @@ static TAP: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" fn tapped(_proxy: mac::Ref, kind: u32, event: mac::Ref, _info: *mut std::ffi::c_void) -> mac::Ref {
-    // The system turns a slow or interrupted tap off; uiohook turns it back on.
     if kind >= 0xffff_fffe {
         // SAFETY: TAP is the live tap this callback belongs to.
         unsafe { mac::CGEventTapEnable(TAP.load(Ordering::Relaxed), true) };
@@ -204,8 +191,6 @@ unsafe extern "C" fn tapped(_proxy: mac::Ref, kind: u32, event: mac::Ref, _info:
     event
 }
 
-/// Starts the hooks on their own thread/// Starts the hooks on their own thread, which has to pump messages for them to be called.
-/// Waits until they're in or refused, so the window knows whether to bind keys itself.
 pub fn start() {
     #[cfg(windows)]
     {
@@ -231,7 +216,6 @@ pub fn start() {
         });
         let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
     }
-    // A listen-only session tap: key down and up, other-mouse down and up.
     #[cfg(target_os = "macos")]
     {
         if running() {

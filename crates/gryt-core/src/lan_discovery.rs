@@ -1,37 +1,27 @@
-//! `electron/lanDiscovery.ts`'s raw mDNS half, the one Gryt runs on Windows
-//! and Linux, and what `Discovery` says. Servers announce `_gryt._tcp`.
-
 use std::collections::HashMap;
 
 pub const MDNS_ADDR: [u8; 4] = [224, 0, 0, 251];
 pub const MDNS_PORT: u16 = 5353;
 pub const QUERY_INTERVAL_MS: u64 = 15_000;
-/// How long the pane looks before saying it found nothing.
 pub const EMPTY_AFTER_MS: i64 = 4000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanServer {
-    /// The mDNS instance name, which is unique by mDNS's own rules.
     pub name: String,
     pub host: String,
     pub port: u16,
     pub version: Option<String>,
-    /// The TXT record's `server_id`. Not an identity: it's
-    /// `SERVER_INSTANCE_ID || "default"`.
     pub server_id: Option<String>,
 }
 
-/// `lanServerAddr`: the port left off for 443.
 pub fn addr(s: &LanServer) -> String {
     if s.port == 443 { s.host.clone() } else { format!("{}:{}", s.host, s.port) }
 }
 
-/// `lanServerKey`.
 pub fn key(s: &LanServer) -> String {
     format!("{}:{}", s.host, s.port)
 }
 
-/// `buildPtrQuery`. The top bit of the class asks for a unicast reply.
 pub fn ptr_query(unicast_reply: bool) -> Vec<u8> {
     let mut b = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
     for l in ["_gryt", "_tcp", "local"] {
@@ -48,8 +38,6 @@ fn u16_at(p: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*p.get(at)?, *p.get(at + 1)?]))
 }
 
-/// `readName`: labels, following compression pointers, with the same 128-step
-/// safety. Returns the name and where reading continues.
 pub fn read_name(p: &[u8], start: usize) -> (String, usize) {
     let mut parts = Vec::new();
     let mut off = start;
@@ -124,14 +112,12 @@ const SRV: u16 = 33;
 const TXT: u16 = 16;
 const A: u16 = 1;
 
-/// What one response changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Discovered(LanServer),
     Removed { host: String, port: u16 },
 }
 
-/// Everything found so far, by `host:port` and by instance name.
 #[derive(Debug, Default)]
 pub struct Found {
     pub by_key: HashMap<String, LanServer>,
@@ -146,8 +132,6 @@ impl Found {
     }
 }
 
-/// `handleMdnsResponse`. One instance seen on loopback and on the LAN keeps
-/// the LAN address.
 pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> Vec<Change> {
     let mut changes = Vec::new();
     if p.len() < 12 || u16_at(p, 2).unwrap_or(0) & 0x8000 == 0 {
@@ -242,8 +226,6 @@ fn strip_service(ptr: &str) -> String {
     ptr.to_string()
 }
 
-/* ── Discovery ──────────────────────────────────────────────────────── */
-
 pub const TITLE: &str = "Servers on your network";
 pub const INTRO: &str = "Gryt servers announce themselves on the local network. Anything running on the same Wi-Fi or LAN turns up here on its own \u{2014} no invite needed for the ones that are open to it.";
 pub const SEARCHING: &str = "Searching\u{2026}";
@@ -254,7 +236,6 @@ pub const JOIN: &str = "Join";
 pub const JOINING: &str = "Joining";
 pub const USE_INVITE: &str = "Use an invite";
 
-/// The empty state's first line, counting what's left after the joined ones.
 pub fn nothing_new(hidden: usize) -> String {
     if hidden > 0 {
         format!("Nothing new on your network. {hidden} {} already in your sidebar.", if hidden == 1 { "server is" } else { "servers are" })
@@ -283,8 +264,6 @@ mod tests {
         b.extend_from_slice(data);
     }
 
-    /// A reply like bonjour-service's: PTR, SRV, TXT and A, with the instance
-    /// name compressed after its first appearance.
     fn reply(instance: &str, ip: [u8; 4], port: u16) -> Vec<u8> {
         let mut b = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3];
         let service_at = b.len();

@@ -1,5 +1,3 @@
-//! Gryt's own `loadAudioFromCache`, over a stand-in for `userStorage.ts`, against `user_store.rs`.
-
 use gryt_core::user_store::{load_audio, UserStore};
 use serde_json::Value;
 

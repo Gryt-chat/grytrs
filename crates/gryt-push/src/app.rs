@@ -1,5 +1,3 @@
-//! `app.ts` and `http.ts`: the public port.
-
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -32,10 +30,8 @@ pub struct Senders {
 
 const MAX_BODY: usize = 8 * 1024;
 const MINUTE: i64 = 60_000;
-/// Node's `requestTimeout`, for headers and body together: every body here is a few hundred bytes.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `TOKEN_SHAPE`. APNs tokens are 32 bytes of hex today and Apple has said they may grow.
 fn token_shape(platform: &str, t: &str) -> bool {
     match platform {
         "ios" => (64..=200).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -57,7 +53,6 @@ pub struct App {
     clock: fn() -> i64,
 }
 
-/// `HttpError`, or anything else that becomes a 500.
 enum Fail {
     Http(StatusCode, &'static str),
     Internal(String),
@@ -73,7 +68,6 @@ fn err(status: u16, code: &'static str) -> Fail {
     Fail::Http(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), code)
 }
 
-/// `sendJson`.
 pub fn send_json(status: StatusCode, body: Option<Value>) -> Res {
     let mut res = Response::new(Full::new(body.as_ref().map_or(Bytes::new(), |b| Bytes::from(b.to_string()))));
     *res.status_mut() = status;
@@ -86,19 +80,15 @@ pub fn send_json(status: StatusCode, body: Option<Value>) -> Res {
     res
 }
 
-/// Node keeps header bytes as latin1, and keeps only the first `authorization`.
 fn header(req: &Request<Incoming>, name: &str) -> Option<String> {
     req.headers().get(name).map(|v| v.as_bytes().iter().map(|&b| b as char).collect())
 }
 
-/// Node joins a repeated forwarding header with ", ".
 fn header_joined(req: &Request<Incoming>, name: &str) -> Option<String> {
     let all: Vec<String> = req.headers().get_all(name).iter().map(|v| v.as_bytes().iter().map(|&b| b as char).collect()).collect();
     (!all.is_empty()).then(|| all.join(", "))
 }
 
-/// `clientIp`: forwarding headers are believed only from a proxy that was named, or any when none was,
-/// so with no proxy named a caller picks its own key, as in TS (GRYT-2353).
 fn client_ip(cfg: &Config, req: &Request<Incoming>, peer: SocketAddr) -> String {
     let peer = peer.ip().to_string();
     let peer = peer.strip_prefix("::ffff:").map(String::from).unwrap_or(peer);
@@ -113,7 +103,6 @@ fn client_ip(cfg: &Config, req: &Request<Incoming>, peer: SocketAddr) -> String 
     last.unwrap_or(peer)
 }
 
-/// `readBody`: counted as bytes arrive, not from Content-Length, which is whatever the sender says.
 async fn read_json(req: Request<Incoming>, deadline: tokio::time::Instant) -> Result<std::collections::HashMap<String, J>, Fail> {
     let mut body = req.into_body();
     let mut raw = Vec::new();
@@ -223,8 +212,6 @@ impl App {
                 Ok(send_json(StatusCode::ACCEPTED, Some(json!({ "ok": true }))))
             }
             SendResult::Failed { gone: true, reason } => {
-                // Every server holding a capability for this phone learns it on its next push. Across
-                // both platforms, as TS does (GRYT-2352).
                 self.store.remove_token(&device.token)?;
                 self.store.bump("gone", &device.platform, "", now)?;
                 crate::log::info(&format!("dropped a dead {} token: {reason}", device.platform));
@@ -243,9 +230,7 @@ impl App {
         Ok(if removed { send_json(StatusCode::NO_CONTENT, None) } else { send_json(StatusCode::NOT_FOUND, Some(json!({ "error": "unknown_capability" }))) })
     }
 
-    /// `deadline` is when this request's first byte came in, plus `REQUEST_TIMEOUT`.
     pub async fn handle(&self, req: Request<Incoming>, peer: SocketAddr, deadline: tokio::time::Instant) -> Res {
-        // `req.url`, which keeps an absolute-form target whole, so it routes nowhere.
         let url = req.uri().to_string();
         let path = url.split('?').next().unwrap_or("").to_string();
         let ip = client_ip(&self.cfg, &req, peer);

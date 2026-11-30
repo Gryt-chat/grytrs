@@ -1,6 +1,3 @@
-//! `incrementUnread` and `showDesktopNotification`: the dock badge and the system notification for a
-//! message `shouldNotifyForMessage` let through.
-
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -10,9 +7,7 @@ pub const DESKTOP_KEY: &str = "desktopNotificationsEnabled";
 pub struct Note {
     pub title: String,
     pub body: String,
-    /// Host and channel a click opens. None for a direct message.
     pub to: Option<(String, String)>,
-    /// The sender's face for the notification's picture, with an uploaded one as its URL.
     pub face: Option<gryt_core::owl_avatar::Face<String>>,
 }
 
@@ -23,8 +18,6 @@ pub fn on(key: &str) -> bool {
     crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true)
 }
 
-/// From a session's thread. Shown on the next main-thread tick.
-/// Asks for permission at launch where the OS wants that, while notifications are on.
 pub fn prepare() {
     #[cfg(target_os = "macos")]
     if on(DESKTOP_KEY) {
@@ -42,7 +35,6 @@ pub fn arrived(note: Note) {
     crate::wake();
 }
 
-/// The window took focus, or the badge was switched off.
 pub fn clear() {
     UNREAD.store(0, Relaxed);
     crate::wake();
@@ -52,7 +44,6 @@ thread_local! {
     static SHOWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// On the main thread, every tick. Gives back the channel of a notification that was clicked.
 pub fn tick() -> Option<(String, String)> {
     let unread = UNREAD.load(Relaxed);
     if SHOWN.with(|s| s.replace(unread)) != unread {
@@ -81,7 +72,6 @@ mod platform {
         UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
 
-    /// The request id carries where a click goes: host, channel and a count, split by this.
     const SEP: char = '\u{1f}';
     static CLICKED: Mutex<Option<String>> = Mutex::new(None);
 
@@ -93,8 +83,7 @@ mod platform {
         unsafe impl NSObjectProtocol for Delegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for Delegate {
-            // Without this, macOS drops a notification while the app is in front, which is when one
-            // for another server arrives.
+            // Without this, macOS drops a notification while the app is in front.
             #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
             fn will_present(&self, _: &UNUserNotificationCenter, _: &UNNotification, done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
                 done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List,));
@@ -114,7 +103,6 @@ mod platform {
         static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
 
-    /// The centre throws without a bundle id, so a bare `cargo run` binary gets no notifications.
     fn center() -> Option<Retained<UNUserNotificationCenter>> {
         CENTER.with(|c| {
             c.get_or_init(|| {
@@ -137,7 +125,6 @@ mod platform {
         })
     }
 
-    /// At launch, on the main thread: macOS only shows its prompt for a request made there.
     pub fn prepare() {
         center();
     }

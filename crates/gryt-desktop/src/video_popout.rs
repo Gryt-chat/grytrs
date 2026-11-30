@@ -1,22 +1,16 @@
-//! `usePopoutStreams` and `popoutStream`: a share or camera in a 640×480 window of its own, with the
-//! share's own volume, out of the grid until the window closes.
-
 use gpui::{div, prelude::*, px, size, AnyWindowHandle, App, Bounds, Context, Entity, MouseButton, Window, WindowBounds, WindowControlArea, WindowOptions};
 use std::sync::Mutex;
 
 use crate::theme::{rgb, rgba};
 use crate::{icons, Client};
 
-/// `POPUP_STYLES`: the popup's own colours, the same in either theme.
 const TOOLBAR: u32 = 0x111318;
 const TEXT: u32 = 0xe0e0e6;
 const BORDER: u32 = 0x444444;
 const PINNED: u32 = 0x3b82f6;
 
-/// Each popped-out item with its window, by grid item id.
 static OPEN: Mutex<Vec<(String, AnyWindowHandle)>> = Mutex::new(Vec::new());
 
-/// `poppedOutItems`.
 pub fn popped() -> Vec<String> {
     OPEN.lock().unwrap().iter().map(|(id, _)| id.clone()).collect()
 }
@@ -27,7 +21,6 @@ fn forget(item: &str) -> Option<AnyWindowHandle> {
     Some(open.remove(i).1)
 }
 
-/// `popout`: opens `item` in its own window, or closes the one it already has.
 pub fn open(item: String, title: String, cx: &mut Context<Client>) {
     if let Some(handle) = forget(&item) {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -38,7 +31,6 @@ pub fn open(item: String, title: String, cx: &mut Context<Client>) {
     cx.defer(move |cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(640.0), px(480.0)), cx))),
-            // Electron's `frame: false` with `minWidth: 320, minHeight: 180` for an about:blank popup.
             titlebar: None,
             window_min_size: Some(size(px(320.0), px(180.0))),
             focus: true,
@@ -47,7 +39,6 @@ pub fn open(item: String, title: String, cx: &mut Context<Client>) {
         let (home, key) = (client.clone(), item.clone());
         let opened = cx.open_window(options, move |window, cx| {
             window.set_window_title(&title);
-            // GPUI makes a window with no titlebar fixed-size, and `window.open` asks for `resizable=yes`.
             #[cfg(target_os = "macos")]
             crate::call_popout::with_native_window(&title, |w| unsafe {
                 let mask: usize = objc2::msg_send![w, styleMask];
@@ -113,7 +104,6 @@ impl Render for VideoPopout {
             });
             Some((underlay, volume))
         });
-        // `onClose` when the item leaves the grid or its tracks end.
         let Some((underlay, volume)) = found else {
             let client = self.client.clone();
             forget(&self.item);
@@ -187,7 +177,6 @@ impl Render for VideoPopout {
     }
 }
 
-/// `shot video:<path>` and `tree video:<path>` on the debug socket: the first popout window.
 pub fn debug(path: String, tree: bool, cx: &mut App) {
     let Some(handle) = OPEN.lock().unwrap().first().map(|(_, h)| *h) else {
         eprintln!("debug    no video popout is open");

@@ -1,5 +1,3 @@
-//! Who may read a stored file: `services/fileAccess.ts`.
-
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::permissions;
@@ -8,7 +6,6 @@ use crate::permissions;
 pub enum Verdict {
     Allowed,
     Denied,
-    /// A read that failed, which a caller answers with a retry rather than a 404.
     Undetermined,
 }
 
@@ -62,7 +59,6 @@ fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusq
     if o.is_avatar || o.uploaded_by.as_deref() == Some(sid) {
         return Ok(Verdict::Allowed);
     }
-    // Uploaded before ownership was recorded and attached nowhere: any member, as before.
     if o.uploaded_by.is_none() && o.attached_to.is_empty() && o.group_icon_of.is_empty() {
         return Ok(Verdict::Allowed);
     }
@@ -78,7 +74,6 @@ fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusq
             Err(refusal) => undetermined |= refusal["error"] == "unavailable",
         }
     }
-    // A moderator reads what was reported, on the same terms as the queue that showed it.
     if permissions::effective_standing(db, sid, gryt).has("view_reports") {
         for c in pending_report_conversations(db, file_id)? {
             if permissions::may_view_channel(db, &c, sid, gryt)? {
@@ -89,7 +84,6 @@ fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusq
     Ok(if undetermined { Verdict::Undetermined } else { Verdict::Denied })
 }
 
-/// `fileReadVerdict`. shortcut: no 15 s allow cache; every call reads.
 pub fn read_verdict(db: &Connection, file_id: &str, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> Verdict {
     let Some(sid) = server_user_id.filter(|s| !s.is_empty() && !s.starts_with("temp_")) else { return Verdict::Denied };
     decide(db, file_id, sid, gryt_user_id).unwrap_or(Verdict::Undetermined)

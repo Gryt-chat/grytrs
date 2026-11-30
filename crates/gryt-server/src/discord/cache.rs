@@ -1,23 +1,17 @@
-//! What discord.js keeps in `client.guilds.cache`, from the gateway's events: each guild with
-//! its channels, threads, roles, members, presences and voice states, keyed by id.
-
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
 #[derive(Default, Clone)]
 pub(crate) struct Guild {
-    /// The guild object itself, without the lists below.
     pub(crate) info: Map<String, Value>,
     pub(crate) channels: Map<String, Value>,
     pub(crate) threads: Map<String, Value>,
     pub(crate) roles: Map<String, Value>,
-    /// In the order they arrived, as a discord.js Collection iterates.
     pub(crate) members: Map<String, Value>,
     pub(crate) presences: Map<String, Value>,
     pub(crate) voice_states: Map<String, Value>,
     pub(crate) emojis: Vec<Value>,
-    /// Guilds come in order; discord.js's cache is a Map, so they're listed in that order.
     order: u64,
 }
 
@@ -35,14 +29,12 @@ impl Guild {
     }
 }
 
-/// discord.js keeps this many messages a channel.
 const MESSAGES_PER_CHANNEL: usize = 200;
 
 #[derive(Default)]
 pub(crate) struct Cache {
     pub(crate) user: Option<Value>,
     messages: std::collections::HashMap<String, std::collections::VecDeque<Value>>,
-    /// Who's in discord.js's `client.users`: it drops a reaction from anyone else.
     users: std::collections::HashSet<String>,
     guilds: BTreeMap<String, Guild>,
     next: u64,
@@ -65,7 +57,6 @@ fn guild_mut<'a>(guilds: &'a mut BTreeMap<String, Guild>, gid: Option<&str>) -> 
 }
 
 impl Cache {
-    /// In the order they arrived, as `guilds.cache.values()` gives them.
     pub(crate) fn guilds(&self) -> Vec<&Guild> {
         let mut g: Vec<&Guild> = self.guilds.values().collect();
         g.sort_by_key(|g| g.order);
@@ -103,12 +94,10 @@ impl Cache {
         self.messages.get(channel_id)?.iter().find(|m| m["id"].as_str() == Some(id))
     }
 
-    /// `client.channels.cache.get(id)`: a guild channel or thread.
     pub(crate) fn channel(&self, id: &str) -> Option<&Value> {
         self.guilds.values().find_map(|g| g.channels.get(id).or_else(|| g.threads.get(id)))
     }
 
-    /// `reaction.me` on a cached message, keyed by the emoji's id or else its name, as discord.js keys it.
     pub(crate) fn set_me(&mut self, channel_id: &str, id: &str, emoji: &Value, me: bool) {
         let Some(m) = self.messages.get_mut(channel_id).and_then(|l| l.iter_mut().find(|m| m["id"].as_str() == Some(id))) else { return };
         let key = |e: &Value| e["id"].as_str().or(e["name"].as_str()).map(String::from);
@@ -123,13 +112,11 @@ impl Cache {
         }
     }
 
-    /// The bot's own reactions on a cached message: each emoji's name, and the emoji.
     pub(crate) fn mine(&self, channel_id: &str, id: &str) -> Vec<(String, Value)> {
         let list = self.message(channel_id, id).and_then(|m| m["reactions"].as_array());
         list.into_iter().flatten().filter(|r| r["me"] == true).filter_map(|r| Some((r["emoji"]["name"].as_str()?.to_string(), r["emoji"].clone()))).collect()
     }
 
-    /// One gateway dispatch. Answers what it replaced, for the events that hand discord.js a `before`.
     pub(crate) fn apply(&mut self, t: &str, d: &Value) -> Option<Value> {
         let gid = d.get("guild_id").and_then(Value::as_str).map(String::from);
         if matches!(t, "READY" | "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" | "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" | "MESSAGE_CREATE" | "MESSAGE_UPDATE" | "INTERACTION_CREATE" | "MESSAGE_REACTION_ADD") {
@@ -149,7 +136,6 @@ impl Cache {
                     list.pop_front();
                 }
             }
-            // An update to a message not seen yet is kept from then on, as discord.js keeps it.
             "MESSAGE_UPDATE" => {
                 let list = self.messages.entry(channel).or_default();
                 return match list.iter_mut().find(|m| m["id"] == d["id"]) {
@@ -220,7 +206,6 @@ impl Cache {
                     return g.members.insert(user_id(d)?, d.clone());
                 }
             }
-            // An interaction carries the member as they are now, and discord.js caches it.
             "INTERACTION_CREATE" if d.get("member").is_some_and(Value::is_object) => {
                 let mut member = d["member"].clone();
                 member["guild_id"] = gid.into();

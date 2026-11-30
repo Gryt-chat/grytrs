@@ -1,13 +1,8 @@
-//! `ServerPluginsModal`: what a server runs, for the people it runs it on.
-//! And `PluginPanels`: what client plugins have asked to show, under the
-//! member list.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::server_plugins as sp;
 
-/// The port runs no client plugins, so nothing is ever installed here.
 const INSTALLED: &[&str] = &[];
 
 pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -117,8 +112,6 @@ fn muted_xs(text: impl Into<gpui::SharedString>) -> gpui::Div {
 }
 
 fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -> AnyElement {
-    // The name bold, then "by author" and "not installed here" in the
-    // normal weight and muted, in one run.
     let mut heading = p.name.clone();
     let bold_end = heading.len();
     if let Some(a) = &p.author {
@@ -173,7 +166,6 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
         .into_any_element()
 }
 
-/// `PluginPanels`, inside the member list's scroll, after the groups.
 pub fn panels(view: &Shared) -> impl Iterator<Item = AnyElement> + '_ {
     view.panels.shown().map(|(_, name, panel)| {
         div()

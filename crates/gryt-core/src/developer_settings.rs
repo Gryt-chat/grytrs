@@ -1,5 +1,3 @@
-//! `DeveloperSettings`: what it says. Gryt draws it only in a dev build.
-
 pub const TITLE: &str = "Developer";
 pub const CHIP: &str = "Dev build only";
 pub const INTRO: &str = "These do not exist in a release build.";

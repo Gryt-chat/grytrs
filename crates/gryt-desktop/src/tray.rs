@@ -1,21 +1,14 @@
-//! The tray icon, with the voice state on it and the right-click menu, as Gryt's Electron
-//! `Tray` has it. GPUI has none, so this is `Shell_NotifyIconW` on a thread of its own, with a
-//! hidden window to take the icon's clicks, and an `NSStatusItem` in the macOS menu bar.
-
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
 
 use gryt_core::tray::{self as rules, Command, Item, VoiceState};
 
-/// The port's own window, found on the first frame.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
-/// The tray's hidden window, once its thread is up.
 static TRAY: AtomicIsize = AtomicIsize::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<VoiceState>> = Mutex::new(None);
 static COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
 
-/// What the menu asked of the window: mute, deafen, quit. Called on the main thread.
 pub fn take() -> Vec<Command> {
     #[cfg(target_os = "macos")]
     if HIDE_ASKED.swap(false, Ordering::Relaxed) {
@@ -25,7 +18,6 @@ pub fn take() -> Vec<Command> {
     mac::menu_asked(MENU_ASKED.swap(i64::MIN, Ordering::Relaxed));
     #[cfg(target_os = "macos")]
     if CLOSE_ASKED.swap(false, Ordering::Relaxed) {
-        // Not the first window: the menu-bar item has a window of its own.
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             if let Some(window) = objc2_app_kit::NSApplication::sharedApplication(mtm).windows().iter().find(|w| w.canBecomeMainWindow()) {
                 // On the next turn of the run loop: GPUI's close hook can't run while the app is borrowed.
@@ -48,23 +40,18 @@ fn config() -> Option<serde_json::Value> {
     config_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok())
 }
 
-/// `gryt-config.json`'s `closeToTray`, read each time the window closes.
 pub fn close_to_tray() -> bool {
     rules::close_to_tray(config().as_ref())
 }
 
-/// What closing the window does: hide while `closeToTray` is on, and on macOS while in a call too,
-/// since Gryt's Electron never quits there when its window closes.
 pub fn keep_on_close() -> bool {
     close_to_tray() || (cfg!(target_os = "macos") && state().in_voice)
 }
 
-/// A switch in `gryt-config.json`, as Electron's `readBoolConfig` reads it.
 pub fn config_bool(key: &str, default: bool) -> bool {
     config().and_then(|c| c.get(key).and_then(serde_json::Value::as_bool)).unwrap_or(default)
 }
 
-/// `writeConfig`: one switch written into `gryt-config.json` beside whatever else is there.
 pub fn set_config(key: &str, on: bool) {
     let mut all = config().filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
     all[key] = serde_json::Value::Bool(on);
@@ -232,11 +219,9 @@ const WM_REFRESH: u32 = win::WM_APP + 2;
 #[cfg(windows)]
 const WM_BALLOON: u32 = win::WM_APP + 3;
 
-/// The notification the tray's thread shows next, and whether the last one shown was clicked.
 static BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
 static BALLOON_CLICKED: AtomicBool = AtomicBool::new(false);
 
-/// A desktop notification from the tray icon, silent, as Gryt's Electron shows one. Windows draws it as a toast.
 pub fn balloon(title: &str, body: &str) {
     *BALLOON.lock().expect("tray") = Some((title.to_string(), body.to_string()));
     #[cfg(windows)]
@@ -249,17 +234,14 @@ pub fn balloon(title: &str, body: &str) {
     }
 }
 
-/// True once after the last notification was clicked.
 pub fn balloon_clicked() -> bool {
     BALLOON_CLICKED.swap(false, Ordering::Relaxed)
 }
 
-/// The port's own window, 0 before its first frame.
 pub fn main_window() -> isize {
     WINDOW.load(Ordering::Relaxed)
 }
 
-/// What a click on a notification does before the app opens its channel: show, restore and raise the window.
 #[cfg(windows)]
 pub(crate) fn bring_window_forward() {
     let hwnd = WINDOW.load(Ordering::Relaxed);
@@ -308,7 +290,6 @@ fn show_balloon(hwnd: isize) {
 #[cfg(windows)]
 static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Remembers the port's window, from the thread that made it, on the first frame.
 pub fn remember_window() {
     #[cfg(windows)]
     {
@@ -330,7 +311,6 @@ pub fn remember_window() {
     }
 }
 
-/// Hides the window into the tray, as `closeToTray` does. False when there's no tray to hide in.
 pub fn hide_window() -> bool {
     #[cfg(target_os = "macos")]
     if let (true, Some(mtm)) = (running(), objc2::MainThreadMarker::new()) {
@@ -350,7 +330,6 @@ pub fn hide_window() -> bool {
     false
 }
 
-/// `toggleMainWindow`: hidden while it's shown and in front, shown and raised otherwise.
 pub fn toggle_window() {
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {
@@ -396,7 +375,6 @@ fn window_visible() -> bool {
     false
 }
 
-/// The voice state the icon shows. Only a change reaches the tray's thread.
 pub fn show(state: VoiceState) {
     #[cfg(target_os = "macos")]
     mac::seen();
@@ -421,7 +399,6 @@ fn state() -> VoiceState {
     STATE.lock().expect("tray").clone().unwrap_or_default()
 }
 
-/// Gryt's `tray-*@2x.png`, by the name `rules::icon` gives.
 fn png(name: &str) -> &'static [u8] {
     match name {
         "tray-live" => include_bytes!("../assets/tray/tray-live@2x.png"),
@@ -438,8 +415,7 @@ fn icon(name: &str) -> isize {
     let rgba = picture.to_rgba8();
     let (w, h) = (rgba.width() as i32, rgba.height() as i32);
     let header = BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, ..Default::default() };
-    // SAFETY: a DIB section sized for the picture, filled within its bounds, then handed to
-    // CreateIconIndirect, which copies both bitmaps, so they're freed straight after.
+    // SAFETY: a DIB section sized and filled within bounds; CreateIconIndirect copies both bitmaps, so they're freed after.
     unsafe {
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
         let color = CreateDIBSection(0, &header, 0, &mut bits, 0, 0);
@@ -490,7 +466,6 @@ fn notify(message: u32, hwnd: isize, state: &VoiceState, icon: isize) {
 #[cfg(windows)]
 static SHOWN_ICON: AtomicIsize = AtomicIsize::new(0);
 
-/// Puts the icon up, or swaps it for the current state's.
 #[cfg(windows)]
 fn refresh(hwnd: isize, add: bool) {
     let now = state();
@@ -540,7 +515,6 @@ fn popup_menu(hwnd: isize) {
     run(command);
 }
 
-/// `tray <toggle|mute|deafen|quit|hide>` on the debug socket: what the menu would do.
 pub fn verb(word: &str) {
     match word {
         #[cfg(target_os = "macos")]
@@ -548,13 +522,11 @@ pub fn verb(word: &str) {
             HIDE_ASKED.store(true, Ordering::Relaxed);
             crate::wake();
         }
-        // The red button's path, through `windowShouldClose:`.
         #[cfg(target_os = "macos")]
         "close" => {
             CLOSE_ASKED.store(true, Ordering::Relaxed);
             crate::wake();
         }
-        // `menu` lists the menu-bar menu as it would open, `menu <n>` picks its nth item.
         #[cfg(target_os = "macos")]
         w if w.starts_with("menu") => {
             MENU_ASKED.store(w[4..].trim().parse().unwrap_or(-1), Ordering::Relaxed);
@@ -606,8 +578,6 @@ unsafe extern "system" fn window_proc(hwnd: isize, msg: u32, wparam: usize, lpar
     0
 }
 
-/// Starts the tray on its own thread. On macOS the menu-bar item is made on the first `show`
-/// instead, from the main thread; elsewhere there's no tray.
 pub fn start() {
     #[cfg(windows)]
     std::thread::spawn(|| {
@@ -650,7 +620,6 @@ pub fn start() {
     });
 }
 
-/// Takes the icon down, so it doesn't linger in the tray after the process has gone.
 pub fn stop() {
     #[cfg(windows)]
     {
@@ -712,7 +681,6 @@ mod mac {
         static ITEM: OnceCell<(Retained<NSStatusItem>, Retained<NSMenu>, Retained<Target>)> = const { OnceCell::new() };
     }
 
-    /// `buildTrayContextMenu`, made again each time the menu opens so Show/Hide reads true.
     fn fill(menu: &NSMenu, target: &Target) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         menu.removeAllItems();
@@ -740,7 +708,6 @@ mod mac {
         }
     }
 
-    /// `createTray` on macOS: Gryt's `trayTemplate` in the menu bar, a click opening the menu.
     pub fn show(state: &VoiceState) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         ITEM.with(|cell| {
@@ -769,7 +736,6 @@ mod mac {
         });
     }
 
-    /// The debug socket's `tray menu [n]`: the menu filled as AppKit fills it on open, then listed or picked from.
     pub fn menu_asked(asked: i64) {
         if asked == i64::MIN {
             return;
@@ -788,7 +754,6 @@ mod mac {
         });
     }
 
-    /// Whether the window shows, kept for the debug socket's thread, which can't ask AppKit.
     pub fn seen() {
         if let Some(mtm) = MainThreadMarker::new() {
             super::VISIBLE.store(!objc2_app_kit::NSApplication::sharedApplication(mtm).isHidden(), Ordering::Relaxed);

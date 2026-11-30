@@ -1,6 +1,3 @@
-//! `discord/assets.ts`: a message's pictures and files from Discord's CDN, downloaded into a
-//! folder of their own before its row is built, and removed with it.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -8,12 +5,10 @@ use serde_json::Value;
 
 const HOSTS: [&str; 2] = ["cdn.discordapp.com", "media.discordapp.net"];
 
-/// Only Discord's own CDN, so a crafted embed can't make the server fetch anything else.
 fn is_cdn(r: &str) -> bool {
     url::Url::parse(r).is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| HOSTS.contains(&h)))
 }
 
-/// `path.extname` of the URL's path, cut to ten characters as TS cuts it.
 fn extension(key: &str) -> String {
     let path = url::Url::parse(key).map(|u| u.path().to_string()).unwrap_or_default();
     let base = path.rsplit('/').next().unwrap_or_default();
@@ -30,7 +25,6 @@ pub(crate) struct Cdn {
 }
 
 impl Cdn {
-    /// Each CDN link once, capped at `max` bytes; one that fails is remembered as missing.
     pub(crate) async fn fetch(dir: PathBuf, max: u64, refs: impl IntoIterator<Item = String>) -> Self {
         let mut files = HashMap::new();
         for r in refs {
@@ -67,7 +61,6 @@ impl Drop for Cdn {
     }
 }
 
-/// Every link a row could store from, in a message's export shape.
 pub(crate) fn refs(m: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let mut put = |v: &Value| {

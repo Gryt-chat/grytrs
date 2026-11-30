@@ -1,27 +1,3 @@
-//! `DmSpaceSidebar.tsx`: the conversation list, in place of the channel
-//! sidebar.
-//!
-//! Every server's, not this one's — it is the only column in Gryt that
-//! crosses servers (GRYT-1134).
-//!
-//! 320px of `--gryt-neutral-2` at `--gryt-radius-lg`. The header is
-//! `pt-3.5 pb-2 pl-4 pr-3.5` with "Messages" at 20px weight 700 and the New
-//! button on the end, then the two tabs at `px-3.5 pb-2.5`, then the search
-//! at `px-3.5 pb-1.5`. The list area is `flex-1 overflow-y-auto px-2 pb-2`,
-//! and the footer sits on a `--gryt-border` rule at `px-4.5 pt-2.5 pb-3.5`.
-//!
-//! Four states, and `sidebar_panel` picks: the friends tab, nothing listed,
-//! nothing matching, or the list. The list itself is up to three groups —
-//! Pinned with its "Drag to reorder" note, Messages, and Hidden behind a
-//! toggle that is absent rather than empty when nothing is hidden, because
-//! an empty group would be a permanent reminder of a feature most people
-//! never use.
-//!
-//! Three things are not here, each its own component there. `FriendsPanel`
-//! fills the friends tab, `FilteredContacts` is the strip of conversations a
-//! contact rule dropped, and the New button opens `NewMessageDialog`. The
-//! tab, the search and the groups are the column.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -35,12 +11,9 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let query = view.dm_query.clone();
     let friends_tab = view.dm_friends_tab;
 
-    // `listedConversations`: an empty one is listed only while it is open.
     let every = crate::dm_feeds::store().all();
     let listed = gryt_core::dm::listed(&every, view.dm_open.as_deref());
 
-    // Hidden is this device's answer for this account, so the split happens
-    // here rather than in the store the servers write into.
     let split = gryt_core::hidden::split(
         &listed
             .iter()
@@ -102,9 +75,6 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children(
             (!friends_tab && !listed.is_empty()).then(footer),
         )
-        // Under the footer, and outside the four panel states: what was held
-        // back is not a conversation, so it shows on the friends tab and on
-        // an empty list too.
         .children(crate::filtered_contacts::strip(view, cx))
         .into_any_element()
 }
@@ -119,7 +89,6 @@ fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
         .pb_2()
         .pl(px(10.0))
         .pr(px(14.0))
-        // `dm-list-toggle`: unpinning folds the list away until the pointer comes back to its edge.
         .child(
             ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
                 .aria_label(if pinned { "Hide messages" } else { "Keep messages open" })
@@ -160,7 +129,6 @@ fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `Tabs.List` at `grid-cols-2`, with the waiting count on Friends.
 fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let on_friends = view.dm_friends_tab;
     let tab = |id: &'static str, label: &'static str, active: bool, friends: bool| {
@@ -192,9 +160,6 @@ fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_none()
         .px(px(14.0))
         .pb(px(6.0))
-        // `TextField size="small"`. A real field is a `composer::Composer`
-        // entity; this column takes its text from the debug socket for now,
-        // so the box draws what is in it rather than taking the caret.
         .child(
             div()
                 .flex()

@@ -1,5 +1,3 @@
-//! Server settings: `settings/serverSettings.ts` and its two handlers in `admin.ts`.
-
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value, json};
 
@@ -18,13 +16,11 @@ const SPAM_SENSITIVITIES: [&str; 3] = ["low", "normal", "high"];
 const CHAT_VIDEO_MODES: [&str; 3] = ["original", "balanced", "small"];
 const PLAN_MODES: [&str; 3] = ["active", "read_only", "paused"];
 
-/// The row's value if it's one of `list`, else `fallback`; lowercased first where TS does.
 fn pick(v: Option<String>, list: &[&'static str], lower: bool, fallback: &'static str) -> &'static str {
     let v = v.map(|s| if lower { s.to_lowercase() } else { s }).unwrap_or_default();
     list.iter().find(|x| **x == v).copied().unwrap_or(fallback)
 }
 
-/// `settingsView`, read straight off the row.
 fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Result<Map<String, Value>> {
     let text = |k: &str| r.get::<_, Option<String>>(k);
     let int = |k: &str| r.get::<_, Option<i64>>(k);
@@ -72,8 +68,6 @@ pub(crate) fn read_view_as(state: &State, db: &Connection, server_id: &str, is_o
     db.query_row("SELECT * FROM server_config WHERE id = 'config'", [], |r| view(state, r, server_id, is_owner)).optional()
 }
 
-/// When a lapsed plan turns read-only, pauses and is deleted (ms). In memory on purpose: the
-/// host sends them again on every pass, a restart included.
 static PLAN_DATES: std::sync::Mutex<[Option<i64>; 3]> = std::sync::Mutex::new([None; 3]);
 
 pub(crate) fn plan_dates() -> Value {
@@ -87,7 +81,6 @@ pub(crate) fn plan_dates() -> Value {
     Value::Object(m)
 }
 
-/// `setPlanDates`: null clears them, as when the payment goes through.
 fn set_plan_dates(input: &Value) {
     let when = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor() as i64);
     match input {
@@ -101,7 +94,6 @@ fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
-/// Every member gets this, so a system channel they can't see is blanked rather than refused.
 pub(crate) fn get(state: &State, conn: &Conn) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned().filter(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty()));
     let Some(client) = client else { return fail(conn, "join_required", "Please join the server first.") };
@@ -132,7 +124,6 @@ pub(crate) fn get(state: &State, conn: &Conn) {
     }
 }
 
-/// `clampBytes`: absent stays absent, null clears, anything else is floored into range.
 fn bytes(v: Option<&Value>, min: f64, max: f64, zero_ok: bool) -> Option<Option<i64>> {
     let v = v?;
     if v.is_null() {
@@ -142,7 +133,6 @@ fn bytes(v: Option<&Value>, min: f64, max: f64, zero_ok: bool) -> Option<Option<
     if !n.is_finite() {
         return None;
     }
-    // Zero means unlimited for uploads, so the floor mustn't make it unreachable.
     if zero_ok && n.floor() == 0.0 {
         return Some(Some(0));
     }
@@ -154,9 +144,6 @@ fn one_of(v: Option<&Value>, list: &[&'static str]) -> Option<&'static str> {
     list.iter().find(|x| **x == s).copied()
 }
 
-/// `applyServerSettings` from a client: each field is written only if it came and is valid.
-/// `applyServerSettings`: the one write path, for an owner's client and for the host's
-/// management API. Only `management` may move the plan's limits.
 pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) -> rusqlite::Result<()> {
     let text = |k: &str, n: usize| p.get(k).and_then(Value::as_str).map(|s| crate::js::slice(crate::js::trim(s), n).to_string());
     let flag = |k: &str| p.get(k).and_then(Value::as_bool);
@@ -167,7 +154,6 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
     let spam_filter = flag("spamFilter");
     let spam_sensitivity = one_of(p.get("spamSensitivity"), &SPAM_SENSITIVITIES);
     let chat_video_mode = one_of(p.get("chatVideoMode"), &CHAT_VIDEO_MODES);
-    // A plan limit is the host's, never the owner's, so a client's patch can't move it.
     let host = via == "management";
     let plan_video_max = p.get("planVideoMax").filter(|v| host && (v.is_null() || crate::details::video_ceiling(v.as_str()).is_some())).cloned();
     let plan_mode = one_of(p.get("planMode"), &PLAN_MODES).filter(|_| host);

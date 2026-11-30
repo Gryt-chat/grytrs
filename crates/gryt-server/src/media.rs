@@ -1,5 +1,3 @@
-//! `jobs/mediaSweep.ts`: files nothing points at any more are deleted, record and all.
-
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
@@ -21,7 +19,6 @@ fn all_files(db: &Connection) -> rusqlite::Result<Vec<Stored>> {
         .collect()
 }
 
-/// `referencedFileIds`: one list for both deleters, so neither removes what the other keeps.
 fn referenced(db: &Connection) -> rusqlite::Result<HashSet<String>> {
     let mut ids = crate::db::messages::referenced_by_messages(db)?;
     for sql in [
@@ -59,7 +56,6 @@ fn remove_all(db: &Connection, data_dir: &Path, files: Vec<Stored>, what: &str) 
     (deleted, errors)
 }
 
-/// `deleteFilesNow`: trusts its caller to have checked nothing points at them.
 pub(crate) fn delete_now(db: &Connection, data_dir: &Path, ids: &[String]) -> rusqlite::Result<(usize, usize)> {
     if ids.is_empty() {
         return Ok((0, 0));
@@ -73,7 +69,6 @@ pub(crate) fn delete_now(db: &Connection, data_dir: &Path, ids: &[String]) -> ru
     Ok((deleted, errors))
 }
 
-/// `deleteUnreferencedFiles`: a file can be on several messages, since forwarding one is enough.
 pub(crate) fn delete_unreferenced(db: &Connection, data_dir: &Path, ids: &[String]) -> rusqlite::Result<(usize, usize)> {
     if ids.is_empty() {
         return Ok((0, 0));
@@ -83,7 +78,6 @@ pub(crate) fn delete_unreferenced(db: &Connection, data_dir: &Path, ids: &[Strin
     delete_now(db, data_dir, &orphans)
 }
 
-/// `runMediaSweep`: an orphan is kept until it is older than the grace period, measured from upload.
 pub(crate) fn sweep(db: &Connection, data_dir: &Path, now: i64, grace_ms: i64) -> rusqlite::Result<(usize, usize)> {
     let (files, refs) = (all_files(db)?, referenced(db)?);
     let orphans: Vec<Stored> = files
@@ -103,7 +97,6 @@ fn env_ms(key: &str, fallback: i64) -> i64 {
     std::env::var(key).ok().and_then(|v| crate::js::parse_int(&v)).unwrap_or(fallback)
 }
 
-/// `startMediaSweep`: 30 s after start, then every interval.
 pub(crate) fn start(state: &std::sync::Arc<State>) {
     if crate::storage::disabled() || state.db.is_none() {
         return;

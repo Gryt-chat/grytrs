@@ -1,7 +1,3 @@
-//! A damped spring like motion's `{ type: "spring", stiffness, damping, mass }`, stepped by however
-//! long the last frame took. Each step is the exact solution over `dt`, so 60, 144 and 240 Hz trace
-//! the same curve, and a new target keeps the velocity it had.
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Preset {
     pub stiffness: f64,
@@ -13,21 +9,14 @@ const fn preset(stiffness: f64, damping: f64) -> Preset {
     Preset { stiffness, damping, mass: 1.0 }
 }
 
-/// `SIDEBAR_SPRING`: the side lists, the DM list and the DM info panel. Also stands in for the
-/// 0.36s `cubic-bezier(0.4, 0, 0.2, 1)` height and width transitions, which settle as fast.
 pub const PANEL: Preset = preset(380.0, 34.0);
-/// `ComposerFormatBar`'s spring, for small things popping in.
 pub const SNAPPY: Preset = preset(520.0, 34.0);
-/// `ChannelList`'s `layout` spring: a row landing somewhere else.
 pub const LIST: Preset = preset(350.0, 30.0);
-/// `MessageRow`'s reaction chips and hover bar, the one that visibly bounces.
 pub const BOUNCY: Preset = preset(500.0, 25.0);
-/// No overshoot, settled to the eye in about 0.15s: for the 0.12 to 0.2s colour and opacity fades.
 pub const QUICK: Preset = preset(1400.0, 75.0);
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `prefers-reduced-motion`: every spring lands on its target in the next frame, as `duration: 0` does.
 pub fn set_reduced(on: bool) {
     REDUCED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -50,7 +39,6 @@ impl Spring {
         Self { value, velocity: 0.0, target: value, preset, rest: rest_for(0.0) }
     }
 
-    /// Heads for `target` from wherever it is, at whatever speed it already has.
     pub fn set_target(&mut self, target: f64) {
         if target != self.target {
             self.target = target;
@@ -58,7 +46,6 @@ impl Spring {
         }
     }
 
-    /// Value and velocity `dt` seconds on, without moving it.
     pub fn at(&self, dt: f64) -> (f64, f64) {
         if self.is_settled() || reduced() {
             return (self.target, 0.0);
@@ -67,7 +54,6 @@ impl Spring {
         if d.abs() < self.rest.0 && v.abs() < self.rest.1 { (self.target, 0.0) } else { (self.target + d, v) }
     }
 
-    /// Moves it on by `dt` seconds. True while it's still moving.
     pub fn step(&mut self, dt: f64) -> bool {
         (self.value, self.velocity) = self.at(dt);
         !self.is_settled()
@@ -78,12 +64,10 @@ impl Spring {
     }
 }
 
-/// motion's `restDelta` and `restSpeed`, the small pair for a move under 5 units (opacity, scale, 0..1).
 fn rest_for(distance: f64) -> (f64, f64) {
     if distance.abs() < 5.0 { (0.005, 0.01) } else { (0.5, 2.0) }
 }
 
-/// The spring's displacement and velocity `t` seconds after starting at `d0` moving at `v0`.
 fn solve(d0: f64, v0: f64, p: Preset, t: f64) -> (f64, f64) {
     let w = (p.stiffness / p.mass).sqrt();
     let zeta = p.damping / (2.0 * (p.stiffness * p.mass).sqrt());
@@ -111,7 +95,6 @@ fn solve(d0: f64, v0: f64, p: Preset, t: f64) -> (f64, f64) {
 mod tests {
     use super::*;
 
-    // Equal to 1e-9 while moving; near the end one rate can snap to rest a frame before another.
     const REST: f64 = 0.5;
 
     fn run(preset: Preset, gaps: impl Iterator<Item = f64>, until: f64) -> Vec<(f64, f64)> {

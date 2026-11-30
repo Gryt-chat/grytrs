@@ -1,6 +1,3 @@
-//! `ownDevices.ts`: the words and order of your MLS devices on a server. The list itself is
-//! `Driver::own_devices`.
-
 use crate::mls_driver::OwnDevice;
 
 pub const TITLE: &str = "Your devices";
@@ -14,7 +11,6 @@ pub const UNUSED_DAYS: i64 = 30;
 pub const REMOVE_UNUSED: &str = "Remove devices not used in 30 days";
 pub const NONE_UNUSED: &str = "No devices have gone unused for 30 days.";
 
-/// `RemoveUnusedDevices`' confirm: its title and text, for `n` devices across `servers`.
 pub fn unused_confirm(n: usize, servers: &[String]) -> (String, String) {
     let which = if n == 1 { "device" } else { "devices" };
     (
@@ -23,7 +19,6 @@ pub fn unused_confirm(n: usize, servers: &[String]) -> (String, String) {
     )
 }
 
-/// What a removal says after: one, several, or how many didn't go through. True is good news.
 pub fn removed_text(asked: usize, failed: &[String]) -> (String, bool) {
     match (asked, failed) {
         (1, []) => ("Device removed".into(), true),
@@ -33,24 +28,19 @@ pub fn removed_text(asked: usize, failed: &[String]) -> (String, bool) {
     }
 }
 
-/// This device first, then the rest oldest first, as the server lists them.
 pub fn order(devices: &[OwnDevice]) -> Vec<OwnDevice> {
     devices.iter().filter(|d| d.this_device).chain(devices.iter().filter(|d| !d.this_device)).cloned().collect()
 }
 
-/// A device in none of your DMs with this one has no certificate here to name it.
 pub fn label(device: &OwnDevice) -> &str {
     device.name.as_deref().unwrap_or("Another device")
 }
 
-/// True because the server refuses that device id from now on, and the app on it wipes that
-/// server's history when it hears so.
 pub fn remove_warning(name: Option<&str>, server: &str) -> String {
     let which = name.map_or_else(|| "That device".to_string(), |n| format!("\u{201c}{n}\u{201d}"));
     format!("{which} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, sign in and approve it like a new device.")
 }
 
-/// `newOwnDevices`: the ids now known and the devices new since. The first look is a baseline.
 pub fn new_own_devices(known: Option<&[String]>, devices: &[OwnDevice]) -> (Vec<String>, Vec<OwnDevice>) {
     let ids = devices.iter().map(|d| d.device_id.clone());
     let Some(known) = known else { return (ids.collect(), Vec::new()) };
@@ -60,7 +50,6 @@ pub fn new_own_devices(known: Option<&[String]>, devices: &[OwnDevice]) -> (Vec<
     (all, fresh)
 }
 
-/// `isUnusedOwnDevice`, with the server's last-seen time already read as milliseconds.
 pub fn is_unused(device: &OwnDevice, last_seen_ms: Option<i64>, now_ms: i64) -> bool {
     !device.this_device && last_seen_ms.is_some_and(|at| now_ms - at > UNUSED_DAYS * 24 * 60 * 60 * 1000)
 }

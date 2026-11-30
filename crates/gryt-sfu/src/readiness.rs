@@ -1,6 +1,3 @@
-//! `internal/readiness/udp.go`: `/health` says starting until a STUN binding has come back, or
-//! at once when STUN is off. After eight tries it says ready anyway.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -21,7 +18,6 @@ async fn binding(server: &str) -> bool {
         sock.send(&req).await.ok()?;
         let mut buf = [0u8; 1500];
         let n = sock.recv(&mut buf).await.ok()?;
-        // A binding success response, for the same transaction.
         (n >= 20 && buf[0] == 0x01 && buf[1] == 0x01 && buf[8..20] == req[8..20]).then_some(())
     };
     matches!(tokio::time::timeout(Duration::from_secs(3), probe).await, Ok(Some(())))

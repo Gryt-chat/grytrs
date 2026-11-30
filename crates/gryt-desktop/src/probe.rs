@@ -1,7 +1,3 @@
-//! Where named elements were drawn, for comparing the port's layout with
-//! Gryt's DOM rects. A probe goes inside a `relative` element, draws nothing,
-//! and records that element's bounds each frame. `gq.mjs bounds` reads them.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -22,14 +18,10 @@ pub fn probe(name: impl Into<String>) -> AnyElement {
     .into_any_element()
 }
 
-/// Where `name` was last drawn, for placing a popover against it.
 pub fn bounds(name: &str) -> Option<Bounds<Pixels>> {
     DRAWN.lock().expect("probes").as_ref()?.get(name).map(|(b, _)| *b)
 }
 
-/// Everything drawn in the latest frame whose name starts with `prefix`, as
-/// window pixels: x, y, width, height. GPUI only redraws on change, so the
-/// latest frame is the newest probe, not now.
 pub fn dump(prefix: &str) -> serde_json::Value {
     let held = DRAWN.lock().expect("probes");
     let latest = held.iter().flat_map(|m| m.values()).map(|(_, at)| *at).max().unwrap_or(0);

@@ -1,6 +1,3 @@
-//! `storage.ts`: uploads on disk at `DATA_DIR/<S3_BUCKET>/<key>`, each with a `.meta` file
-//! holding its content type, as the server writes them.
-
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -22,7 +19,6 @@ impl Store {
         Store { root }
     }
 
-    /// Keys come from the database, but one that climbs out of the folder is still refused.
     fn path(&self, key: &str) -> Result<PathBuf, String> {
         let p = Path::new(key);
         if key.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_))) {
@@ -31,7 +27,6 @@ impl Store {
         Ok(self.root.join(p))
     }
 
-    /// The whole object, or an error past `cap` bytes rather than reading on.
     pub fn get(&self, key: &str, cap: usize) -> Result<Vec<u8>, String> {
         let f = std::fs::File::open(self.path(key)?).map_err(|_| format!("Object not found: {key}"))?;
         let mut b = Vec::new();
@@ -42,7 +37,6 @@ impl Store {
         Ok(b)
     }
 
-    /// A copy at `dest`, which must not exist yet.
     pub fn copy_to(&self, key: &str, dest: &Path) -> Result<(), String> {
         let mut from = std::fs::File::open(self.path(key)?).map_err(|_| format!("Object not found: {key}"))?;
         let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(dest).map_err(|e| e.to_string())?;

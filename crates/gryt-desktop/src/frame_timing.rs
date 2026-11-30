@@ -1,5 +1,3 @@
-//! How long each frame's `render` takes and how far apart frames start, for the debug socket.
-
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,7 +9,6 @@ static BUILDS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
 static SAMPLES: Mutex<VecDeque<(f32, f32)>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 2000;
 
-/// Times the render it lives in, from creation to drop.
 pub struct Timed(Instant);
 
 impl Timed {
@@ -38,12 +35,10 @@ fn leave(start: Instant) {
     }
 }
 
-/// What the window's display says its refresh interval is, the maximum on a variable-rate one.
 pub fn display(interval: Option<Duration>) {
     REFRESH_US.store(interval.map_or(0, |d| d.as_micros() as u64), Ordering::Relaxed);
 }
 
-/// Drawn last in the root: render start to here is the whole frame's layout, prepaint and most of paint.
 pub fn painted() -> impl gpui::IntoElement {
     use gpui::Styled;
     gpui::canvas(|_, _, _| {}, |_, _, _, _| {
@@ -72,7 +67,6 @@ fn pct(mut v: Vec<f32>, p: f32) -> f32 {
     v[((v.len() - 1) as f32 * p) as usize]
 }
 
-/// Gaps between frames and render times, in ms: median, 95th percentile and worst.
 pub fn summary() -> serde_json::Value {
     let s = SAMPLES.lock().unwrap();
     let gaps: Vec<f32> = s.iter().map(|x| x.0).collect();

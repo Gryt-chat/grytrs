@@ -1,11 +1,3 @@
-//! The channel list moving the way Gryt's `ChannelList` does with motion/react: a new row fades in from
-//! 8px up, a row that goes fades out to 8px up out of the flow (`popLayout`), and a row that stays but
-//! lands somewhere else springs there (`layout`, stiffness 350, damping 30). Opacity and y take 200ms
-//! on `easeInOut`.
-//!
-//! GPUI lays out before anything can be measured, so on the frame the rows change the new ones are
-//! drawn invisible and the old ones are drawn where they were. The next frame knows both places.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -22,13 +14,11 @@ const LAYOUT_SPRING: (f32, f32) = (350.0, 30.0);
 pub struct Ghost {
     pub row: Row,
     pub channel: Option<ChannelRow>,
-    /// Where it sat in the list, relative to the list's top-left.
     pub at: Bounds<Pixels>,
     pub opacity: f32,
     pub dy: f32,
 }
 
-/// How to draw this frame: one entry per row, in order, and the rows that left.
 pub struct Plan {
     pub rows: Vec<(f32, f32)>,
     pub ghosts: Vec<Ghost>,
@@ -88,7 +78,6 @@ impl State {
         let last: Vec<&str> = self.last.iter().map(|p| p.key.as_str()).collect();
         self.this = rows.to_vec();
         if self.drawn && !self.last.is_empty() && keys != last {
-            // Measure first: the new rows unseen, the old ones where they were.
             let mut ghosts: Vec<Ghost> = self
                 .last
                 .iter()
@@ -113,7 +102,6 @@ impl State {
         Plan { rows: rows_plan, ghosts: self.leaving_ghosts() }
     }
 
-    /// The rows' bounds as laid out this frame, in order. Says whether anything is still moving.
     fn measured(&mut self, bounds: &[Bounds<Pixels>]) -> bool {
         self.drawn = true;
         let Some(top) = bounds.first() else {
@@ -143,7 +131,6 @@ impl State {
                             self.moving.insert(p.key.clone(), (dy, now));
                         }
                     }
-                    // A row in a folder that was already there opens with its folder, not on its own.
                     None if !p.row.item.parent_item_id.as_ref().is_some_and(|f| old.iter().any(|o| &o.key == f)) => {
                         self.entering.insert(p.key.clone(), now);
                     }
@@ -162,12 +149,10 @@ impl State {
     }
 }
 
-/// What to draw this frame for these rows, keyed by sidebar item id.
 pub fn plan(rows: &[(String, Row, Option<ChannelRow>)]) -> Plan {
     STATE.lock().unwrap().get_or_insert_with(State::default).plan(rows)
 }
 
-/// Feed back where the rows landed: the first `rows` of the list's children.
 pub fn measured(bounds: &[Bounds<Pixels>], window: &mut gpui::Window) {
     if STATE.lock().unwrap().get_or_insert_with(State::default).measured(bounds) {
         window.request_animation_frame();
@@ -201,10 +186,8 @@ mod tests {
         let first = [row("general", None), row("design", None)];
         assert!(s.plan(&first).ghosts.is_empty());
         s.measured(&[at(10.0), at(58.0)]);
-        // Same rows: nothing to do.
         assert!(s.plan(&first).rows.iter().all(|(o, dy)| *o == 1.0 && *dy == 0.0));
         s.measured(&[at(10.0), at(58.0)]);
-        // A switch: general stays but drops 48px, design goes, rust comes.
         let next = [row("rust", None), row("general", None)];
         let p = s.plan(&next);
         assert_eq!(p.rows, vec![(0.0, 0.0), (0.0, 0.0)], "unseen while measured");

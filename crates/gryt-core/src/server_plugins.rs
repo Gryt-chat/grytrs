@@ -1,13 +1,6 @@
-//! `ServerPluginsModal.tsx` with `pluginCapabilityWording.ts`, and the
-//! announced-plugin parsing from `registerServerSocketEvents.ts`. Then
-//! `PluginPanels.tsx` with `pluginPanels.ts` and `readPanel` from
-//! `workerProtocol.ts`.
-
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// A plugin a server says it runs, as it describes itself. No version, on
-/// the server's side: a version number narrows an attack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Announced {
     pub id: String,
@@ -22,8 +15,6 @@ fn opt_str(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).map(str::to_string)
 }
 
-/// `server_info.plugins`, as the client takes it. A server too old to say
-/// sends nothing, which is an empty list.
 pub fn announced(plugins: &Value) -> Vec<Announced> {
     let Some(list) = plugins.as_array() else { return Vec::new() };
     list.iter()
@@ -49,7 +40,6 @@ pub fn announced(plugins: &Value) -> Vec<Announced> {
         .collect()
 }
 
-/// `describeCapability`. One this build doesn't know is shown, not hidden.
 pub fn describe_capability(c: &str) -> String {
     match c {
         "messages:read" => "Reads every message you send in a channel".into(),
@@ -64,8 +54,6 @@ pub fn describe_capabilities(caps: &[String]) -> Vec<String> {
     caps.iter().map(|c| c.trim()).filter(|c| !c.is_empty()).map(describe_capability).collect()
 }
 
-/// `missingHalves`: the ones that talk to a copy of themselves in the app,
-/// with no copy installed here.
 pub fn missing_halves<'a>(plugins: &'a [Announced], installed: &[&str]) -> Vec<&'a Announced> {
     plugins
         .iter()
@@ -98,8 +86,6 @@ pub fn link_label(missing: bool) -> &'static str {
     if missing { "Where to get it" } else { "Read about it" }
 }
 
-/* ── What a plugin may draw ─────────────────────────────────────────── */
-
 pub const MAX_PANEL_TITLE: usize = 48;
 pub const MAX_PANEL_ROWS: usize = 20;
 pub const MAX_PANEL_LABEL: usize = 48;
@@ -118,14 +104,11 @@ pub struct Panel {
     pub rows: Vec<Row>,
 }
 
-/// The control characters `readPanel` strips, bidi overrides included: a
-/// right-to-left override makes a row render as another.
 fn is_control(c: char) -> bool {
     matches!(c as u32,
         0x00..=0x1f | 0x7f..=0x9f | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
 }
 
-/// `readText`: stripped, trimmed, cut to `max` UTF-16 units, or nothing.
 fn read_text(v: Option<&Value>, max: usize) -> Option<String> {
     let clean: String = v?.as_str()?.chars().filter(|c| !is_control(*c)).collect();
     let clean = clean.trim();
@@ -143,8 +126,6 @@ fn read_text(v: Option<&Value>, max: usize) -> Option<String> {
     Some(clean[..end].to_string())
 }
 
-/// `readPanel`. Everything here came from a plugin, and its data usually from
-/// somebody else's client.
 pub fn read_panel(v: &Value) -> Result<Panel, &'static str> {
     let Some(obj) = v.as_object() else {
         return Err("a panel is an object with a title and rows");
@@ -165,8 +146,6 @@ pub fn read_panel(v: &Value) -> Result<Panel, &'static str> {
     Ok(Panel { title, rows })
 }
 
-/// `pluginPanels.ts`: one panel per addon, replaced rather than stacked, and
-/// drawn in addon-id order.
 #[derive(Debug, Clone, Default)]
 pub struct Panels(BTreeMap<String, (String, Panel)>);
 
@@ -183,7 +162,6 @@ impl Panels {
         self.0.clear();
     }
 
-    /// `(addon id, addon name, panel)`, sorted by id.
     pub fn shown(&self) -> impl Iterator<Item = (&str, &str, &Panel)> {
         self.0.iter().map(|(id, (name, p))| (id.as_str(), name.as_str(), p))
     }

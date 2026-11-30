@@ -1,9 +1,3 @@
-//! `ServerBotsTab.tsx`: bots, and what they have been allowed to do.
-//!
-//! You are agreeing to a list, and the list is the bot's. There is no way to
-//! add to it from this side, which is why every tick starts on and the only
-//! move is taking one away.
-
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,8 +8,6 @@ pub enum Status {
 }
 
 impl Status {
-    /// Anything the server does not call pending or approved is a refusal,
-    /// which is the safe way round for a row that says what a bot may do.
     pub fn parse(raw: &str) -> Self {
         match raw {
             "pending" => Status::Pending,
@@ -33,13 +25,9 @@ impl Status {
     }
 }
 
-/// `server:bots:policy:set`. Only the exact word turns it on, so a server
-/// that answers with something else leaves the door shut.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Policy {
     Request,
-    /// Where a server that has not answered yet sits, so the switch is off
-    /// rather than on before the list arrives.
     #[default]
     Disabled,
 }
@@ -61,9 +49,6 @@ impl Policy {
     }
 }
 
-/// Which list a bot belongs in. A bot that is approved and asking for more
-/// is in two of them: `WantsMore` at the top, and `Settled` further down
-/// with what it already holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Where {
     Pending,
@@ -71,7 +56,6 @@ pub enum Where {
     Settled,
 }
 
-/// What a bot carries that decides where it is drawn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bot {
     pub registration_id: String,
@@ -92,11 +76,6 @@ pub fn places(status: Status, more: &[String]) -> Vec<Where> {
     out
 }
 
-/// What starts ticked for one registration. Everything a pending bot asked
-/// for, or everything an approved one is now asking for on top.
-///
-/// Seeded once: a registration already in the map keeps whatever the
-/// operator has untcked, or a refreshed list would put the ticks back.
 pub fn seed(
     held: Option<&BTreeSet<String>>,
     status: Status,
@@ -113,22 +92,16 @@ pub fn seed(
     }
 }
 
-/// What `server:bots:decide` is sent for a bot that has not been let in:
-/// whatever is still ticked, and no rank.
 pub fn approve_pending(chosen: &BTreeSet<String>) -> Vec<String> {
     chosen.iter().cloned().collect()
 }
 
-/// And for one that is asking for more: what it already holds, plus the
-/// ticked half of the new ask. Dropping the granted half would take
-/// permissions away as the price of answering.
 pub fn approve_more(granted: &[String], more: &[String], chosen: &BTreeSet<String>) -> Vec<String> {
     let mut out = granted.to_vec();
     out.extend(more.iter().filter(|p| chosen.contains(*p)).cloned());
     out
 }
 
-/// "It is asking for 3 permissions." Singular at one.
 pub fn asking_for(count: usize) -> String {
     format!(
         "It is asking for {count}{}. Untick anything you would rather it did not have \u{2014} you cannot add to this list.",
@@ -136,7 +109,6 @@ pub fn asking_for(count: usize) -> String {
     )
 }
 
-/// The suffix after a settled bot's name.
 pub fn settled_state(status: Status, awaiting_claim: bool) -> String {
     let answer = if status == Status::Approved {
         "\u{b7} allowed"
@@ -150,8 +122,6 @@ pub fn settled_state(status: Status, awaiting_claim: bool) -> String {
     }
 }
 
-/// How much of a bot id the settled row shows. The whole thing is on the
-/// title attribute and selectable; the row shows the first twelve.
 pub const ID_SHOWN: usize = 12;
 
 pub fn short_id(bot_id: Option<&str>) -> Option<String> {
@@ -163,7 +133,6 @@ pub fn short_id(bot_id: Option<&str>) -> Option<String> {
     Some(format!("{head}\u{2026} \u{b7} "))
 }
 
-/// "knocked <when>", and what happened to it if anything has.
 pub fn settled_when(knocked: &str, status: Status, decided: Option<&str>) -> String {
     let mut out = format!("knocked {knocked}");
     if let Some(decided) = decided.filter(|d| !d.is_empty()) {
@@ -173,7 +142,6 @@ pub fn settled_when(knocked: &str, status: Status, decided: Option<&str>) -> Str
     out
 }
 
-/// What a settled bot may do, in words, or that it may do nothing.
 pub fn granted_line(granted: &[String]) -> String {
     if granted.is_empty() {
         return CAN_DO_NOTHING.to_string();
@@ -185,8 +153,6 @@ pub fn granted_line(granted: &[String]) -> String {
         .join(", ")
 }
 
-/// A name is all the form takes. A bot is created with no permissions on
-/// purpose: a half-filled form would leave one that can do nothing.
 pub const MAX_NICKNAME: usize = 32;
 
 pub fn can_create(nickname: &str, busy: bool) -> bool {
@@ -214,8 +180,6 @@ pub const DECLINE: &str = "Decline";
 pub const APPROVE: &str = "Approve";
 pub const WANTS_MORE: &str = " wants new permissions";
 
-/// The token card. Shown once: the server leaves it out of the list, so
-/// there is nowhere to go back and read it.
 pub const TOKEN_READY: &str = " is ready to be deployed";
 pub const TOKEN_BODY_BEFORE: &str =
     "This is the only time you will see this token. Put it in the container\u{2019}s environment as ";
@@ -266,7 +230,6 @@ mod tests {
             places(Status::Approved, &more),
             vec![Where::WantsMore, Where::Settled]
         );
-        // Approved and asking for nothing is only in the answered list.
         assert_eq!(places(Status::Approved, &[]), vec![Where::Settled]);
         assert_eq!(places(Status::Pending, &[]), vec![Where::Pending]);
         assert_eq!(places(Status::Denied, &[]), vec![Where::Settled]);
@@ -274,8 +237,6 @@ mod tests {
 
     #[test]
     fn everything_a_pending_bot_asked_for_starts_ticked() {
-        // The operator takes things away, which makes the shorter grant the
-        // easy one.
         let requested = strings(&["send_messages", "attach_files"]);
         assert_eq!(
             seed(None, Status::Pending, &requested, &[]),
@@ -291,14 +252,12 @@ mod tests {
             seed(None, Status::Approved, &granted, &more),
             Some(set(&["ban_members"]))
         );
-        // Approved and asking for nothing seeds nothing.
         assert_eq!(seed(None, Status::Approved, &granted, &[]), None);
         assert_eq!(seed(None, Status::Denied, &granted, &[]), None);
     }
 
     #[test]
     fn a_registration_already_in_the_map_is_left_alone() {
-        // A refresh would otherwise put back every tick the operator took off.
         let held = set(&["send_messages"]);
         let requested = strings(&["send_messages", "ban_members"]);
         assert_eq!(seed(Some(&held), Status::Pending, &requested, &[]), None);
@@ -310,14 +269,11 @@ mod tests {
             approve_pending(&set(&["send_messages"])),
             strings(&["send_messages"])
         );
-        // Everything unticked is a bot that may do nothing, which is allowed.
         assert!(approve_pending(&BTreeSet::new()).is_empty());
     }
 
     #[test]
     fn approving_more_keeps_what_the_bot_already_holds() {
-        // Sending only the new half would take permissions away as the price
-        // of answering.
         let granted = strings(&["send_messages", "attach_files"]);
         let more = strings(&["ban_members", "kick_members"]);
         let chosen = set(&["ban_members"]);
@@ -325,7 +281,6 @@ mod tests {
             approve_more(&granted, &more, &chosen),
             strings(&["send_messages", "attach_files", "ban_members"])
         );
-        // Nothing ticked still leaves it with what it had.
         assert_eq!(
             approve_more(&granted, &more, &BTreeSet::new()),
             strings(&["send_messages", "attach_files"])
@@ -366,11 +321,8 @@ mod tests {
             short_id(Some("0123456789abcdefghij")).as_deref(),
             Some("0123456789ab\u{2026} \u{b7} ")
         );
-        // A registration nobody has claimed has no id, and no prefix.
         assert_eq!(short_id(None), None);
         assert_eq!(short_id(Some("")), None);
-        // Shorter than twelve comes through whole, with the ellipsis the TSX
-        // also writes unconditionally.
         assert_eq!(short_id(Some("abc")).as_deref(), Some("abc\u{2026} \u{b7} "));
     }
 
@@ -401,7 +353,6 @@ mod tests {
             granted_line(&strings(&["send_messages", "ban_members"])),
             "Send messages, Ban members"
         );
-        // One this build has no word for is its own id rather than missing.
         assert_eq!(granted_line(&strings(&["from_the_future"])), "from_the_future");
     }
 

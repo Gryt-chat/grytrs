@@ -1,5 +1,3 @@
-//! `versionCheck.ts`: this server's version, the SFU's and the worker's, against their releases.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -17,10 +15,8 @@ pub(crate) struct Versions {
 
 static CACHE: Mutex<Option<HashMap<&'static str, (Versions, Instant)>>> = Mutex::new(None);
 
-/// Release numbers, then the prerelease stage and number if any.
 type Parsed = ([u64; 3], Option<(usize, u64)>);
 
-/// `parseVersion`: plain releases and `-<stage>.<n>` only, so `git describe` output isn't a prerelease.
 fn parse(v: &str) -> Option<Parsed> {
     let v = crate::js::trim(v);
     let (main, pre) = match v.split_once('-') {
@@ -42,7 +38,6 @@ fn parse(v: &str) -> Option<Parsed> {
     Some((release, Some((stage, n.parse().ok()?))))
 }
 
-/// `compareSemver`: a release outranks any prerelease of itself.
 fn compare(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     let ((ra, pa), (rb, pb)) = (parse(a)?, parse(b)?);
     Some(ra.cmp(&rb).then(match (pa, pb) {
@@ -63,7 +58,6 @@ fn channel(current: &str, stable: &str, beta: Option<&str>) -> &'static str {
     }
 }
 
-/// `buildComponentInfo`. An unknown comparison never turns into a prompt to update.
 fn component(current: &str, v: &Versions) -> Value {
     let ch = channel(current, &v.stable, v.beta.as_deref());
     let latest = if ch == "beta" { v.beta.clone().unwrap_or(v.stable.clone()) } else { v.stable.clone() };
@@ -71,7 +65,6 @@ fn component(current: &str, v: &Versions) -> Value {
     json!({ "current": current, "latest": latest, "latestStable": v.stable, "latestBeta": v.beta, "updateAvailable": update, "channel": ch })
 }
 
-/// `buildReportedComponent`: the SFU and the worker may not answer.
 fn reported(current: Option<&str>, v: &Versions) -> Value {
     match current {
         Some(c) => component(c, v),
@@ -79,7 +72,6 @@ fn reported(current: Option<&str>, v: &Versions) -> Value {
     }
 }
 
-/// `fetchLatestVersions`: the newest stable and the newest prerelease among the last 20.
 async fn latest(repo: &'static str) -> Versions {
     if let Some((v, at)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(repo)).cloned()
         && at.elapsed() < CACHE_TTL
@@ -120,13 +112,11 @@ async fn latest(repo: &'static str) -> Versions {
     v
 }
 
-/// The `version` field of a JSON reply, or nothing.
 async fn answered(url: &str) -> Option<String> {
     let r = crate::fetch::get(url, &[], Duration::from_secs(5)).await.ok().filter(|r| r.ok())?;
     serde_json::from_str::<Value>(&r.body).ok()?["version"].as_str().map(String::from)
 }
 
-/// `getVersionStatus`. The worker's releases are only asked for when a worker answers.
 pub(crate) async fn status() -> Value {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let server_version = env("SERVER_VERSION").unwrap_or("0.0.0".into());

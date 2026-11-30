@@ -1,8 +1,3 @@
-//! `storage/StorageTab.tsx` and `FreeUpSpaceDialog.tsx`: the space the
-//! server's files take, the channels and files taking most of it, and a
-//! dialog that deletes everything a filter matches once the server has
-//! counted it. At most 720px wide; each section is split by a rule.
-
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -17,13 +12,11 @@ use crate::{theme as t, toasts, ui, Client, Shared};
 
 #[derive(Clone, Default)]
 pub struct Ui {
-    /// Why the overview didn't come, when it didn't.
     pub failed: Option<String>,
     pub free: Option<Free>,
     pub view: crate::storage_files::State,
 }
 
-/// The Free up space dialog's choices, and the server's count for them.
 #[derive(Clone)]
 pub struct Free {
     pub days: u64,
@@ -165,7 +158,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     div().flex().flex_col().max_w(px(720.0)).child(used).child(channels).child(files).into_any_element()
 }
 
-/// The dialog, over the settings one.
 pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let free = view.storage_ui.free.clone()?;
     let o = view.storage.clone()?;
@@ -248,7 +240,6 @@ pub fn free_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     Some(crate::confirm_dialog::confirm(c))
 }
 
-/// An answer to `storage:purge`. True when it was a delete, so the overview is asked again.
 pub fn purged(st: &mut Shared, p: sg::Purged) -> bool {
     if p.dry_run {
         if let Some(f) = st.storage_ui.free.as_mut() {
@@ -260,7 +251,6 @@ pub fn purged(st: &mut Shared, p: sg::Purged) -> bool {
     true
 }
 
-/// `storage:error`: the page says it while there's nothing to show, a toast otherwise.
 pub fn refused(st: &mut Shared, why: String) {
     if st.storage.is_none() {
         st.storage_ui.failed = Some(why);
@@ -270,7 +260,6 @@ pub fn refused(st: &mut Shared, why: String) {
 }
 
 impl Client {
-    /// `StorageTab` on mount. A server from before `storage:overview` never answers.
     pub fn ask_storage(&self, cx: &mut Context<Client>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -299,7 +288,6 @@ impl Client {
         self.count_free_up();
     }
 
-    /// A choice changed: the count starts again.
     pub fn free_up_choose(&self, change: impl Fn(&mut Free)) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -317,7 +305,6 @@ impl Client {
         }
     }
 
-    /// `settings storage free|age <days>|size <bytes>|where <id|all>|yes|no|full <used> <limit>`.
     pub fn storage_debug(&self, args: &[&str]) {
         match args {
             ["free"] => self.open_free_up(),

@@ -1,8 +1,4 @@
-//! `useSustainedRawSilence` and the toast it raises: the mic giving exactly nothing for eight
-//! seconds in a call, before the effects and the mute, so muting isn't a dead device.
-
 pub const SILENCE_MS: i64 = 8000;
-/// `useSustainedRawSilence` ticks every 250ms.
 pub const TICK_MS: i64 = 250;
 pub const TOAST_ID: &str = "mic-silent";
 pub const TOAST_MS: i64 = 12_000;
@@ -11,7 +7,6 @@ pub const OPEN_SETTINGS: &str = "Open settings";
 pub const DONT_SHOW_AGAIN: &str = "Don\u{2019}t show again";
 pub const SETTING_TITLE: &str = "Warn me when my microphone goes silent";
 pub const SETTING_TEXT: &str = "Says so if your microphone stops sending anything at all while you are in a voice channel. Some headsets mute their own noise floor between sentences, which looks the same from here, so turn this off if it keeps firing while you are audible.";
-/// The engine's floor for a block of exact zeros, which it writes as -120 dBFS.
 const DIGITAL_SILENCE_DB: f32 = -119.9;
 
 pub fn has_signal(raw_db: f32) -> bool {
@@ -25,8 +20,6 @@ pub struct SilenceWatch {
 }
 
 impl SilenceWatch {
-    /// Some(true) when eight seconds of nothing have passed, Some(false) when sound comes back
-    /// after that.
     pub fn tick(&mut self, now: i64, signal: bool) -> Option<bool> {
         if signal {
             self.silent_since = None;

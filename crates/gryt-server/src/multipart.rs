@@ -1,6 +1,3 @@
-//! busboy 1.6's `multipart/form-data` parser, as multer 2 drives it, kept byte for byte:
-//! the same header limits, the same boundary rules and the same refusals.
-
 const MAX_HEADER_PAIRS: usize = 2000;
 const MAX_HEADER_SIZE: usize = 16 * 1024;
 const FIELD_SIZE_LIMIT: usize = 1024 * 1024;
@@ -27,8 +24,6 @@ fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
 
-/// `getDecoder`. `hint` under 2 means plain ASCII, which UTF-8 returns as it is. Any other
-/// charset fails, as busboy's TextDecoder fallback always does: it binds `this` on an arrow.
 fn decode(data: &[u8], charset: &str, hint: u8) -> Option<String> {
     if data.is_empty() {
         return Some(String::new());
@@ -55,8 +50,6 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// A quoted string from `i` (on the opening quote), or None when malformed. Returns the
-/// value and the index after the closing quote.
 fn quoted(s: &[u8], mut i: usize) -> Option<(Vec<u8>, usize)> {
     i += 1;
     let mut value = Vec::new();
@@ -109,7 +102,6 @@ fn skip_ows(s: &[u8], mut i: usize) -> usize {
     i
 }
 
-/// `parseContentType`: lowercased type and subtype, and the first value of each parameter.
 pub(crate) fn content_type(s: &str) -> Option<(String, String, Vec<(String, String)>)> {
     let s = s.as_bytes();
     let slash = s.iter().position(|&c| !token(c))?;
@@ -156,8 +148,6 @@ pub(crate) fn content_type(s: &str) -> Option<(String, String, Vec<(String, Stri
     Some((latin1(&s[..slash]).to_lowercase(), subtype, params))
 }
 
-/// `parseDisposition`, with busboy's default decoder: none, so a plain UTF-8 `filename`
-/// reads one latin1 character per byte, as in TS (GRYT-2312).
 fn disposition(s: &[u8]) -> Option<(String, Vec<(String, String)>)> {
     let mut i = s.iter().position(|&c| !token(c)).unwrap_or(s.len());
     let kind = latin1(&s[..i]).to_lowercase();
@@ -238,7 +228,6 @@ fn disposition(s: &[u8]) -> Option<(String, Vec<(String, String)>)> {
     Some((kind, params))
 }
 
-/// busboy's `basename`: after the last slash of either kind, and `.` and `..` read as empty.
 fn basename(path: &str) -> String {
     let tail = path.rsplit(['/', '\\']).next().unwrap_or("");
     if tail == "." || tail == ".." { String::new() } else { tail.to_string() }
@@ -247,10 +236,8 @@ fn basename(path: &str) -> String {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Event {
     File { field: Option<String>, filename: String, mime: String },
-    /// Bytes of the file that's open, and whether this chunk reached the size limit.
     Data(Vec<u8>, bool),
     FileEnd,
-    /// A field's name, value and whether it was cut at 1 MB.
     Field(Option<String>, String, bool),
 }
 
@@ -271,7 +258,6 @@ struct Headers {
     crlf: u8,
 }
 
-/// The parser. `push` takes body bytes in any chunking and hands back what they completed.
 pub(crate) struct Parser {
     delimiter: Vec<u8>,
     carry: Vec<u8>,
@@ -286,7 +272,6 @@ pub(crate) struct Parser {
 }
 
 impl Parser {
-    /// `file_limit` is multer's `fileSize` plus one, so a file exactly at the limit passes.
     pub(crate) fn new(boundary: &str, file_limit: usize) -> Parser {
         let mut p = Parser {
             delimiter: format!("\r\n--{boundary}").into_bytes(),
@@ -323,7 +308,6 @@ impl Parser {
                     }
                 }
                 None => {
-                    // Everything but a tail that could still become a delimiter.
                     let held = (1..d.min(self.carry.len() + 1)).rev().find(|&k| self.carry.ends_with(&self.delimiter[..k])).unwrap_or(0);
                     let safe = self.carry.len() - held;
                     let data: Vec<u8> = self.carry.drain(..safe).collect();
@@ -338,7 +322,6 @@ impl Parser {
         match std::mem::replace(&mut self.part, Part::None) {
             Part::File { .. } => out.push(Event::FileEnd),
             Part::Field { bytes, truncated } => {
-                // A Buffer, so UTF-8 always decodes: hint 2 gives that here.
                 let value = decode(&bytes, &self.part_charset, 2).unwrap_or_default();
                 out.push(Event::Field(self.part_name.clone(), value, truncated));
             }
@@ -430,7 +413,6 @@ impl Parser {
         }
     }
 
-    /// The header callback: a file, a field, or a part to skip.
     fn begin(&mut self, headers: &[(String, String)], out: &mut Vec<Event>) {
         self.skip = false;
         self.part_charset = "utf8".into();
@@ -463,7 +445,6 @@ impl Parser {
     }
 }
 
-/// `HeaderParser.push`: from `pos`, returns where the part body starts. State 4 is done.
 fn header_push(h: &mut Headers, chunk: &[u8], mut pos: usize) -> Result<usize, &'static str> {
     const BAD: &str = "Malformed part header";
     let end = chunk.len();
@@ -603,7 +584,6 @@ mod tests {
                 break;
             }
         }
-        // Coalesce file data so different chunkings compare equal.
         let mut merged: Vec<Event> = Vec::new();
         for e in out {
             match (merged.last_mut(), e) {
@@ -639,7 +619,6 @@ mod tests {
         let (events, _, _) = run(body, 5);
         assert_eq!(events[1], Event::Data(b"0123456789A".to_vec(), true));
         assert_eq!(run(b"--xx\r\nBad Header: x\r\n\r\n", 64).1, Err("Malformed part header"));
-        // A body that ends right on the closing delimiter still completes.
         assert!(run(b"--xx\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n--xx--", 64).2);
     }
 
@@ -647,7 +626,6 @@ mod tests {
     fn reads_params_as_busboy_does() {
         let d = |s: &str| disposition(s.as_bytes());
         assert_eq!(d("form-data; name=a; filename*=UTF-8''bl%C3%A5.png").unwrap().1[1].1, "blå.png");
-        // Raw UTF-8 in a plain filename reads one character per byte, as multer leaves busboy to.
         assert_eq!(d("form-data; filename=\"bl\u{e5}\"").unwrap().1[0].1, "bl\u{c3}\u{a5}");
         assert_eq!(d("form-data; name=\"a\\\"b\"").unwrap().1[0].1, "a\"b");
         assert!(d("form-data; name").is_none());

@@ -1,6 +1,3 @@
-//! `socket/handlers/storage.ts` and `services/storageDelete.ts`: what an owner sees and
-//! deletes on the Storage page.
-
 use std::collections::HashMap;
 
 use rusqlite::Connection;
@@ -12,7 +9,6 @@ use crate::socket::Conn;
 
 const MAX_DELETE: usize = 500;
 
-/// One row per file a message still carries and that isn't deleted, at its first message.
 const BASE: &str = "
   FROM files f
   JOIN message_attachments a ON a.file_id = f.file_id
@@ -31,7 +27,6 @@ fn positive(v: &Value) -> Option<f64> {
     v.as_f64().filter(|n| n.is_finite() && *n > 0.0)
 }
 
-/// `filterFrom` as SQL. None when `olderThanDays` reaches past what a Date holds, where TS throws.
 fn filter(p: &Value, now: i64) -> Option<(String, Vec<Sql>)> {
     let (mut sql, mut args) = (String::new(), Vec::new());
     let mut and = |part: &str, arg: Option<Sql>| {
@@ -102,7 +97,6 @@ fn channel_names(db: &Connection) -> rusqlite::Result<HashMap<String, String>> {
     Ok(crate::db::channels::list_channels(db)?.into_iter().map(|c| (c.channel_id, c.name)).collect())
 }
 
-/// `withPeople`: each row's channel name and its uploader's nickname and picture.
 fn with_people(db: &Connection, rows: Vec<Map<String, Value>>) -> rusqlite::Result<Vec<Value>> {
     let names = channel_names(db)?;
     let mut people: HashMap<String, (Value, Value)> = HashMap::new();
@@ -125,7 +119,6 @@ fn with_people(db: &Connection, rows: Vec<Map<String, Value>>) -> rusqlite::Resu
         .collect())
 }
 
-/// `deleteStoredFiles`: the bytes go and the row stays, marked, so its messages say "Deleted".
 pub(crate) fn delete_stored(state: &State, db: &Connection, ids: &[String]) -> rusqlite::Result<(i64, i64)> {
     let (mut deleted, mut bytes) = (0, 0);
     for id in ids {
@@ -151,7 +144,6 @@ pub(crate) fn delete_stored(state: &State, db: &Connection, ids: &[String]) -> r
     Ok((deleted, bytes))
 }
 
-/// `resendMessagesWithFile`: each message carrying it goes out again with its files as they are now.
 pub(crate) fn resend_with_file(state: &State, db: &Connection, file_id: &str) -> rusqlite::Result<()> {
     let carriers: Vec<(String, String)> =
         db.prepare("SELECT conversation_id, message_id FROM message_attachments WHERE file_id = ?")?.query_map([file_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -174,7 +166,6 @@ pub(crate) fn plan_storage_bytes() -> Value {
     if n.is_finite() && n > 0.0 { json!(n.floor() as i64) } else { Value::Null }
 }
 
-/// `allowed`, then `f` with the database; a failed read sends nothing, as a TS throw does.
 fn run(state: &State, conn: &Conn, event: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
@@ -240,7 +231,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Everything a filter matches. `dryRun` counts it first, so the dialog can say how much goes.
 pub(crate) fn purge(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "storage:purge", |db| {
         let Some(w) = filter(p, crate::time::now_ms()) else { return Ok(()) };

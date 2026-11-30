@@ -1,7 +1,3 @@
-//! The client's `settings/src/serverOrder.ts`: the rail's order.
-
-/// `mergeDuplicates`' order: the survivor takes the earliest place any of its group held,
-/// so a merge doesn't send the entry to the bottom of the rail.
 pub fn merged_order(server_order: &[String], keep: &str, dropped: &[String]) -> Vec<String> {
     let in_group = |h: &String| h == keep || dropped.contains(h);
     let remaining: Vec<String> = server_order.iter().filter(|h| !in_group(h)).cloned().collect();
@@ -21,7 +17,6 @@ pub fn merged_order(server_order: &[String], keep: &str, dropped: &[String]) -> 
     }
 }
 
-/// The rail menu's item, singular for one other entry.
 pub fn merge_label(others: usize) -> &'static str {
     if others == 1 { "Merge with the other entry\u{2026}" } else { "Merge the other entries\u{2026}" }
 }
@@ -34,7 +29,6 @@ pub fn keep_label(host: &str) -> String {
     format!("Keep {host}")
 }
 
-/// Gryt's sentence has `\u2014` in JSX text, which draws the six characters. This is the dash it meant.
 pub fn merge_description(host: &str, others: &[String]) -> String {
     let first = if others.len() == 1 {
         format!("{} is the same server as {host}, reached at a different address.", others[0])
@@ -47,8 +41,6 @@ pub fn merge_description(host: &str, others: &[String]) -> String {
     )
 }
 
-/// `orderServerHosts`: the order somebody dragged, then every server they
-/// haven't placed, as listed. A host dragged twice stays twice, as it does there.
 pub fn order_server_hosts(all_hosts: &[String], server_order: &[String]) -> Vec<String> {
     let mut ordered: Vec<String> = server_order.iter().filter(|h| all_hosts.contains(h)).cloned().collect();
     for host in all_hosts {

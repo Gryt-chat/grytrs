@@ -1,12 +1,3 @@
-//! The rest of `ServerRoleEditorTab.tsx`'s panel: whether anyone can mention
-//! the role, whether an invite may hand it out, when it's given out
-//! automatically, the "Create role" button, and the "When somebody joins"
-//! defaults under the grid.
-//!
-//! Editing an existing role commits as you go. Creating one keeps a button,
-//! because a role's id is minted from its name and can't change afterwards.
-
-/// `mentionable` is only drawn when the server sent it.
 pub fn shows_mention(mentionable: Option<bool>) -> bool {
     mentionable.is_some()
 }
@@ -18,22 +9,15 @@ pub fn mention_note(name: &str) -> String {
     )
 }
 
-/// The invite flag and the auto-grant fields are only drawn for a role that
-/// isn't built in.
 pub fn shows_invite_and_auto(is_system: bool) -> bool {
     !is_system
 }
 
-/// The invite note. It has a sentence for a built-in role too, which never
-/// shows, because the whole block is hidden for one.
 pub fn invite_note(is_system: bool) -> String {
     let tail = if is_system { INVITE_BUILT_IN } else { INVITE_NEVER };
     format!("{INVITE_NOTE} {tail}")
 }
 
-/// A number field's value. Blank is none, which means that half of the
-/// auto-grant isn't being asked for. `<input type="number">` gives an empty
-/// string for anything it can't read, so blank covers that too.
 pub fn parse_count(typed: &str) -> Option<i64> {
     let t = typed.trim();
     if t.is_empty() {
@@ -42,12 +26,10 @@ pub fn parse_count(typed: &str) -> Option<i64> {
     t.parse::<f64>().ok().map(|n| n as i64)
 }
 
-/// What the field draws for a value.
 pub fn count_text(value: Option<i64>) -> String {
     value.map(|n| n.to_string()).unwrap_or_default()
 }
 
-/// The line beside "Create role".
 pub fn create_hint(name: &str) -> &'static str {
     if crate::role_order::slugify(name).is_empty() { NAME_FIRST } else { SAVES_AS_YOU_GO }
 }
@@ -56,8 +38,6 @@ pub fn can_create(name: &str, saving: bool) -> bool {
     !saving && !crate::role_order::slugify(name).is_empty()
 }
 
-/// A new role whose id would clash with one that exists. The id is the slug,
-/// so "Trial Mod" clashes with an existing `trial-mod`.
 pub fn create_refusal(name: &str, existing_ids: &[String]) -> Option<String> {
     let id = crate::role_order::slugify(name);
     existing_ids
@@ -66,7 +46,6 @@ pub fn create_refusal(name: &str, existing_ids: &[String]) -> Option<String> {
         .then(|| format!("There is already a role called \"{name}\"."))
 }
 
-/// Which role a new member starts in, split by how they proved who they are.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct Defaults {
     #[serde(default)]
@@ -75,19 +54,14 @@ pub struct Defaults {
     pub local: String,
 }
 
-/// Only claimed when the server said which tiers it takes. No list isn't a
-/// no, and guessing would call a live setting dead.
 pub fn guests_refused(identity_tiers: Option<&[String]>) -> bool {
     identity_tiers.is_some_and(|tiers| !tiers.iter().any(|t| t == "local"))
 }
 
-/// The footnote about guests is only for a server that didn't say. Where
-/// it did, the answer replaces the note.
 pub fn shows_tier_note(identity_tiers: Option<&[String]>) -> bool {
     identity_tiers.is_none()
 }
 
-/// What `server:roles:defaults:set` is sent for one side.
 pub fn defaults_payload(account: bool, role_id: &str) -> serde_json::Value {
     if account {
         serde_json::json!({ "accountRoleId": role_id })
@@ -102,7 +76,6 @@ pub const INVITE_NOTE: &str = "Off unless you turn it on, for every role. With i
 pub const INVITE_BUILT_IN: &str = "Built-in roles cannot be given out this way.";
 pub const INVITE_NEVER: &str = "Admin and owner can never be given out this way, and neither can a role that can hand out permissions. Those are given by hand.";
 pub const AUTO_TITLE: &str = "Given out automatically";
-/// Around the emphasised "and".
 pub const AUTO_NOTE_BEFORE: &str = "Leave both blank and this role is only ever handed out by hand. Fill both in and somebody gets it once they have been here that long ";
 pub const AUTO_NOTE_AND: &str = "and";
 pub const AUTO_NOTE_AFTER: &str = " posted that many messages \u{2014} both, not either, because time on its own is something a patient stranger also has.";
@@ -150,7 +123,6 @@ mod tests {
     #[test]
     fn the_invite_note_ends_by_role_kind() {
         assert!(invite_note(false).ends_with(INVITE_NEVER));
-        // Never drawn: the block is hidden for a built-in role.
         assert!(invite_note(true).ends_with(INVITE_BUILT_IN));
     }
 
@@ -188,7 +160,6 @@ mod tests {
     fn guests_are_only_refused_when_the_server_said_so() {
         assert!(guests_refused(Some(&strings(&["account"]))));
         assert!(!guests_refused(Some(&strings(&["account", "local"]))));
-        // No list is not a no.
         assert!(!guests_refused(None));
     }
 

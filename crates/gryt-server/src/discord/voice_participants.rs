@@ -1,20 +1,15 @@
-//! `discord/voiceParticipants.ts`: someone in a bridged Discord voice channel, shown in the Gryt
-//! channel as a voice participant of their own.
-
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Participant {
-    /// `discord:<id>`, the user id the SFU names their audio by.
     pub(crate) server_user_id: String,
     pub(crate) name: String,
     pub(crate) avatar: String,
     pub(crate) channel_id: String,
 }
 
-/// In the order they were first set, as a JS Map keeps them.
 static PARTICIPANTS: Mutex<Vec<Participant>> = Mutex::new(Vec::new());
 
 pub(crate) fn set(p: Participant) {
@@ -36,7 +31,6 @@ pub(crate) fn all() -> Vec<Participant> {
     PARTICIPANTS.lock().unwrap().clone()
 }
 
-/// `discordVoiceRecords`' record, in `publicClientRecord`'s shape with `discord` after it.
 pub(crate) fn record(p: &Participant, room: &str) -> Value {
     json!({
         "serverUserId": p.server_user_id, "nickname": p.name, "isMuted": false, "isDeafened": false, "isServerMuted": false,
@@ -47,7 +41,6 @@ pub(crate) fn record(p: &Participant, room: &str) -> Value {
     })
 }
 
-/// `JSON.stringify(discordVoiceParticipants())`, for the client list's dedupe.
 pub(crate) fn hash() -> String {
     Value::Array(all().iter().map(|p| json!({ "serverUserId": p.server_user_id, "name": p.name, "avatar": p.avatar, "channelId": p.channel_id })).collect()).to_string()
 }
@@ -56,7 +49,6 @@ pub(crate) fn hash() -> String {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    /// `publicClientList` with one participant: last, keyed `discord-voice:`, blanked like any room.
     #[test]
     fn participants_join_the_client_list_as_ts_lists_them() {
         let p = super::Participant { server_user_id: "discord:7".into(), name: "Kari".into(), avatar: "https://a/7.png".into(), channel_id: "voice-1".into() };

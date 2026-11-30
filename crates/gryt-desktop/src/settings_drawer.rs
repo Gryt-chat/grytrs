@@ -1,16 +1,11 @@
-//! `.gryt-settings-drawer`: both settings dialogs' rail as a drawer behind a menu button when the
-//! window is too narrow for it. It slides on `PANEL` over a `rgba(8,9,12,.55)` scrim.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use crate::{icons, panel_motion, theme as t, ui, Client};
 
-/// `width: min(272px, 85%)`.
 fn width(body: f32) -> f32 {
     272.0f32.min(0.85 * body)
 }
 
-/// The title row: the menu button, then the title over where you are.
 pub fn header(title: gpui::Div, here: &str, cx: &mut Context<Client>) -> AnyElement {
     let button = ui::icon_button("settings-menu", ui::Tone::Ghost, ui::Size::Medium)
         .aria_label("Settings pages")
@@ -28,7 +23,6 @@ pub fn header(title: gpui::Div, here: &str, cx: &mut Context<Client>) -> AnyElem
         .into_any_element()
 }
 
-/// The page with the rail slid over it, `body_w` wide.
 pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &mut Context<Client>) -> AnyElement {
     let shut = cx.listener(|this, _, _, cx| {
         this.shared.lock().expect("ui state").settings_drawer_open = false;

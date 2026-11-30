@@ -1,7 +1,3 @@
-//! `CardSettings`: Edit my card, with the card beside it, and the editor in a dialog with the
-//! colour and the words about you. Save sends the whole card to every server, as Gryt does to
-//! stay under a server's ten updates in ten seconds.
-
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
@@ -29,19 +25,12 @@ pub struct Edit {
     pub saved: CardProfile,
     pub pane: Pane,
     pub copied_until: i64,
-    /// `From your avatar`: the swatches, once the picture has been read.
     pub avatar: Vec<String>,
-    /// The uploaded picture being read on its own thread, until its swatches come back.
     pub avatar_url: Option<String>,
-    /// A banner picked and not saved, or Some(None) for removed. Left alone, it's None.
     pub banner: Option<Option<PendingBanner>>,
-        /// The banner is on its way up; Save, Change and Remove wait for it.
     pub busy: bool,
-    /// `With a game` unticked; the preview shows one by default.
     pub no_game: bool,
-    /// The icon chooser's popover.
     pub icon_open: bool,
-    /// `stage`: the preview on Light app or Dark app. None follows the window.
     pub stage: Option<bool>,
 }
 
@@ -49,16 +38,13 @@ pub struct Edit {
 pub struct PendingBanner {
     pub bytes: std::sync::Arc<Vec<u8>>,
     pub mime: &'static str,
-    /// What its preview is held under in `banner`.
     pub key: String,
 }
 
-/// A server the banner goes to, read off its state before the upload leaves the UI thread.
 struct BannerHost {
     base: String,
     token: String,
     commands: tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>,
-    /// `server_info.video_profiles`: takes a video banner.
     video: bool,
 }
 
@@ -75,7 +61,6 @@ fn banner_hosts(c: &Client) -> (Vec<BannerHost>, usize) {
     (hosts, c.servers.len())
 }
 
-/// Upload a banner: the platform picker, then the picture held for the preview until Save.
 pub fn choose_banner(cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {
@@ -94,8 +79,6 @@ fn toast(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     toasts::push(&mut st, toasts::line("card", text.into(), tone, crate::now_ms()));
 }
 
-/// A still PNG, JPEG or WebP goes to the crop dialog; a GIF goes up as it is, and so does an mp4
-/// or WebM where a server takes video.
 pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
     if let Some((bytes, mime)) = std::fs::read(&path).ok().and_then(|b| banner_video(&b).map(|m| (b, m))) {
         if !banner_hosts(c).0.iter().any(|h| h.video) {
@@ -124,12 +107,10 @@ pub(crate) fn hold(c: &mut Client, bytes: Vec<u8>, mime: &'static str, picture: 
     c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key }));
 }
 
-/// The two video types Gryt's banner picker accepts.
 fn banner_video(bytes: &[u8]) -> Option<&'static str> {
     gryt_core::profile_settings::video_mime(bytes).filter(|m| matches!(*m, "video/mp4" | "video/webm"))
 }
 
-/// A video plays in the preview from a file of its own until Save.
 fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -140,7 +121,6 @@ fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key: file.to_string_lossy().into_owned() }));
 }
 
-/// The card as it'd be drawn with the banner being framed, beside the crop dialog's box.
 pub fn crop_preview(c: &Client, key: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shared = c.shared.clone();
     let view = shared.lock().expect("ui state");
@@ -154,10 +134,7 @@ pub fn crop_preview(c: &Client, key: &str, cx: &mut Context<Client>) -> Option<A
     crate::member_card::draw(&view, &row, 1.0, None, cx)
 }
 
-/// `save` with a banner: it goes up first, and the card is only saved if a server took it.
-/// Refused everywhere, it stays pending and the card stays unsaved, as in Gryt.
 fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBanner>, cx: &mut Context<Client>) {
-    // A video only goes where it is taken; the other servers keep the banner they have.
     let video = banner.as_ref().is_some_and(|b| b.mime.starts_with("video/"));
     let hosts: Vec<BannerHost> = banner_hosts(c).0.into_iter().filter(|h| h.video || !video).collect();
     let targets: Vec<(String, String)> = hosts.iter().map(|h| (h.base.clone(), h.token.clone())).collect();
@@ -220,15 +197,12 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
     .detach();
 }
 
-/// An uploaded avatar is fetched and read on its own thread, keyed by its address.
 static AVATAR_READ: std::sync::Mutex<Option<(String, Vec<String>)>> = std::sync::Mutex::new(None);
 
 fn read_pixels(rgba: &[u8], width: usize, height: usize) -> Vec<String> {
     ce::avatar_swatches(&gryt_core::banner_colours::analyse_banner(rgba, width, height))
 }
 
-/// `readBannerColours` on the avatar: drawn 64 wide, then read. An owl is drawn here, a picture
-/// is fetched first.
 fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
     use gryt_core::owl_avatar::{face, Face};
     let found = {
@@ -279,7 +253,6 @@ fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
     c.card_edit.avatar = read_pixels(&rgba, size.width.0 as usize, size.height.0 as usize);
 }
 
-/// The card you have: your own row on the server on screen.
 fn my_row(view: &Shared) -> Option<crate::Row> {
     view.members.iter().find(|m| m.id == view.me).cloned()
 }
@@ -288,7 +261,6 @@ fn text_of(c: &Client, field: &gpui::Entity<crate::composer::Composer>, cx: &Con
     field.read(cx).text().to_string()
 }
 
-/// The draft with what the fields hold: the words trimmed to their limits, and the colours typed.
 pub fn draft_now(c: &Client, cx: &Context<Client>) -> CardProfile {
     let mut d = c.card_edit.draft.clone();
     let words = |s: String, max: usize| card_text(&serde_json::Value::String(s), max);
@@ -296,7 +268,6 @@ pub fn draft_now(c: &Client, cx: &Context<Client>) -> CardProfile {
     d.bio = words(text_of(c, &c.card_bio, cx), BIO_MAX);
     d.status_line = words(text_of(c, &c.card_status, cx), STATUS_LINE_MAX);
     if let Some(ink) = ce::hex_input(&text_of(c, &c.card_ink, cx)) {
-        // Only a colour somebody typed: the field starts on the card's own.
         if d.card_style.p_ink.is_some() || Some(&ink) != c.card_ink_shown.lock().expect("ink").as_ref() {
             d.card_style.p_ink = Some(ink);
         }
@@ -338,7 +309,6 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     read_avatar(c, cx);
 }
 
-/// `showShared`: a card style from a link, shown in the editor and only kept on Save.
 pub fn show_shared(c: &mut Client, text: &str, window: &mut Window, cx: &mut Context<Client>) -> bool {
     let Some(style) = gryt_core::card_style::decode(text) else { return false };
     if !c.card_edit.open {
@@ -350,7 +320,6 @@ pub fn show_shared(c: &mut Client, text: &str, window: &mut Window, cx: &mut Con
     true
 }
 
-/// Your banner on the server on screen, read for its colours once it has come.
 fn banner_colours(c: &Client) -> Option<gryt_core::banner_colours::BannerColours> {
     let st = c.shared.lock().expect("ui state");
     let (id, video) = my_row(&st)?.banner?;
@@ -396,7 +365,6 @@ fn colour_chip(id: String, hex: &str, label: String) -> gpui::Stateful<gpui::Div
         .child(label)
 }
 
-/// A swatch from a picture, picked.
 pub fn use_colour(c: &mut Client, hex: &str, window: &mut Window, cx: &mut Context<Client>) {
     let mut now = draft_now(c, cx);
     now.card_style = ce::in_colour(&now.card_style, hex);
@@ -461,8 +429,6 @@ fn paste(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     }
 }
 
-/// `pickPreset`: its style, and its banner. A preset from before banners were kept leaves the
-/// banner as it is.
 pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Context<Client>) {
     let Some(preset) = crate::card_presets::list().into_iter().find(|p| p.id == id) else { return };
     let mut now = draft_now(c, cx);
@@ -493,7 +459,6 @@ pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Conte
     }
 }
 
-/// `CardPresetTile`: the card's colours, with its banner across the top half.
 fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) -> AnyElement {
     let swatch = gryt_core::card_builtins::style_swatch(&p.style).css();
     let banner = p.banner.clone().flatten().and_then(|b| crate::card_presets::picture(&b));
@@ -555,7 +520,6 @@ fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) ->
         .into_any_element()
 }
 
-/// One cell of the icon chooser, drawn once in the text colour and kept.
 fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyElement {
     static DRAWN: std::sync::Mutex<Option<std::collections::HashMap<&'static str, std::sync::Arc<gpui::RenderImage>>>> = std::sync::Mutex::new(None);
     let drawn = {
@@ -596,7 +560,6 @@ fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyE
         .into_any_element()
 }
 
-/// `Choose icon · star`, and under it the popover that searches every Phosphor icon.
 fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::card_icons as ci;
     let button = ui::button("card-icon-choose", ui::Tone::Neutral, ui::Size::Small).child(ci::choose(picked)).on_mouse_down(
@@ -649,7 +612,6 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
     div().flex().flex_col().items_start().child(button).children(popover).into_any_element()
 }
 
-/// The figure's caption: `With a game`, or `Show your game` while you're playing one.
 fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let playing = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
     let light = stage_light(c);
@@ -713,7 +675,6 @@ fn stage_light(c: &Client) -> bool {
     c.card_edit.stage.unwrap_or_else(|| !crate::appearance::is_dark())
 }
 
-/// `preview(stage)`: the card on the app's background, in the theme in use at that appearance.
 fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let light = stage_light(c);
     let inner = t::scoped(&crate::appearance::vars(light), light, || {
@@ -722,12 +683,10 @@ fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     div().flex_none().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).child(inner).into_any_element()
 }
 
-/// The card as it'd be drawn now, then `RowPreview`: the member-list row in its style.
 fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let shared = c.shared.clone();
     let view = shared.lock().expect("ui state");
     let Some(mut row) = my_row(&view) else { return Vec::new() };
-    // The draft is only seeded when the editor opens; until then the page shows the saved card.
     if c.card_edit.open {
         row.profile = draft_now(c, cx);
     }
@@ -745,7 +704,6 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
         .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(ce::IN_MEMBER_LIST.to_uppercase());
-    // Drawn but not pressable: the card is yours.
     let listed = div()
         .relative()
         .w(px(240.0))
@@ -754,7 +712,6 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     crate::member_card::draw(&view, &row, 1.0, None, cx).into_iter().chain([label.into_any_element(), listed.into_any_element()]).collect()
 }
 
-/// `Group` in `MemberCardEditor`: a bold title, a muted line, then the control.
 fn group(title: &str, description: &str) -> gpui::Div {
     div()
         .flex()
@@ -904,8 +861,6 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     out
 }
 
-/// What the swatches and the tuning read: the card's colours with no pattern, and the ink and
-/// strength the real pattern is drawn with.
 struct Paint {
     owl: String,
     ground: String,
@@ -917,7 +872,6 @@ struct Paint {
     seed: u32,
     name: String,
     worn: Option<String>,
-    /// Where a `server:<name>` emoji is looked up: the server on screen.
     base: String,
 }
 
@@ -953,8 +907,6 @@ fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Pain
 type SwatchCache = std::collections::HashMap<String, std::sync::Arc<gpui::Image>>;
 static SWATCHES: std::sync::Mutex<Option<SwatchCache>> = std::sync::Mutex::new(None);
 
-/// `PatternTile`: the pattern in the card's own colours, stronger than on the card so a 56px
-/// swatch still shows it, and scattered marks drawn smaller.
 fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card_style::CardStyle) -> AnyElement {
     use gryt_core::card_pattern as cp;
     let scatter = kind == ce::PatternKind::Scatter;
@@ -989,7 +941,6 @@ fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card
         .into_any_element()
 }
 
-/// `Range`: a label, the slider, and the value with its unit.
 fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32), value: u32, unit: &'static str, set: impl Fn(&mut Client, u32) + Clone + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
@@ -1220,8 +1171,6 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     out
 }
 
-/// The settings page: the card, and the way into the editor.
-/// Refusals come back per server, so they're listed per server rather than as a toast.
 fn refusals(c: &Client) -> Option<AnyElement> {
     let lines: Vec<String> = c
         .servers
@@ -1272,7 +1221,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The editor: panes on the left, the card on the right, Save at the top.
 pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !c.card_edit.open {
         return None;
@@ -1380,7 +1328,6 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                 )),
         )
         .child(div().id("card-pane").flex().flex_col().flex_1().min_h(px(0.0)).gap_6().p_4().overflow_y_scroll().children(content));
-    // Gryt scrolls the whole body; here the column scrolls, so a refusal under Used before is reachable.
     let figure = div()
         .id("card-figure")
         .overflow_y_scroll()

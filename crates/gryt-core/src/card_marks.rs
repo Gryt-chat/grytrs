@@ -1,24 +1,16 @@
-//! `@gryt/ui`'s `memberCard/marks.ts` and `grytMark.ts`: the marks a scatter
-//! pattern strews. An image emoji needs a fetch, so it isn't here.
-
 use crate::card_pattern::{Mark, Tile};
 use crate::card_style::CardStyle;
 use crate::owl;
 use std::sync::OnceLock;
 
-/// The emoji a card with the emoji pattern and no pick of its own strews.
 pub const DEFAULT_EMOJI: &str = "unicode:✨";
 
 const CIRCLE: &str = "<circle cx='512' cy='512' r='512'/>";
 
-/// `usePatternAssets`: the tile or mark a card's pattern draws with. An icon needs Gryt's
-/// icon set and a server emoji its picture, so those two draw the default emoji or nothing.
 pub fn pattern_assets(style: &CardStyle, nickname: &str, worn: Option<&str>) -> (Option<&'static Tile>, Option<Mark>) {
     pattern_assets_with(style, nickname, worn, &|_| None)
 }
 
-/// The same, with `server_emoji` handing over a `server:<name>` pick's picture as a data URL
-/// once it has one. Until then, and for a name the server lacks, the default emoji draws.
 pub fn pattern_assets_with(style: &CardStyle, nickname: &str, worn: Option<&str>, server_emoji: &dyn Fn(&str) -> Option<String>) -> (Option<&'static Tile>, Option<Mark>) {
     let id = crate::card_style::pattern_id(&serde_json::json!(style.pattern));
     if let Some(tile) = crate::card_pattern::tile(&id) {
@@ -38,7 +30,6 @@ pub fn pattern_assets_with(style: &CardStyle, nickname: &str, worn: Option<&str>
     (None, mark)
 }
 
-/// The owl head off gryt.chat's logo, for `gryt-faces`. From Gryt's `GRYT_MARK`.
 pub fn gryt_mark() -> &'static Mark {
     static MARK: OnceLock<Mark> = OnceLock::new();
     MARK.get_or_init(|| {
@@ -48,7 +39,6 @@ pub fn gryt_mark() -> &'static Mark {
     })
 }
 
-/// `owlMark`: the member's own owl head, cut to a circle like the Gryt mark.
 pub fn owl_mark(nickname: &str, worn: Option<&str>) -> Option<Mark> {
     let seed = owl::avatar_seed(nickname)?;
     let options = owl::Options { background: false, ..owl::decode_worn(worn).unwrap_or_default() };
@@ -65,8 +55,6 @@ fn xml(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "&apos;").replace('"', "&quot;")
 }
 
-/// `unicodeEmojiMark`: drawn in its own colours.
-/// `imageEmojiMark`: a server's own emoji, from its picture, in its own colours.
 pub fn image_emoji_mark(data_url: &str) -> Mark {
     Mark {
         view_box: "0 0 100 100".into(),

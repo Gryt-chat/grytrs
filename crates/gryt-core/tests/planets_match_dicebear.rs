@@ -1,6 +1,3 @@
-//! Every server icon in `planets_fixtures.tsv` was drawn by the real
-//! `@dicebear/core`, and its SHA-256 written down by `scripts/planets-data.ts`.
-
 use sha2::{Digest, Sha256};
 
 #[test]

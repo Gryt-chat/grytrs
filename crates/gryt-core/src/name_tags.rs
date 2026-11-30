@@ -1,25 +1,15 @@
-//! `packages/lib/nameTags.ts`, byte for byte the same in the client and in
-//! mobile. GRYT-1674: two members called Gold, and nothing on screen to tell
-//! them apart.
-
 use std::collections::HashMap;
 
 pub struct Taggable {
     pub server_user_id: String,
     pub nickname: String,
-    /// When they first joined this server. Who was here first is `#1`. An
-    /// older server sends no date, and those go last in a stable order.
     pub joined_ms: Option<i64>,
 }
 
-/// Names compared the way a reader compares them: case and edge spaces do not
-/// count.
 fn key(nickname: &str) -> String {
     nickname.trim().to_lowercase()
 }
 
-/// `#1`, `#2`… in join order for every member whose name somebody else here
-/// also uses, by server user id. A member with a name of their own gets none.
 pub fn name_tags(members: &[Taggable]) -> HashMap<String, String> {
     let mut by_name: Vec<(String, Vec<usize>)> = Vec::new();
     for (i, member) in members.iter().enumerate() {
@@ -40,7 +30,6 @@ pub fn name_tags(members: &[Taggable]) -> HashMap<String, String> {
         }
         list.sort_by(|a, b| {
             let (a, b) = (&members[*a], &members[*b]);
-            // No date sorts after one, which `Infinity` does in the original.
             let at = a.joined_ms.unwrap_or(i64::MAX);
             let bt = b.joined_ms.unwrap_or(i64::MAX);
             at.cmp(&bt).then_with(|| a.server_user_id.cmp(&b.server_user_id))
@@ -102,5 +91,4 @@ mod tests {
     }
 }
 
-/// What the number after a name means, as `NameTag`'s tooltip says.
 pub const TAG_TIP: &str = "Someone else here uses this name too. #1 joined first, #2 after them, and so on.";

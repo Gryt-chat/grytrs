@@ -1,9 +1,6 @@
-//! Gryt's own `describeRenames`, run under node with the clock fixed, against `member_facts.rs`.
-
 use gryt_core::member_facts::describe_renames;
 use serde_json::Value;
 
-/// en-US's `{ year, month: "short", day }` in UTC, which is what the fixtures were made in.
 fn date(ms: i64) -> String {
     let (y, m, d) = gryt_core::discord_import::ymd(ms);
     let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m as usize - 1];

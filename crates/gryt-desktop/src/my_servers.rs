@@ -1,5 +1,3 @@
-//! `MyServersSettings` with a server bundled, and `EmbeddedServerLogs` inside each card.
-
 use crate::embedded_server::{self as es, Source, State, Status};
 use crate::theme::rgb;
 use crate::composer::Composer;
@@ -12,7 +10,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// One card's log pane: open or shut, its filters, and how many lines it last showed.
 struct Pane {
     open: bool,
     source: Option<Source>,
@@ -22,16 +19,13 @@ struct Pane {
     addresses_failed: bool,
     ports_error: Option<String>,
     ports_saved: bool,
-    /// The custom addresses the field was last filled from.
     seeded: Option<Vec<String>>,
 }
 
 static PANES: Mutex<Option<HashMap<String, Pane>>> = Mutex::new(None);
 
-/// The server whose Delete is being confirmed.
 static DELETING: Mutex<Option<String>> = Mutex::new(None);
 
-/// A card's text fields: the advertised addresses, then the server, signalling and media ports.
 #[derive(Clone)]
 struct Fields {
     addresses: Entity<Composer>,
@@ -78,10 +72,8 @@ fn scroll_of(id: &str) -> gpui::ScrollHandle {
     SCROLLS.with(|s| s.borrow_mut().entry(id.to_string()).or_insert_with(gpui::ScrollHandle::new).clone())
 }
 
-/// Debug-socket work that needs the window's fields, done on the next frame of the page.
 static PENDING: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
 
-/// The debug socket's `hosting pane <id> open|shut|source <s>|level <l>|ports|ask-delete|phrase <t>|addresses <t>|server|sfu|media <n>|save-addresses|save-ports|yes|no`.
 pub fn debug(id: &str, what: &str, value: &str) {
     pane(id, |p| match what {
         "open" => p.open = true,
@@ -139,7 +131,6 @@ fn level_of(v: &str) -> LogLevel {
     }
 }
 
-/// `Chip` with Gryt's `tone="neutral"`. Gryt also passes `color`, which Chip ignores.
 fn chip(text: &'static str) -> gpui::Div {
     div()
         .flex()
@@ -167,7 +158,6 @@ fn open_add_dialog(c: &mut Client, window: &mut gpui::Window, cx: &mut Context<C
     crate::add_server::open(c, window, cx);
 }
 
-/// The page: what these are, a card each, and a way to host another.
 pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     apply_pending(c, cx);
     let servers = es::states();
@@ -195,7 +185,6 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
 }
 
-/// `HostedServerCard`.
 fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = s.id.clone();
     let fields = fields_of(c, &id, cx);
@@ -301,7 +290,6 @@ fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyEle
     ui::surface(false).p_4().child(body).into_any_element()
 }
 
-/// `Accordion` with one item. The body is only built while it's open.
 fn accordion(dom_id: String, title: &'static str, open: bool, toggle: impl Fn(&mut Client, &mut gpui::Window, &mut Context<Client>) + 'static, body: Option<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
     let trigger = div()
         .id(gpui::SharedString::from(dom_id))
@@ -403,7 +391,6 @@ fn ask_delete(id: &str, window: Option<&mut gpui::Window>, cx: &mut gpui::App) {
     *DELETING.lock().expect("deleting") = Some(id.to_string());
 }
 
-/// `Advertised addresses`.
 fn addresses_section(s: &State, fields: &Fields, locked: bool, cx: &mut Context<Client>) -> AnyElement {
     let id = s.id.clone();
     let custom = s.config.custom_advertised_addresses.clone();
@@ -460,7 +447,6 @@ fn save_addresses(id: &str, field: &Entity<Composer>, cx: &mut gpui::App) {
     crate::wake();
 }
 
-/// `Open these ports`, the fields seeded from the config when the panel opens.
 fn ports_accordion(s: &State, fields: &Fields, locked: bool, cx: &mut Context<Client>) -> AnyElement {
     let id = s.id.clone();
     let open = pane(&id, |p| p.ports_open);
@@ -519,7 +505,6 @@ fn save_ports(id: &str, fields: &Fields, cx: &mut gpui::App) {
     crate::wake();
 }
 
-/// `ConfirmDialog` over Delete: the name typed back, since this destroys a database.
 pub fn delete_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = DELETING.lock().expect("deleting").clone()?;
     let Some(state) = es::states().into_iter().find(|s| s.id == id) else {
@@ -553,7 +538,6 @@ pub fn delete_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement>
     Some(crate::confirm_dialog::confirm(d))
 }
 
-/// Removes the server and the rail entries at its loopback address, which would otherwise look merely offline.
 fn confirm_delete(c: &mut Client, id: &str) {
     *DELETING.lock().expect("deleting") = None;
     let Some(state) = es::states().into_iter().find(|s| s.id == id) else { return };
@@ -566,7 +550,6 @@ fn confirm_delete(c: &mut Client, id: &str) {
     std::thread::spawn(move || es::delete(&id));
 }
 
-/// `EmbeddedServerLogs`: this server's lines and the shared SFU's, filtered, following the tail.
 fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let all = es::logs(id);
     let (source, level) = pane(id, |p| (p.source, p.level));

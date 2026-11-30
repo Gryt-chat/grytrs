@@ -1,21 +1,11 @@
-//! `ServerOverviewTab.tsx`: the server's name, picture and description, and
-//! the switches under them.
-//!
-//! Every field saves on blur rather than on a Save button, and only where it
-//! differs from what the server last said. A switch that the server refuses
-//! flips back.
-
 use serde_json::{json, Map, Value};
 
-/// `MAX_ICON_SIZE_BYTES`.
 pub const MAX_ICON_BYTES: u64 = 25 * 1024 * 1024;
 
 pub const HEADING_EDITABLE: &str = "Update the server display name and icon.";
 pub const HEADING_READONLY: &str =
     "You can see these settings, but your role cannot change them.";
 
-/// `manage_server` is owner-only by default, so an owner who grants it
-/// should get a form that works.
 pub const NEEDS: &str = "manage_server";
 
 pub const SERVER: &str = "Server";
@@ -31,7 +21,6 @@ pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You
 pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";
 
-/// `responseError`: the server's `message` or `error`, else the raw body, else the status.
 pub fn response_error(status: u16, raw: &str) -> String {
     let data: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
     ["message", "error"]
@@ -40,7 +29,6 @@ pub fn response_error(status: u16, raw: &str) -> String {
         .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
 }
 
-/// `iconHint`: what the picture says it will do if you click it.
 pub fn icon_hint(uploading: bool, clearing: bool, can_edit: bool) -> &'static str {
     if uploading {
         "Uploading..."
@@ -53,8 +41,6 @@ pub fn icon_hint(uploading: bool, clearing: bool, can_edit: bool) -> &'static st
     }
 }
 
-/// `parseMbToBytes`. Blank, unparseable, zero and negative all read as "no
-/// limit" rather than as zero bytes.
 pub fn mb_to_bytes(typed: &str) -> Option<u64> {
     let raw = typed.trim();
     if raw.is_empty() {
@@ -67,7 +53,6 @@ pub fn mb_to_bytes(typed: &str) -> Option<u64> {
     Some((n * 1024.0 * 1024.0).floor() as u64)
 }
 
-/// What the field shows for a limit the server has set.
 pub fn bytes_to_mb(bytes: Option<u64>) -> String {
     match bytes {
         None | Some(0) => String::new(),
@@ -82,13 +67,8 @@ pub fn bytes_to_mb(bytes: Option<u64>) -> String {
     }
 }
 
-// ── The three normalisers ───────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum JoinPolicy {
-    /// Anything unrecognised reads as this, matching the server's own
-    /// `normaliseJoinPolicy`. A newer value must leave a server harder to
-    /// get into, not easier.
     #[default]
     Invite,
     Request,
@@ -133,7 +113,6 @@ pub enum Sensitivity {
 }
 
 impl Sensitivity {
-    /// Anything else reads as `normal`, as it does on the server.
     pub fn parse(v: &str) -> Sensitivity {
         match v {
             "low" => Sensitivity::Low,
@@ -253,13 +232,9 @@ pub const CENSOR_STYLES: [CensorStyle; 5] = [
     CensorStyle::Hearts,
 ];
 
-/// The replacement-style picker only appears while the mode replaces
-/// anything.
 pub fn shows_censor_style(mode: Profanity) -> bool {
     mode == Profanity::Censor
 }
-
-// ── The sections ────────────────────────────────────────────────────────────
 
 pub const UPLOADS: &str = "Uploads";
 pub const UPLOADS_SANDBOXED: &str =
@@ -294,7 +269,6 @@ pub const SPAM_SWITCH: &str = "Time out spammers automatically";
 
 pub const SYSTEM_CHANNEL: &str = "System messages channel";
 pub const SYSTEM_CHANNEL_NOTE: &str = "Choose which text channel receives system messages like \u{201c}user joined\u{201d} and \u{201c}user left\u{201d}.";
-/// The value that means "let the server pick".
 pub const SYSTEM_CHANNEL_AUTO: &str = "__auto__";
 pub const SYSTEM_CHANNEL_AUTO_LABEL: &str = "Auto (first text channel)";
 
@@ -310,19 +284,13 @@ pub const DISCOVERABILITY: &str = "Discoverability";
 pub const DISCOVERABILITY_NOTE: &str = "When disabled, the server\u{2019}s public info endpoint is hidden. Non-members will not be able to see the server name, description, or member count before joining.";
 pub const DISCOVERABILITY_SWITCH: &str = "Allow public server info";
 
-/// The note under Who can join, which only appears on the one policy that
-/// leaves somebody waiting.
 pub fn shows_requests_note(policy: JoinPolicy) -> bool {
     policy == JoinPolicy::Request
 }
 
-/// `media.video && videoProfiles`: a host that cannot take video leaves the
-/// switch off and locked however the setting is stored.
 pub fn video_switch(media_video: bool, setting: bool) -> bool {
     media_video && setting
 }
-
-// ── Reading and saving ──────────────────────────────────────────────────────
 
 pub const SAVED: &str = "Settings saved";
 pub const SAVE_FAILED: &str = "Failed to save settings.";
@@ -330,7 +298,6 @@ pub const NOT_CONNECTED: &str = "Not connected to the server.";
 pub const NOT_SIGNED_IN: &str = "You're not signed in to this server. Leave it and join again.";
 pub const OWNER_ONLY: &str = "Only the server owner can change settings.";
 
-/// `server:settings`, normalised the way the tab reads it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
     pub display_name: String,
@@ -347,18 +314,13 @@ pub struct Settings {
     pub spam_filter: bool,
     pub sensitivity: Sensitivity,
     pub video_profiles: bool,
-    /// Absent from a server that predates the setting.
     pub external_emojis: Option<bool>,
-    /// `(checked, video)`.
     pub media: Option<(bool, bool)>,
-    /// `iconUrl` set, which is when Clear icon shows.
     pub has_icon: bool,
-    /// `messageCount`, which the home page shows.
     pub message_count: Option<u64>,
 }
 
 impl Settings {
-    /// `isServerSettingsPayload`: anything short of it is ignored, not read as defaults.
     pub fn from_value(v: &Value) -> Option<Settings> {
         let text = |k: &str| v.get(k).and_then(Value::as_str);
         let flag = |k: &str| v.get(k).and_then(Value::as_bool);
@@ -392,7 +354,6 @@ impl Settings {
         })
     }
 
-    /// `lastSettingsRef`, keyed as `server:settings:update` names each field.
     pub fn wire(&self) -> Map<String, Value> {
         let v = json!({
             "displayName": self.display_name,
@@ -418,13 +379,10 @@ impl Settings {
     }
 }
 
-/// One field of `server:settings:update`.
 pub fn patch(key: &str, value: impl Into<Value>) -> Map<String, Value> {
     Map::from_iter([(key.to_string(), value.into())])
 }
 
-/// `pendingSaveCountRef` and `lastSettingsRef`: what the server last said, and how many saves
-/// it has yet to answer.
 #[derive(Debug, Clone, Default)]
 pub struct Saves {
     pending: u32,
@@ -432,7 +390,6 @@ pub struct Saves {
 }
 
 impl Saves {
-    /// `saveIfChanged`: before the first answer everything counts as changed.
     pub fn changed(&self, patch: &Map<String, Value>) -> bool {
         match &self.last {
             None => true,
@@ -440,7 +397,6 @@ impl Saves {
         }
     }
 
-    /// The emit went out. The patch counts as said, so blurring again sends nothing.
     pub fn sent(&mut self, patch: &Map<String, Value>) {
         if let Some(last) = &mut self.last {
             last.extend(patch.clone());
@@ -452,13 +408,10 @@ impl Saves {
         self.pending > 0
     }
 
-    /// Whether the server has answered once. Until then the tab asks again after three seconds.
     pub fn answered_once(&self) -> bool {
         self.last.is_some()
     }
 
-    /// `onSettings`. True where it answers a save: the toast says so, and the text fields keep
-    /// what was typed rather than jumping back mid-edit.
     pub fn answered(&mut self, s: &Settings) -> bool {
         let was_saving = self.pending > 0;
         self.pending = self.pending.saturating_sub(1);
@@ -466,8 +419,6 @@ impl Saves {
         was_saving
     }
 
-    /// `onError`. True where it ends saves in flight, and the tab then asks for the settings
-    /// again, which puts back whatever was refused.
     pub fn refused(&mut self, error: Option<&str>) -> bool {
         let ours = matches!(error, Some("settings_update_failed" | "forbidden" | "token_invalid"));
         if !ours || self.pending == 0 {
@@ -478,7 +429,6 @@ impl Saves {
     }
 }
 
-/// `emitSettingsUpdate`'s guards, in its order. `None` sends.
 pub fn refusal(connected: bool, signed_in: bool, can_edit: bool) -> Option<&'static str> {
     if !connected {
         Some(NOT_CONNECTED)
@@ -564,7 +514,6 @@ mod tests {
     #[test]
     fn only_a_change_from_what_the_server_said_is_sent() {
         let mut saves = Saves::default();
-        // Before any answer, everything is a change.
         assert!(saves.changed(&patch("lanOpen", true)));
         assert!(!saves.answered(&Settings::from_value(&payload()).unwrap()));
         assert!(!saves.changed(&patch("lanOpen", true)));
@@ -583,7 +532,6 @@ mod tests {
         let p = patch("displayName", "New");
         saves.sent(&p);
         assert!(saves.saving());
-        // Blurring again before the answer sends nothing more.
         assert!(!saves.changed(&p));
         assert!(saves.answered(&s));
         assert!(!saves.saving());
@@ -613,8 +561,6 @@ mod tests {
         assert_eq!(JoinPolicy::parse("open"), JoinPolicy::Open);
         assert_eq!(JoinPolicy::parse("request"), JoinPolicy::Request);
         assert_eq!(JoinPolicy::parse("invite"), JoinPolicy::Invite);
-        // `approval` exists on the server as room to grow, and a client that
-        // has not heard of it must not read it as "anyone".
         assert_eq!(JoinPolicy::parse("approval"), JoinPolicy::Invite);
         assert_eq!(JoinPolicy::parse(""), JoinPolicy::Invite);
         assert_eq!(JoinPolicy::default(), JoinPolicy::Invite);
@@ -658,7 +604,6 @@ mod tests {
     fn a_limit_is_floored_to_whole_bytes() {
         assert_eq!(mb_to_bytes("5"), Some(5 * 1024 * 1024));
         assert_eq!(mb_to_bytes(" 2.5 "), Some(2_621_440));
-        // A third of a megabyte is not a whole number of bytes.
         assert_eq!(mb_to_bytes("0.333"), Some(349_175));
     }
 
@@ -666,7 +611,6 @@ mod tests {
     fn the_field_shows_a_whole_number_where_the_limit_is_one() {
         assert_eq!(bytes_to_mb(Some(5 * 1024 * 1024)), "5");
         assert_eq!(bytes_to_mb(Some(2_621_440)), "2.5");
-        // No limit leaves the field blank rather than showing 0.
         assert_eq!(bytes_to_mb(None), "");
         assert_eq!(bytes_to_mb(Some(0)), "");
     }
@@ -684,10 +628,7 @@ mod tests {
         assert_eq!(icon_hint(true, false, true), "Uploading...");
         assert_eq!(icon_hint(false, true, true), "Clearing...");
         assert_eq!(icon_hint(false, false, true), "Click to change icon");
-        // Without the permission it names the thing rather than offering.
         assert_eq!(icon_hint(false, false, false), "Server icon");
-        // Busy wins over not being allowed, since a busy state is already
-        // somebody else's doing.
         assert_eq!(icon_hint(true, false, false), "Uploading...");
     }
 
@@ -695,7 +636,6 @@ mod tests {
     fn a_host_that_cannot_take_video_leaves_the_switch_off() {
         assert!(video_switch(true, true));
         assert!(!video_switch(true, false));
-        // The setting says yes, the host cannot. The switch reads off.
         assert!(!video_switch(false, true));
     }
 

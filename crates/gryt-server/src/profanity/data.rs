@@ -1,6 +1,3 @@
-//! obscenity 0.4.6's english dataset, leetspeak dictionary and confusables table, in its order.
-//! MIT, see LICENSE-obscenity. The corpus test checks every entry against the JS.
-
 pub(super) const PATTERNS: &[&str] = &[
     "|ab[b]o[s]|",
     "ab[b]eed",

@@ -1,7 +1,3 @@
-//! Webhook management in `routes/webhooks.ts`: list, create, details, update and delete, all
-//! behind `manage_webhooks`, and posting through one. `channel_id` is taken unchecked, as in
-//! TS (GRYT-2314). Pictures come through `webhook_media.rs`.
-
 use hyper::body::Incoming;
 use hyper::{HeaderMap, Method, Request, StatusCode};
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -14,7 +10,6 @@ const DISPLAY_NAME_MAX: usize = 64;
 
 fn record(r: &Row) -> rusqlite::Result<Map<String, Value>> {
     let text = |k: &str| r.get::<_, Option<String>>(k);
-    // `fromIso` then `toISOString`: empty is the epoch.
     let date = |k: &str| text(k).map(|s| crate::time::reiso(&s.filter(|s| !s.is_empty()).unwrap_or_else(|| crate::time::iso(0))));
     let mut m = Map::new();
     for (k, v) in [
@@ -36,7 +31,6 @@ fn by_id(db: &Connection, id: &str) -> rusqlite::Result<Option<Map<String, Value
     db.query_row("SELECT * FROM webhooks WHERE webhook_id = ?", [id], record).optional()
 }
 
-/// `resolveScheme`: behind trusted proxies, the forwarded scheme read from the right.
 fn scheme(headers: &HeaderMap, hops: usize) -> &'static str {
     if hops == 0 {
         return "http";
@@ -56,7 +50,6 @@ fn with_url(mut w: Map<String, Value>, headers: &HeaderMap, hops: usize) -> Valu
     Value::Object(w)
 }
 
-/// zod 4's `parsedType`, for "expected string, received …".
 fn received(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
@@ -72,14 +65,12 @@ fn wrong_type(path: &str, expected: &str, v: &Value) -> Value {
     json!({ "path": path, "message": format!("Invalid input: expected {expected}, received {}", received(v)), "code": "wrong_type" })
 }
 
-/// `invalidPayload` for problems the create and update schemas can have.
 fn invalid(problems: Vec<Value>) -> Res {
     let n = problems.len();
     let message = if n == 1 { "The payload has 1 problem.".to_string() } else { format!("The payload has {n} problems.") };
     json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_payload", "message": message, "problems": problems }))
 }
 
-/// The create and update schemas: each key a string when given, `avatar_file_id` also null.
 fn parse(body: &Value) -> Result<(Option<String>, Option<String>, Option<Option<String>>), Res> {
     let Value::Object(b) = body else { return Err(invalid(vec![wrong_type("", "object", body)])) };
     let mut problems = Vec::new();
@@ -98,7 +89,6 @@ fn parse(body: &Value) -> Result<(Option<String>, Option<String>, Option<Option<
     if problems.is_empty() { Ok((channel, name, avatar)) } else { Err(invalid(problems)) }
 }
 
-/// An avatar is shown to every member, so it has to be a file the admin could already read.
 fn may_use_avatar(db: &Connection, p: &TokenPayload, id: Option<&str>) -> bool {
     id.is_none_or(|id| matches!(crate::files::read_verdict(db, id, Some(&p.server_user_id), Some(&p.gryt_user_id)), crate::files::Verdict::Allowed))
 }
@@ -112,8 +102,6 @@ fn failed(e: rusqlite::Error) -> Res {
     json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "ERR_SQLITE_ERROR", "message": e.to_string() }))
 }
 
-/// `/api/webhooks` and `/api/webhooks/:id`. The token comes first, then the body, then
-/// `manage_webhooks`, in the order the route's middleware runs.
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
@@ -238,7 +226,6 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
 
 const SEND: crate::rate::Rule = crate::rate::Rule { limit: 30, window_ms: 60_000, ban_ms: Some(60_000), score_per_action: 1.0, max_score: 15.0, score_decay_ms: 2000 };
 
-/// `fallbackText`: what a client that can't draw cards shows, neutered so it can't ping or unfurl.
 fn fallback_text(cards: &[Value]) -> String {
     let first = cards.first();
     let title = first.and_then(|c| c["title"].as_str()).or_else(|| first.and_then(|c| c["author"]["name"].as_str()));
@@ -247,7 +234,6 @@ fn fallback_text(cards: &[Value]) -> String {
     crate::js::slice(&format!("{label}{more}").replace('@', "@\u{200b}").replace("://", ":\u{200b}//"), 4000).to_string()
 }
 
-/// `POST /api/webhooks/:webhookId/:token`: open to anyone holding the URL, limited per webhook.
 async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, token: &str) -> Res {
     let body = match crate::json_body::read(headers, body, 256 * 1024).await {
         Ok(v) => v,
@@ -275,7 +261,6 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         };
         (hook, channel, parsed)
     };
-    // Everything is checked before anything is fetched.
     let media = crate::webhook_media::resolve(state, id, &parsed).await;
     let (res, message) = {
         let db = db.lock().unwrap();
@@ -336,7 +321,6 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
     res
 }
 
-/// `invalidPayload`, with the two refusals a text-only payload had before cards.
 fn refuse(problems: Vec<Value>) -> Res {
     if let [p] = problems.as_slice() {
         if p["code"] == "empty_message" {

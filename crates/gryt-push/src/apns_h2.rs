@@ -1,6 +1,3 @@
-//! The APNs send over HTTP/2: one connection per origin, kept open and made again after GOAWAY
-//! or an error, as `apns.ts` keeps its `ClientHttp2Session`.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +8,6 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::apns::{ApnsRequest, ApnsTransport, Reply};
 
-/// `TIMEOUT_MS` in `apns.ts`, for connecting and for the answer.
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REPLY: usize = 64 * 1024;
 
@@ -23,7 +19,6 @@ pub struct H2 {
 struct Inner {
     conns: tokio::sync::Mutex<HashMap<String, SendRequest<Bytes>>>,
     tls: Arc<rustls::ClientConfig>,
-    /// Stands in for both of Apple's origins. Only the parity script sets it.
     origin: Option<String>,
 }
 
@@ -62,7 +57,6 @@ impl H2 {
                 tokio::spawn(conn);
                 send
             }
-            // Prior knowledge, for the fake Apple the parity script runs.
             "http" => {
                 let (send, conn) = h2::client::handshake(tcp).await.map_err(e)?;
                 tokio::spawn(conn);
@@ -73,7 +67,6 @@ impl H2 {
         Ok(send)
     }
 
-    /// The open connection, or a new one when it's gone. One at a time, so there's only ever one.
     async fn ready(&self, origin: &str) -> Result<SendRequest<Bytes>, String> {
         let mut conns = self.inner.conns.lock().await;
         if let Some(open) = conns.get(origin).cloned() {
@@ -100,7 +93,6 @@ impl H2 {
         let mut send = timeout(TIMEOUT, self.ready(origin)).await.map_err(|_| "connect timed out".to_string())??;
         let (answer, mut stream) = send.send_request(request, false).map_err(|e| e.to_string())?;
         stream.send_data(Bytes::from(req.body), true).map_err(|e| e.to_string())?;
-        // As `req.setTimeout` then `close`: a stream that goes quiet ends with what it had.
         let deadline = Instant::now() + TIMEOUT;
         let answer = match timeout_at(deadline, answer).await {
             Err(_) => return Ok((None, String::new())),

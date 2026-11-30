@@ -1,6 +1,3 @@
-//! A DAVE session as `@snazzah/davey` 0.1.12's `DaveSession` runs it: one MLS group per voice
-//! channel on openmls, with Discord's voice server as the external sender that proposes members.
-
 use std::collections::HashMap;
 
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
@@ -64,7 +61,6 @@ fn err(e: impl std::fmt::Debug) -> String {
 }
 
 impl Session {
-    /// Protocol version 1 is the only one, as in davey; 0 is an error there too.
     pub(crate) fn new(protocol_version: u16, user_id: u64, channel_id: u64) -> Res<Self> {
         if protocol_version != 1 {
             return Err(format!("unsupported protocol version {protocol_version}"));
@@ -87,7 +83,6 @@ impl Session {
         })
     }
 
-    /// A new signing key and an empty pending group, keeping the external sender.
     pub(crate) fn reinit(&mut self, protocol_version: u16, user_id: u64, channel_id: u64) -> Res<()> {
         self.reset()?;
         let fresh = Session::new(protocol_version, user_id, channel_id)?;
@@ -99,7 +94,6 @@ impl Session {
         Ok(())
     }
 
-    /// Leaves the group but keeps the ratchets: davey's `reset` doesn't touch them.
     pub(crate) fn reset(&mut self) -> Res<()> {
         if let Some(mut g) = self.group.take() {
             g.delete(self.provider.storage()).map_err(err)?;
@@ -150,8 +144,6 @@ impl Session {
         Ok(())
     }
 
-    /// Op 27. Append (0) stores the voice server's proposals, revoke (1) drops them by reference;
-    /// what's left is committed. A commit, and a welcome when it adds someone.
     pub(crate) fn process_proposals(&mut self, op: u8, payload: &[u8], expected: Option<&[u64]>) -> Res<Option<(Vec<u8>, Option<Vec<u8>>)>> {
         let g = self.group.as_mut().ok_or("no group")?;
         let bytes: Vec<u8> = VLBytes::tls_deserialize_exact(payload).map_err(err)?.into();
@@ -218,7 +210,6 @@ impl Session {
         self.update_ratchets()
     }
 
-    /// Op 29: someone's commit, or ours coming back, which merges the one already staged.
     pub(crate) fn process_commit(&mut self, commit: &[u8]) -> Res<()> {
         let g = self.group.as_mut().ok_or("no group")?;
         if self.status == Status::Pending {
@@ -284,9 +275,6 @@ const TRANSITION_EXPIRY: u64 = 10;
 const TRANSITION_EXPIRY_PENDING_DOWNGRADE: u64 = 24;
 const FAILURE_TOLERANCE: u32 = 36;
 
-/// `@discordjs/voice`'s `DAVESession`, the layer between the voice gateway and davey: protocol
-/// versions, transitions and recovering from a bad commit. `out` is what it emits, in order,
-/// for the gateway to send.
 pub(crate) struct Dave {
     protocol_version: u16,
     user_id: u64,
@@ -301,9 +289,7 @@ pub(crate) struct Dave {
 }
 
 pub(crate) enum Out {
-    /// Op 26.
     KeyPackage(Vec<u8>),
-    /// Op 31, a transition given up on.
     Invalid(u16),
 }
 
@@ -338,7 +324,6 @@ impl Dave {
         }
     }
 
-    /// Op 21; true when the gateway should answer with op 23.
     pub(crate) fn prepare_transition(&mut self, transition_id: u16, protocol_version: u16) -> bool {
         self.pending.insert(transition_id, protocol_version);
         if transition_id == 0 {
@@ -353,7 +338,6 @@ impl Dave {
         true
     }
 
-    /// Op 22.
     pub(crate) fn execute_transition(&mut self, transition_id: u16) -> bool {
         let Some(v) = self.pending.remove(&transition_id) else { return false };
         let old = std::mem::replace(&mut self.protocol_version, v);
@@ -370,7 +354,6 @@ impl Dave {
         true
     }
 
-    /// Op 24: epoch 1 is a new group, so a new key package.
     pub(crate) fn prepare_epoch(&mut self, epoch: u64, protocol_version: u16) {
         if epoch == 1 {
             self.protocol_version = protocol_version;
@@ -388,14 +371,12 @@ impl Dave {
         self.reinit();
     }
 
-    /// Op 27; what to send back as op 28, the commit with the welcome after it.
     pub(crate) fn process_proposals(&mut self, payload: &[u8], connected: &[u64]) -> Option<Vec<u8>> {
         let s = self.session.as_mut()?;
         let (commit, welcome) = s.process_proposals(*payload.first()?, &payload[1..], Some(connected)).ok()??;
         Some([commit, welcome.unwrap_or_default()].concat())
     }
 
-    /// Ops 29 and 30: the transition id, and whether it went in; a failure starts over.
     pub(crate) fn process_commit_or_welcome(&mut self, payload: &[u8], welcome: bool) -> Option<(u16, bool)> {
         let s = self.session.as_mut()?;
         let tid = u16::from_be_bytes([*payload.first()?, *payload.get(1)?]);
@@ -411,7 +392,6 @@ impl Dave {
         Some((tid, ok))
     }
 
-    /// Clear while on protocol 0 or before the group is ready; silence always goes as it is.
     pub(crate) fn encrypt(&mut self, packet: Vec<u8>) -> Option<Vec<u8>> {
         match self.session.as_mut() {
             Some(s) if self.protocol_version != 0 && s.ready() && packet != SILENCE => s.encrypt_opus(&packet).ok(),
@@ -419,8 +399,6 @@ impl Dave {
         }
     }
 
-    /// `Ok(None)` is a packet to drop quietly; `Err` is the receive stream failing, which only
-    /// happens past the failure tolerance when there's no transition to fall back to.
     pub(crate) fn decrypt(&mut self, packet: Vec<u8>, user_id: &str) -> Result<Option<Vec<u8>>, ()> {
         let uid = user_id.parse::<u64>().unwrap_or(0);
         let Some(s) = self.session.as_mut().filter(|s| s.ready() && (self.protocol_version != 0 || s.can_passthrough(uid))) else { return Ok(Some(packet)) };
@@ -435,7 +413,6 @@ impl Dave {
             Err(_) if !self.reinitializing && self.pending.is_empty() => {
                 self.failures += 1;
                 if self.failures > FAILURE_TOLERANCE {
-                    // `if (this.lastTransitionId)` in TS, so transition 0 counts as none.
                     match self.last_transition.filter(|&t| t != 0) {
                         Some(t) => self.recover(t),
                         None => return Err(()),
@@ -456,8 +433,6 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// davey's `session.test.ts` fixtures, recorded from a real Discord call: the external sender,
-    /// then proposals adding one user, which commit and come back as our own commit.
     #[test]
     fn joins_with_discords_own_proposals() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!("../../../../scripts/bridge-voice-parity/dave-fixtures.json")).unwrap();

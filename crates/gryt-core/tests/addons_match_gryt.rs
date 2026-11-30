@@ -1,7 +1,3 @@
-//! `addons_fixtures.jsonl` is what the client's own `capabilities.ts` and
-//! Electron's `addonManager.ts` give, run under bun with `localStorage`,
-//! `fetch` and `semver` stood in for.
-
 use gryt_core::addons::{
     addon_may, addon_risk, declared_capabilities, grant_key, grant_value, granted_capabilities, is_valid_manifest, is_valid_repository,
     release_tag, stale_grants, Risk,

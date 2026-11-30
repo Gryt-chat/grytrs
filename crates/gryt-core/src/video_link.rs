@@ -1,7 +1,3 @@
-//! One end of the video hub's plain UDP session: frames and requests out, sealed; pieces and the
-//! SFU's keyframe requests in, opened. Or the same unsealed over `/video-ws` when UDP is blocked.
-//! Reassembly is `video_assembly.rs`'s job, not this one's.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -17,24 +13,16 @@ use crate::video_wire::{self, Codec, Header, HEADER, SENDER_BYTES};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Incoming {
-    /// A piece from another member, header and payload, sender id taken off.
     Piece { sender: u32, bytes: Vec<u8> },
-    /// A viewer wants a keyframe of this track of ours.
     KeyframeAsked { track: u8 },
-    /// What our viewers draw of this track and how it reaches them, summed by the SFU.
     Demanded { track: u8, watchers: u8, demand: video_wire::Demand },
 }
 
-/// The SFU learns our address only from a sealed packet, so a viewer on a new network must send one.
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
-/// How long UDP gets to reach the hub before the WebSocket, as the web client gives WebTransport.
 const UDP_WAIT: Duration = Duration::from_secs(3);
-/// A few keyframes' worth of pieces each way on the WebSocket.
 const WS_QUEUE: usize = 1024;
-/// A frame's pieces go out spread over the time since that track's last frame, at most this long.
 pub const MAX_SPREAD: Duration = Duration::from_millis(50);
 
-/// Sent in one burst, a keyframe overflows a buffer on the way even on a clean LAN.
 #[derive(Default)]
 struct Pacer {
     last: HashMap<u8, Instant>,
@@ -42,7 +30,6 @@ struct Pacer {
 }
 
 impl Pacer {
-    /// When each of a frame's `n` pieces is due: evenly over the gap since this track's last frame, behind anything still queued.
     fn plan(&mut self, track: u8, n: usize, now: Instant) -> Vec<Instant> {
         let spread = self.last.insert(track, now).map_or(MAX_SPREAD, |l| now.duration_since(l).min(MAX_SPREAD));
         let mut out = Vec::with_capacity(n);
@@ -70,7 +57,6 @@ enum Pipe {
 }
 
 impl VideoLink {
-    /// UDP when something comes back on it within `UDP_WAIT`, else `/video-ws` when the SFU has one.
     pub async fn connect(offer: &VideoOffer) -> io::Result<VideoLink> {
         let udp = match &offer.udp {
             Some(u) => Some(Self::open(u).await),
@@ -89,8 +75,6 @@ impl VideoLink {
         Self::websocket(url).await
     }
 
-    /// Binds a socket for the offer's first address and says hello, which is what joins the hub.
-    /// Not connected, so the OS picks the source address per packet and a new network just works.
     pub async fn open(offer: &AudioUdp) -> io::Result<VideoLink> {
         let to = offer.addrs.first().ok_or_else(|| io::Error::other("the video offer has no address"))?;
         let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
@@ -103,7 +87,6 @@ impl VideoLink {
         Ok(link)
     }
 
-    /// A task sends the paced pieces; it ends when the last clone of the link goes.
     fn new(pipe: Pipe) -> VideoLink {
         let (paced, mut queue) = mpsc::unbounded_channel::<(Instant, Vec<u8>)>();
         let p = pipe.clone();
@@ -118,7 +101,6 @@ impl VideoLink {
         VideoLink { pipe, kept: Arc::default(), pacer: Arc::default(), paced }
     }
 
-    /// The hub over binary WebSocket messages: the same bytes as a sealed datagram's, unsealed.
     async fn websocket(url: &str) -> io::Result<VideoLink> {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
@@ -149,8 +131,6 @@ impl VideoLink {
         Ok(link)
     }
 
-    /// Whether a datagram from the SFU opens within `wait`. The hub listing us only proves it heard us;
-    /// the SFU answers a hello, so this holds even alone in the room. What it reads is dropped.
     async fn heard(&self, wait: Duration) -> bool {
         let Pipe::Udp { socket, to, session, .. } = &self.pipe else { return true };
         let mut buf = vec![0u8; 2048];
@@ -169,7 +149,6 @@ impl VideoLink {
         matches!(self.pipe, Pipe::Ws { .. })
     }
 
-    /// Call every quarter second or so: a hello every two, and one at once when the route's local address changes.
     pub async fn keep_alive(&self) -> io::Result<()> {
         let here = match &self.pipe {
             Pipe::Udp { route, to, .. } => route.connect(*to).and_then(|()| route.local_addr()).ok().map(|a| a.ip()),
@@ -186,12 +165,10 @@ impl VideoLink {
         if due { self.hello().await } else { Ok(()) }
     }
 
-    /// A keyframe request for nobody: the SFU joins us on it and passes it nowhere. Also keeps a NAT open.
     pub async fn hello(&self) -> io::Result<()> {
         self.request(&video_wire::keyframe_request(0, 0)).await
     }
 
-    /// Cuts one encoded frame into pieces and queues them, paced; sound goes at once. Returns how many.
     pub async fn send_frame(&self, head: Header, data: &[u8]) -> io::Result<usize> {
         let pieces = video_wire::split(head, data).ok_or_else(|| io::Error::other("a frame past 1024 pieces"))?;
         let n = pieces.len();
@@ -208,12 +185,10 @@ impl VideoLink {
         Ok(n)
     }
 
-    /// A keyframe, resend or layers request. Anything after the 16-byte header goes sealed.
     pub async fn request(&self, req: &[u8]) -> io::Result<()> {
         self.pipe.send(&req[..HEADER], &req[HEADER..]).await
     }
 
-    /// The next datagram that opens and means something. Forgeries, replays and noise are skipped.
     pub async fn recv(&self) -> io::Result<Incoming> {
         let (socket, to, session) = match &self.pipe {
             Pipe::Udp { socket, to, session, .. } => (socket, *to, session),
@@ -242,7 +217,6 @@ impl VideoLink {
 }
 
 impl Pipe {
-    /// Sealed as it goes on UDP, so the counters reach the SFU in order whatever was queued.
     async fn send(&self, clear: &[u8], secret: &[u8]) -> io::Result<()> {
         match self {
             Pipe::Udp { socket, to, session, .. } => {
@@ -307,7 +281,6 @@ mod tests {
         assert!(sfu.recv(&mut buf).is_ok());
     }
 
-    /// One-way UDP: the hello lands, nothing comes back, so the WebSocket.
     #[tokio::test]
     async fn udp_that_never_answers_falls_back_to_the_websocket() {
         use futures_util::{SinkExt, StreamExt};
@@ -366,7 +339,6 @@ mod tests {
         assert!(took >= Duration::from_millis(35), "ten pieces went in {took:?}, not over a first frame's 50 ms");
     }
 
-    /// The same steps as `check-video-wire.ts` takes videoPacer.ts through, in ms.
     #[test]
     fn pieces_spread_over_the_frame_interval() {
         let t0 = Instant::now();
@@ -386,7 +358,6 @@ mod tests {
     }
 }
 
-/// A keyframe lands as a few hundred pieces at once, and Windows' default receive buffer holds a few dozen.
 const SOCKET_BUFFER: usize = 8 << 20;
 
 fn bind_with_room(v6: bool) -> io::Result<std::net::UdpSocket> {

@@ -1,6 +1,3 @@
-//! `discord/commands.ts` and `roles.ts`'s grant: `/link` and `/forget-me` on the bot, the code a
-//! member redeems in Gryt, and the copied roles a linked member gets.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -10,21 +7,17 @@ use serde_json::{Value, json};
 use super::rest::Rest;
 use crate::http::State;
 
-/// A code is good for this long, once.
 const CODE_TTL_MS: i64 = 10 * 60 * 1000;
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/// Code → (Discord user, their name, when it lapses).
 static CODES: Mutex<Option<HashMap<String, (String, String, i64)>>> = Mutex::new(None);
 
 fn new_code() -> String {
     let mut b = [0u8; 8];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
-    // 256 is a multiple of 32, so each letter is as likely as the next.
     b.iter().map(|x| char::from(ALPHABET[usize::from(*x) % ALPHABET.len()])).collect()
 }
 
-/// The Discord person a code was handed to. Using it spends it.
 pub(crate) fn redeem(code: &str) -> Option<(String, String)> {
     let key: String = crate::js::trim(code).to_uppercase().chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
     let (id, name, expires) = CODES.lock().unwrap().get_or_insert_default().remove(&key)?;
@@ -41,7 +34,6 @@ fn issue(discord_user_id: &str, name: &str) -> String {
     code
 }
 
-/// As discord.js sends `guild.commands.set(COMMANDS)`.
 fn commands() -> Value {
     json!([
         { "name": "link", "description": "Get a code to show your Discord messages under your Gryt account" },
@@ -55,7 +47,6 @@ pub(crate) async fn register(rest: &Rest, application_id: &str, guild_id: &str) 
     }
 }
 
-/// Every copied message from one Discord person, deleted the way a moderator's delete does it.
 pub(crate) fn remove_person_messages(state: &State, db: &Connection, discord_user_id: &str) -> rusqlite::Result<i64> {
     let ids: Vec<(String, String)> = db
         .prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?
@@ -80,7 +71,6 @@ pub(crate) fn link(db: &Connection, discord_user_id: &str, server_user_id: &str,
     .map(drop)
 }
 
-/// `grantDiscordRoles`: the roles they hold on Discord that were copied, given in the background.
 pub(crate) async fn give_roles(state: &State, discord_user_id: &str, server_user_id: &str) {
     let Some(bridge) = state.db.as_ref().and_then(|d| super::db::get(&d.lock().unwrap()).ok().flatten()) else { return };
     let Some(guild) = bridge.guild_id.as_deref().and_then(super::bridge::cached_guild) else { return };
@@ -112,7 +102,6 @@ pub(crate) async fn give_roles(state: &State, discord_user_id: &str, server_user
     }
 }
 
-/// One `INTERACTION_CREATE` from the gateway: a slash command run in the linked guild.
 pub(crate) async fn interaction(state: &State, rest: &Rest, d: &Value) {
     let bridge = state.db.as_ref().and_then(|db| super::db::get(&db.lock().unwrap()).ok().flatten());
     let Some(bridge) = bridge else { return };

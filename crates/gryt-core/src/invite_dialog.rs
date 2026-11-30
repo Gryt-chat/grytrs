@@ -1,6 +1,3 @@
-//! `lib/inviteDialog.ts` and what `InviteAcceptModal` and `LeaveServer` say.
-
-/// `FetchInfo`: what `/info` says about a server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Info {
     pub name: String,
@@ -17,7 +14,6 @@ impl Info {
         Info {
             name: s("name").unwrap_or_default(),
             description: s("description").filter(|d| !d.is_empty()),
-            // A number on some servers and a string on others.
             members: v.get("members").and_then(|m| m.as_str().map(str::to_string).or_else(|| m.as_u64().map(|n| n.to_string()))),
             lan_open: v.get("lanOpen").and_then(|x| x.as_bool()).unwrap_or(false),
             identity_tiers: v.get("identityTiers").and_then(|t| t.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()),
@@ -26,12 +22,10 @@ impl Info {
     }
 }
 
-/// How `/info` answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lookup {
     Loading,
     Info(Info),
-    /// A 404: public info is off. Joining may still work with a code.
     Private,
     Error(String),
 }
@@ -72,7 +66,6 @@ pub struct Input<'a> {
     pub link_code: &'a str,
     pub typed_code: &'a str,
     pub lookup: &'a Lookup,
-    /// `None` until the account check answers.
     pub signed_in: Option<bool>,
     pub already_member: bool,
     pub invite_required: bool,
@@ -90,7 +83,6 @@ pub struct View {
     pub action: Action,
 }
 
-/// `inviteDialogView`.
 pub fn view(input: &Input) -> View {
     let info = match input.lookup {
         Lookup::Info(i) => Some(i),
@@ -163,8 +155,6 @@ pub fn members_line(members: &str) -> String {
 pub fn responded_with(status: u16) -> String {
     format!("Server responded with {status}")
 }
-
-/* ── LeaveServer ────────────────────────────────────────────────────── */
 
 pub fn leave_title_verb(leaving: bool) -> &'static str {
     if leaving { "Leave" } else { "Remove" }

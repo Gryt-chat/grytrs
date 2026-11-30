@@ -1,6 +1,3 @@
-//! `whatsNewSince.ts`: which of the site's release lines to show, for the
-//! app after an update and for a server that's behind.
-
 use crate::security_notices::compare_versions;
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -15,7 +12,6 @@ pub struct Change {
     pub thanks: Option<String>,
 }
 
-/// One release as `changelog.json` has it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Release {
     pub version: String,
@@ -46,7 +42,6 @@ pub struct ToShow {
     pub capped: bool,
 }
 
-/// More than this and the dialog is a changelog, which the site already is.
 pub const MAX_RELEASES: usize = 10;
 
 fn core_of(version: &str) -> &str {
@@ -68,8 +63,6 @@ fn newest_first(mut list: Vec<Release>) -> Vec<Release> {
     list
 }
 
-/// Every beta of one version as one entry under the newest beta's version.
-/// The folded entry has no line; its changes say it all.
 pub fn fold_betas(newest_first: Vec<Release>) -> Vec<Release> {
     let mut out: Vec<Release> = Vec::new();
     for r in newest_first {
@@ -90,8 +83,6 @@ pub fn fold_betas(newest_first: Vec<Release>) -> Vec<Release> {
     out
 }
 
-/// The releases between the one last seen and the one running. Beta lines
-/// only reach a beta build, and anything odd falls back to the running one.
 pub fn releases_to_show(app: &[Release], seen: Option<&str>, running: &str, beta: bool) -> ToShow {
     let Some(found) = app.iter().find(|r| r.version == running) else {
         return ToShow { releases: Vec::new(), since: None, capped: false };
@@ -122,7 +113,6 @@ pub fn releases_to_show(app: &[Release], seen: Option<&str>, running: &str, beta
     ToShow { capped: folded.len() > MAX_RELEASES, releases: folded.into_iter().take(MAX_RELEASES).collect(), since: Some(seen.into()) }
 }
 
-/// The lines after the version a server runs, up to the newest it could move to.
 pub fn releases_ahead(list: &[Release], running: &str, latest: &str, beta: bool) -> (Vec<Release>, bool) {
     let ahead = newest_first(
         list.iter()
@@ -191,9 +181,6 @@ mod tests {
     }
 }
 
-/* ── WhatsNewDialog ─────────────────────────────────────────────────── */
-
-/// The order kinds are drawn in. Security leads wherever it appears.
 pub const KIND_ORDER: [&str; 4] = ["security", "new", "changed", "fixed"];
 
 pub fn kind_label(kind: &str) -> &str {
@@ -206,8 +193,6 @@ pub fn kind_label(kind: &str) -> &str {
     }
 }
 
-/// The changes in `KIND_ORDER`, written order within a kind, and kinds this
-/// build doesn't know kept on the end.
 pub fn ordered(changes: &[Change]) -> Vec<Change> {
     let mut kinds: Vec<&str> = Vec::new();
     for c in changes {
@@ -224,7 +209,6 @@ pub fn ordered(changes: &[Change]) -> Vec<Change> {
     order.into_iter().flat_map(|k| changes.iter().filter(move |c| c.kind == k).cloned()).collect()
 }
 
-/// The site's areas, in the order the headings are drawn.
 pub const AREAS: [(&str, &str); 7] = [
     ("voice", "Voice & video"),
     ("chat", "Chat"),
@@ -237,14 +221,11 @@ pub const AREAS: [(&str, &str); 7] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AreaGroup {
-    /// Empty for the changes that carry no area.
     pub area: String,
     pub label: String,
     pub changes: Vec<Change>,
 }
 
-/// Under their area's heading in `AREAS` order. An unknown area keeps its own
-/// name, and changes with none go last under Other.
 pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
     let area_of = |c: &Change| c.area.clone().unwrap_or_default();
     let mut present: Vec<String> = Vec::new();
@@ -269,7 +250,6 @@ pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
         .collect()
 }
 
-/// `readableDate`: the day and month in en-US, from the parts.
 pub fn readable_date(iso: &str) -> String {
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let parts: Vec<u32> = iso.split('-').filter_map(|p| p.parse().ok()).collect();
@@ -325,7 +305,6 @@ pub const DONE: &str = "Done";
 pub const SECURITY: &str = "Security";
 pub const NOT_YET: &str = "Not on this server yet";
 
-/// `ServerReleaseNotes`' `UpdateSteps`, for a server this app doesn't host.
 pub const HOW_TO_UPDATE: &str = "How to update";
 pub const DEPENDS: &str = "It depends on how the server is run.";
 pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
@@ -333,12 +312,10 @@ pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
     ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
     ("Gryt desktop app", Some("Nothing to do. It updates when the app does."), "", None),
 ];
-/// After `gryt list` in its own code span.
 pub const SHOWS_THE_NAME: &str = " shows the name.";
 pub const NO_NOTES_YET: &str = "There aren\u{2019}t any notes for these releases yet.";
 pub const SERVER_CHANGELOG: &str = "https://gryt.chat/changelog?surface=server";
 
-/// The chip's text, and what a screen reader hears for the server's.
 pub fn chip(latest: &str) -> String {
     format!("v{latest}")
 }

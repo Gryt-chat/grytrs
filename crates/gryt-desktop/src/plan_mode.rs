@@ -1,8 +1,3 @@
-//! `PlanModeBanner.tsx` and `PausedServer.tsx`: a Gryt Cloud server after a
-//! failed payment. The banner sits over the channel for everyone; the owner's
-//! opens "Your card was declined". A paused server shows this in place of its
-//! channels.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 
 use gryt_core::plan_mode as pm;
@@ -81,7 +76,6 @@ fn close_why(cx: &mut Context<Client>) -> impl Fn(&gpui::MouseDownEvent, &mut gp
     })
 }
 
-/// 6.3: what happened, what happens next, and the usual reasons a card is refused.
 pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.plan_why {
         return None;
@@ -171,7 +165,6 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(crate::confirm_dialog::backdrop("plan-why-dialog", div().occlude().child(popup)))
 }
 
-/// 6.6 (members) and 6.7 (owner), in place of the channels.
 pub fn paused(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.plan_mode.as_deref() != Some("paused") || view.panel == crate::Panel::Messages {
         return None;

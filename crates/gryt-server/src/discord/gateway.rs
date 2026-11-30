@@ -1,7 +1,3 @@
-//! Discord's gateway as discord.js's `WebSocketShard` runs it for one shard: hello, heartbeats
-//! with a missed ack read as a dead link, identify or resume, and reconnecting until a close
-//! code says it never will work.
-
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -12,16 +8,13 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub(crate) enum Event {
     Dispatch(String, Value),
-    /// A close code reconnecting won't fix; the connection has stopped.
     Fatal(u16),
 }
 
-/// Bad token, bad shard, bad version, bad or disallowed intents.
 fn fatal(code: u16) -> bool {
     code == 4004 || (4010..=4014).contains(&code)
 }
 
-/// Sending ops after the connection is up; dropping it disconnects.
 pub(crate) struct Gateway {
     out: mpsc::UnboundedSender<Value>,
 }
@@ -40,13 +33,11 @@ struct Session {
 }
 
 enum Ended {
-    /// Reconnect, resuming when the session allows.
     Again,
     Fatal(u16),
     Stopped,
 }
 
-/// `url` is where to connect; the bridge reads it from `GET /gateway/bot`.
 pub(crate) fn connect(token: &str, intents: u64, url: String) -> (Gateway, mpsc::UnboundedReceiver<Event>) {
     let (out, mut outgoing) = mpsc::unbounded_channel::<Value>();
     let (events, rx) = mpsc::unbounded_channel();
@@ -97,7 +88,6 @@ async fn run(token: &str, intents: u64, url: &str, s: &mut Session, outgoing: &m
     if tx.send(Message::text(first.to_string())).await.is_err() {
         return Ended::Again;
     }
-    // The first beat lands somewhere inside the interval, as Discord asks.
     let jitter = Duration::from_millis(crate::time::now_ms().unsigned_abs() % every.as_millis() as u64);
     let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + jitter, every);
     let mut acked = true;
@@ -226,7 +216,6 @@ mod tests {
         assert_eq!(resumed, json!({ "op": 6, "d": { "token": "tok", "session_id": "abc", "seq": 1 } }));
     }
 
-    /// Against Discord itself: hello, then identify with a made-up token, which it closes with 4004.
     #[tokio::test]
     #[ignore = "reaches discord.com"]
     async fn discord_refuses_a_made_up_token() {

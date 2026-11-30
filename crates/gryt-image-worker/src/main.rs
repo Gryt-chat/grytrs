@@ -1,6 +1,3 @@
-//! `gryt-image-worker`: the worker, configured from the environment like the Node one, or
-//! `gryt-image-worker reencode <use>`, the decoder the image jail runs.
-
 use std::time::Duration;
 
 use gryt_image_worker::{storage::Store, worker};

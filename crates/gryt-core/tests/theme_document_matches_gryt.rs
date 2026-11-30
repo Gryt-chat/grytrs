@@ -1,7 +1,3 @@
-//! `theme_document_fixtures.jsonl` is what `@gryt/theme`'s own `theme.ts`
-//! gives: links and JSON decoded, themes encoded and turned into variables.
-//! It writes a lone surrogate as U+FFFD, which is all a Rust string can hold.
-
 use gryt_core::js::search_string;
 use gryt_core::theme::create::{create_gryt_theme, Appearance, Curve, Motion};
 use gryt_core::theme::document::{

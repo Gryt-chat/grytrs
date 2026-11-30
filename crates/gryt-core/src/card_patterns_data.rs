@@ -2,7 +2,6 @@
 // The slugs are pattern.monster's (MIT, Copyright (c) 2020-2023 Pattern Monster),
 // stored on servers and in style codes, so an entry is never renamed or removed.
 
-/// `TILE_INDEX`: id, name and the heading it sits under in Edit my card.
 pub const TILES: &[(&str, &str, &str)] = &[
     ("waves-1", "Waves 1", "Waves"),
     ("waves-2", "Waves 2", "Waves"),

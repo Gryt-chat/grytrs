@@ -1,34 +1,21 @@
-//! `lib/richActivity.ts` and `@gryt/ui`'s `memberCard/gameCard.ts`: a game's
-//! Rich Presence card, as the server checks and sends it on a member.
-//!
-//! The server drops every field it does not know, so a card never draws one.
-//! `button_link` checks the URL again anyway, because a card from an older or
-//! modified server still must not hand over a script or a file.
-
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct RichActivity {
-    /// `playing`, `listening`, `watching`, `competing` or `using`. Anything
-    /// else reads as `playing`, the way the verb table falls back.
     #[serde(default, rename = "type")]
     pub kind: String,
-    /// Always there. A card with no name is not sent at all.
     #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub details: Option<String>,
     #[serde(default)]
     pub state: Option<String>,
-    /// Epoch milliseconds. The card counts up from it.
     #[serde(rename = "startedAt", alias = "started_at", default)]
     pub started_at: Option<i64>,
     #[serde(default)]
     pub party: Option<Party>,
-    /// Two at most, each an http or https link to a public host.
     #[serde(default)]
     pub buttons: Option<Vec<Button>>,
-    /// The game's Discord application id, for an icon.
     #[serde(rename = "appId", alias = "app_id", default)]
     pub app_id: Option<String>,
 }
@@ -49,7 +36,6 @@ pub struct Button {
     pub url: String,
 }
 
-/// `VERB`: what the card says above the name.
 pub fn card_heading(kind: &str) -> &'static str {
     match kind {
         "listening" => "Listening to",
@@ -60,8 +46,6 @@ pub fn card_heading(kind: &str) -> &'static str {
     }
 }
 
-/// Minutes and seconds, with hours once there are any. Nothing for a start in
-/// the future, or none at all.
 pub fn elapsed(started_at: Option<i64>, now_ms: i64) -> Option<String> {
     let started = started_at?;
     if started > now_ms {
@@ -76,7 +60,6 @@ pub fn elapsed(started_at: Option<i64>, now_ms: i64) -> Option<String> {
     })
 }
 
-/// `partyText`.
 pub fn party_text(party: Option<&Party>) -> Option<String> {
     let party = party?;
     Some(match party.max {
@@ -85,9 +68,6 @@ pub fn party_text(party: Option<&Party>) -> Option<String> {
     })
 }
 
-/// Mirrored icons, never Discord's CDN. Nothing with no id, so nothing is
-/// drawn.
-/// `GameBand`'s party line, which says "in party" even with a size limit, unlike the member list's.
 pub fn band_party_text(party: &Party) -> String {
     match party.max {
         Some(max) => format!("{} of {max} in party", party.size),
@@ -105,15 +85,12 @@ pub fn game_icon_url(app_id: Option<&str>) -> Option<String> {
     ))
 }
 
-/// A button's link and the host to show beside it.
 pub fn button_link(url: &str) -> Option<(String, String)> {
     let (scheme, rest) = url.split_once("://")?;
     if scheme != "http" && scheme != "https" {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // No userinfo: `https://user:pass@host` is a different host from the one
-    // the label claims.
     if authority.contains('@') {
         return None;
     }
@@ -151,7 +128,6 @@ mod tests {
             Some("1:02:05")
         );
         assert_eq!(elapsed(Some(now), now).as_deref(), Some("0:00"));
-        // A start in the future, and none at all.
         assert_eq!(elapsed(Some(now + 1000), now), None);
         assert_eq!(elapsed(None, now), None);
     }
@@ -192,7 +168,6 @@ mod tests {
         );
         assert_eq!(button_link("javascript:alert(1)"), None);
         assert_eq!(button_link("file:///etc/passwd"), None);
-        // Credentials in the URL hide the real host behind the label.
         assert_eq!(button_link("https://user:pass@evil.example/x"), None);
     }
 }

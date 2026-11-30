@@ -1,8 +1,5 @@
-//! `colour.ts`: sharp's `stats().dominant`, a 16-bin-per-channel histogram with alpha ignored.
-
 use image::RgbaImage;
 
-/// The fullest bin's centre, as `#rrggbb`. Ties go to the first bin in libvips' scan order.
 pub fn dominant(img: &RgbaImage) -> Option<String> {
     if img.width() == 0 || img.height() == 0 {
         return None;

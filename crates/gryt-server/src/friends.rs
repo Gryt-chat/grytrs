@@ -1,6 +1,3 @@
-//! Friends, blocks and contact settings: `socket/handlers/friends.ts`, `blocks.ts` and
-//! `contactPrefs.ts`. 
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -22,7 +19,6 @@ pub(crate) fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
     if a < b { (a, b) } else { (b, a) }
 }
 
-/// People whose member row is gone are left out.
 fn people(db: &Connection, sql: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<(String, Value)>> {
     let mut stmt = db.prepare(sql)?;
     let rows = stmt.query_map(args, |r| {
@@ -38,7 +34,6 @@ fn people(db: &Connection, sql: &str, args: impl rusqlite::Params) -> rusqlite::
     Ok(out)
 }
 
-/// `friendListFor`: a request from somebody either of them blocked isn't shown.
 fn friend_list(db: &Connection, gryt: &str) -> rusqlite::Result<Value> {
     let since = cutoff();
     let friends = people(
@@ -73,7 +68,6 @@ fn friend_list(db: &Connection, gryt: &str) -> rusqlite::Result<Value> {
     Ok(json!({ "friends": strip(friends), "incoming": shown, "outgoing": strip(outgoing) }))
 }
 
-/// Every device the member has open here gets their list again.
 fn push_list(state: &State, db: &Connection, sid: &str, gryt: &str) -> rusqlite::Result<()> {
     let list = friend_list(db, gryt)?;
     for c in sockets_of(state, sid) {
@@ -103,7 +97,6 @@ fn unfriend(db: &Connection, a: &str, b: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM friendships WHERE a_gryt_user_id = ? AND b_gryt_user_id = ?", [x, y]).map(drop)
 }
 
-/// A block ends the friendship and any request either way.
 fn forget_friendship(db: &Connection, a: &str, b: &str) -> rusqlite::Result<()> {
     unfriend(db, a, b)?;
     drop_requests_between(db, a, b)
@@ -117,7 +110,6 @@ fn not_a_member(conn: &Conn, sid: &Value) {
     friend_error(conn, json!({ "error": "unknown_member", "message": "That person is not a member of this server", "serverUserId": sid }));
 }
 
-/// `begin`: auth, then the other person, who has to be a member and not you or a bot.
 fn begin(state: &State, db: &Connection, conn: &Conn, p: &Value) -> rusqlite::Result<Option<(TokenPayload, User)>> {
     let Some(target) = p.get("serverUserId").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         friend_error(conn, json!({ "error": "invalid_payload", "message": "Invalid payload" }));
@@ -149,8 +141,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Asked by them already, so this is a yes. A request to somebody either side blocked
-/// is stored but never shown, so the sender sees what anybody would.
 pub(crate) fn request(state: &State, conn: &Conn, p: &Value) {
     let timed_out = std::cell::Cell::new(false);
     run(state, conn, "Couldn't send the friend request.", |db| {
@@ -187,7 +177,6 @@ pub(crate) fn request(state: &State, conn: &Conn, p: &Value) {
             friend_error(conn, json!({ "error": "too_many_requests", "message": "You have too many friend requests waiting. Cancel some first." }));
             return Ok(());
         }
-        // A burst of requests counts like a burst of new conversations, and earns the same timeout.
         let send = crate::spam::Send::Dm { conversation_id: format!("friend:{them_sid}"), recipients: vec![them_sid.into()], size: 0.0, new_conversation: true, attachments: 0.0 };
         let cfg = members::server_config(db).ok().flatten();
         if let Some(until) = crate::send::dropped_as_spam(state, db, cfg.as_ref(), &user, me, &send, true, now)? {
@@ -230,7 +219,6 @@ pub(crate) fn accept(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Hides it from the recipient and tells the sender nothing.
 pub(crate) fn decline(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "Couldn't decline the friend request.", |db| {
         let Some((auth, target)) = begin(state, db, conn, p)? else { return Ok(()) };
@@ -269,7 +257,6 @@ fn run_server(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connecti
     }
 }
 
-/// No permission: blocking has to work against somebody who outranks you.
 pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
     if !crate::js::truthy(p.get("serverUserId")) {
         return server_error(conn, json!({ "error": "invalid_payload" }));
@@ -286,7 +273,6 @@ pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         };
         db.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) VALUES (?, ?, ?)", [&auth.gryt_user_id, &target.gryt_user_id, &crate::time::iso_now()])?;
-        // The join is refused from now on, and a call already going ends too.
         crate::voice::end_one_to_one_call(state, &auth.server_user_id, &target.server_user_id);
         crate::voice::sync_hidden_peers(state, db, &auth.server_user_id)?;
         forget_friendship(db, &auth.gryt_user_id, &target.gryt_user_id)?;
@@ -297,7 +283,6 @@ pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Looked up rather than required: somebody blocked and then banned is gone from `users`.
 pub(crate) fn unblock(state: &State, conn: &Conn, p: &Value) {
     if !crate::js::truthy(p.get("serverUserId")) {
         return server_error(conn, json!({ "error": "invalid_payload" }));
@@ -351,7 +336,6 @@ pub(crate) fn prefs_get(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Back to the defaults deletes the row, so the table only holds people who chose.
 pub(crate) fn prefs_set(state: &State, conn: &Conn, p: &Value) {
     let (Some(messages), Some(calls)) = (contact_rule(p.get("messages")), contact_rule(p.get("calls"))) else {
         return server_error(conn, json!({ "error": "invalid_payload" }));
@@ -371,7 +355,6 @@ pub(crate) fn prefs_set(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Which of these people a DM or group add would reach. A conversation you already have counts.
 pub(crate) fn reachable(state: &State, conn: &Conn, p: &Value) {
     let Some(ids) = p.get("ids").and_then(Value::as_array).filter(|a| a.len() <= MAX_REACHABLE_IDS && a.iter().all(Value::is_string)) else {
         return server_error(conn, json!({ "error": "invalid_payload" }));

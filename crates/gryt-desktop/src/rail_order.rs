@@ -1,6 +1,3 @@
-//! `serverOrder`: the rail's order as you dragged it, a list of normalised hosts
-//! in one JSON file, which `order_server_hosts` puts back at launch.
-
 use gpui::{div, prelude::*, px, Context, Window};
 use crate::theme::{rgb};
 
@@ -19,7 +16,6 @@ pub fn read() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A full or blocked disk puts the rail back in join order next launch, and nothing else.
 pub fn write(hosts: &[String]) {
     if let (Some(p), Ok(text)) = (path(), serde_json::to_string(hosts)) {
         if let Some(dir) = p.parent() {
@@ -29,14 +25,11 @@ pub fn write(hosts: &[String]) {
     }
 }
 
-/// What a rail icon carries while it's dragged.
 #[derive(Clone)]
 pub struct RailDrag {
     pub host: String,
 }
 
-/// The icon under the pointer, lifted as `whileDrag` does: up to 1.1 on a 400/30 spring with
-/// `0 4px 12px rgba(0,0,0,0.3)` under it, drawn bigger round its centre since a div can't scale.
 pub struct RailGhost {
     pub image: std::sync::Arc<gpui::Image>,
     pub since: i64,

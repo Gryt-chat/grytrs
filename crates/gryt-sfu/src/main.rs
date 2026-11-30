@@ -1,5 +1,3 @@
-//! `gryt-sfu`: the SFU binary, configured from the environment like the Go one.
-
 #[tokio::main]
 async fn main() {
     let cfg = match gryt_sfu::config::Config::from_env() {

@@ -1,6 +1,3 @@
-//! Gryt's own `server-pins.ts` and `serverAuth.ts` messages, run under node by a scenario
-//! script, against `server_pins.rs`: every decision, refusal message and stored pin.
-
 use gryt_core::server_pins::{describe_gap, help_url, refusal_message, BlockedServer, Decision, Failure, Pins};
 use serde_json::Value;
 

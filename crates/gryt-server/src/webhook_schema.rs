@@ -1,7 +1,3 @@
-//! `routes/webhookSchemas.ts`: the message schema as zod 4 runs it, and `problemsFrom`'s view
-//! of its issues. Length checks run even after a type error, as zod's `when` lets them; a
-//! refinement or format check is skipped once an issue that can't continue is in.
-
 use serde_json::{Map, Value, json};
 
 const MESSAGE_MAX: usize = 4000;
@@ -16,7 +12,6 @@ struct Issue {
     code: &'static str,
     message: String,
     limit: Option<usize>,
-    /// zod's `continue`: false stops the refinements above it.
     goes_on: bool,
 }
 
@@ -29,7 +24,6 @@ fn join(path: &str, key: &str) -> String {
     if path.is_empty() { key.into() } else { format!("{path}.{key}") }
 }
 
-/// zod's `parsedType`.
 fn received(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
@@ -41,7 +35,6 @@ fn received(v: &Value) -> &'static str {
     }
 }
 
-/// The length zod's length checks use: code points for a string, since zod 4.6.
 fn length(v: &Value) -> Option<usize> {
     match v {
         Value::String(s) => Some(s.chars().count()),
@@ -59,7 +52,6 @@ impl Run {
         self.issues[start..].iter().any(|i| !i.goes_on)
     }
 
-    /// An `invalid_type`: "required" for a missing value, which `problemsFrom` reads off `input`.
     fn wrong(&mut self, path: &str, expected: &str, v: Option<&Value>) {
         let got = v.map_or("undefined", received);
         let code = if v.is_none() { "required" } else { "wrong_type" };
@@ -77,7 +69,6 @@ impl Run {
         }
     }
 
-    /// `z.string().trim().min(1)?.max(max)`. The value back is trimmed when it's a string.
     fn text(&mut self, path: &str, v: Option<&Value>, trim: bool, min1: bool, max: Option<usize>) -> Option<String> {
         let v = v?;
         let Value::String(s) = v else {
@@ -97,7 +88,6 @@ impl Run {
         Some(s)
     }
 
-    /// `z.url({ protocol: /^https?$/ }).max(2048)`: trimmed, and tabs and newlines dropped, when valid.
     fn url(&mut self, path: &str, v: Option<&Value>) -> Option<String> {
         let v = v?;
         let Value::String(s) = v else {
@@ -119,8 +109,6 @@ impl Run {
         Some(out)
     }
 
-    /// The `color` union: one issue whatever went wrong, and it stops the card's check unless
-    /// the value had the right type and only failed its pattern or range.
     fn color(&mut self, path: &str, v: Option<&Value>) -> Option<String> {
         let v = v?;
         let ok = match v {
@@ -140,7 +128,6 @@ impl Run {
         }
     }
 
-    /// `z.iso.datetime({ offset: true })`, normalised the way `new Date(..).toISOString()` does.
     fn timestamp(&mut self, path: &str, v: Option<&Value>) -> Option<String> {
         let v = v?;
         let Value::String(s) = v else {
@@ -252,8 +239,6 @@ impl Run {
     }
 }
 
-/// zod's `datetime({ offset: true })` pattern: a real date, `T`, seconds with an optional
-/// fraction, then `Z` or `±hh:mm`.
 fn iso_datetime(s: &str) -> bool {
     let b = s.as_bytes();
     let digits = |r: std::ops::Range<usize>| b.get(r.clone()).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
@@ -294,8 +279,6 @@ fn iso_datetime(s: &str) -> bool {
     }
 }
 
-/// The parsed message, or the refusal's problems. Cards come back stored the way
-/// `colorToHex` and `toISOString` leave them, with URLs still in place.
 pub(crate) fn parse(body: &Value) -> Result<Map<String, Value>, Vec<Value>> {
     let mut run = Run::default();
     let mut out = Map::new();
@@ -355,13 +338,11 @@ pub(crate) fn parse(body: &Value) -> Result<Map<String, Value>, Vec<Value>> {
         .collect())
 }
 
-/// `cardTextLength`, in UTF-16 units as JS counts them.
 pub(crate) fn card_text_length(c: &Value) -> usize {
     let len = |v: &Value| v.as_str().map_or(0, crate::js::len);
     len(&c["title"]) + len(&c["description"]) + len(&c["author"]["name"]) + len(&c["footer"]["text"]) + c["fields"].as_array().map_or(0, |f| f.iter().map(|f| len(&f["name"]) + len(&f["value"])).sum())
 }
 
-/// `unknownKeys`: what the schema drops, reported as warnings.
 pub(crate) fn unknown_keys(body: &Value) -> Vec<Value> {
     const MESSAGE: [&str; 4] = ["text", "display_name", "avatar_url", "cards"];
     const CARD: [&str; 10] = ["title", "url", "description", "color", "author", "fields", "image_url", "thumbnail_url", "footer", "timestamp"];
@@ -398,12 +379,10 @@ pub(crate) fn unknown_keys(body: &Value) -> Vec<Value> {
 mod tests {
     use serde_json::Value;
 
-    /// Made by `scripts/server-parity/webhook-corpus.cjs` against the TS schema.
     #[test]
     fn matches_zod_case_by_case() {
         let cases: Value = serde_json::from_str(include_str!("webhook_corpus.json")).unwrap();
         let mut bad = Vec::new();
-        // The url crate refuses an empty punycode label, where Node's URL takes it.
         const KNOWN: [&str; 1] = ["https://xn--/"];
         for c in cases.as_array().unwrap().iter().filter(|c| c["input"]["avatar_url"].as_str().is_none_or(|u| !KNOWN.contains(&u))) {
             let input = if c["input"].is_null() { serde_json::json!({}) } else { c["input"].clone() };

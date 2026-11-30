@@ -1,6 +1,3 @@
-//! `ThemeLibrary` and `ThemePreview`: the themes on this machine, each drawn as the server
-//! view at a fifth of its size, and the one in use.
-
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, MouseButton, Rgba};
@@ -12,9 +9,7 @@ use gryt_core::theme::saved::{preset_theme_id, SavedThemes, ACTIVE_KEY, THEMES_K
 use crate::theme::{self as t, rgb};
 use crate::{icons, ui, Client};
 
-/// The collections open, from the one in use the first time the page draws.
 static OPEN: Mutex<Option<Vec<String>>> = Mutex::new(None);
-/// A theme asked to be deleted, waiting on the confirm.
 static DELETING: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 pub(crate) fn saved() -> SavedThemes {
@@ -32,7 +27,6 @@ pub(crate) fn store(s: &SavedThemes) {
     crate::appearance::refresh();
 }
 
-/// `setActiveTheme`: Gryt's own is no theme at all.
 pub fn use_theme(id: Option<&str>) {
     let mut s = saved();
     s.set_active(id);
@@ -52,10 +46,8 @@ fn colour(p: &gryt_core::theme::document::Palette, key: &str) -> Rgba {
 const CHANNEL_WIDTHS: [f32; 6] = [0.66, 0.48, 0.74, 0.41, 0.58, 0.69];
 const MEMBER_WIDTHS: [f32; 5] = [0.56, 0.42, 0.64, 0.37, 0.50];
 const MEMBER_HUES: [&str; 5] = ["accent", "secondary", "success", "warning", "secondaryLight"];
-/// Each message: its avatar's hue, its lines' widths, and whether the first holds a mention.
 const MESSAGES: [(&str, &[f32], bool); 3] = [("secondary", &[0.93, 0.58], false), ("warning", &[0.7], false), ("accent", &[0.86, 0.47], true)];
 
-/// `ThemePreview`: every size off the client at 1040 by 620, scaled by one factor.
 pub fn preview(theme: &GrytTheme, light: bool, width: f32) -> AnyElement {
     let n = if light { &theme.light } else { &theme.dark };
     let hues = if light { theme.light_hue.as_ref().unwrap_or(&theme.hue) } else { &theme.hue };
@@ -189,7 +181,6 @@ pub fn preview(theme: &GrytTheme, light: bool, width: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// `RadiusGlyph`: the corner radius drawn as a corner.
 fn radius_glyph(lg: f64) -> AnyElement {
     div()
         .flex()
@@ -279,7 +270,6 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
         .into_any_element()
 }
 
-/// `CollectionTrigger`, and the collection's rows under it while it's open.
 fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>, open: bool, cx: &mut Context<Client>) -> AnyElement {
     let key = name.to_string();
     let caret = gpui::svg()
@@ -395,7 +385,6 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// Debug: open or shut a collection, or ask to delete a saved theme by its place in Yours.
 pub fn verb(verb: &str) {
     match verb.split_once(' ') {
         Some(("open", name)) => {
@@ -422,7 +411,6 @@ pub fn verb(verb: &str) {
     }
 }
 
-/// The confirm a trash button opens.
 pub fn delete_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
     let (id, name) = DELETING.lock().expect("theme delete").clone()?;
     let on_confirm = cx.listener(move |_, _, _, cx| {

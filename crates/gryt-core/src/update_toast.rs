@@ -1,6 +1,3 @@
-//! `updateToastState.ts` and what `UpdateAnnouncement` says: the toast that
-//! tells somebody a release exists while they're using the app.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Waiting,
@@ -17,13 +14,10 @@ pub struct Shown {
     pub phase: Phase,
     pub percent: Option<u32>,
     pub message: Option<String>,
-    /// Install was pressed for an older download, and this newer one
-    /// installs once it lands.
     pub newer_after_press: bool,
     pub dismissed: bool,
 }
 
-/// What the updater said, as `UpdateStatus` carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Announced { version: Option<String>, reannounce: bool, store_managed: bool, auto_download: bool, install_when_ready: bool },
@@ -34,8 +28,6 @@ pub enum Status {
     UpToDate,
 }
 
-/// The toast after `status`, or `None` to leave it alone. Announced raises it;
-/// the rest only move a toast that's already up.
 pub fn next_shown(current: Option<&Shown>, status: &Status) -> Option<Shown> {
     if let Status::Announced { version, reannounce, store_managed, auto_download, install_when_ready } = status {
         let version = version.clone()?;
@@ -93,7 +85,6 @@ pub fn next_shown(current: Option<&Shown>, status: &Status) -> Option<Shown> {
 pub const TITLE: &str = "New update available";
 pub const UP_TO_DATE: &str = "Gryt is up to date";
 
-/// The subtitle: plain text, then the underlined action if there is one.
 pub fn subtitle(shown: &Shown) -> (String, Option<&'static str>) {
     match shown.phase {
         Phase::Store => ("Can take a day or two to reach the Store \u{b7} ".into(), Some("open the Microsoft Store")),

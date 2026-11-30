@@ -1,9 +1,3 @@
-//! A QR code encoder, for `QrCode` in `linkDevice` and the recovery words.
-//! Gryt draws them with `uqr`'s `encode(text, { ecc, border: 0 })`: one
-//! segment for the whole string, the smallest version that fits, no ECC boost,
-//! and the mask with the lowest penalty. `tests/qr_matches_uqr.rs` holds it to
-//! that byte for byte.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ecc {
     Low,
@@ -31,7 +25,6 @@ pub struct Qr {
     pub version: usize,
     pub mask: u8,
     pub size: usize,
-    /// Row-major, `true` for dark.
     pub modules: Vec<bool>,
 }
 
@@ -96,7 +89,6 @@ impl Bits {
     }
 }
 
-/// The segment's mode, its character count and its data bits.
 fn segment(text: &str) -> (Mode, usize, Vec<bool>) {
     let mut bits = Bits(Vec::new());
     if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
@@ -178,7 +170,6 @@ fn rs_remainder(data: &[u8], divisor: &[u8]) -> Vec<u8> {
     result
 }
 
-/// The data split into blocks, each given its error correction, interleaved.
 fn with_ecc(data: &[u8], version: usize, ecc: Ecc) -> Vec<u8> {
     let blocks = usize::from(BLOCKS[ecc.index()][version]);
     let ecc_len = usize::from(ECC_PER_BLOCK[ecc.index()][version]);
@@ -439,7 +430,6 @@ fn alignment_positions(version: usize) -> Vec<usize> {
     out
 }
 
-/// `None` when the text doesn't fit in version 40.
 pub fn encode(text: &str, ecc: Ecc) -> Option<Qr> {
     let (mode, count, data_bits) = segment(text);
     let mut version = 1;
@@ -490,8 +480,6 @@ pub fn encode(text: &str, ecc: Ecc) -> Option<Qr> {
     Some(Qr { version, mask: best.1, size, modules: grid.modules })
 }
 
-/// `QrCode`'s path: a 1×1 square per dark module, for an SVG `viewBox` of
-/// `-3 -3 size+6 size+6` on white.
 pub fn svg(qr: &Qr) -> String {
     let s = qr.size + 6;
     let mut d = String::new();

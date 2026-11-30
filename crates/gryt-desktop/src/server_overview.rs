@@ -1,24 +1,3 @@
-//! `ServerOverviewTab.tsx`: the server's name, picture and description, and
-//! the switches under them.
-//!
-//! A column at `gap-4`: the heading, then the host, the name and the
-//! description, the icon, then the sections — Uploads, Emoji from other
-//! servers, Limits, Profanity, Spam, System messages, Who can join, LAN and
-//! Discoverability. Each is `flex-col gap-2` with a 14px medium label, a
-//! 12px note at 1.4 line height, and a switch row at `gap-2`.
-//!
-//! Every field saves on blur and only where it differs, so there is no Save
-//! button. `Saving…` sits at the end of the column while one is out.
-//!
-//! Settings shows it one part at a time: profile, uploads, chat, joining.
-//!
-//! Three sections are conditional. Uploads only where the server said what
-//! it can do with them, Emoji from other servers only where the setting
-//! exists at all, and the replacement-style picker only while the mode
-//! replaces anything.
-//!
-//! One gap: the icon is an upload with no file picker here.
-
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -31,19 +10,15 @@ use crate::composer::Composer;
 use crate::select::Pick;
 use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
-/// `max-w-80` on the pickers.
 const PICKER: f32 = 320.0;
 
-/// The five text fields. Each saves on blur.
 pub struct Fields {
     pub name: Entity<Composer>,
     pub description: Entity<Composer>,
     pub avatar: Entity<Composer>,
     pub upload: Entity<Composer>,
     pub emoji: Entity<Composer>,
-    /// The role editor's name field, carried here so the settings dialog takes one bundle.
     pub role_name: Entity<Composer>,
-    /// The `Overview::filled` they were last refilled from.
     pub seen: std::cell::Cell<u64>,
 }
 
@@ -59,7 +34,6 @@ impl Fields {
         })
     }
 
-    /// Only after the server said something new, so a redraw never overwrites typing.
     fn refill(&self, o: &crate::Overview, cx: &mut Context<Client>) {
         if self.seen.get() == o.filled {
             return;
@@ -79,8 +53,6 @@ impl Fields {
 }
 
 impl Client {
-    /// `emitSettingsUpdate` behind `saveIfChanged`. False where a guard refused it, and the
-    /// caller puts the control back.
     pub fn save_overview(&self, patch: Map<String, Value>) -> bool {
         let mut st = self.shared.lock().expect("ui state");
         if !st.overview.saves.changed(&patch) {
@@ -97,7 +69,6 @@ impl Client {
         true
     }
 
-    /// Asks on open, and once more after three seconds if nothing came back.
     pub fn ask_overview(&self, cx: &mut Context<Client>) {
         let _ = self.commands.send(gryt_core::session::Command::GetServerSettings);
         cx.spawn(async move |this, cx| {
@@ -111,7 +82,6 @@ impl Client {
         .detach();
     }
 
-    /// A switch flips at once, and flips back where the save is refused.
     pub fn toggle_overview(&self, which: &str) {
         let flip = |o: &mut crate::Overview| -> Option<(&'static str, bool)> {
             let flipped = |v: &mut bool| {
@@ -139,7 +109,6 @@ impl Client {
         }
     }
 
-    /// A picker's choice. Only who can join and spam sensitivity go back on a refusal there.
     pub fn pick_overview(&self, which: &str, value: &str) {
         let (patch, before) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -176,7 +145,6 @@ impl Client {
         }
     }
 
-    /// `clearIcon`: a DELETE on the icon, then the settings asked for again.
     pub fn clear_icon(&self) {
         let (base, token) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -212,7 +180,6 @@ impl Client {
         });
     }
 
-    /// A text field's blur: what it holds now, trimmed, against what the server last said.
     pub fn save_overview_field(&self, which: &str, cx: &mut Context<Client>) {
         let Some(field) = self.overview_fields.get(which) else { return };
         let text = field.read(cx).text().to_string();
@@ -245,7 +212,6 @@ impl Client {
     }
 }
 
-/// `only` is one Settings page.
 pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>) -> AnyElement {
     let shows = |part: &str| only == part;
     let s = &view.overview;
@@ -271,7 +237,6 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
             .child(icon_row(s, can_edit, cx));
     }
 
-    // `media` is absent from an older server, and the section with it.
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
         page = page.child(
             section(so::UPLOADS)
@@ -287,7 +252,6 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         );
     }
 
-    // Absent on a server from before the setting, which then shows no switch.
     if let Some(on) = s.external_emojis.filter(|_| shows("uploads")) {
         page = page.child(
             section(so::EXTERNAL_EMOJI)
@@ -415,7 +379,6 @@ fn system_channel_label(view: &Shared) -> String {
     }
 }
 
-/// `Auto (first text channel)`, then every text channel.
 fn system_channels(view: &Shared) -> Vec<(String, String, bool)> {
     let on = view.overview.system_channel.as_deref();
     std::iter::once((so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(), so::SYSTEM_CHANNEL_AUTO.to_string(), on.is_none()))
@@ -454,8 +417,6 @@ fn section(label: &str) -> gpui::Div {
 
 fn note(text: &str, colour: u32) -> AnyElement {
     div()
-        // A text run wraps at its container's width, and a flex column child
-        // is as wide as its content without this.
         .w_full()
         .text_size(px(t::TEXT_XS))
         .line_height(px(t::TEXT_XS * 1.4))
@@ -475,7 +436,6 @@ fn read_only(label: &str, value: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `TextField`. Locked, it draws its value at 50% rather than taking the caret.
 fn field(label: &str, input: &Entity<Composer>, value: &str, placeholder: &str, can_edit: bool, height: f32) -> AnyElement {
     if can_edit {
         return section(label).child(div().w_full().min_h(px(height)).child(input.clone())).into_any_element();
@@ -502,8 +462,6 @@ fn field(label: &str, input: &Entity<Composer>, value: &str, placeholder: &str, 
         .into_any_element()
 }
 
-/// `Switch` with its label beside it. Locked reads at 50% rather than
-/// vanishing, so you can see what the server decided.
 fn switch_row(
     id: &'static str,
     on: bool,
@@ -538,7 +496,6 @@ fn switch_row(
         .into_any_element()
 }
 
-/// `Select`. Locked, it draws its current option at 50% with no menu.
 fn picker(
     id: &'static str,
     label: &str,
@@ -614,7 +571,6 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
-                                        // A second press while one is out does nothing, as `disabled` does there.
                                         let mut st = this.shared.lock().expect("ui state");
                                         if !st.overview.uploading_icon && !st.overview.clearing_icon {
                                             st.overview.confirm_clear_icon = true;
@@ -628,7 +584,6 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
         .into_any_element()
 }
 
-/// "Clear server icon?", over the settings dialog.
 pub fn clear_icon_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.overview.confirm_clear_icon {
         return None;

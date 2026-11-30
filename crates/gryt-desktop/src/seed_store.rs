@@ -1,22 +1,14 @@
-//! The identity seed, made once on first use and kept the way Gryt's `identity-keys.ts`
-//! keeps it: in the macOS Keychain. Every guest key is worked out from it per server.
-
 use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
 
 static SEED: std::sync::OnceLock<Result<[u8; SEED_BYTES], String>> = std::sync::OnceLock::new();
 
-/// Gryt's message when a saved seed won't open. A new one is never made over it.
 const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
 
-/// Dev runs: a seed in this file instead of the Keychain, so a rebuilt binary starts without
-/// a prompt and a test identity never touches the real one.
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     SEED.get_or_init(|| {
         let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
-        // The account's own seed, where this build may read it, before anything kept only here. Read
-        // first, so a build signed differently isn't held up by a Keychain prompt for the local one.
         let stored = match (&dev, dev.is_none().then(synced).flatten()) {
             (_, Some(s)) => {
                 println!("seed     from iCloud Keychain");
@@ -43,11 +35,8 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     .clone()
 }
 
-/// `restoreIdentityFromWords`' write: the seed the words describe, in place of this one. The app
-/// relaunches straight after, since every key in memory came from the old seed.
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     assert_usable_seed(seed)?;
-    // Restored on purpose, so iCloud follows, as Gryt Chat and the phone do.
     #[cfg(target_os = "macos")]
     if std::env::var_os(DEV_SEED_FILE).is_none() {
         write_synced(seed);
@@ -61,7 +50,6 @@ pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     }
 }
 
-/// A new file beside the old one, then renamed over it, so a failed write leaves the old seed.
 fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     let next = path.with_extension("next");
     let _ = std::fs::remove_file(&next);
@@ -88,8 +76,6 @@ const SERVICE: &str = "gryt-rs";
 #[cfg(target_os = "macos")]
 const ACCOUNT: &str = "identity-seed";
 
-/// The seed Gryt Chat and the iPhone app keep in iCloud Keychain (GRYT-1881). Only a build signed
-/// with Gryt's provisioning profile is in this access group; any other reads nothing.
 #[cfg(target_os = "macos")]
 fn synced_options() -> security_framework::passwords_options::PasswordOptions {
     let mut o = security_framework::passwords_options::PasswordOptions::new_generic_password("chat.gryt.identity", "seed");
@@ -130,8 +116,6 @@ fn write(seed: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("Couldn't save your identity to the keychain: {e}"))
 }
 
-// shortcut: a plain file outside macOS, readable only by this user on Unix. Windows needs
-// DPAPI like Gryt's safeStorage before the port ships there (GRYT-2232).
 #[cfg(not(target_os = "macos"))]
 fn path() -> Result<std::path::PathBuf, String> {
     let base = crate::local_store::config_base().ok_or("No folder to keep your identity in.")?;

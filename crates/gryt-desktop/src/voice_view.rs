@@ -1,39 +1,8 @@
-//! `VoiceView.tsx`: the call panel, which is what the voice view actually is.
-//!
-//! This port drew the tiles as a band above the chat. The real one is a panel
-//! beside it, at a width the grip sets, with its own header and its own
-//! controls floating over the grid. The band was the grid with nothing around
-//! it, so the panel is this row and the band is gone.
-//!
-//!
-//! Geometry. The panel is `--gryt-neutral-3` at `--gryt-radius-lg` with
-//! `p-3`. The header is `h-10 shrink-0 items-baseline gap-2.5 px-2 pt-2`,
-//! with the channel name at 17px weight 800 and the count at 13px on
-//! `--gryt-muted`, then the text-chat button on the end. The alone-in-call
-//! bar is `mb-2 px-3 py-2 text-xs` on `--gryt-neutral-4` under
-//! `--gryt-neutral-11`, with Stay in the call on the right. The grid takes
-//! `GRID_PADDING` all round and `CONTROLS_HEIGHT` at the bottom, because the
-//! bar floats over it and a full-height tile would put a name behind the mute
-//! button. The bar itself reaches 12px past the panel's padding on each side,
-//! since at preset 1 it needs 334 of its 352.
-//!
-//! Both tile rules are here. `voiceTileLayout` is `"bento"` out of the box, so
-//! that is what the panel draws unless `tiles meet` says otherwise on the
-//! debug socket, and the `meet` grid stays for the setting that picks it.
-//!
-//! Three things are not here, each with a row of its own.
-//! `FocusedVideoView`, screen shares and the dnd-kit reordering. And
-//! `Controls` is `packages/webRTC`'s, so the bar here carries the three
-//! buttons this client already has rather than the camera and share
-//! controls.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
 
-/// `visibleClients`: whoever the roster puts in this channel, one tile a person, and your own
-/// while you're joining it. Gryt keys tiles by socket, so two of your devices would be two.
 pub fn in_channel(roster: &gryt_core::held_presence::Roster, channel: &str, joining: Option<&str>, me: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for (_, client) in roster {
@@ -52,11 +21,9 @@ pub fn in_channel(roster: &gryt_core::held_presence::Roster, channel: &str, join
     ids
 }
 
-/// `useIdle`: three seconds with no pointer or key, while the call is fullscreen.
 pub const IDLE_MS: i64 = 3000;
 static LAST_INPUT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
-/// Any pointer or key input. In fullscreen it also asks for the frame that fades the chrome.
 pub fn touched(fullscreen: bool) {
     let now = crate::now_ms();
     LAST_INPUT.store(now, std::sync::atomic::Ordering::Relaxed);
@@ -69,7 +36,6 @@ pub fn idle(view: &Shared) -> bool {
     view.voice_fullscreen && crate::now_ms() - LAST_INPUT.load(std::sync::atomic::Ordering::Relaxed) >= IDLE_MS
 }
 
-/// `FullscreenLabel`: top left, which call this is and how to leave.
 fn fullscreen_label(channel_name: &str, server: &str, people: usize, shown: f32) -> AnyElement {
     div()
         .absolute()
@@ -92,7 +58,6 @@ fn fullscreen_label(channel_name: &str, server: &str, people: usize, shown: f32)
         .into_any_element()
 }
 
-/// A row the panel draws a tile for.
 #[derive(Clone)]
 struct Tile {
     id: String,
@@ -102,14 +67,11 @@ struct Tile {
     muted: bool,
     deafened: bool,
     rtt: Option<f32>,
-    /// The camera's picture, by its underlay id, while it's on.
     camera: Option<u64>,
 }
 
-/// Track 0 of the own video transport, where a camera goes.
 const CAMERA_TRACK: u8 = 0;
 
-/// Whether `id` has a camera on: ours from the capture, anyone else's from `cameraEnabled`.
 fn camera_on(view: &Shared, id: &str) -> bool {
     if id == view.me {
         #[cfg(target_os = "macos")]
@@ -120,7 +82,6 @@ fn camera_on(view: &Shared, id: &str) -> bool {
     view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled)
 }
 
-/// Where `id`'s camera shows from, watching it while it's on and letting it go when it's off.
 pub(crate) fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
     let on = camera_on(view, id);
     if id == view.me {
@@ -145,12 +106,10 @@ pub(crate) fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
 
 thread_local!(static IN_POPOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
-/// `inPopout`: set only while the popout window draws, so the layout helpers below see it.
 fn in_popout() -> bool {
     IN_POPOUT.get()
 }
 
-/// The call as the popout window draws it: no header, padding or bar, and everyone laid out.
 pub fn popout_panel(view: &Shared, width: f32, height: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     IN_POPOUT.set(true);
     let panel = panel(view, view.in_voice.as_deref(), width, height, false, cx);
@@ -158,15 +117,10 @@ pub fn popout_panel(view: &Shared, width: f32, height: f32, cx: &mut Context<Cli
     panel
 }
 
-/// `channel_id` is the channel the panel is for. Beside the chat that is
-/// whatever is open; in the sheet it is the call this device is in, which is
-/// the whole point of the sheet — you press it from somewhere else.
 pub fn panel(
     view: &Shared,
     channel_id: Option<&str>,
     width: f32,
-    // The box the panel has to fill: the row's own height beside the chat,
-    // and the sheet's 75% inside one.
     height: f32,
     gutter: bool,
     cx: &mut Context<Client>,
@@ -176,9 +130,6 @@ pub fn panel(
     if channel.kind != "voice" {
         return None;
     }
-    // `orderedItems` then `prioritisedPeople`: what a drag put where,
-    // filtered to who is here, then video first. Both stable, so a drag
-    // holds within a rank and not across one.
     let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
     let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
     let order = gryt_core::voice_order::prioritise(&order, |id| {
@@ -189,7 +140,6 @@ pub fn panel(
         .iter()
         .filter_map(|id| view.members.iter().find(|m| &m.id == id))
         .map(|m| {
-            // Your own state is local and goes out before the server echoes it back.
             let (muted, deafened) = if m.id == view.me {
                 (view.muted, view.deafened)
             } else {
@@ -198,7 +148,6 @@ pub fn panel(
                     .find(|c| c.server_user_id == m.id && c.has_joined_channel)
                     .map_or((false, false), |c| (c.is_muted, c.is_deafened))
             };
-            // Others: their measured round trip. Yourself: the engine's own round trip to the SFU.
             let rtt = crate::debug_overlay::SHOW_PEER_LATENCY
                 .load(std::sync::atomic::Ordering::Relaxed)
                 .then(|| if m.id == view.me { crate::call_stats::rtt().map(|r| r as f32) } else { view.peer_rtt.get(&m.id).copied() })
@@ -207,18 +156,14 @@ pub fn panel(
         })
         .collect();
     let mut shares = shares_here(view, open, &order);
-    // `displayItems`: what's popped out leaves the grid until its window closes.
     let out = crate::video_popout::popped();
     shares.retain(|s| !out.contains(&s.id));
     let tiles: Vec<Tile> = here.iter().filter(|m| !out.contains(&camera_focus_id(&m.id))).cloned().collect();
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
-    // `transition-opacity duration-300` on the label and motion's opacity tween on the bar.
     let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
 
-    // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
-    // nobody to draw but are about to.
     let body = if here.is_empty() && connected {
         crate::skeletons::voice_view()
     } else if here.is_empty() {
@@ -234,8 +179,6 @@ pub fn panel(
             .flex_col()
             .w(px(width))
             .h_full()
-            // `paddingRight: 16` while the chat is beside it. No chat at
-            // 100%, so no gap to keep for one.
             .when(gutter, |d| d.pr_4())
             .child(
                 div()
@@ -310,11 +253,6 @@ fn header(
                 .text_color(rgb(t::MUTED))
                 .child(gryt_core::voice_call::people_line(people)),
         )
-        // `onShowChat` swaps the call for its channel's text chat where the
-        // two cannot share the middle. Here the chat is always beside it, so
-        // there is nothing to swap to, and this takes the grip's click
-        // instead: preset 1, preset 2, full, hidden, round again. The grip is
-        // a drag handle on the panel's edge and is its own row.
         .child(
             ui::icon_button("voice-grip", ui::Tone::Ghost, ui::Size::XSmall)
                 .aria_label("Voice view size")
@@ -331,8 +269,6 @@ fn header(
         .into_any_element()
 }
 
-/// `useAloneInCall`'s warning. Nothing above `WARN_SECONDS`, so the bar is
-/// absent rather than empty for most of the wait.
 fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let left = view.alone_countdown?;
     Some(
@@ -349,9 +285,6 @@ fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .bg(rgb(t::NEUTRAL_4))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::NEUTRAL_11))
-            // The line wraps rather than pushing the button off the edge:
-            // at preset 1 the panel is 352 and the sentence does not fit on
-            // one line.
             .child(
                 div()
                     .flex_shrink(1.0)
@@ -394,34 +327,21 @@ fn empty(connected: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// The middle area the call and the chat share, which the real client
-/// measures with a `ResizeObserver`. A GPUI tree is built before it is laid
-/// out, so both of these are the window's own numbers walked across the row:
-/// `p-4` either side, the rail at a medium icon button's 40, `gap-4` three
-/// times, and the channel column and the member list at `SIDEBAR_WIDTH`.
 const RAIL: f32 = 40.0;
 const GUTTER: f32 = 16.0;
 
-/// Where the middle starts, which is what a pointer's x is measured against.
 pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
 
 pub const ROOM: i64 =
     (1282.0 - MIDDLE_LEFT - GUTTER - 200.0 - GUTTER) as i64;
 
-/// The panel's height is not known while the tree is built, so this is the row's at a 1600x900 window:
-/// the client area under the titlebar less the app's `p-4` gutters, as measured on Gryt.
 pub const WINDOW_HEIGHT: f32 = 832.0;
-/// The panel's own `p-3` above and below, and its 40px header.
 const CHROME_ABOVE: f32 = 12.0 + 40.0 + 12.0;
 
-/// How tall the panel is beside the chat, which the grid fills and the grip is centred against.
 pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT;
-/// The panel's `pr-4` beside the grip, which the tiles don't get.
 const GUTTER_WIDTH: f32 = 16.0;
 
-/// One shared window in the call: `screenItems` for a remote member.
 pub struct ShareTile {
-    /// Ours, shown from our own encoder: always on, with no pill and nothing to stop watching.
     own: bool,
     id: String,
     user: String,
@@ -430,7 +350,6 @@ pub struct ShareTile {
     track: u8,
 }
 
-/// `gridItems`' screens: every window each member here shares, in the order the people are in.
 fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile> {
     use gryt_core::screen_items as si;
     let mut out = Vec::new();
@@ -453,8 +372,6 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
     out
 }
 
-/// `VoiceParticipantCard`'s screen half: a card with Watch until watched, then the picture with a way to stop.
-/// `screenTitle`: "Your Screen" for ours, the sharer's name for anyone else's, with the window's name when it has one.
 fn share_title(s: &ShareTile) -> String {
     match (&s.name, s.own) {
         (Some(n), true) => format!("Your {n}"),
@@ -468,7 +385,6 @@ fn shown(s: &ShareTile) -> bool {
     s.own || crate::share_ui::is_watched(&s.user, s.track)
 }
 
-/// Where a share's picture comes from: our own decoder for ours, the hub's sender id for anyone else's.
 fn share_underlay(s: &ShareTile) -> Option<u64> {
     let sender = if s.own { Some(crate::video_receive::OWN_SENDER) } else { crate::video_receive::sender_of(&s.user) };
     sender.map(|id| crate::video_receive::underlay_of(id, s.track))
@@ -478,7 +394,6 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
     share_tile_view(s, w, h, false, cx)
 }
 
-/// A share's tile, drawn from its second view when `second`, so it can sit in the strip under its own focus.
 fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context<Client>) -> AnyElement {
     let title = share_title(s);
     let watched = shown(s);
@@ -575,20 +490,17 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
         .into_any_element()
 }
 
-/// `ON_VIDEO`: drawn over video, so the dark theme's colours in either theme.
 const ON_VIDEO_GLASS: u32 = 0x111318cc;
 const ON_VIDEO_TEXT: u32 = 0xe0e0e6;
 const ON_VIDEO_FPS_BG: u32 = 0x2b2a47;
 const ON_VIDEO_FPS: u32 = 0xc3c1ff;
 
-/// Share tiles whose pill has its details open.
 static PILLS_OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 fn pill_open(tile: &str) -> bool {
     PILLS_OPEN.lock().unwrap().iter().any(|t| t == tile)
 }
 
-/// `StreamQualityPill`: what you're receiving, top left on a share tile. A click shows the details, as hover does in Gryt.
 fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Context<Client>) -> AnyElement {
     let tile = tile.to_string();
     div()
@@ -619,7 +531,6 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
         .into_any_element()
 }
 
-/// `qualityDetails`, with how far behind the sender the picture is in place of WebRTC's loss and jitter.
 fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
     let ms = |v: Option<f32>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1} ms"));
     let rows = [
@@ -655,32 +566,25 @@ fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
         .into_any_element()
 }
 
-/// `focusedStream` for a share: the tile id of the one filling the call, if any.
 static FOCUSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// `FocusedVideoView`'s Escape outside fullscreen. True when a share was focused.
 pub fn leave_focus() -> bool {
     FOCUSED.lock().unwrap().take().is_some()
 }
 
-/// `HIDE_DELAY_MS`: the focused view's title and controls stay this long after the pointer last moved.
 const HIDE_DELAY: std::time::Duration = std::time::Duration::from_millis(2500);
 static LAST_MOVE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-/// One redraw is waiting for the controls to hide; more moves don't queue more.
 static HIDE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn controls_shown() -> bool {
     LAST_MOVE.lock().unwrap().is_some_and(|t| t.elapsed() < HIDE_DELAY)
 }
 
-/// `FocusedStreamInfo`: a watched share, or someone's camera, filling the call.
 struct Focus {
     id: String,
     title: String,
     underlay: Option<u64>,
-    /// Someone else's share: what Stop watching lets go of.
     stop: Option<(String, u8)>,
-    /// The share's sound on the engine, for the volume.
     audio: Option<u32>,
 }
 
@@ -688,13 +592,11 @@ fn camera_focus_id(member: &str) -> String {
     format!("camera:{member}")
 }
 
-/// `handleFocus`: the item fills the call, or leaves it when it already does.
 fn toggle_focus(id: &str) {
     let mut focused = FOCUSED.lock().unwrap();
     *focused = (focused.as_deref() != Some(id)).then(|| id.to_string());
 }
 
-/// The focused item while it's still here; a share unwatched or a camera turned off takes the focus with it.
 fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Focus> {
     let mut focused = FOCUSED.lock().unwrap();
     let id = focused.clone()?;
@@ -720,7 +622,6 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
     found
 }
 
-/// A popped-out item's picture and the share's sound, or None once it has left the call.
 pub fn popout_item(view: &Shared, item: &str) -> Option<(Option<u64>, Option<u32>)> {
     let channel = view.in_voice.as_deref()?;
     let present = in_channel(&view.roster, channel, Some(channel), &view.me);
@@ -733,7 +634,6 @@ pub fn popout_item(view: &Shared, item: &str) -> Option<(Option<u64>, Option<u32
     Some((share_underlay(&s), audio))
 }
 
-/// `VideoCard`'s name, bottom left, with the screen mark after it.
 fn video_card_name(title: &str) -> AnyElement {
     div()
         .absolute()
@@ -748,14 +648,12 @@ fn video_card_name(title: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// Each share's slider position, by the id its sound has on the engine. A share left alone isn't here.
 static SHARE_VOLUMES: std::sync::Mutex<Option<std::collections::HashMap<u32, u32>>> = std::sync::Mutex::new(None);
 
 pub fn set_share_volume(audio: u32, percent: u32) {
     SHARE_VOLUMES.lock().unwrap().get_or_insert_with(Default::default).insert(audio, percent.min(200));
 }
 
-/// The engine gains the share sliders ask for, through `sliderToGain`.
 pub fn share_gains() -> Vec<(u32, f32)> {
     let volumes = SHARE_VOLUMES.lock().unwrap();
     volumes.iter().flatten().map(|(id, v)| (*id, gryt_core::sound::slider_to_gain(f64::from(*v), 200.0) as f32)).collect()
@@ -765,15 +663,12 @@ pub fn share_volume(audio: u32) -> u32 {
     SHARE_VOLUMES.lock().unwrap().as_ref().and_then(|v| v.get(&audio).copied()).unwrap_or(100)
 }
 
-/// The slider's id, one per share's sound and place (its tile, the focused view or its popout), kept for as long as the app runs.
 pub fn share_slider_id(audio: u32, place: &'static str) -> &'static str {
     static IDS: std::sync::Mutex<Option<std::collections::HashMap<(u32, &'static str), &'static str>>> = std::sync::Mutex::new(None);
     let mut ids = IDS.lock().unwrap();
     ids.get_or_insert_with(Default::default).entry((audio, place)).or_insert_with(|| Box::leak(format!("{place}-volume-{audio}").into_boxed_str()))
 }
 
-/// `ShareTileBar`'s hover half: the share's own volume, Stop watching and fullscreen along the bottom,
-/// shown while the tile is pointed at.
 fn share_tile_bar(
     group: &gpui::SharedString,
     stop: impl Fn(&mut Context<Client>) + 'static,
@@ -839,7 +734,6 @@ fn share_tile_bar(
         .into_any_element()
 }
 
-/// The focused share in the strip under it where a stream has one layer (Windows), so it can't draw twice.
 fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(gpui::ElementId::Name(format!("focused-card-{}", s.id).into()))
@@ -862,7 +756,6 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
         .into_any_element()
 }
 
-/// `FocusedVideoView` and the strip of everyone under it, as VoiceView lays them out while a share or camera is focused.
 #[allow(clippy::too_many_arguments)]
 fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
     const STRIP_W: f32 = 140.0;
@@ -1007,7 +900,6 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
             if camera_focus_id(&m.id) != focus_id {
                 return tile(view, m, STRIP_W, STRIP_H, None, cx);
             }
-            // The focused camera draws in the strip from its second view; where there's none (Windows), the avatar shows.
             let second = Tile { camera: m.camera.and_then(crate::video_presenter::second_view), ..m.clone() };
             tile(view, &second, STRIP_W, STRIP_H, None, cx)
         }))
@@ -1041,9 +933,6 @@ fn grid(
     let box_h = if popout { height } else { (height - CHROME_ABOVE).max(0.0) };
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(if popout { width } else { width - 24.0 }, box_h, popout);
-    // `gridCapacity` is asked even under bento, which is the one place the
-    // two rules meet: how many tiles fit is decided by the grid search and
-    // then handed to the packer.
     let large = view.tile_layout == TileLayout::Large;
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
@@ -1058,9 +947,6 @@ fn grid(
         return share_grid(view, here, shares, usable_w, area_h, padding, controls, large, cx);
     }
 
-    // `isHeroPip`: two people, nothing shared, so the one you are talking to
-    // gets the stage and you get the corner. Not under bento, which packs
-    // them itself.
     if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && view.two_person == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
@@ -1100,7 +986,6 @@ fn grid(
         .into_any_element()
 }
 
-/// `voiceTileLayout`. Bento out of the box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TileLayout {
     #[default]
@@ -1109,7 +994,6 @@ pub enum TileLayout {
     Large,
 }
 
-/// `voiceTwoPersonLayout`: what a one-to-one call does under the grids.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TwoPerson {
     #[default]
@@ -1117,13 +1001,6 @@ pub enum TwoPerson {
     Equal,
 }
 
-/// `computeBentoLayout` over the same slots the grid would take. Every tile
-/// here is an avatar: a camera needs a live video track and a share needs a
-/// picture, and neither is wired in this client yet, so the kinds that carry
-/// weight never appear. What the rule still decides is the packing — rows of
-/// different sizes rather than one box per row.
-/// `computeShareLayout` at work: a strip of people above the shares at stage proportions, the shares above
-/// the grid in a sidebar.
 #[allow(clippy::too_many_arguments)]
 fn share_grid(
     view: &Shared,
@@ -1226,15 +1103,12 @@ fn bento(
             ratio: None,
         })
         .collect();
-    // A share is `kind: share` once it's watched, and an avatar-sized card until then.
     items.extend(shares.iter().map(|s| bento::Item {
         id: s.id.clone(),
         kind: if shown(s) { bento::Kind::Share } else { bento::Kind::Avatar },
         ratio: None,
     }));
     if slots.hidden > 0 {
-        // `OVERFLOW_ITEM_ID`: no client behind it, so it falls through to an
-        // avatar tile there too.
         items.push(bento::Item {
             id: OVERFLOW_ITEM_ID.to_string(),
             kind: bento::Kind::Avatar,
@@ -1277,11 +1151,8 @@ fn bento(
         .into_any_element()
 }
 
-/// Not a client id — the "+N" tile standing in for everyone past the cap.
 const OVERFLOW_ITEM_ID: &str = "overflow:more";
 
-/// The hero takes a one-tile grid so its shape is the ordinary one, and the
-/// PiP anchors to the box rather than to the hero's own corner.
 #[allow(clippy::too_many_arguments)]
 fn hero_pip(
     view: &Shared,
@@ -1326,20 +1197,11 @@ fn hero_pip(
         .into_any_element()
 }
 
-/// What a drag carries. `useSortable`'s id, as its own type so a drop
-/// listener only ever sees a tile.
 #[derive(Clone, Debug)]
 pub struct TileDrag {
     pub id: String,
 }
 
-/// The thing that follows the pointer.
-///
-/// dnd-kit does not have one: `SortableParticipant` moves the element itself
-/// with a transform at `opacity: 0.85` and a `0 8px 24px rgba(0,0,0,0.35)`
-/// shadow. GPUI draws a separate view instead and leaves the source where it
-/// is, so this is that card at the same opacity and shadow, and the source
-/// tile is dimmed to match.
 #[derive(Clone)]
 pub struct Ghost {
     name: String,
@@ -1392,17 +1254,10 @@ impl Render for Ghost {
     }
 }
 
-/// `VoiceParticipantCard`: a black box at `tileRadius(height)` with the
-/// avatar centred and the name at `bottom: 9, left: 12`. Whoever is speaking
-/// gets a 2.5px `--gryt-accent-9` ring drawn inside the tile rather than
-/// outside it, because the tile fills its cell and an outline drawn outside
-/// lands in the gap.
-/// One disc per 8px of radius, so a fullscreen tile shows no rings, from 24 up to 96.
 fn glow_steps(reach: f32) -> usize {
     ((reach / 8.0).round() as usize).clamp(24, 96)
 }
 
-/// `MutedBadge`: top right, a step darker than the tile, at 28px on a tile 170px or taller.
 fn muted_badge(tint: &gryt_core::tile_tint::TileTint, deafened: bool, h: f32) -> AnyElement {
     let size = if h >= 170.0 { 28.0 } else { 20.0 };
     let bg = gpui::hsla(
@@ -1448,12 +1303,9 @@ fn tile(
     };
     let (drag_id, drop_id) = (m.id.clone(), m.id.clone());
     let held = view.drag_handle.clone();
-    // `tileTint`, from the nickname the avatar is drawn from. The port's members carry no avatarColor.
     let tint = gryt_core::tile_tint::tile_tint(&m.name, None, Some((Some(&m.name), m.worn.as_deref())));
     let hsl = |s: f64, l: f64| gpui::hsla((tint.hue / 360.0) as f32, (s / 100.0) as f32, (l / 100.0) as f32, 1.0);
     let edge = hsl((tint.sat + 7.0).min(100.0), (tint.light * 0.48).round());
-    // `radial-gradient(circle at 50% 42%, centre, edge 75%)`. GPUI has no radial gradient, so it's
-    // `glow_steps` discs; disc k from the outside at 1/(N-k+1) makes the blend linear in the radius.
     let reach = 0.75 * ((w * 0.5).powi(2) + (h * 0.58).powi(2)).sqrt();
     let centre = hsl(tint.sat.round(), tint.light.round());
     let (gx, gy) = (w * 0.5, h * 0.42);
@@ -1468,7 +1320,6 @@ fn tile(
             .rounded_full()
             .bg(gpui::Hsla { a: 1.0 / (steps - k + 1) as f32, ..centre })
     });
-    // `speakingRingStyle`: on the avatar, 2px off it, in the person's own hue.
     let ring = div()
         .absolute()
         .top(px(-2.0 - voice_layout::SPEAKING_RING))
@@ -1476,7 +1327,6 @@ fn tile(
         .size(px(avatar + 2.0 * (2.0 + voice_layout::SPEAKING_RING)))
         .rounded_full()
         .border(px(voice_layout::SPEAKING_RING))
-        // `transition: outline-color 0.1s ease`, timed by itself: the 16ms wake in a call isn't a frame clock.
         .border_color(gpui::Hsla { a: crate::call_motion::fade(&format!("ring-{}", m.id), speaking, 100.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p)), ..hsl(65.0, 68.0) });
     div()
         .relative()
@@ -1489,12 +1339,8 @@ fn tile(
         .overflow_hidden()
         .rounded(px(corner))
         .bg(edge)
-        // The source while it is being dragged. dnd-kit puts the 0.85 on the
-        // element it is moving; here it is on the one left behind.
         .when(dragging, |d| d.opacity(0.85))
         .children(glow)
-        // `SpeakingHalo`: the disc behind the avatar that grows with how
-        // loudly somebody is talking. Before the avatar, so it is behind it.
         .child(halo(tint.hue, m.level, avatar))
         .child(div().relative().flex_none().size(px(avatar)).child(
             match crate::owls::designed_for(&m.name, m.worn.as_deref())
@@ -1519,7 +1365,6 @@ fn tile(
                     .into_any_element(),
             },
         ).child(ring))
-        // The camera covers the tile, over the avatar and under the name and badges.
         .children(m.camera.map(|id| div().absolute().inset_0().rounded(px(corner)).bg(rgb(0x000000)).child(crate::video_presenter::video_tile(id, corner))))
         .children((m.muted || m.deafened).then(|| muted_badge(&tint, m.deafened, h)))
         .child(
@@ -1543,7 +1388,6 @@ fn tile(
                         .text_color(rgb(0xffffff))
                         .child(m.name.clone()),
                 )
-                // `LatencyBadge`, gone on a tile under `SMALL_TILE_HEIGHT`.
                 .children(m.rtt.filter(|_| h >= 110.0).map(|rtt| {
                     let colour = match gryt_core::debug_overlay::latency_level(f64::from(rtt)) {
                         gryt_core::debug_overlay::Level::Low => t::SUCCESS_9,
@@ -1553,8 +1397,6 @@ fn tile(
                     div().flex_none().text_size(px(t::TEXT_XS)).text_color(rgb(colour)).child(gryt_core::debug_overlay::latency_label(f64::from(rtt)))
                 })),
         )
-        // `CallBubbles` over the tile, not over a screen share: a share is
-        // not a face and has nobody typing behind it.
         .children(crate::call_bubbles::stack(view, &m.id, w, false, cx))
         .id(gpui::SharedString::from(format!("tile-{}", m.id)))
         .cursor_grab()
@@ -1576,8 +1418,6 @@ fn tile(
             }))
         })
         .on_drag(TileDrag { id: drag_id }, move |drag, _at, _window, cx| {
-            // No drag-end hook on the source, so this is cleared in `render`
-            // off `has_active_drag` rather than when the pointer goes up.
             if let Some(held) = held.upgrade()
                 && let Ok(mut st) = held.lock()
             {
@@ -1585,7 +1425,6 @@ fn tile(
             }
             cx.new(|_| Ghost { ..ghost.clone() })
         })
-        // `closestCenter`: whichever tile the pointer is over takes the drop.
         .drag_over::<TileDrag>(|style, _, _, _| style.opacity(0.7))
         .on_drop(cx.listener(move |this, drag: &TileDrag, _, cx| {
             this.reorder_tiles(&drag.id, &drop_id);
@@ -1594,9 +1433,6 @@ fn tile(
         .into_any_element()
 }
 
-/// `renderOverflowTile`: a real slot rather than something floating, so the
-/// geometry is unchanged. Not sortable there — there is no participant
-/// behind it.
 fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
     let (count, word) = gryt_core::voice_call::overflow_lines(hidden);
     div()
@@ -1627,33 +1463,6 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// The call bar, floating over the bottom of the grid. It reaches 12px past
-/// the panel's padding on each side: at preset 1 it needs 334 of its 352.
-///
-/// `Controls` proper is `packages/webRTC`'s, with the camera and share split
-/// buttons and the preset row. These three are what this client can do, at
-/// the bar's own size: 44px square, `gap-1.5` between, `--gryt-neutral-5`
-/// under 20px glyphs, and the leave button on `--gryt-danger`.
-/// `Controls`: the call bar, as `controls.tsx` lays it out.
-///
-/// `flex flex-wrap items-center justify-center gap-1.5`, 48px targets that
-/// wrap and close up under 400px, where an Electron window can go. Every
-/// button is `BAR_BUTTON_STYLE`'s 44 square with a 20px glyph.
-///
-/// The state language is `CallControlButton`'s four: idle rests on
-/// `BAR_SOLO_CLASS`'s `--gryt-neutral-5`, off is `--gryt-danger-4` under
-/// `--gryt-danger-11`, live is `--gryt-success-6` under `--gryt-success-11`,
-/// and blocked is danger text at 60% with a 9px lock in the corner and no
-/// press. Leave is the only solid red, so it reads as leaving rather than as
-/// another toggle.
-///
-/// Three things are not here. The camera and the share are their own blocked
-/// rows. The split arrows that open `MicMenu` and `HeadsetMenu` go with those
-/// menus: a split control exists because there is a menu behind it, so
-/// drawing the pill with no arrow would be a shape that means nothing. And
-/// `isServerMuted` is an admin's mute, which this client has no event for —
-/// the blocked state is ported and reachable from the debug socket.
-/// `cornerFullscreen`: the grid has room for the corner button from 424px.
 const CORNER_FULLSCREEN_MIN: f32 = 424.0;
 
 fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -1662,7 +1471,6 @@ fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
         cx.notify();
     });
     if on {
-        // "Leave fullscreen": 44px round, neutral-5, beside the controls.
         div()
             .id("leave-fullscreen")
             .flex()
@@ -1691,7 +1499,6 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
     let (muted, deafened) = (view.muted, view.deafened);
     let mic = control_state(view.server_muted, muted);
     let headset = control_state(view.server_deafened, deafened);
-    // `connectedToACall`: the room joined is one of your DMs, looked up rather than read off the id.
     let in_a_call = view
         .in_voice
         .as_deref()
@@ -1762,7 +1569,6 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))
                 .child(bar_button(
                     "call-leave",
-                    // A call is hung up; a voice channel is only left.
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
                     State::Idle,
                     true,
@@ -1788,7 +1594,6 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .into_any_element()
 }
 
-/// A plain call bar button, for controls that live in other modules.
 pub fn bar_button_pub(
     id: &'static str,
     glyph: &'static str,
@@ -1803,7 +1608,6 @@ fn bar_button(
     glyph: &'static str,
     state: gryt_core::call_controls::State,
     leave: bool,
-    // Inside a `SplitControl`, where an idle button is a step lighter than the pill.
     split: bool,
     click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
@@ -1812,7 +1616,6 @@ fn bar_button(
         (true, _) => (t::DANGER, t::ON_DANGER),
         (false, State::Off) => (t::DANGER_4, t::DANGER_11),
         (false, State::Live) => (t::SUCCESS_6, t::SUCCESS_11),
-        // `blocked` keeps the neutral rest fill and only reddens the glyph.
         (false, State::Blocked) => (t::NEUTRAL_5, t::DANGER_11),
         (false, State::Idle) => (if split { t::NEUTRAL_6 } else { t::NEUTRAL_5 }, t::NEUTRAL_12),
     };
@@ -1830,8 +1633,6 @@ fn bar_button(
         .when(blocked, |d| d.opacity(0.6).cursor_not_allowed())
         .when(!blocked, |d| d.cursor_pointer())
         .child(icons::icon(glyph, 20.0, colour))
-        // A 9px padlock in the corner, so the refusal reads without the
-        // colour alone having to carry it.
         .children(blocked.then(|| {
             div()
                 .absolute()
@@ -1843,11 +1644,6 @@ fn bar_button(
         .into_any_element()
 }
 
-/// `SpeakingHalo`: a disc the avatar's own size, scaled and faded by how loud
-/// somebody is. Never off — at rest it is 18% of the colour, which is what
-/// makes it part of the avatar rather than something that appears.
-///
-/// The colour is `hsl(hue 60% 62%)` there, the tile's own hue from `tileTint`.
 pub fn halo(hue: f64, level: f32, avatar: f32) -> AnyElement {
     use gryt_core::speaking;
     let size = avatar * speaking::halo_scale(level);

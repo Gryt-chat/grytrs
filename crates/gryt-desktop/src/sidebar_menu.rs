@@ -1,30 +1,9 @@
-//! `wrapWithContextMenu` in `ChannelList.tsx`: the right-click menu on a
-//! channel row and on a folder row, and the home of `MarkAsReadItem`.
-//!
-//! A separator and a spacer are decoration and carry nothing, so neither gets
-//! a menu unless this member can manage the server. A channel and a folder
-//! always do: how loud they are, and whether you are finished with them, is
-//! that person's own setting rather than an admin action, which is why Mark as
-//! read is offered to everybody (GRYT-1030).
-//!
-//! Geometry from `@gryt/ui`'s `Menu`. The popup is `min-w-44` at
-//! `--gryt-radius-popup` with `p-2` on `--gryt-surface` behind a
-//! `--gryt-border` border; an item is `px-3 py-2 text-sm` at
-//! `--gryt-radius-md` with `gap-2`, `--gryt-surface-raised` under the pointer
-//! and `opacity-50` with no pointer when disabled. A group label is
-//! `px-3 pt-1.5 pb-1 text-xs` at weight 500 on `--gryt-muted`, and a
-//! separator is `my-1 h-px bg-gryt-border`. The positioner sits 2px off the
-//! pointer rather than Menu's 8, because it anchors to the cursor.
-//!
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
 use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
 use crate::{emoji, icons, theme as t, Client, Shared};
 
-/// Whether the Notifications submenu is out. Base UI opens it on hover.
-/// Which submenu is out, by slot: 0 none, then `NOTIFY`, `MESSAGES`, `CALLS`. Base UI opens one on hover.
 static SUB: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub const NOTIFY: u8 = 1;
 pub const MESSAGES: u8 = 2;
@@ -42,16 +21,12 @@ pub fn close_sub() {
     SUB.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Which row was right-clicked, and what it is.
 #[derive(Clone, Debug)]
 pub struct Open {
     pub at: gpui::Point<gpui::Pixels>,
-    /// The sidebar item's own id, which is what Edit and Add act on.
     pub item_id: String,
-    /// The channel it points at, for a channel row.
     pub channel_id: Option<String>,
     pub folder: bool,
-    /// `rowLabel`: the channel's name, or the folder's label.
     pub name: String,
 }
 
@@ -66,7 +41,6 @@ fn item(
     item_in(id, None, label, colour, enabled, Client::close_row_menu, on, cx)
 }
 
-/// A `Menu.Item`, in whichever menu `close` shuts. `icon` is its path, size and the gap before the label.
 #[allow(clippy::too_many_arguments)]
 pub fn item_in(
     id: &'static str,
@@ -97,9 +71,6 @@ pub fn item_in(
                 .child(crate::ui::lift(label)),
         );
     if !enabled {
-        // `data-disabled:cursor-not-allowed data-disabled:opacity-50`. Drawn
-        // rather than left out, because the row being there and dead is what
-        // says there is nothing waiting.
         return row.opacity(0.5).into_any_element();
     }
     row.id(id)
@@ -121,7 +92,6 @@ pub fn item_in(
         .into_any_element()
 }
 
-/// A `CheckboxItem`: pressing it leaves the menu open.
 pub fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(id)
@@ -157,8 +127,6 @@ pub fn rule() -> AnyElement {
     div().my_1().h(px(1.0)).bg(rgb(t::BORDER)).into_any_element()
 }
 
-/// The label names a group. Without one Base UI throws, and a right-click on
-/// a channel took the app down.
 pub fn group_label(name: &str) -> AnyElement {
     div()
         .px_3()
@@ -183,7 +151,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let waiting = gryt_core::mark_read::waiting_in(&scope, &tallies(view));
 
     let mut items: Vec<AnyElement> = vec![group_label(&open.name)];
-    // A separator carries nothing; a channel and a folder always do.
     let level_scope = match (&open.channel_id, open.folder) {
         (Some(id), _) => Some(np::Scope::Channel(id.clone())),
         (None, true) => Some(np::Scope::Folder(open.item_id.clone())),
@@ -193,9 +160,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(level_menu(view, view.host.clone(), level_scope, None, cx));
     }
 
-    // Under how loud it is in the real menu, because they are the same kind
-    // of thing. A folder has nothing to read of its own, so it stands for its
-    // channels.
     let read_scope = scope.clone();
     items.push(item(
         "row-menu-read",
@@ -250,8 +214,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx,
             ));
         }
-        // Right-click anywhere in the list to start a folder. The new one
-        // lands at the end, empty.
         items.push(item(
             "row-menu-folder",
             "Add folder".into(),
@@ -321,14 +283,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-/// `NotificationLevelMenu`: "Notifications" with a caret, and beside it the
-/// four choices with the current one ticked.
-/// `icon` is the server menu's bell. A choice leaves the menu open, as Base UI's radio items do.
 pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, cx: &mut Context<Client>) -> AnyElement {
     let p = crate::notify_prefs::prefs().clone();
     let own = p.own_level(&host, &scope);
-    // What "Default" comes out as: a channel its folder or server, quietened
-    // by its default; a folder the server; the server everything.
     let inherited = match &scope {
         np::Scope::Channel(id) => p.inherited(&host, Some(&crate::notify_prefs::placement(view, id))),
         _ => p.own_level(&host, &np::Scope::Server).unwrap_or_default(),
@@ -351,8 +308,6 @@ pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'
     submenu("row-menu-notify", NOTIFY, icon, "Notifications", rows, cx)
 }
 
-/// `ContactPrivacyMenu`: who may message and call you, as this server's own answer or
-/// Default. `stored` is that server's, which for the rail may not be the one on screen.
 pub fn contact_menus(stored: &gryt_core::contact_prefs::Stored, host: &str, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::contact_prefs::{self as cp, Kind};
     let open = SUB.load(std::sync::atomic::Ordering::Relaxed);
@@ -372,7 +327,6 @@ pub fn contact_menus(stored: &gryt_core::contact_prefs::Stored, host: &str, cx: 
         .collect()
 }
 
-/// A `RadioItem`: the label, and the 14px check at the end on the one picked.
 pub fn radio_row(id: impl Into<gpui::ElementId>, label: String, checked: bool, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(id)
@@ -399,8 +353,6 @@ pub fn radio_row(id: impl Into<gpui::ElementId>, label: String, checked: bool, o
         .into_any_element()
 }
 
-/// A `SubmenuTrigger` and, while `slot` is out, its popup 2px right and level with it.
-/// `rows` is what the popup holds, built only while it's open.
 pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'static str, rows: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let open = SUB.load(Ordering::Relaxed) == slot;
@@ -449,14 +401,11 @@ pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'
             .border_color(rgb(t::BORDER))
             .text_color(rgb(t::TEXT))
             .children(rows);
-        // Deferred, or the parent menu's border paints over it: GPUI draws a border after its children.
         wrap = wrap.child(gpui::deferred(popup));
     }
     wrap.into_any_element()
 }
 
-/// A folder stands for the channels under it, read off the sidebar items the
-/// same way `wrapWithContextMenu` filters by `parentItemId`.
 pub fn scope_for(view: &Shared, open: &Open) -> gryt_core::mark_read::Scope {
     if !open.folder {
         return gryt_core::mark_read::Scope::Conversation {
@@ -466,9 +415,6 @@ pub fn scope_for(view: &Shared, open: &Open) -> gryt_core::mark_read::Scope {
                 .unwrap_or_else(|| open.item_id.clone()),
         };
     }
-    // `folder_children` reads the drawn rows, so a collapsed folder still
-    // stands for its channels: the menu is about the folder, not about what
-    // happens to be on screen.
     let rows = gryt_core::sidebar::flatten(&view.sidebar, &[], false);
     gryt_core::mark_read::Scope::Folder {
         channel_ids: gryt_core::sidebar::folder_children(&rows, &open.item_id)
@@ -479,11 +425,6 @@ pub fn scope_for(view: &Shared, open: &Open) -> gryt_core::mark_read::Scope {
     }
 }
 
-/// What this client can actually count. The unread map is real; mentions and
-/// thread replies are not counted per channel here, so those two stay empty
-/// and a channel whose only waiting thing is a naming reads as nothing
-/// waiting. The arithmetic in `mark_read` takes all three, so filling them in
-/// later is one line each.
 pub fn tallies(view: &Shared) -> gryt_core::mark_read::Tallies {
     gryt_core::mark_read::Tallies {
         unread: view.unread.clone(),

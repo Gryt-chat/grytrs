@@ -1,8 +1,3 @@
-//! `edit_mentions_fixtures.jsonl` is what the client's own `chatEditorMentions.ts`
-//! gives for 300 random messages, run in Gryt's dev Electron through a dynamic
-//! import over CDP: every mention kind, broken links, code spans and fences.
-//! The channel namer there names an id starting with `c` and no other.
-
 use gryt_core::edit_mentions::{parse_edit_segments, reserialize_edit_segments, EditorPill, Segment};
 use serde_json::Value;
 

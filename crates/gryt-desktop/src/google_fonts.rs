@@ -1,28 +1,20 @@
-//! `syncGoogleFonts` for the desktop: the faces a theme names and this machine lacks are fetched
-//! from Google as TrueType, kept on disk, and handed to GPUI. Only while the setting is on.
-
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 
 use gryt_core::theme::google_fonts as gf;
 
-/// The families asked for last, so a theme that doesn't change asks once.
 static WANTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// Font files fetched and not yet given to GPUI, with the families they're for.
 static READY: Mutex<Vec<(Vec<String>, Vec<Vec<u8>>)>> = Mutex::new(Vec::new());
-/// Families given to GPUI from Google this run, lower-cased.
 pub static FETCHED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 fn cache(url: &str) -> Option<std::path::PathBuf> {
-    // FNV-1a, so a file keeps its name between runs.
     let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     Some(crate::local_store::config_base()?.join("gryt-rs").join("fonts").join(format!("{hash:016x}.ttf")))
 }
 
 fn fetch(families: Vec<String>) {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    // One family at a time, so one Google refuses doesn't stop the rest loading.
     let mut css = String::new();
     for family in &families {
         let ask = |weights| rt.block_on(gryt_core::http::get(&gf::css_url(family, weights), 1024 * 1024));
@@ -57,7 +49,6 @@ fn fetch(families: Vec<String>) {
     crate::wake();
 }
 
-/// Each frame: asks for what the theme now names, and hands over what has arrived.
 pub fn sync(window: &mut gpui::Window, cx: &mut gpui::App) {
     let arrived = std::mem::take(&mut *READY.lock().expect("fonts"));
     if !arrived.is_empty() {

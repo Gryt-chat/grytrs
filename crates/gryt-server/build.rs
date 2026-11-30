@@ -1,6 +1,3 @@
-//! libopus for the Discord bridge, built from the release tarball and hash that
-//! `packages/voice/native/opus/` pins. `GRYT_OPUS_TARBALL` points at a copy already downloaded.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,7 +6,6 @@ use sha2::{Digest, Sha256};
 const OPUS: &str = "1.5.2";
 const SHA: &str = "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1";
 
-/// The `.c` files a `NAME = a.c \` list in one of libopus's `*_sources.mk` names.
 fn sources(mk: &Path, names: &[&str]) -> Vec<String> {
     let text = std::fs::read_to_string(mk).unwrap();
     let mut out = vec![];
@@ -51,7 +47,6 @@ fn main() {
     for dir in ["include", "celt", "silk", "silk/float", "src"] {
         build.include(src.join(dir));
     }
-    // Float, generic C and no fused multiply-add, as the WASM build is, so both make the same packets.
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     build.files(files).define("OPUS_BUILD", None).define(if msvc { "USE_ALLOCA" } else { "VAR_ARRAYS" }, None).define("HAVE_LRINTF", "1").define("HAVE_LRINT", "1");
     build.flag_if_supported("-ffp-contract=off").warnings(false).compile("opus");

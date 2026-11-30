@@ -1,8 +1,3 @@
-//! `useCallClock.ts`: how long this call has been up.
-//!
-//! Counted on this side, because the engine does not say when it started.
-
-/// `4:07`, or `1:02:07` once it is past the hour.
 pub fn call_clock(seconds: i64) -> String {
     let m = seconds / 60;
     let s = seconds % 60;
@@ -14,8 +9,6 @@ pub fn call_clock(seconds: i64) -> String {
     }
 }
 
-/// Seconds since `since`, never negative: a clock that goes back mid-call
-/// reads zero rather than counting down.
 pub fn elapsed(since: Option<i64>, now_ms: i64) -> i64 {
     match since {
         None => 0,
@@ -23,7 +16,6 @@ pub fn elapsed(since: Option<i64>, now_ms: i64) -> i64 {
     }
 }
 
-/// The capsule's own line, which says whether anything is actually flowing.
 pub fn capsule_line(live: bool, seconds: i64) -> String {
     if live {
         format!("In a call \u{b7} {}", call_clock(seconds))

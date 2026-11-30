@@ -1,7 +1,3 @@
-//! `token_refresh_fixtures.jsonl` is what the client's own
-//! `tokenRefreshSchedule.ts` and `getTokenExpiryTime` give, the second with
-//! the real `jwt-decode` under it, run under bun.
-
 use gryt_core::js::{number_to_string, string_to_number};
 use gryt_core::token_refresh::{host_offset_ms, refresh_delay_ms, token_expiry_ms};
 use serde_json::Value;

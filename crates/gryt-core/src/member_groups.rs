@@ -1,7 +1,3 @@
-//! `groupMembersByRole` from `@gryt/core` (`src/members/groups.ts`): the
-//! member list's headings. Online people by role, highest rank first, then
-//! anyone whose role isn't known, then everyone offline.
-
 pub const UNGROUPED: &str = "__ungrouped__";
 pub const OFFLINE: &str = "__offline__";
 
@@ -20,8 +16,6 @@ pub struct RoleInfo<'a> {
     pub color: Option<&'a str>,
 }
 
-/// `localeCompare` at base sensitivity, as near as plain Rust gets: by the
-/// lower-cased name.
 fn by_name<M>(name: &impl Fn(&M) -> String) -> impl Fn(&M, &M) -> std::cmp::Ordering + '_ {
     move |a, b| name(a).to_lowercase().cmp(&name(b).to_lowercase())
 }
@@ -72,7 +66,6 @@ pub fn group_by_role<M: Clone>(
     out
 }
 
-/// `statusConfig` and `showStatusLine`: only In Voice and AFK get a line.
 pub fn status_line(presence: &str) -> Option<&'static str> {
     match presence {
         "in_voice" => Some("In Voice"),

@@ -1,34 +1,15 @@
-//! `utils/contactFilter.ts` and `hooks/contactFilterStore.ts`: the second
-//! check on your contact settings (GRYT-1470).
-//!
-//! A server can ignore the preferences it is told, so each DM, new
-//! conversation and ring is judged again here against what this device knows.
-//! An event that fails never reaches a listener: no notification, badge,
-//! unread mark or ring.
-//!
-//! What it holds back is kept, so there is somewhere to look. One row per
-//! conversation and kind, counted, which is what turns a flood into one line
-//! and a number.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sha2::{Digest, Sha256};
 
 use crate::contact_prefs::{Prefs, Rule};
 
-/// New conversations one server may open with you in a window. Five in ten
-/// minutes is more than a busy day of real people and still cuts a scripted
-/// flood off early.
 pub const FLOOD_LIMIT: usize = 5;
 pub const FLOOD_WINDOW_MS: i64 = 10 * 60_000;
 
-/// Enough for anybody's real conversations; the cap only stops a flood
-/// growing the stored sets without bound.
 pub const MAX_IDS: usize = 2000;
 pub const MAX_FILTERED: usize = 100;
 
-/// The server's own derivation (`directConversationId` in `conversations.ts`),
-/// so a one-to-one can be recognised without asking it.
 pub fn direct_conversation_id(a: &str, b: &str) -> String {
     let mut pair = [a, b];
     pair.sort_unstable();
@@ -36,24 +17,16 @@ pub fn direct_conversation_id(a: &str, b: &str) -> String {
     hasher.update(pair.join("\0").as_bytes());
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(32);
-    // 32 hex characters is the first 16 bytes.
     for byte in &digest[..16] {
         hex.push_str(&format!("{byte:02x}"));
     }
     format!("dm_{hex}")
 }
 
-/// What this device has seen for itself on one server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Knowledge {
-    /// People you wrote to one-to-one here, who count as friends until you
-    /// have one.
     pub wrote_to: BTreeSet<String>,
-    /// Conversations already let through, which the flood cap no longer
-    /// counts.
     pub known: BTreeSet<String>,
-    /// Whether a first conversation list has been taken as the starting
-    /// point.
     pub baselined: bool,
 }
 
@@ -114,7 +87,6 @@ impl Judgement {
     }
 }
 
-/// A sliding window of admissions.
 #[derive(Debug, Clone)]
 pub struct FloodLimiter {
     limit: usize,
@@ -149,7 +121,6 @@ impl FloodLimiter {
     }
 }
 
-/// Your friends on this server as this device knows them (GRYT-1471).
 #[derive(Debug, Clone, Default)]
 pub struct Friends {
     pub ids: BTreeSet<String>,
@@ -165,8 +136,6 @@ impl Friends {
     }
 }
 
-/// The server's rule: until you have a friend here, people you have written
-/// to count.
 pub fn is_friend_of(sender: &str, k: &Knowledge, f: &Friends) -> bool {
     f.is_friend(sender) || (!f.has_any() && k.wrote_to.contains(sender))
 }
@@ -180,12 +149,9 @@ pub enum ViewKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub kind: ViewKind,
-    /// Everybody the view named, `other` folded in.
     pub members: Vec<String>,
 }
 
-/// The guard for one socket: the knowledge, what it has been told about each
-/// conversation, and what it is expecting because this device asked for it.
 #[derive(Debug, Clone, Default)]
 pub struct Guard {
     pub host: String,
@@ -193,9 +159,7 @@ pub struct Guard {
     pub knowledge: Knowledge,
     pub friends: Friends,
     views: BTreeMap<String, View>,
-    /// Conversations this device asked to open, which come back admitted.
     expected: BTreeSet<String>,
-    /// A group this device asked to create is admitted for 15 seconds.
     expect_group_until: i64,
     limiter_state: Option<FloodLimiter>,
 }
@@ -214,8 +178,6 @@ impl Guard {
         self.limiter_state.get_or_insert_with(FloodLimiter::default)
     }
 
-    /// `pairWith`: the id a one-to-one with this person would have, or `None`
-    /// for yourself and for nobody.
     pub fn pair_with(&self, other: Option<&str>) -> Option<String> {
         let me = self.self_id.as_deref()?;
         let other = other?;
@@ -240,7 +202,6 @@ impl Guard {
         self.views.get(id)
     }
 
-    /// The other side of a one-to-one as the views map holds it.
     pub fn other_in(&self, id: &str) -> Option<&str> {
         self.views.get(id)?.members.first().map(String::as_str)
     }
@@ -255,8 +216,6 @@ impl Guard {
         self.expect_group_until = now + 15_000;
     }
 
-    /// `chat:send` / `mls:send`: an MLS message is written to them as much as
-    /// a sealed one is.
     pub fn wrote(&mut self, conversation_id: &str) {
         if !conversation_id.starts_with("dm_") {
             return;
@@ -283,9 +242,6 @@ impl Guard {
         }
     }
 
-    /// Whether a conversation that is not a verified one-to-one may come in.
-    /// Groups are gated when they arrive, as on the server, and once in they
-    /// stay in.
     fn admit_group(&self, id: &str, sender: Option<&str>, prefs: &Prefs) -> Judgement {
         if self.knowledge.known.contains(id) {
             return Judgement::Pass;
@@ -302,8 +258,6 @@ impl Guard {
         }
     }
 
-    /// The flood cap, which only counts conversations this device has not let
-    /// through before.
     fn admit_new(&mut self, id: &str, now: i64) -> Judgement {
         if self.knowledge.known.contains(id) {
             return Judgement::Pass;
@@ -315,8 +269,6 @@ impl Guard {
         Judgement::Pass
     }
 
-    /// `chat:new`. Channels are the server's own, and only a DM carries the
-    /// `dm_` prefix.
     pub fn judge_message(
         &mut self,
         conversation_id: &str,
@@ -331,8 +283,6 @@ impl Guard {
             return Judgement::Pass;
         }
         if self.pair_with(sender).as_deref() == Some(conversation_id) {
-            // Every message, so a stricter setting covers conversations
-            // already open.
             if !self.passes(prefs.messages, sender) {
                 return Judgement::Fail(Reason::Setting);
             }
@@ -345,7 +295,6 @@ impl Guard {
         self.admit_new(conversation_id, now)
     }
 
-    /// `dm:opened`, and every item of a `dm:list` after the first.
     pub fn judge_opened(
         &mut self,
         conversation_id: &str,
@@ -381,8 +330,6 @@ impl Guard {
         self.admit_new(conversation_id, now)
     }
 
-    /// `call:incoming`. A ring with no conversation is a mismatch rather than
-    /// a pass, unlike a message.
     pub fn judge_ring(
         &mut self,
         conversation_id: Option<&str>,
@@ -409,9 +356,6 @@ impl Guard {
         self.admit_new(id, now)
     }
 
-    /// The first `dm:list` this device sees is where it starts, one-to-ones
-    /// counting as written to. Later lists name conversations but do not
-    /// vouch for them, so they go through `judge_opened` instead.
     pub fn baseline(&mut self, ids: &[String]) -> bool {
         if self.knowledge.baselined {
             return false;
@@ -434,8 +378,6 @@ impl Guard {
         true
     }
 
-    /// `persistKnowledge`: the newest ids are kept when a set outgrows its
-    /// cap.
     pub fn trim(&mut self) {
         trim_to(&mut self.knowledge.wrote_to, MAX_IDS);
         trim_to(&mut self.knowledge.known, MAX_IDS);
@@ -451,10 +393,6 @@ fn trim_to(set: &mut BTreeSet<String>, cap: usize) {
     }
 }
 
-// ── What was held back ──────────────────────────────────────────────────────
-
-/// One row per conversation and kind, counted, so a flood is one line and a
-/// number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub host: String,
@@ -467,7 +405,6 @@ pub struct Item {
     pub last_at: i64,
 }
 
-/// A conversation and its messages are one row, and a call is its own.
 fn row_kind(kind: Kind) -> Kind {
     match kind {
         Kind::Call => Kind::Call,
@@ -475,7 +412,6 @@ fn row_kind(kind: Kind) -> Kind {
     }
 }
 
-/// What they did, in a few words.
 pub fn summary(item: &Item) -> String {
     let times = if item.count == 1 {
         String::new()
@@ -499,13 +435,11 @@ fn action(item: &Item, times: &str) -> String {
     }
 }
 
-/// The name a row shows when the event carried none.
 pub const SOMEBODY: &str = "Somebody";
 
 pub const FILTERED_NOTE: &str =
     "Held back by your privacy settings. Nothing here made a sound or a badge.";
 
-/// Newest first, one row per conversation and row kind, capped.
 pub fn record(items: &[Item], event: &Event) -> Vec<Item> {
     let same = |f: &Item| {
         f.host == event.host
@@ -513,8 +447,6 @@ pub fn record(items: &[Item], event: &Event) -> Vec<Item> {
             && row_kind(f.kind) == row_kind(event.kind)
     };
     let prev = items.iter().find(|f| same(f));
-    // The conversation arriving adds no message to the count; its first
-    // message does.
     let opened = event.kind == Kind::Conversation;
     let kind = if opened {
         prev.map(|p| p.kind).unwrap_or(Kind::Conversation)
@@ -550,7 +482,6 @@ pub fn record(items: &[Item], event: &Event) -> Vec<Item> {
     out
 }
 
-/// Take one out, when somebody has opened it.
 pub fn dismiss(items: &[Item], host: &str, conversation_id: &str) -> Vec<Item> {
     items
         .iter()
@@ -584,7 +515,6 @@ mod tests {
         let a = direct_conversation_id("alice", "bob");
         assert_eq!(a, direct_conversation_id("bob", "alice"));
         assert!(a.starts_with("dm_"));
-        // `dm_` plus 32 hex characters, which is what the server derives.
         assert_eq!(a.len(), 35);
         assert!(a[3..].bytes().all(|b| b.is_ascii_hexdigit()));
         assert_ne!(a, direct_conversation_id("alice", "carol"));
@@ -592,8 +522,6 @@ mod tests {
 
     #[test]
     fn a_direct_id_matches_the_servers_own_derivation() {
-        // `directConversationId` in `packages/server/src/db/sqlite/conversations.ts`,
-        // run through node to get these.
         assert_eq!(
             direct_conversation_id("alice", "bob"),
             "dm_141a4cd242b67e82edf4a78bb418d40a"
@@ -613,7 +541,6 @@ mod tests {
         assert!(limiter.admit(0));
         assert!(limiter.admit(100));
         assert!(!limiter.admit(200));
-        // The first one leaves the window, so there is room again.
         assert!(limiter.admit(1001));
         assert!(!limiter.admit(1002));
     }
@@ -625,7 +552,6 @@ mod tests {
         let none = Friends::default();
         assert!(is_friend_of("them", &k, &none));
 
-        // Once there is a real friend, writing to somebody is not enough.
         let some = Friends { ids: ["other".to_string()].into_iter().collect() };
         assert!(!is_friend_of("them", &k, &some));
         assert!(is_friend_of("other", &k, &some));
@@ -668,8 +594,6 @@ mod tests {
             g.judge_message(&id, Some("them"), &prefs(Rule::Friends, Rule::Friends), 0),
             Judgement::Pass
         );
-        // Now set to nobody. It is let in by `known` on the flood cap, but the
-        // message check runs first and every time.
         g.friends.ids.clear();
         assert_eq!(
             g.judge_message(&id, Some("them"), &prefs(Rule::Nobody, Rule::Nobody), 0),
@@ -698,7 +622,6 @@ mod tests {
     fn a_one_to_one_whose_id_is_not_the_pair_is_a_mismatch() {
         let mut g = Guard::new("h", Some("me"));
         let p = prefs(Rule::Everyone, Rule::Everyone);
-        // A server-made id that does not derive from the two of us.
         g.remember("dm_madeup", ViewKind::Dm, vec!["them".into()], None);
         assert_eq!(
             g.judge_opened("dm_madeup", ViewKind::Dm, &p, 0),
@@ -752,7 +675,6 @@ mod tests {
     fn a_ring_from_somebody_who_may_not_message_you_cannot_ring_either() {
         let mut g = Guard::new("h", Some("me"));
         let id = direct_conversation_id("me", "them");
-        // Calls open, messages shut. The ring is still held back.
         assert_eq!(
             g.judge_ring(Some(&id), Some("them"), &prefs(Rule::Nobody, Rule::Everyone), 0),
             Judgement::Fail(Reason::Setting)
@@ -766,9 +688,7 @@ mod tests {
         g.remember(&id, ViewKind::Dm, vec!["them".into()], None);
         assert!(g.baseline(&[id.clone()]));
         assert!(g.knowledge.known.contains(&id));
-        // A one-to-one on the first list counts as written to.
         assert!(g.knowledge.wrote_to.contains("them"));
-        // A second list does not baseline again.
         assert!(!g.baseline(&["dm_whatever".to_string()]));
         assert!(!g.knowledge.known.contains("dm_whatever"));
     }
@@ -781,7 +701,6 @@ mod tests {
         g.wrote(&id);
         assert!(g.knowledge.wrote_to.contains("them"));
         assert!(g.knowledge.known.contains(&id));
-        // A channel is not a conversation to remember.
         g.wrote("general");
         assert!(!g.knowledge.known.contains("general"));
     }
@@ -824,11 +743,9 @@ mod tests {
     fn a_conversation_and_its_messages_are_one_row() {
         let items = record(&[], &event(Kind::Conversation, Reason::Setting, 1));
         assert_eq!(items.len(), 1);
-        // Arriving adds no message to the count.
         assert_eq!(items[0].count, 1);
         assert_eq!(items[0].kind, Kind::Conversation);
 
-        // Its first message turns the row into a message row at one.
         let items = record(&items, &event(Kind::Message, Reason::Setting, 2));
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, Kind::Message);
@@ -844,7 +761,6 @@ mod tests {
         let items = record(&[], &event(Kind::Message, Reason::Setting, 1));
         let items = record(&items, &event(Kind::Call, Reason::Setting, 2));
         assert_eq!(items.len(), 2);
-        // Newest first.
         assert_eq!(items[0].kind, Kind::Call);
         assert_eq!(items[1].kind, Kind::Message);
     }

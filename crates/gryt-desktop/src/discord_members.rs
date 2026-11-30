@@ -1,6 +1,3 @@
-//! `DiscordMemberSection` and `DiscordOnlyBadge`: people still on Discord, under the members, with
-//! the status Discord gives them, a Discord badge on each face and a plain card instead of a profile.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -10,7 +7,6 @@ use crate::theme::{self as t, rgb};
 use crate::{icons, images, probe, Client, Shared};
 
 const DISCORD_BLUE: u32 = 0x5865f2;
-/// What `view.card` holds for one of these, so the card and the rows share Gryt's popover.
 const CARD_PREFIX: &str = "discord:";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,10 +17,8 @@ pub struct Person {
     pub status: String,
 }
 
-/// Each server's list, by host, as `/api/discord/people` last answered.
 static PEOPLE: Mutex<Option<HashMap<String, Vec<Person>>>> = Mutex::new(None);
 
-/// `STATUS`: the line under the name, its colour, and where it sorts.
 fn status(s: &str) -> (Option<&'static str>, u32, u8) {
     match s {
         "online" => (None, t::SUCCESS_9, 0),
@@ -50,7 +44,6 @@ fn of(host: &str) -> Vec<Person> {
     people
 }
 
-/// The fetch the section's effect makes, on join and on each `discord:people`.
 pub fn load(st: &Shared) {
     if !st.discord_bridge || st.token.is_empty() {
         return;
@@ -76,7 +69,6 @@ fn face(p: &Person, side: f32) -> gpui::Div {
     }
 }
 
-/// The 14px (11 compact) Discord circle where a status dot would sit, ringed in the rail's colour.
 fn badge(size: f32) -> AnyElement {
     div()
         .absolute()
@@ -142,7 +134,6 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
         .into_any_element()
 }
 
-/// The section, after the role groups. `compact` is `avatarsOnly`, where the heading is for screen readers.
 pub fn section(view: &Shared, compact: bool, after_groups: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let people = of(&view.host);
     if !view.discord_bridge {
@@ -187,7 +178,6 @@ pub fn section(view: &Shared, compact: bool, after_groups: bool, cx: &mut Contex
     )
 }
 
-/// `DiscordOnlyBadge`'s card: Discord's blue band, the face, and what writing to them does.
 pub fn card(view: &Shared) -> Option<AnyElement> {
     let id = view.card.as_deref()?.strip_prefix(CARD_PREFIX)?;
     let p = of(&view.host).into_iter().find(|p| p.id == id)?;

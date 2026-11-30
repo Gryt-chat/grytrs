@@ -26,7 +26,6 @@ async fn main() -> std::io::Result<()> {
     r
 }
 
-/// SIGTERM, as TS handles it beside SIGINT. shortcut: Windows has no SIGTERM, so only ctrl_c ends it there.
 async fn terminated() {
     #[cfg(unix)]
     if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {

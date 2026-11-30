@@ -1,6 +1,3 @@
-//! `ProfileSettings`: the name and the activity line, per server or for all
-//! of them, and "What you're playing", which has the programs you add but not Rich Presence yet.
-
 use crate::user_settings::container;
 use crate::{icons, theme as t, ui, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -9,16 +6,11 @@ use gryt_core::profile_settings as ps;
 use gryt_core::session::Command;
 use std::sync::Mutex;
 
-/// The tab on screen: "all", or a server's host.
 static TAB: Mutex<String> = Mutex::new(String::new());
-/// `activity` from `useSettings`, kept under the same key.
 static ACTIVITY: std::sync::LazyLock<Mutex<String>> =
     std::sync::LazyLock::new(|| Mutex::new(crate::local_store::get_item("activity").unwrap_or_default()));
-/// What each field was last filled from, so a change outside it (another tab,
-/// a save) refills it the way `useEffect(() => setDraft(nickname))` does.
 static SYNCED: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 static COPIED_UNTIL: Mutex<i64> = Mutex::new(0);
-/// The line servers were last told, which is `effectiveActivity` and not always the typed one.
 static SENT: Mutex<String> = Mutex::new(String::new());
 
 pub fn current_tab() -> String {
@@ -34,8 +26,6 @@ pub fn set_tab(c: &Client, to: &str) {
     *TAB.lock().expect("tab") = if c.servers.iter().any(|s| s.host == to) { to.to_string() } else { "all".into() };
 }
 
-/// The name this tab shows: what that server's member list has for you,
-/// or the one every new server gets.
 fn nickname_here(c: &Client, tab: &str) -> String {
     c.servers
         .iter()
@@ -56,8 +46,6 @@ fn server_name(c: &Client, host: &str) -> String {
         .unwrap_or_else(|| host.to_string())
 }
 
-/// `handleSaveNickname`. All Servers changes the name new servers get and
-/// tells every server; a server's tab tells that one only.
 pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
     let tab = tab();
     let draft = c.profile_name.read(cx).text().to_string();
@@ -73,7 +61,6 @@ pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
     SYNCED.lock().expect("synced").0 = format!("{tab}\u{0}{name}");
 }
 
-/// `ActivityField`'s save: the line goes to every server.
 pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     let draft = c.profile_activity.read(cx).text().to_string();
     let Some(next) = ps::activity_to_save(&draft, &ACTIVITY.lock().expect("activity")) else { return };
@@ -82,14 +69,12 @@ pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     push_activity(c);
 }
 
-/// `setActivity` from an addon: the typed line, stored and sent, as `updateActivity` does.
 pub fn set_activity(c: &Client, line: String) {
     *ACTIVITY.lock().expect("activity") = line.clone();
     crate::local_store::set_item("activity", line);
     push_activity(c);
 }
 
-/// Tells every server the line when it changed: a watched program running wins over the typed one.
 pub fn push_activity(c: &Client) {
     let typed = ACTIVITY.lock().expect("activity").clone();
     let line = gryt_core::watched_programs::effective_activity(None, &crate::watched_programs::playing(), &typed);
@@ -103,8 +88,6 @@ pub fn push_activity(c: &Client) {
     }
 }
 
-/// "Sync to all servers": the name and the designed owl to every server, the owl sent even
-/// when there's none, so a server holding a dropped look lets it go.
 fn sync_all(c: &Client) {
     if busy() {
         return;
@@ -126,11 +109,8 @@ fn busy() -> bool {
     crate::avatar_change::SYNCING.load(Relaxed) || crate::avatar_change::UPLOADING.load(Relaxed) || crate::avatar_change::REMOVING.load(Relaxed)
 }
 
-/// The tab whose Remove avatar is waiting on its confirm, with the label the editor shows.
-/// On All Servers that label is the heading, so the line says "from Changes apply to all servers" (GRYT-2377).
 static REMOVE_CONFIRM: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
 
-/// `ProfileEditor`'s `ConfirmDialog`.
 pub fn remove_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (tab, label) = REMOVE_CONFIRM.lock().expect("confirm").clone()?;
     let on_confirm = cx.listener(move |this, _, _, cx| {
@@ -147,8 +127,6 @@ pub fn remove_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyElemen
     Some(crate::confirm_dialog::confirm(confirm))
 }
 
-/// Refills a field when what it shows changed under it, and leaves it alone
-/// while somebody is typing in it.
 fn refill(c: &Client, tab: &str, cx: &mut Context<Client>) {
     let name_key = format!("{tab}\u{0}{}", nickname_here(c, tab));
     let activity = ACTIVITY.lock().expect("activity").clone();
@@ -166,7 +144,6 @@ fn refill(c: &Client, tab: &str, cx: &mut Context<Client>) {
 
 static SELECT_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Past a handful of servers the tabs run off the panel, so a `Select` holds them instead.
 fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let open = SELECT_OPEN.load(Ordering::Relaxed);
@@ -236,7 +213,6 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
         .into_any_element()
 }
 
-/// `Tabs.List` with a tab per server, centred.
 fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut list: Vec<(String, String)> = vec![("all".into(), ps::ALL_SERVERS.into())];
     list.extend(c.servers.iter().map(|s| (s.host.clone(), server_name(c, &s.host))));
@@ -259,18 +235,15 @@ fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `ProfileEditor`.
 fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
     let all = tab == "all";
     let label = if all { (!c.servers.is_empty()).then(|| ps::APPLIES_TO_ALL.to_string()) } else { Some(server_name(c, tab)) };
-    // From the box, not what's saved: the name is the owl's seed.
     let draft = c.profile_name.read(cx).text().to_string();
     let avatar_file = c.servers.iter().find(|s| s.host == tab).and_then(|s| {
         let st = s.shared.lock().expect("ui state");
         let file = st.members.iter().find(|m| m.id == st.me).and_then(|m| m.avatar.clone())?;
         st.file_url(&file, true)
     });
-    // A server with no picture of yours shows this device's, as `allServerAvatarUrl` does.
     let stored = crate::avatar_store::image();
     let has_picture = avatar_file.is_some() || stored.is_some();
     let picture = match avatar_file.as_deref() {
@@ -364,8 +337,6 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// "Use this avatar everywhere", on a server's tab when that server has a picture of its own and
-/// there's somewhere else to put it.
 fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     if tab == "all" || c.servers.len() < 2 {
         return None;

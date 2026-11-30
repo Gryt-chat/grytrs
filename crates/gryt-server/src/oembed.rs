@@ -1,7 +1,3 @@
-//! `GET /api/oembed` (`routes/oembed.ts`): a player's embed, from a known endpoint or the one
-//! the page advertises. Every endpoint is checked before it's fetched, since a page picks it.
-//! shortcut: discovery reads to 1 MB and cuts at the first `</head>`, as link previews do.
-
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -14,14 +10,12 @@ use crate::safe_fetch::Limit;
 
 const TIMEOUT: Duration = Duration::from_secs(6);
 const PAGE_MAX: usize = 1_048_576;
-/// TS reads the JSON whole; this bounds a response from somebody else's server.
 const JSON_MAX: usize = 16 * 1024 * 1024;
 
 fn as_string(v: Option<&Value>) -> Value {
     v.and_then(Value::as_str).filter(|s| !crate::js::trim(s).is_empty()).map_or(Value::Null, Value::from)
 }
 
-/// `asNumber`: a number as it is, or a string's leading integer, as several providers send.
 fn as_number(v: Option<&Value>) -> Value {
     match v {
         Some(Value::Number(n)) => n.as_f64().map_or(Value::Null, crate::moderation::js_number),
@@ -61,7 +55,6 @@ fn pick(json: &Value, url: &str) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-/// `getKnownOEmbedEndpoint`: the providers that want their own parameters.
 fn known(url: &str, theme: Option<&str>) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
     let host = u.host_str()?.to_lowercase();
@@ -96,7 +89,6 @@ fn known(url: &str, theme: Option<&str>) -> Option<String> {
     Some(e.to_string())
 }
 
-/// `discoverOEmbedEndpoint`: the `<link type="application/json+oembed">` in the page's head.
 async fn discover(page: &str) -> Option<String> {
     let reply = tokio::time::timeout(TIMEOUT, crate::safe_fetch::get(page, "text/html,application/xhtml+xml", Limit::Cut(PAGE_MAX))).await.ok()?.ok()?;
     if !(200..300).contains(&reply.status) {
@@ -119,7 +111,6 @@ async fn discover(page: &str) -> Option<String> {
     None
 }
 
-/// The route: token, `use_link_previews`, the URL check, the endpoint and its own check.
 pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>) -> Res {
     {
         let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };

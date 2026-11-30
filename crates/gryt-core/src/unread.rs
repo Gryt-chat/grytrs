@@ -1,14 +1,7 @@
-//! `useUnreadTracker` and `useMentionTracker`: how much is waiting in each
-//! conversation on one server. Unread is something happening here; a mention
-//! is it happening to you.
-
 use std::collections::HashMap;
 
 pub type Counts = HashMap<String, usize>;
 
-/// `setServerUnread`, from `read:list` (GRYT-2047). A conversation the server
-/// holds a marker for takes the server's count. One with no marker keeps what
-/// this window counted, since the server has nothing to say about it.
 pub fn set_server_unread(map: &mut Counts, counts: &Counts, marked: &[String]) {
     for id in marked {
         map.remove(id);
@@ -20,28 +13,21 @@ pub fn set_server_unread(map: &mut Counts, counts: &Counts, marked: &[String]) {
     }
 }
 
-/// `setMentionCounts`, from `mentions:list`. Replaced rather than merged:
-/// anything it left out was read elsewhere.
 pub fn set_mentions(map: &mut Counts, counts: &Counts) {
     map.clear();
     map.extend(counts.iter().filter(|(_, n)| **n > 0).map(|(k, n)| (k.clone(), *n)));
 }
 
-/// One of `mentions:list`'s rows: where it landed, and `everyone`, `here`, a role or a user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionRow {
     pub conversation_id: String,
     pub kind: Option<String>,
 }
 
-/// `suppressed` in `registerServerSocketEvents`: an @everyone or @here, while the
-/// server's "Suppress @everyone and @here" is on.
 pub fn suppressed(kind: Option<&str>, on: bool) -> bool {
     on && matches!(kind, Some("everyone" | "here"))
 }
 
-/// `mentions:list`'s counts. With Suppress on they're counted again from the rows
-/// that are left, since the server's own counts include the mass mentions.
 pub fn mention_counts(counts: &Counts, rows: &[MentionRow], suppress: bool) -> Counts {
     if !suppress {
         return counts.clone();
@@ -53,13 +39,10 @@ pub fn mention_counts(counts: &Counts, rows: &[MentionRow], suppress: bool) -> C
     out
 }
 
-/// `addMention`, from `mention:new`.
 pub fn add_mention(map: &mut Counts, conversation_id: &str) {
     *map.entry(conversation_id.to_string()).or_insert(0) += 1;
 }
 
-/// `clearMentions`. `keep` is what the server won't have cleared: mentions
-/// inside the conversation's threads (GRYT-1014).
 pub fn clear_mentions(map: &mut Counts, conversation_id: &str, keep: usize) {
     if keep > 0 {
         if let Some(n) = map.get_mut(conversation_id) {
@@ -70,14 +53,11 @@ pub fn clear_mentions(map: &mut Counts, conversation_id: &str, keep: usize) {
     }
 }
 
-/// `UnreadIndicator`: the larger of the two, since neither contains the other,
-/// and whether any of it named you. `None` when nothing is waiting.
 pub fn indicator(unread: usize, mentions: usize) -> Option<(usize, bool)> {
     let count = unread.max(mentions);
     (count > 0).then_some((count, mentions > 0))
 }
 
-/// The badge's title.
 pub fn indicator_title(count: usize, mentions: usize) -> String {
     if mentions > 0 { format!("{count} unread, {mentions} naming you") } else { format!("{count} unread") }
 }

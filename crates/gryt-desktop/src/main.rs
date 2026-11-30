@@ -1,15 +1,3 @@
-//! The POC desktop client: a GPUI window on a real Gryt server, in Gryt's own
-//! palette.
-//!
-//!   gryt-desktop 127.0.0.1:5099 --nickname Sivert --secret <b64>
-//!   gryt-desktop chat.example.com --secure --invite <code>
-//!
-//! Channels, members, presence and message history are the server's. Voice is
-//! not wired, so the speaking halos run off voice.rs's synthetic feeder at its
-//! real 20Hz. There is no composer yet: this reads.
-
-// `debug.rs` builds the whole shared state as one `json!` literal, and the
-// default 128 steps ran out as the state grew.
 #![recursion_limit = "512"]
 
 mod call_bubbles;
@@ -78,7 +66,6 @@ mod global_store;
 mod watched_programs;
 mod ptt_modal;
 
-/// Whether the engine should be sending, for the joiner thread, which starts each call.
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -266,19 +253,14 @@ use gryt_core::session::{Command, Event, Session};
 use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-/// Bumped by whatever changes the window from off the UI thread: a session
-/// event, a debug request, an engine report, a text edit. The frame loop
-/// redraws when it moves.
 pub static WAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
 
-/// The server on screen, which a message there doesn't sound for while the window has focus.
 pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
-/// The server an update's restart comes back to, picked up on the first frame.
 #[cfg(target_os = "macos")]
 static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
 
@@ -286,22 +268,15 @@ pub fn wake() {
     WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Every frame drawn, for the debug socket to measure the frame rate by.
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// `animate <ms>` on the debug socket: keeps the window animating until then.
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-/// `JUMP_MARK_MS`: how long a jumped-to message keeps its outline.
 const JUMP_MARK_MS: i64 = 5_000;
-/// `useJumpToMessage`: 1,000 messages at 50 a page, paced under chat:fetch's 15 in 10 s.
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
-/// `OPEN_TIMEOUT_MS`: an older server may not answer `around` at all.
 const JUMP_OPEN_TIMEOUT_MS: i64 = 8_000;
 const JUMP_NOT_FOUND: &str = "Couldn\u{2019}t find that message in this conversation\u{2019}s history.";
 
-/// Epoch milliseconds. A signed file URL carries its own expiry, so this is
-/// what decides which five-minute step it is signed for.
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -325,8 +300,6 @@ gpui::actions!(
     ]
 );
 
-/// Registered once at startup, alongside the composer's own. Alt rather than
-/// ctrl: ctrl-up is the composer's business, and alt is free in a text field.
 pub fn bind_keys(cx: &mut App) {
     #[cfg(target_os = "macos")]
     app_menu::bind_keys(cx);
@@ -335,24 +308,17 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-down", ChannelDown, None),
         gpui::KeyBinding::new("ctrl-tab", ServerNext, None),
         gpui::KeyBinding::new("ctrl-shift-tab", ServerPrev, None),
-        // `onKeyDown` on the grip there, which is focusable. Nothing in this
-        // window takes keyboard focus yet, so these are window-wide with alt
-        // on them, out of the way of the composer.
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
     ]);
 }
 
-/// `SIDEBAR_WIDTH_PX` in `useServerViewLayout.ts`. The members column uses
-/// the same number.
 const SIDEBAR_WIDTH: f32 = 200.0;
 
 const ROW_H: f32 = 52.0;
 const PAGE: u32 = 50;
 
-/// Local wall-clock, which is what a chat line wants. The offset is the OS's,
-/// so this is a dependency rather than arithmetic: a tz database is not ours.
 fn clock(m: &Message) -> String {
     m.created_at_ms().map(|ms| message_time(ms, now_ms())).unwrap_or_default()
 }
@@ -361,8 +327,6 @@ fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
     chrono::DateTime::from_timestamp_millis(ms).map(chrono::DateTime::<chrono::Local>::from)
 }
 
-/// `toLocaleTimeString(undefined, …)` and its date siblings: the user's language on macOS, as Chrome
-/// resolves it there; en-US elsewhere, which is what the Windows Gryt this is compared with renders.
 fn locale_date(ms: i64, d: &chrono::DateTime<chrono::Local>, skeleton: &'static str, en_us: &str) -> String {
     #[cfg(target_os = "macos")]
     {
@@ -376,8 +340,6 @@ fn locale_date(ms: i64, d: &chrono::DateTime<chrono::Local>, skeleton: &'static 
     }
 }
 
-/// `toLocaleTimeString` with a two-digit hour and minute, for a compact chat row.
-/// A date or time in the user's language, by ICU skeleton, with the en-US shape off macOS.
 pub fn locale_skeleton(ms: i64, skeleton: &'static str, en_us: &str) -> String {
     local(ms).map(|d| locale_date(ms, &d, skeleton, en_us)).unwrap_or_default()
 }
@@ -386,8 +348,6 @@ pub fn compact_clock(ms: i64) -> String {
     local(ms).map(|d| locale_date(ms, &d, "jjmm", "%I:%M %p")).unwrap_or_default()
 }
 
-/// `formatMessageTime`: the time today, "Yesterday at" the time, "N days ago" under a week,
-/// then the date.
 pub fn message_time(ms: i64, now: i64) -> String {
     let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
     let time = locale_date(ms, &d, "jmm", "%-I:%M %p");
@@ -404,7 +364,6 @@ pub fn message_time(ms: i64, now: i64) -> String {
     locale_date(ms, &d, "yMMMd", "%b %-d, %Y")
 }
 
-/// `muteLiftsAt`, in en-US: the time alone today, the date in front otherwise.
 pub fn mute_lifts_at(ms: i64, now: i64) -> String {
     let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
     let time = d.format("%-I:%M %p").to_string();
@@ -415,7 +374,6 @@ pub fn mute_lifts_at(ms: i64, now: i64) -> String {
     }
 }
 
-/// A redraw once a mute lifts, as Gryt's `scheduleLift` timer does.
 fn redraw_at(at: Option<f64>) {
     let Some(at) = at else { return };
     let wait = (at - now_ms() as f64).max(0.0) as u64;
@@ -425,8 +383,6 @@ fn redraw_at(at: Option<f64>) {
     });
 }
 
-/// `formatDateSeparator`: "Today", "Yesterday", or the whole date.
-/// `toLocaleDateString(undefined, { year, month: "short", day })`.
 pub fn short_month_date(ms: i64) -> String {
     local(ms).map(|d| locale_date(ms, &d, "yMMMd", "%b %-d, %Y")).unwrap_or_default()
 }
@@ -442,18 +398,14 @@ pub fn day_label(ms: i64, now: i64) -> String {
     }
 }
 
-/// The local calendar day, which is what starts a new `DateSeparator`.
 pub fn local_day(ms: i64) -> Option<chrono::NaiveDate> {
     local(ms).map(|d| d.date_naive())
 }
 
-/// `defaultTimestamp`: a date and a time, which is what a webhook card's
-/// footer shows rather than the bare clock a chat line does.
 pub fn clock_at(ms: i64) -> String {
     at(ms, "%-d %b %Y, %H:%M")
 }
 
-/// The same formatter `clock_at` uses, for a caller that wants its own shape.
 pub fn at_format(ms: i64, format: &str) -> String {
     at(ms, format)
 }
@@ -468,7 +420,6 @@ fn at(ms: i64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What a finished `/api/webhooks` call does to the list.
 #[derive(Clone)]
 pub enum Hook {
     Listed,
@@ -477,8 +428,6 @@ pub enum Hook {
     Deleted(String),
 }
 
-/// Gryt's `gryt.signedOutServers`. In memory until the port stores anything, so
-/// it outlasts a reconnect but not a restart.
 static SIGNED_OUT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
@@ -488,8 +437,6 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
     }
 }
 
-/// `useChat`'s open effect. The list on screen goes back to the cache, the next channel's
-/// comes out of it, and `shouldFetchHistory` says whether to ask the server. True to fetch.
 fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     if let Some(old) = st.open.take() {
         let shown = std::mem::take(&mut st.messages);
@@ -512,8 +459,6 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     fetch
 }
 
-/// `useHistoryWindow`'s `chat:history`: an `around` page opens a window at the message, and
-/// `after` pages walk it down until it meets the present and joins the channel's run.
 fn window_page(st: &mut Shared, page: &[Message], of: &gryt_core::protocol::PageOf) {
     let merge = |a: &[Message], b: &[Message], gone: &std::collections::HashSet<String>| gryt_core::message_merge::merge_messages(a, b, gone, &|_| false);
     if let Some(around) = &of.around {
@@ -550,7 +495,6 @@ fn window_page(st: &mut Shared, page: &[Message], of: &gryt_core::protocol::Page
     }
 }
 
-/// `returnToPresent`: an open window gives way to the channel's own run. Sending does it too.
 pub(crate) fn leave_window(st: &mut Shared) {
     if let Some((run, exhausted)) = st.present.take() {
         st.messages = run;
@@ -562,22 +506,17 @@ pub(crate) fn leave_window(st: &mut Shared) {
     }
 }
 
-/// Every list a message can be in: the open channel's and each cached one.
 fn message_lists(st: &mut Shared) -> impl Iterator<Item = &mut Vec<Message>> {
     std::iter::once(&mut st.messages).chain(st.present.as_mut().map(|p| &mut p.0)).chain(st.cache.values_mut())
 }
 
-/// `server_voice_disconnect` raised on this server, for `tick_hang_ups` to finish.
 fn hang_up(st: &mut Shared, reason: &str) {
     st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
-    // Kicks come with `voice:channel:joined` false behind them, often in one frame.
     let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
     st.hung_up = Some(had_call);
     st.status = format!("out of voice: {reason}");
 }
 
-/// A REST answer is the thing itself, so the list is patched in place
-/// rather than asked for again. A failed call toasts and changes nothing.
 fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::Value>) {
     use gryt_core::webhooks as wh;
     let failed = |st: &mut Shared, text: &str| {
@@ -594,7 +533,6 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
         }
         (Hook::Created, Some(body)) => match serde_json::from_value::<wh::Webhook>(body) {
             Ok(created) => {
-                // On the front: `[created, ...prev]`.
                 st.webhooks.insert(0, created);
                 toasts::push(st, toasts::line("webhooks", wh::CREATED, toasts::Tone::Good, now_ms()));
             }
@@ -621,365 +559,177 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
-    /// The MLS task for this server, which a DM send goes to. None without a seed.
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
-    /// Each DM's lines from this device's archive, drawn like a channel's.
     pub dm_messages: std::collections::HashMap<String, Vec<Message>>,
-    /// What MLS reported about each DM: messages that didn't open, or a group this device lost.
     pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
-    /// The server took this device out of MLS altogether.
     pub dm_device_removed: bool,
-    /// The search panel in the DM view's side column, over this device's own copy.
     pub dm_search: bool,
-    /// The member keys' last evaluation on this server, from the MLS task.
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
-    /// This device's half of a comparison code here: its thumbprint and DM key.
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
-    /// This server's DM archive is on disk and won't open, so it's left alone and DMs wait.
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
-    /// Settings, Your devices: this server's MLS devices once asked for. `Err` is a failed load.
     pub own_devices: Option<Result<Vec<gryt_core::mls_driver::OwnDevice>, String>>,
-    /// The device whose removal is being confirmed: its id and name.
     pub own_device_remove: Option<(String, Option<String>)>,
-    /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
-    /// `memberListMode` came out `avatars`: the member list is a 40px strip of faces.
     pub member_faces: bool,
-    /// The channel header's ⋯ menu.
     pub more_menu: bool,
-    /// Where the connect loop is, for the rail's ring and dimming.
     pub link: gryt_core::server_ring::Link,
-    /// Holds a drop back for 3 seconds before any of it shows.
     pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
     pub failed: bool,
-    /// The refusal's own code and message, which is what decides between
-    /// "you can't join this server" and "failed to load server".
     pub failure: Option<String>,
     pub failure_message: Option<String>,
-    /// Every address this server advertises for voice, which is what the
-    /// doctor checks one at a time.
     pub sfu_hosts: Vec<String>,
     pub doctor_open: bool,
-    /// What "Try now" rings. The connect loop waits on this as well as on
-    /// its backoff, so the button cuts the wait short rather than sitting
-    /// there doing nothing.
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub server: String,
-    /// Role, permissions, roles, plugins and presence, which `Shared` derefs to.
     pub state: gryt_session::state::ServerState,
-    /// What this server is running. With `is_owner` it decides whether a
-    /// security notice is ours to see.
     pub version: Option<String>,
-    /// Notices dismissed on this server, by id. In memory only, where the
-    /// web client keeps them in localStorage: this POC stores nothing.
     pub dismissed_notices: Vec<String>,
-    /// Our own id on this server, read out of the access token. A message is
-    /// ours when its sender matches.
     pub me: String,
-    /// What the composer is answering, if anything.
     pub replying_to: Option<Message>,
-    /// The message the composer is rewriting, by id.
     pub editing: Option<String>,
     pub pins: Vec<Message>,
-    /// `.gryt-jump-mark`: the message a jump landed on, and when the outline goes.
     pub jump_mark: Option<(String, i64)>,
-    /// A jump into a channel whose history hasn't arrived yet, as `pendingJump` waits for it.
     pub pending_jump: Option<String>,
     pub panel: Panel,
     pub search: search_panel::State,
-    /// The one message showing an emoji picker.
     pub picking_for: Option<String>,
-    /// A message whose hover state is held open from the debug socket, so a
-    /// hover can be captured without taking over the mouse.
     pub hovering: Option<String>,
-    /// Which category the emoji picker is showing.
     pub picker_group: usize,
-    /// Messages somebody has expanded past the twenty-line fold.
     pub unfolded: std::collections::HashSet<String>,
-    /// `BlurredWord`'s reveal, per message: which of its flagged words have
-    /// been clicked open, by their order in the text.
     pub revealed: std::collections::HashMap<String, Vec<usize>>,
-    /// The pictures the lightbox is showing and which one is in front: the
-    /// file ids of the message that was clicked, in its own order.
-    ///
-    /// This is `lightboxStore` and `GlobalLightbox` in one: it lives beside
-    /// the rest of the window state rather than under whatever opened it, and
-    /// the element is the last child of the shell, so a hover card closing
-    /// under it takes nothing with it.
     pub lightbox: Vec<String>,
     pub lightbox_at: usize,
-    /// An open right-click menu: where the pointer was, the message it is
-    /// about, and the picture under it if there was one.
     pub menu: Option<ContextMenu>,
-    /// `wrapWithContextMenu`: the right-click menu on a sidebar row. Its own
-    /// field rather than `menu`'s, because the two draw different items and a
-    /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
-    /// `ServerHeader`'s menu, under the server name.
     pub server_menu: bool,
-    /// The composer's + menu.
     pub plus_menu: bool,
-    /// The settings-and-account menu behind your avatar.
     pub account_menu: bool,
-    /// The right-click menu on a server in the rail.
     pub rail_menu: Option<rail_menu::Open>,
-    /// The channel list's own right-click, at the pointer.
     pub list_menu: Option<gpui::Point<gpui::Pixels>>,
-    /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
-    /// `userVolumes`: how loud each person is, 0 to 200, by member id.
     pub user_volumes: std::collections::HashMap<String, u32>,
-    /// `useVersionStatus`, asked for each time Server settings opens.
     pub version_status: Option<gryt_core::protocol::VersionStatus>,
-    /// `customOrder`: where a drag put each tile. Ids a drag has never
-    /// touched are not in here; `voice_order::ordered` merges the two.
     pub tile_order: Vec<String>,
-    /// The tile under the pointer right now, so the one left behind can be
-    /// dimmed. Cleared in `render` off `has_active_drag`.
     pub dragging: Option<String>,
-    /// `shared` itself, so a drag constructor that only gets `&mut App` can
-    /// still write to it. Weak, because this lives inside what it points at
-    /// and a strong one would be a cycle that never drops.
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
-    /// `useCallBubbles`: what each person in the call just said, and who
-    /// is typing in it.
     pub call_bubbles: gryt_core::call_bubbles::State,
-    /// The bubble the pointer is on, which is what shows its action row.
     pub bubble_hover: Option<String>,
-    /// Whether the capsule's card is open. A `PreviewCard` on hover there;
-    /// a press here, because a hover card over the rail needs somewhere to
-    /// go when the pointer leaves and GPUI has no portal.
     pub capsule_card: bool,
-    /// `DeviceSwitchModal`: the server dropped this device from voice
-    /// because the same account joined somewhere else.
     pub device_switch: Option<device_switch::Switch>,
-    /// `IncomingCallCard`: the ring on screen, if there is one.
     pub ringing: Option<incoming_call::Ringing>,
-    /// When this call came up, for the capsule's clock.
     pub call_since: Option<i64>,
-    /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
     pub two_person: voice_view::TwoPerson,
-    /// The Messages column's search box.
     pub dm_query: String,
-    /// Which of its two tabs is on.
     pub dm_friends_tab: bool,
-    /// Whether the Hidden group is open. One answer for the device rather
-    /// than one per server: it is a row in a list that spans every server.
     pub dm_hidden_expanded: bool,
-    /// Which direct conversation is open, if any.
     pub dm_open: Option<String>,
-    /// `dmPins`: conversations pinned to the top of this device's list.
     pub dm_pins: gryt_core::dm_rows::Pins,
-    /// `pins={dmPins}`: a second `usePins`, for the open conversation's
-    /// pinned messages. Not `pins`, which is the open channel's — the two
-    /// panels are drawn at once and one list would clobber the other.
     pub dm_message_pins: Vec<Message>,
-    /// `reencryptProgress`: how far the archive rewrite has got, or `None`
-    /// while nothing is being rewritten.
     pub dm_reencrypt: Option<(usize, usize)>,
-    /// `installContactGuard`: the second check on the contact settings
-    /// (GRYT-1470), since a server can ignore the ones it was told. One per
-    /// server, because the knowledge it judges on is per server.
     pub contact: gryt_core::contact_filter::Guard,
-    /// `contactPrefs`, as this device holds them. The real client keeps them
-    /// in localStorage and writes them to each server on connect; this POC
-    /// stores nothing, so they start at the defaults.
     pub contact_prefs: gryt_core::contact_prefs::Stored,
-    /// `useFilteredContacts`: what the guard held back, newest first. Device
-    /// wide there, but every row names its host either way.
     pub filtered: Vec<gryt_core::contact_filter::Item>,
-    /// Whether the Filtered strip is open. Closed until opened, and there is
-    /// no strip at all while nothing has been held back.
     pub filtered_expanded: bool,
-    /// `pendingFiltered`: a conversation admitted from the strip that the
-    /// directory has not heard of yet, opened once the re-asked list lands.
     pub pending_filtered: Option<(String, String)>,
-    /// `newMessageDialog.ts`: whether the + next to Messages is up. A store
-    /// there rather than state, because a group made on another server moves
-    /// the view underneath and the step after it has to survive.
     pub new_message_open: bool,
-    /// `useReachable`: who the server says would take a direct message, while the dialog is open.
     pub reachable: Option<std::collections::BTreeSet<String>>,
     pub new_message_mode: gryt_core::new_message::Mode,
     pub new_message_query: String,
-    /// Who is picked for a group, and the server it goes on — fixed by the
-    /// first person picked.
     pub new_message_picked: Vec<String>,
     pub new_message_group_host: Option<String>,
-    /// The host and person a `dm:open` is out for. A `dm:group:create` puts
-    /// its host here with an empty id.
     pub new_message_waiting: Option<(String, String)>,
-    /// What a create is waiting to recognise: the people picked and every
-    /// conversation that server had already sent.
     pub new_message_before: Option<(Vec<String>, std::collections::BTreeSet<String>)>,
-    /// When the wait gives up, in epoch milliseconds.
     pub new_message_deadline: Option<i64>,
     pub new_message_problem: Option<String>,
-    /// A friend step waiting on its confirm dialog. Only outgoing's cancel
-    /// has one today.
     pub friend_pending: Option<(String, String, gryt_core::friend_button::Step)>,
-    /// `useOpenFriendRequest`: whose request the dialog is showing, opened
-    /// from the toast rather than from a row.
     pub friend_request_open: Option<(String, String)>,
-    /// `GroupDialog`: which group's settings are open.
     pub group_open: Option<String>,
-    /// `server_settings_open`: whether the modal is up, and which tab it is
-    /// showing. The tab is a request rather than an instruction.
     pub server_settings_open: bool,
     pub server_settings_tab: String,
-    /// Which of the tab's pages, empty for its first.
     pub server_settings_page: String,
-    /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
     pub avatar_max_bytes: Option<f64>,
-    /// `server_info.upload_max_bytes`: `maxFileSize`, checked as a file is staged.
     pub upload_max_bytes: Option<f64>,
-    /// `profile:error`'s message, shown under the card preview until the next Save.
     pub card_refusal: Option<String>,
-    /// `server_info.video_profiles`: takes a video avatar.
     pub takes_video: bool,
-    /// `server_info.discord_bridge`: the member list asks who's still on Discord.
     pub discord_bridge: bool,
-    /// `discord_offer` and `discord_live` from `server_info`.
     pub discord_offer: bool,
     pub discord_live: bool,
-    /// `DiscordLinkDialog`, and while its code is out.
     pub discord_link_open: bool,
     pub discord_link_busy: bool,
-    /// `server_info.plan_mode` and its dates, and whether the owner opened "Your card was declined".
     pub plan_mode: Option<String>,
     pub plan_dates: gryt_core::plan_mode::Dates,
     pub plan_why: bool,
-    /// What Cloud says this server costs and when its payment failed, asked for the owner while the plan has a problem.
     pub plan_usage: Option<gryt_core::cloud::Usage>,
-    /// `CloudWelcome`'s Copy invite turned to Copied.
     pub cloud_welcome_copied: bool,
-    /// `ServerOverviewTab`'s form. The real one loads it from the server's
-    /// `server:settings` reply; this port fills what the connection already
-    /// knows and takes the rest from the debug socket.
     pub overview: Overview,
-    /// `server:members:invites`, by server user id. None until the server answers.
     pub member_invites: Option<std::collections::HashMap<String, gryt_core::gallery::MemberInvite>>,
-    /// `ServerRolesTab`'s search.
     pub roles_query: String,
-    /// `ServerRoleEditorTab`: which role the right-hand panel is showing.
     pub role_editing: Option<String>,
-    /// The role being made while `role_editing` is `NEW_ROLE`, held here until it has a name.
     pub role_new: Option<gryt_core::invites::Definition>,
-    /// `ServerBansTab`. `loaded` is its own flag rather than an empty
-    /// list, because "nobody is banned" and "the list has not come yet"
-    /// are different lines.
     pub bans: Vec<gryt_core::protocol::Ban>,
     pub bans_loaded: bool,
-    /// `ServerAuditTab`, which keeps no such flag: an empty list there
-    /// reads as no entries while the first answer is still coming.
     pub audit: Vec<gryt_core::protocol::AuditEntry>,
-    /// `ServerBotsTab`. None until the list arrives, which is its own
-    /// loading line rather than an empty list.
     pub bots: Option<Vec<gryt_core::protocol::BotEntry>>,
     pub bot_policy: gryt_core::bots::Policy,
-    /// What is still ticked, per registration. Seeded once from what the
-    /// bot asked for, so a refresh does not put back what was unticked.
     pub bot_ticked:
         std::collections::HashMap<String, std::collections::BTreeSet<String>>,
-    /// An emit is out and the buttons are dead until the list comes back.
     pub bots_busy: bool,
-    /// The claim token, held on screen until it is dismissed. The server
-    /// sends it once and never puts it in the list.
     pub bot_token: Option<(String, String)>,
-    /// What the register form has typed in it.
     pub bot_name: String,
-    /// `ReportsPanel`: the two queues, whether an answer is being waited
-    /// for, why the queue isn't here when it isn't, and which confirmation
-    /// is open.
     pub reports: Vec<gryt_core::reports::MessageReport>,
     pub user_reports: Vec<gryt_core::reports::UserReport>,
     pub reports_loading: bool,
     pub reports_error: Option<String>,
     pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
-    /// The Server identities page's Unblock or Forget, waiting on a yes.
     pub identity_confirm: Option<user_settings::IdentityConfirm>,
-    /// `useBlocks`: who this account has blocked on this server.
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
-    /// `ReportUserDialog`, open, and the reports still waiting on an answer.
     pub report_user: Option<gryt_core::report_user::Draft>,
     pub report_waiting: gryt_core::report_user::Waiting,
-    /// `ReportDialog`, and where it posts when a debug verb has said.
     pub bug_report: Option<bug_report::Form>,
-    /// `useServerNotice`, every server's. Dismissals last until the app closes.
     pub server_notices: gryt_core::server_notice::Store,
-    /// Whether the list of what `server:details` says this server runs is open.
     pub plugins_open: bool,
-    /// The Discord import: the dialog, the job the card shows, and the receipt.
     pub discord_dialog: Option<discord_import::Dialog>,
     pub discord_job: Option<gryt_core::discord_import::State>,
-    /// The DM `discord_job` belongs to. Another DM shows its own.
     pub discord_owner: Option<String>,
-    /// DMs where "Not now" was pressed on the offer to add your side, this run.
     pub discord_asked_dismissed: std::collections::HashSet<String>,
     pub discord_receipt: bool,
-    /// The identity prompts: the guest-claim question, key resets and who has
-    /// been answered, and the 24-words dialog (inner `Some` once the words show).
     pub claim_ask: Option<(String, Option<i64>)>,
-    /// A claim answer closed this connection on purpose: join again rather than end.
     pub rejoin: bool,
-    /// The voice engine's state, for the debug socket's `state`. The member
-    /// list used to print it, which Gryt's doesn't.
     pub engine: &'static str,
-    /// `useGameDetection`'s pending games, by app id and name. Nothing fills it
-    /// but the debug verb: the port has no process scan.
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
     pub linking: linking::State,
     pub first_run: first_run::State,
     pub tour: Option<tour::State>,
-    /// A send waiting on `TermsPrompt`.
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
     pub service_banner: Option<gryt_core::service_status::Banner>,
-    /// Keyed on the text, so dismissing one notice doesn't hide the next.
     pub service_dismissed: Option<String>,
     pub update_toast: Option<gryt_core::update_toast::Shown>,
     pub invite: Option<invite_accept::Invite>,
-    /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
-    /// The voice panel fills the screen, as `requestFullscreen` on it does in Gryt.
     pub voice_fullscreen: bool,
-    /// The rail's Merge, waiting on a yes: the entry kept, and the others.
     pub merge_confirm: Option<(String, Vec<String>)>,
-    /// `approvalRequestedAt`: asked to join, and a moderator hasn't let us in.
     pub awaiting_approval: bool,
     pub add_server: Option<add_server::AddServer>,
-    /// `showDiscovery`, with when it opened, which the empty state counts from.
     pub discovery_opened: Option<i64>,
-    /// `showSettings` and `settingsTab`: open on this tab, or closed.
     pub user_settings: Option<String>,
-    /// The search hit last picked, which the results list marks.
     pub user_settings_picked: Option<&'static str>,
-    /// The query that hit was picked from. Picking hides the results in a
-    /// narrow window until the field changes.
     pub user_settings_picked_query: Option<String>,
     pub settings_drawer_open: bool,
     pub save_words: Option<Option<String>>,
-    /// `PluginPanels`, filled by addons and by the debug verb.
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
-    /// A disconnect, kick or ban from the member menu, waiting on its dialog.
     pub server_confirm: Option<server_confirm::Pending>,
-    /// The Roles tab's actions menu, by member id.
     pub roles_menu: Option<String>,
-    /// A dragged channel going into another folder: waiting on its scope, or on the answer.
     pub folder_move: Option<sidebar_drag::FolderMove>,
-    /// The scope's verdict on it, set where the reply lands and acted on by the next frame.
     pub folder_move_action: Option<&'static str>,
-    /// `RolePermissionGrid`: the role definitions it draws and saves from,
-    /// the permissions the server knows, a draft per role, and how many
-    /// saves are still out. Drafts aren't reset while any are.
     pub role_defs: Vec<gryt_core::invites::Definition>,
     pub role_catalogue: Vec<String>,
     pub role_drafts: std::collections::HashMap<String, Vec<String>>,
@@ -987,15 +737,9 @@ pub struct Shared {
     pub grid_query: String,
     pub grid_compare: bool,
     pub grid_pair: Option<(String, String)>,
-    /// "When somebody joins", and the tiers that decide whether the guest
-    /// side means anything.
     pub role_defaults: gryt_core::role_settings::Defaults,
     pub identity_tiers: Option<Vec<String>>,
-    /// What the two auto-grant fields hold for a role, before they commit.
     pub role_auto: std::collections::HashMap<String, (String, String)>,
-    /// `ServerPermissionTemplatesTab`: the list, what the server lets a
-    /// template set, the roles for the matrix's columns, and the template
-    /// being edited. The draft is replaced, not merged, by a fresh list.
     pub tpl_list: Vec<gryt_core::templates::Template>,
     pub tpl_permissions: Vec<String>,
     pub tpl_roles: Vec<scope_picker::Role>,
@@ -1003,107 +747,54 @@ pub struct Shared {
     pub tpl_name: String,
     pub tpl_rules: Vec<gryt_core::scope::Rule>,
     pub tpl_saving: bool,
-    /// `ServerUserReplaceTab`: the two fields, which dropdown is open, the
-    /// confirmation, and when the replace went out.
     pub replace_target: String,
     pub replace_new: String,
     pub replace_open: Option<u8>,
     pub replace_confirm: bool,
     pub replace_since: Option<i64>,
-    /// The member a Replace with another account dialog is for, by name.
     pub replace_dialog: Option<String>,
-    /// `ServerInvitesTab`: the list, what the form holds, and the roles an
-    /// invite may hand out as id and name.
     pub invites: Vec<gryt_core::invites::Invite>,
     pub invite_draft: gryt_core::invites::Draft,
     pub invite_roles: Vec<(String, String)>,
-    /// `ServerWebhooksTab`, over HTTP rather than the socket. Newest
-    /// first, because a create goes on the front.
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
     pub webhooks_loading: bool,
-    /// What each card's name field holds, by webhook id. Separate from
-    /// the saved name, because a blank field never saves.
     pub webhook_names: std::collections::HashMap<String, String>,
-    /// `ServerJoinRequestsTab`, and the one row being decided.
     pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
     pub join_requests_loaded: bool,
-    /// `storage:overview`, for the home page and Storage.
     pub storage: Option<gryt_core::storage::Overview>,
     pub storage_ui: storage_tab::Ui,
-    /// `useCloudUsage`: this server's Gryt Cloud plan, while settings are open.
     pub cloud_usage: Option<gryt_core::cloud::Usage>,
     pub discord: discord_bridge::State,
     pub deciding: Option<String>,
-    /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
-    /// `SealDecision` for the open conversation. `packages/crypto` is out of
-    /// this port's scope, so nothing computes one and the default is the
-    /// honest answer: unknown, which reads as unencrypted.
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
-    /// Who sent the newest message without encrypting it while we can.
     pub dm_peer_in_clear: Option<String>,
-    /// `gryt_dm_key_warnings_off`: "I don't care", for people whose direct
-    /// messages do not need to be private from the server. Per device there,
-    /// in memory here, where this POC stores nothing.
     pub dm_key_warnings_off: bool,
-    /// `useVoiceLifecycle`: where the call was and whether it ever came up,
-    /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
-    /// What the engine says the call is doing.
     pub voice_state: gryt_core::voice_lifecycle::Connection,
-    /// Why it ended, if it ended badly.
     pub voice_error: Option<String>,
-    /// What `narrow_layout` is asked about, so the narrow steps are
-    /// reachable in a window this wide. `None` is the window's own width.
     pub pretend_width: Option<i64>,
-    /// The window's own width, written each frame.
     pub real_width: Option<i64>,
-    /// And its height, for a popover choosing between above and below.
     pub real_height: f32,
-    /// An admin's mute and deafen, which outrank your own.
     pub server_muted: bool,
     pub server_deafened: bool,
-    /// `textMute`: the same mute, for the composer. Lapses on its own clock.
     pub text_mutes: gryt_core::text_mute::TextMutes,
-    /// `recentRateLimitMessages`, which Gryt keeps for the whole app.
     pub recent_toasts: gryt_core::chat_error::RecentToasts,
-    /// When `rateLimitCountdown` reaches 0, while one runs.
     pub rate_limited_until: Option<i64>,
-    /// `VoiceSheetButton`: whether the call is open in a sheet over the
-    /// layout rather than beside the chat.
     pub voice_sheet: bool,
-    /// The stop a grip drag would land on, drawn as the lit rule. `None`
-    /// when no drag is going, which is also what hides the marks.
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
-    /// `voiceGrip`: where the call panel's grip has put it.
     pub voice_stop: gryt_core::voice_grip::Stop,
-    /// How long this window has been the only one in the call, in whole
-    /// seconds, or `None` when it is not alone. `useAloneInCall`'s interval.
     pub alone_since: Option<i64>,
-    /// What the warning bar shows, or `None` while there is nothing to say.
     pub alone_countdown: Option<i64>,
-    /// What the SFU said its own timeout is. Zero means it does not end calls
-    /// at all, and nothing said falls back to `ALONE_SECONDS`.
     pub alone_seconds: Option<i64>,
-    /// `react-hot-toast`'s stack, bottom right.
     pub toasts: Vec<toasts::Toast>,
-    /// `hiddenConversations`: what this device holds back from the Messages
-    /// list, saved by `hidden_dms`.
     pub hidden: gryt_core::hidden::HiddenAt,
-    /// `MessageEmbeds`: the URLs the reader has said yes to this run, the
-    /// ones they have hidden, and the one the dismiss button is asking about.
-    /// Both sets are keyed by URL rather than by message and URL, which is
-    /// what `dismissEmbed` does — one edit clears a message's there, and
-    /// nothing here edits yet.
     pub loaded_embeds: std::collections::HashSet<String>,
     pub dismissed_embeds: std::collections::HashSet<String>,
     pub dismissing_embed: Option<String>,
-    /// `NewFolderDialog`, which names a folder before it exists.
     pub folder_open: bool,
-    /// `SidebarEditDialog`: the row being edited and everything about it that
-    /// is not a text field.
     pub edit_item: Option<gryt_core::sidebar::Item>,
     pub edit_kind: gryt_core::channel_kind::Kind,
     pub edit_level: gryt_core::channel_kind::Level,
@@ -1113,101 +804,57 @@ pub struct Shared {
     pub edit_esports: bool,
     pub edit_text_in_voice: bool,
     pub edit_bitrate: Option<i64>,
-    /// `ForumTagsField`'s palette, one per dialog. Only drawn for a forum.
     pub edit_tags: Vec<gryt_core::forum_tags::Tag>,
-    /// `ScopePicker`: who may use whatever is being edited, and whether its
-    /// dropdown is open.
     pub scope: scope_picker::State,
     pub scope_menu: bool,
-    /// `ThreadPanel`: one thread at a time, the way one picker is open at a
-    /// time.
     pub thread: Option<thread_panel::Open>,
-    /// `ForumView`: the topic index for whichever forum channel is open.
     pub forum: forum::State,
-    /// `CreateChannelDialog`: whether it is up, and everything it holds that
-    /// is not a text field. The level is None until picked by hand, so
-    /// changing the kind can keep moving it.
     pub create_open: bool,
     pub create_kind: gryt_core::channel_kind::Kind,
     pub create_level: Option<gryt_core::channel_kind::Level>,
     pub create_folder: Option<String>,
-    /// `ChannelPlacement.afterItemId`: the row Create channel below was asked
-    /// from. Only honoured while that row is in `create_folder`.
     pub create_after: Option<String>,
     pub create_menu: Option<create_channel::Menu>,
     pub create_tags: Vec<gryt_core::forum_tags::Tag>,
-    /// `sidebar_items`, flat as the server stores them, and the folders this
-    /// window has shut. The collapsed set is a view preference there too,
-    /// kept per server in local storage; here it goes with the window.
     pub sidebar: Vec<gryt_core::sidebar::Item>,
     pub collapsed: Vec<String>,
-    /// `useEmoteImport`: what the last fetch listed, what it was called, and
-    /// whether a fetch or an import is going.
     pub import_emotes: Vec<emote_import::Row>,
     pub import_title: Option<String>,
     pub import_problem: Option<String>,
     pub import_fetching: bool,
     pub importing: bool,
-    /// `server:emojiQueue:state`, filtered to what is still moving. The
-    /// server sends up to 150 jobs including the finished ones; the card
-    /// only ever shows `queued` and `processing`.
     pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
-    /// `useEmojiUpload`: the files picked but not sent, whether one is going
-    /// out, and what the last selection left behind.
     pub pending_emojis: Vec<emoji_upload::Pending>,
     pub uploading: bool,
     pub emoji_skipped: Option<String>,
-    /// `EmojiList`: the emoji being renamed, what the box last refused, and
-    /// what the trash button asked about.
     pub emoji_editing: Option<String>,
     pub emoji_error: Option<String>,
     pub emoji_confirm: Option<emoji_list::Confirm>,
-    /// Whether `PollDialog` is up, and what it is holding apart from the
-    /// fields themselves.
     pub poll_open: bool,
     pub poll: poll_dialog::Draft,
-    /// The member whose card is open in the members pane.
     pub card: Option<String>,
-    /// Its "Who they are" drawer, which shuts with the card.
     pub card_who: bool,
-    /// Its ••• menu, the item the keyboard is on, and whether a key has moved it yet.
     pub card_menu: bool,
     pub card_menu_at: usize,
     pub card_menu_keyed: bool,
-    /// The first message that arrived in a channel while it was closed, per
-    /// channel. Read off when the channel is opened, to place the divider.
     pub first_unread: std::collections::HashMap<String, String>,
-    /// Where the "new messages" line goes in the open channel.
     pub divider: Option<String>,
-    /// Where this server is and whether it is TLS, so a file URL can be built
-    /// without asking the session, which lives on the socket thread.
     pub host: String,
     pub secure: bool,
-    /// What reads uploads here: a signing key, a token, or nothing yet.
     pub file_access: gryt_core::files::Access,
-    /// The access token as it came, for the routes that want it in a header
-    /// rather than in a signed query: `GET /api/link-preview` is the one.
     pub token: String,
-    /// Bumped whenever the message list changes in any way, so the list
-    /// element knows to re-measure rows an edit made taller or shorter.
     pub revision: u64,
     pub members: Vec<Row>,
-    /// The engine's round trip to each member through the SFU, by member id, for the tiles' badges.
     pub peer_rtt: std::collections::HashMap<String, f32>,
-    /// The SFU's `audio_senders`: the engine's sender ids to user ids. Bumped `senders_seen` on each.
     pub voice_senders: std::collections::HashMap<u64, String>,
-    /// The engine's devices from its last `devices`, and the call bar menu showing them.
     pub mic_devices: Vec<String>,
     pub speaker_devices: Vec<String>,
     pub fresh_mics: Vec<String>,
     pub device_menu: Option<call_devices::Menu>,
     pub device_select_open: bool,
-    /// The chosen devices by name, empty for the default.
     pub mic_name: String,
     pub speaker_name: String,
-    /// The engine's mic level in dBFS, for the menu's bar.
     pub mic_db: f32,
-    /// The mic before the effects and the mute, the gate's level, and the meter's drawn level.
     pub mic_raw_db: f32,
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
@@ -1215,57 +862,30 @@ pub struct Shared {
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
-    /// `messageCache` for every channel but the open one, whose list is `messages`.
     pub cache: std::collections::HashMap<String, Vec<Message>>,
     pub cache_meta: std::collections::HashMap<String, gryt_core::message_cache::Meta>,
-    /// `useThreads`' summaries for this server, by root message.
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
-    /// Every message deleted this run, so a late page can't bring one back.
     pub deleted_ids: std::collections::HashSet<String>,
-    /// A fetch with `before` prepends instead of replacing, and a short answer
-    /// means there is nothing older to ask for.
     pub loading_older: bool,
     pub exhausted: bool,
-    /// `useHistoryWindow`: while history is open at an old message, `messages` is that window
-    /// and this is the channel's own run to the present, with its `exhausted`.
     pub present: Option<(Vec<Message>, bool)>,
     pub loading_newer: bool,
-    /// Set as a window closes, so the next frame scrolls to the end it went back to.
     pub to_present: bool,
-    /// An `around` fetch on its way: the message, and when to stop waiting for an older server.
     pub opening_at: Option<(String, i64)>,
     pub latency_ms: Option<i64>,
-    /// The server's clock minus ours, for reading the time a sender stamped into its picture.
     pub server_clock_us: Option<i64>,
-    /// Who is typing in the open channel, by id, with the name to show.
     pub typing: Vec<(String, String)>,
-    /// Counted here, in memory, for this session only. The server has no
-    /// read position: @gryt/core's useUnreadTracker is an in-memory Map too,
-    /// and GRYT-2047 is the decision about making it server-side. So this is
-    /// the same behaviour the TypeScript client has, including resetting on
-    /// restart.
     pub unread: std::collections::HashMap<String, usize>,
-    /// `useMentionTracker`'s counts for this server.
     pub mentions: gryt_core::unread::Counts,
-    /// Every server in the rail, host and name, for pages that list them.
     pub rail_servers: Vec<(String, String)>,
-    /// Needed by the SFU's client_join, which wants both and neither is in
-    /// the grant.
     pub server_id: String,
     pub subject: String,
-    /// The voice channel we are in, which is not the text channel on screen.
     pub in_voice: Option<String>,
-    /// `server_voice_disconnect`, for the frame tick to act on: true when this server had the call.
     pub hung_up: Option<bool>,
-    /// `server_force_remove`: a kick or ban takes the server out of the rail on the next frame.
     pub force_remove: bool,
-    /// Removed from the rail, so the session stops instead of reconnecting.
     pub closing: bool,
     pub muted: bool,
     pub deafened: bool,
-    /// Bumped only when a live message is appended, never when history
-    /// replaces the list. Scrolling to the bottom on a history load would
-    /// fight somebody who just asked for older messages.
     pub appended: u64,
 }
 
@@ -1283,8 +903,6 @@ impl std::ops::DerefMut for Shared {
 }
 
 impl Shared {
-    /// The engine's sender id for a member: the SFU's word, or their slot in the member list when
-    /// it has said nothing, which is how the synthetic feeder numbers them.
     pub fn sender_of(&self, member_id: &str) -> Option<u32> {
         if self.voice_senders.is_empty() {
             return self.members.iter().position(|m| m.id == member_id).map(|ix| ix as u32 + 1);
@@ -1292,14 +910,11 @@ impl Shared {
         self.voice_senders.iter().find(|(_, u)| u.as_str() == member_id).and_then(|(id, _)| u32::try_from(*id).ok())
     }
 
-    /// `mayHere` in `ChatView`: the open channel's answer, or the server-wide
-    /// one where the server sent none.
     pub fn may_here(&self, permission: &str) -> bool {
         let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.open.as_deref());
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
     }
 
-    /// `canIn(currentChannelConnected, …)`: the same question about the channel the call is in.
     pub fn may_in_call(&self, permission: &str) -> bool {
         let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.in_voice.as_deref());
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
@@ -1307,21 +922,14 @@ impl Shared {
 }
 
 impl Shared {
-    /// The width every `narrow_layout` question is asked about. The real
-    /// client measures the window; this takes the override first so a wide
-    /// window can still be driven through the narrow steps.
     pub fn window_width(&self) -> i64 {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
 
-    /// The URL for a file on this server, or None before the server said what
-    /// reads uploads. `thumb` asks for the small copy, which is what an avatar
-    /// wants.
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
         sealed_files::url(file_id).or_else(|| self.server_file_url(file_id, thumb))
     }
 
-    /// Where the server keeps it, which for a DM's file is ciphertext.
     pub fn server_file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
         if self.file_access.is_none() || self.host.is_empty() || file_id.is_empty() {
             return None;
@@ -1332,8 +940,6 @@ impl Shared {
         )
     }
 
-    /// `getServerHttpBase`: this server over http, which the routes that
-    /// are not signed uploads are reached through.
     pub fn http_base(&self) -> String {
         if self.host.is_empty() {
             return String::new();
@@ -1341,7 +947,6 @@ impl Shared {
         format!("{}://{}", if self.secure { "https" } else { "http" }, self.host)
     }
 
-    /// A link card's picture, which the server keeps its own copy of.
     pub fn preview_image_url(&self, id: &str) -> Option<String> {
         if self.file_access.is_none() || self.host.is_empty() || id.is_empty() {
             return None;
@@ -1352,8 +957,6 @@ impl Shared {
         )
     }
 
-    /// The avatar for a member, if they have one and the server will serve it.
-    /// `avatarWorn` off the member list, read the way `avatar_url` reads the picture.
     pub fn worn_of(&self, id: &str) -> Option<&str> {
         self.members.iter().find(|m| m.id == id)?.worn.as_deref()
     }
@@ -1363,9 +966,6 @@ impl Shared {
         self.file_url(row.avatar.as_deref()?, true)
     }
 
-    /// One name, two names, then a count. Past three the names stop being
-    /// information and start being noise.
-    /// `buildLabel`: a name somebody else here also uses gets its `#2`.
     pub fn typing_line(&self) -> Option<String> {
         let name = |(id, nickname): &(String, String)| match self.members.iter().find(|m| &m.id == id).and_then(|m| m.tag.as_deref()) {
             Some(tag) => format!("{nickname} {tag}"),
@@ -1386,8 +986,6 @@ pub struct ChannelRow {
     pub name: String,
     pub kind: String,
     pub description: String,
-    /// What `SidebarEditDialog` opens on. Absent on an older server, which
-    /// reads as off rather than as unknown.
     pub layout: Option<String>,
     pub automated: bool,
     pub level: Option<String>,
@@ -1400,35 +998,24 @@ pub struct ChannelRow {
     pub answers: gryt_core::permissions::ChannelAnswers,
 }
 
-/// Which right-hand panel is up.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
     #[default]
     None,
     Pins,
-    /// The Messages space's list. `DmSpaceSidebar` is the column it
-    /// belongs in; this is the list on its own until that row lands.
     Messages,
     Search,
     Settings,
     Emoji,
 }
 
-/// `MessageContextMenu`'s state. The real one is Base UI's `ContextMenu.Root`
-/// around each row; here one menu is open at a time and it knows what it is
-/// about.
 #[derive(Clone)]
 pub struct ContextMenu {
     pub at: gpui::Point<gpui::Pixels>,
     pub message: String,
-    /// The picture that was right-clicked. Without one the menu has no media
-    /// half, which is what `media &&` does there.
     pub file: Option<String>,
 }
 
-/// What `ServerOverviewTab` edits. `media` and `external_emojis` are
-/// `Option` because an older server sends neither, and the sections they
-/// belong to are absent rather than empty when it does not.
 #[derive(Clone, Default)]
 pub struct Overview {
     pub display_name: String,
@@ -1445,7 +1032,6 @@ pub struct Overview {
     pub lan_open: bool,
     pub discoverable: bool,
     pub video_profiles: bool,
-    /// `(checked, video)`: what this host can do with uploads.
     pub media: Option<(bool, bool)>,
     pub external_emojis: Option<bool>,
     pub uploading_icon: bool,
@@ -1454,7 +1040,6 @@ pub struct Overview {
     pub confirm_clear_icon: bool,
     pub saving: bool,
     pub saves: gryt_core::server_overview::Saves,
-    /// Counts the answers that set the text fields, which refill when it moves.
     pub filled: u64,
     pub message_count: Option<u64>,
 }
@@ -1463,55 +1048,36 @@ pub struct Overview {
 pub struct Row {
     pub id: String,
     pub name: String,
-    /// `#1`, `#2`… when somebody else here uses this name too. Worked out
-    /// over the whole list, so it is on the row rather than looked up.
     pub tag: Option<String>,
     pub role: String,
-    /// Every role held, or `role` alone from a server older than several roles each.
     pub roles: Vec<String>,
     pub presence: String,
     pub level: f32,
     pub target: f32,
     pub avatar: Option<String>,
-    /// `avatarWorn`: the owl they designed, which wins over the picture.
     pub worn: Option<String>,
-    /// `bannerFileId`, and whether it plays rather than shows.
     pub banner: Option<(String, bool)>,
-    /// `avatarVideo`: the card plays the avatar rather than showing its still.
     pub avatar_video: bool,
-    /// The line under their name, and the Rich Presence behind it.
     pub activity: Option<String>,
     pub game: Option<gryt_core::activity::RichActivity>,
-    /// `identityTier`: an account, a key on one device, or a program.
-    /// Empty where the server does not say, which draws no chip.
     pub tier: String,
-    /// When they joined, for "Joined ..." under a name.
     pub joined_ms: Option<i64>,
-    /// `nicknameChangeCount` and `nicknameChangedAt`, for the card's "Who they are".
     pub renames: (Option<i64>, Option<String>),
     pub fingerprint: Option<String>,
-    /// Their card, or the one generated from their name when they have none.
     pub profile: gryt_core::card_style::CardProfile,
 }
 
-/// One connected server. Each has its own session, its own state, and its own
-/// command channel; switching between them changes which one the panes read.
 pub struct Server {
     pub host: String,
     pub shared: Arc<Mutex<Shared>>,
     pub commands: UnboundedSender<Command>,
 }
 
-/// Which server the composer and the panes are talking to. Shared with the
-/// composer so switching servers re-points it without rebuilding it, since a
-/// rebuilt composer would lose whatever was half typed.
 pub struct ActiveTarget {
     pub shared: Arc<Mutex<Shared>>,
     pub commands: UnboundedSender<Command>,
 }
 
-/// What every session is started with, kept so a server can be added while
-/// the window is up rather than only from the command line.
 struct SessionArgs {
     secure: bool,
     nickname: String,
@@ -1527,48 +1093,28 @@ struct Client {
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
-    /// Whether `engine` is the real binary or the feeder. Shown on screen,
-    /// because a halo that looks like voice and is not misleads whoever
-    /// watches the demo.
     real_voice: bool,
-    /// Set once a report carries a route, which is the engine saying an
-    /// address answered. Until then the real engine is running but silent.
     routed: bool,
-    /// Variable row heights, so this is `list` rather than `uniform_list`.
     messages: ListState,
-    /// The doctor's results, written by its own thread and read each frame.
     doctor: doctor::Results,
-    /// `UnreadScroller` measures where its rows sit. This is what it measures
-    /// against: the channel list's own scroller.
     channels: gpui::ScrollHandle,
     thread_scroll: gpui::ScrollHandle,
     emoji_scroll: gpui::ScrollHandle,
     settings_rail_scroll: gpui::ScrollHandle,
     settings_page_scroll: gpui::ScrollHandle,
-    /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
     members_scroll: gpui::ScrollHandle,
     search_scroll: gpui::ScrollHandle,
     search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
-    /// What `messages` has been told about, so the splice each frame is the
-    /// smallest one that is true: the channel, the row count, the id at each
-    /// end and the revision.
     listed: (Option<String>, usize, String, String, u64),
-    /// A row a jump scrolled to, centred again each frame until the rows above it are measured.
     centre_on: Option<(usize, u8)>,
-    /// `useJumpToMessage`'s search: the message, its conversation, pages loaded, and when the last went.
     jump_search: Option<(String, Option<String>, u32, i64)>,
-    /// The message a jump already asked the server to open history at, so a failed try pages instead.
     window_tried: Option<String>,
-    /// The `appended` value already scrolled for, so one new message scrolls
-    /// once rather than on every frame after it.
     scrolled_at: u64,
-    /// Holds focus in fullscreen, where the composer isn't drawn, so Esc arrives.
     fullscreen_focus: gpui::FocusHandle,
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
     thread_composer: gpui::Entity<composer::Composer>,
-    /// Edit my card: the draft and the dialog, and its five fields.
     pub(crate) card_edit: card_page::Edit,
     card_pronouns: gpui::Entity<composer::Composer>,
     card_bio: gpui::Entity<composer::Composer>,
@@ -1578,29 +1124,17 @@ struct Client {
     card_ink: gpui::Entity<composer::Composer>,
     card_icon_search: gpui::Entity<composer::Composer>,
     theme_import_input: gpui::Entity<composer::Composer>,
-    /// The Security page's recovery key field.
     recovery_input: gpui::Entity<composer::Composer>,
-    /// Advanced's own auth server and identity service, on the Account page.
     auth_issuer_input: gpui::Entity<composer::Composer>,
     auth_identity_input: gpui::Entity<composer::Composer>,
     theme_import_name: gpui::Entity<composer::Composer>,
-    /// The theme editor's name and colour boxes, in `theme_editor::FIELDS` order.
     theme_fields: Vec<gpui::Entity<composer::Composer>>,
-    /// The pattern ink the field was last filled with, so leaving it alone sets nothing.
     card_ink_shown: std::sync::Mutex<Option<String>>,
-    /// The emoji picker's own search box. One field for whichever message's
-    /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
-    /// `EmojiList`'s rename box. One for whichever row is being renamed,
-    /// since only one ever is.
     emoji_name: gpui::Entity<composer::Composer>,
-    /// A name field per pending upload row, made up front for the same reason
-    /// the poll's option fields are.
     emoji_names: Vec<gpui::Entity<composer::Composer>>,
-    /// `ForumView`'s New topic dialog.
     topic_title: gpui::Entity<composer::Composer>,
     topic_body: gpui::Entity<composer::Composer>,
-    /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
     kick_reason: gpui::Entity<composer::Composer>,
@@ -1619,85 +1153,52 @@ struct Client {
     profile_name: gpui::Entity<composer::Composer>,
     profile_activity: gpui::Entity<composer::Composer>,
     watch_label: gpui::Entity<composer::Composer>,
-    /// Saving on blur, which `onBlur={handleSave}` does there.
     _profile_blur: Vec<gpui::Subscription>,
     pub overview_fields: server_overview::Fields,
     _overview_blur: Vec<gpui::Subscription>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
-    /// The two tag drafts: one field per dialog, since both can be open in
-    /// turn and the text should not follow.
     create_tag: gpui::Entity<composer::Composer>,
     edit_tag: gpui::Entity<composer::Composer>,
-    /// `NewFolderDialog`'s one, and `SidebarEditDialog`'s four.
     folder_name: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
     edit_height: gpui::Entity<composer::Composer>,
-    /// `EmoteImport`: the link, the filter, and a name field per listed row.
     import_url: gpui::Entity<composer::Composer>,
     import_filter: gpui::Entity<composer::Composer>,
     import_names: Vec<gpui::Entity<composer::Composer>>,
-    /// `PollDialog`'s fields. Ten option fields exist from the start and the
-    /// dialog draws as many as it needs, because a GPUI entity is made once
-    /// and lives with the window rather than appearing with a row.
     poll_question: gpui::Entity<composer::Composer>,
     poll_options: Vec<gpui::Entity<composer::Composer>>,
-    /// The engine's nine effect values, in the order its `effects` line takes:
-    /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
-    /// gain target, compressor, compressor amount, limiter.
     effects: [f64; 9],
     audio: gryt_core::voice_effects::Audio,
-    /// `rnnoiseEnabled`. The native engine has no noise reduction, so this is the setting only.
     rnnoise: bool,
     esports_mode: bool,
     push_to_talk: bool,
-    /// The push to talk key is down.
     ptt_held: bool,
     audio_select_open: bool,
-    /// Which of the Audio page's device selects is open.
     audio_device_open: Option<call_devices::Menu>,
-    /// Whether the open Audio page has asked the engine for its devices yet.
     audio_devices_asked: bool,
-    /// Test microphone, and the `monitor` mode the engine was last told.
     pub(crate) test_mic: bool,
     monitor_sent: u8,
     output_gain: f32,
     bitrate: i32,
-    /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
     gains: std::collections::HashMap<u32, f32>,
-    /// The `senders_seen` the gains were last sent for.
     senders_applied: u64,
-    /// The `devices` answer being read, capture then playback, and the mics the menu last saw.
     listing: (Vec<String>, Vec<String>),
     mics_seen: Option<Vec<String>>,
-    /// The last device lists, for every server's state; None until asked once at launch.
     devices: Option<(Vec<String>, Vec<String>)>,
-    /// When the pending folder move asked for its channel's scope.
     folder_move_asked: i64,
-    /// The voice AFK watch, while in a call, and its timeout from `afkTimeoutMinutes`.
     voice_afk: Option<gryt_core::voice_afk::VoiceAfk>,
     pub(crate) afk_minutes: u32,
-    /// `useSustainedRawSilence` while in a call, and whether this visit has warned already.
     silence: Option<gryt_core::mic_silence::SilenceWatch>,
     warned_silent: bool,
-    /// Drained once a frame, so everything the debug socket asks for happens
-    /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
-    /// The same channel from the other end, so a click in the message list can
-    /// ask for something that needs `&mut Client` — switching channel, or
-    /// uncovering a flagged word — on the next frame.
     actions: tokio::sync::mpsc::UnboundedSender<debug::Request>,
-    /// Messages that arrived while the list was not at the end. What the
-    /// "N new" on `ChatView`'s pill counts.
     new_below: u64,
 }
 
-/// `volumeToLevel`, which this client had its own version of: a -60 floor
-/// and a 0 ceiling, where Gryt's are -55 and -12. See
-/// `findings/speaking-halo.md`.
 fn voice_grip_room() -> i64 {
     voice_view::ROOM
 }
@@ -1707,7 +1208,6 @@ fn unit(db: f32) -> f32 {
 }
 
 impl Client {
-    /// Everything the debug socket asked for since the last frame.
     fn drain_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut queued = Vec::new();
         while let Ok(request) = self.debug.try_recv() {
@@ -1718,7 +1218,6 @@ impl Client {
             match request {
                 R::Open(id) => self.open_channel(&id),
                 R::Send(text) => {
-                    // As the composer does: an open DM goes to MLS.
                     {
                         let mut st = self.shared.lock().expect("ui state");
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
@@ -1733,8 +1232,6 @@ impl Client {
                         (
                             st.editing.take(),
                             st.replying_to.take().map(|m| m.message_id),
-                            // The panel's composer is the channel's, so a
-                            // send while it is open belongs to the thread.
                             st.thread.as_ref().map(|o| o.thread.thread_id.clone()),
                         )
                     };
@@ -1880,10 +1377,8 @@ impl Client {
                     if id.is_empty() {
                         self.close_lightbox();
                     } else if id.starts_with('/') {
-                        // A staged file's path, as a click on its tile opens it.
                         self.open_lightbox(vec![id], 0);
                     } else {
-                        // As a click on it would: the gallery of the message that holds it.
                         let gallery = {
                             let st = self.shared.lock().expect("ui state");
                             let files = st.messages.iter().map(|m| m.files()).find(|f| f.iter().any(|a| a.file_id == id)).unwrap_or(&[]);
@@ -1934,8 +1429,6 @@ impl Client {
                         "yes" => self.run_emoji_confirm(cx),
                         "no" => self.shared.lock().expect("ui state").emoji_confirm = None,
                         "edit" => self.start_renaming(rest, window, cx),
-                        // The picker is a platform dialog, so this is how the
-                        // rest of the upload box gets exercised.
                         "pick" => {
                             let paths = rest
                                 .split(',')
@@ -1956,7 +1449,6 @@ impl Client {
                         }
                         "sendall" => self.upload_all_emoji(cx),
                         "clear" => self.clear_pending(window, cx),
-                        // What the field's own Enter and Escape post.
                         "save" => {
                             if let Some((from, to)) = rest.split_once(' ') {
                                 self.rename_emoji(from, to, cx);
@@ -2054,7 +1546,6 @@ impl Client {
                                 self.drop_sidebar_item(moved, target, dx.parse().unwrap_or(0.0));
                             }
                         }
-                        // askmove <channel id> <folder item id>: the question as if that channel had its own permissions
                         "askmove" => {
                             let (channel_id, folder_id) = arg.split_once(' ').unwrap_or((arg, ""));
                             self.shared.lock().expect("ui state").folder_move = Some(sidebar_drag::FolderMove {
@@ -2355,8 +1846,6 @@ impl Client {
                     }
                 }
                 R::Press(keys) => match gpui::Keystroke::parse(Box::leak(keys.into_boxed_str())) {
-                    // After this update, or an action the key fires would
-                    // update the client while it's already being updated.
                     Ok(k) => window.defer(cx, move |window, cx| {
                         window.dispatch_keystroke(k, cx);
                     }),
@@ -2520,7 +2009,6 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let (side, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
-                    // The real approver: `link approve run <code>`, then `link approve yes|deny|mismatch`.
                     if side == "new" && matches!(verb, "run" | "mismatch") {
                         drop(st);
                         if verb == "run" { pairing_run::start_link(self) } else { pairing_run::stop_link("mismatch") }
@@ -2849,7 +2337,6 @@ impl Client {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
                         ["fake"] => self.fake_grid(),
-                        // What the server says about guests: none, account, both.
                         ["tiers", which] => {
                             let mut st = self.shared.lock().expect("ui state");
                             st.identity_tiers = match which {
@@ -2863,7 +2350,6 @@ impl Client {
                             let mut st = self.shared.lock().expect("ui state");
                             st.grid_pair = Some((l.to_string(), r.to_string()));
                         }
-                        // The draft only: nothing is sent.
                         ["tick", role, permission] => {
                             let mut st = self.shared.lock().expect("ui state");
                             let current = st.role_drafts.get(role).cloned().unwrap_or_default();
@@ -3036,7 +2522,6 @@ impl Client {
                             o.emoji_max_mb = e.to_string();
                         }
                         ["saving"] => o.saving = !o.saving,
-                        // The handlers the switches, pickers and fields call.
                         ["toggle", id] => {
                             drop(st);
                             self.toggle_overview(id);
@@ -3058,13 +2543,10 @@ impl Client {
                 }
                 R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["close"] => self.close_server_settings(),
-                    // How far down the page is scrolled, in pixels.
                     ["scroll", y] => {
                         let y: f32 = y.parse().unwrap_or(0.0);
                         self.settings_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));
                     }
-                    // The permission list this connection holds, so every
-                    // rail state can be drawn on one dev server.
                     ["perms", ref names @ ..] => {
                         let mut st = self.shared.lock().expect("ui state");
                         st.permissions =
@@ -3076,7 +2558,6 @@ impl Client {
                     ["drawer"] => self.shared.lock().expect("ui state").settings_drawer_open = true,
                     ["planwhy"] => self.shared.lock().expect("ui state").plan_why = true,
                     ["plan", mode] => self.shared.lock().expect("ui state").plan_mode = Some(mode.to_string()),
-                    // The answer Gryt Cloud would give, since this machine can't ask it.
                     ["cloud", ref json @ ..] => {
                         let usage = gryt_core::cloud::usage_from(json.join(" ").as_bytes());
                         let mut st = self.shared.lock().expect("ui state");
@@ -3197,8 +2678,6 @@ impl Client {
                     ["list"] => {
                         let _ = self.commands.send(Command::ListFriends);
                     }
-                    // A friend list the dev server cannot produce: there is
-                    // no second account here to be friends with.
                     ["fake"] => self.fake_friends(),
                     [action, id] => {
                         let host = self.shared.lock().expect("ui state").host.clone();
@@ -3209,9 +2688,6 @@ impl Client {
                 R::Contact(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["filtered"] => self.toggle_filtered(),
                     ["clear"] => self.clear_filtered(),
-                    // A stranger's message, pushed through the same path a
-                    // real `chat:new` takes. The server here has no second
-                    // account to send one from.
                     ["try", who] => self.try_contact(who, 1),
                     ["try", who, n] => {
                         self.try_contact(who, n.parse().unwrap_or(1))
@@ -3238,8 +2714,6 @@ impl Client {
                 }
                 R::FakeDms(rest) => self.set_fake_dms(rest.trim() != "off"),
                 R::Dm(rest) => match rest.split_once(' ') {
-                    // `select` is the row being the open one; `open` asks
-                    // the server for a conversation with somebody.
                     Some(("select", id)) => self.open_dm(id.trim()),
                     Some(("find", q)) => self.set_dm_query(q.trim()),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
@@ -3280,9 +2754,6 @@ impl Client {
                         _ => Connection::Disconnected,
                     };
                 }
-                // Only the error. The state is its own signal on the
-                // engine too, and setting both here would hide the rule
-                // that nothing is said until it stops retrying.
                 R::VoiceFail(why) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.voice_error = Some(if why.is_empty() {
@@ -3480,8 +2951,6 @@ impl Client {
                     }
                 },
                 R::RowMenu(id) => {
-                    // `rowmenu <id> notify` opens the Notifications submenu
-                    // too, which a pointer does by hovering. `@x,y` stands in for the pointer.
                     let (id, at) = match id.rsplit_once(" @").and_then(|(bare, xy)| {
                         let (x, y) = xy.split_once(',')?;
                         Some((bare.to_string(), gpui::point(px(x.parse().ok()?), px(y.parse().ok()?))))
@@ -3499,9 +2968,6 @@ impl Client {
                     let open = {
                         let st = self.shared.lock().expect("ui state");
                         let rows = gryt_core::sidebar::flatten(&st.sidebar, &[], false);
-                        // By item id, or by the channel it points at: a
-                        // script knows the channel, and the item id only
-                        // exists once the server sends a sidebar.
                         rows.iter()
                             .find(|r| {
                                 r.item.id == id
@@ -3550,7 +3016,6 @@ impl Client {
                         "expand" => self.toggle_thread_expanded(),
                         "close" => self.close_thread(),
                         "retry" => self.reload_thread(),
-                        // type <text>: into the thread's own box, focused, so `press enter` sends it
                         "type" => {
                             let field = self.thread_composer.clone();
                             field.update(cx, |f, cx| f.append(rest, window, cx));
@@ -3797,13 +3262,9 @@ impl Client {
                     }
                 }
                 R::Menu { message, file } => {
-                    // Near the middle, so the menu is on screen wherever the
-                    // row happens to be.
                     self.open_menu(gpui::point(px(420.0), px(300.0)), &message, file);
                 }
                 R::Type(text) => {
-                    // Whichever field has the caret, so this drives the
-                    // picker's search box while it is open.
                     let (picking, settings, words) = {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
@@ -3860,10 +3321,8 @@ impl Client {
                 }
                 R::Pointer(at) => {
                     let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok()).collect();
-                    // `x y` moves the pointer; `x y delta` pinches there.
                     let held = ["press", "hold", "release"].iter().position(|w| at.starts_with(w));
                     let input = if let (Some(step), &[x, y]) = (held, &n[..]) {
-                        // `press x y`, `hold x y`, `release x y`: a drag one step at a time, to look at partway.
                         let (position, button) = (gpui::point(px(x), px(y)), gpui::MouseButton::Left);
                         Some(match step {
                             0 => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, click_count: 1, ..Default::default() }),
@@ -3871,19 +3330,16 @@ impl Client {
                             _ => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() }),
                         })
                     } else { match n[..] {
-                        // `x y scroll dy`: the wheel there, dy pixels down.
                         [x, y, dy] if at.contains("scroll") => Some(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: gpui::point(px(x), px(y)), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-dy))), ..Default::default() })),
                         [x, y, delta] => Some(gpui::PlatformInput::Pinch(gpui::PinchEvent { position: gpui::point(px(x), px(y)), delta, ..Default::default() })),
                         [x, y] => Some(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() })),
                         _ => None,
                     } };
                     if let Some(input) = input {
-                        // After this update, since the event lands back in this view.
                         window.defer(cx, move |window, cx| {
                             window.dispatch_event(input, cx);
                         });
                     }
-                    // `drag x1 y1 x2 y2 ms`: pressed at one point, moved to the other over `ms`, let go.
                     if let (&[x1, y1, x2, y2, ms], true) = (&n[..], at.starts_with("drag")) {
                         let handle = window.window_handle();
                         let button = gpui::MouseButton::Left;
@@ -3905,7 +3361,6 @@ impl Client {
                         })
                         .detach();
                     }
-                    // `x y click`: a left click there, down then up.
                     if let ([x, y], true) = (&n[..], at.trim_end().ends_with("click")) {
                         let position = gpui::point(px(*x), px(*y));
                         let button = gpui::MouseButton::Left;
@@ -3961,8 +3416,6 @@ impl Client {
     }
 
     fn tick(&mut self) {
-        // Gryt has one toaster for every server, so a background server's
-        // toasts move to the one on screen.
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
             let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
             if !moved.is_empty() {
@@ -3972,18 +3425,12 @@ impl Client {
                 }
             }
         }
-        // Dropped on a frame rather than on a timer. The window redraws while
-        // a toast is up, so the only frames this misses are ones where there
-        // is nothing on screen to be stale.
         {
             let mut st = self.shared.lock().expect("ui state");
             if !st.toasts.is_empty() {
                 toasts::expire(&mut st, now_ms());
             }
             tour::tick(&mut st);
-            // The dialog's `setTimeout(ANSWER_MS)`. On a frame rather than a
-            // timer, like the toasts: the window redraws while the dialog is
-            // up, and a dead server has nothing else to wake this.
             if st.new_message_deadline.is_some() {
                 settle_new_message(&mut st);
             }
@@ -4000,9 +3447,6 @@ impl Client {
             }
         }
         {
-            // `useCallClock(live, key)`: the clock starts when audio is
-            // actually flowing, not when the seat was taken. A route
-            // answering is what "live" means here.
             let live = self.real_voice && self.routed;
             let engine = match self.voice_state() {
                 VoiceState::Flowing => "voice engine live",
@@ -4011,8 +3455,6 @@ impl Client {
             };
             self.shared.lock().expect("ui state").engine = engine;
             let mut st = self.shared.lock().expect("ui state");
-            // `peerConnectedSettles`: a route answering settles a call that
-            // is on its way in, and nothing reports it twice.
             if live
                 && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state)
             {
@@ -4031,14 +3473,11 @@ impl Client {
         self.tick_removals();
         self.tick_voice_life();
         {
-            // `useCallBubbles`' timers, off the frame clock rather than one
-            // `setTimeout` per bubble.
             let mut st = self.shared.lock().expect("ui state");
             if !st.call_bubbles.bubbles.is_empty() || !st.call_bubbles.typing.is_empty() {
                 st.call_bubbles.expire(now_ms());
             }
         }
-        // The voice AFK watch runs only while in a call, and joining counts as activity.
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
         match (in_call, self.voice_afk.is_some()) {
             (true, false) => {
@@ -4057,7 +3496,6 @@ impl Client {
         if self.voice_afk.as_mut().and_then(|w| w.check(now_ms(), minutes)).is_some() {
             self.push_voice_state();
         }
-        // `fetchChannelScopes` gives up after 4 seconds, and then a move goes as it is.
         let verdict = {
             let mut st = self.shared.lock().expect("ui state");
             let waiting = st.folder_move.as_ref().is_some_and(|m| !m.asking);
@@ -4076,7 +3514,6 @@ impl Client {
         if let Some(follow) = verdict {
             self.answer_folder_move(Some(follow));
         }
-        // The Audio page reads the devices once each time it opens, as `getDevices` on mount.
         if self.devices.is_none() {
             self.devices = Some(Default::default());
             self.ask_devices();
@@ -4102,7 +3539,6 @@ impl Client {
                 self.restart_engine();
             }
         }
-        // The page opens the mic with no call, as `useMicrophone(true)` does, and a call takes over.
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
         let monitor = match (on_audio && !in_call, self.test_mic) {
             (false, _) => 0,
@@ -4125,7 +3561,6 @@ impl Client {
         while let Ok(line) = self.engine.rx.try_recv() {
             let r = match line {
                 voice::Line::Report(r) => r,
-                // `started 0` is the engine turning the start line down, and nothing else says so.
                 voice::Line::Started(ok) => {
                     println!("engine   started {}", u8::from(ok));
                     continue;
@@ -4161,7 +3596,6 @@ impl Client {
                 use gryt_core::mic_silence as ms;
                 match watch.tick(now_ms(), ms::has_signal(raw)) {
                     Some(true) if !self.warned_silent && !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed) => {
-                        // Once per visit: a headset that gates its own noise floor sends silence between sentences.
                         self.warned_silent = true;
                         let mut st = self.shared.lock().expect("ui state");
                         let mut toast = toasts::line(ms::TOAST_ID, ms::TOAST_TEXT, toasts::Tone::Plain, now_ms());
@@ -4175,12 +3609,8 @@ impl Client {
                     _ => {}
                 }
             }
-            // Route >= 0 is the engine saying one of the offered addresses
-            // answered, which is the only honest signal that this is audio.
             if r.route >= 0 && self.real_voice && !self.routed {
                 self.routed = true;
-                // Said once, on stdout, because this is the moment the whole
-                // chain is proven and a window cannot be read from a script.
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
             call_stats::note_rtt(&r.rtt);
@@ -4200,7 +3630,6 @@ impl Client {
         }
         if shared.senders_seen != self.senders_applied {
             self.senders_applied = shared.senders_seen;
-            // `applyUserGains` again, since the ids it keys by have moved.
             self.gains = shared.user_volumes.iter().filter_map(|(m, v)| Some((shared.sender_of(m)?, (*v).min(200) as f32 / 100.0))).collect();
             let line = self.gains_line();
             self.engine.send(&format!("gains {line}"));
@@ -4209,29 +3638,20 @@ impl Client {
             if let Some(levels) = &levels {
                 row.target = id.and_then(|id| levels.get(&id).copied()).map(unit).unwrap_or(0.0);
             }
-            // `SpeakingHalo`'s own step: 0.45 up, 0.1 down. A flat 0.35
-            // both ways made a syllable slower to show and the gap between
-            // two quicker to close.
             row.level = gryt_core::speaking::smooth(row.level, row.target);
         }
     }
 
-    /// Points this client, and the composer with it, at another server.
-    /// `addServer` then `switchToServer`: a session for the host, joining
-    /// with the invite when there is one, and the window on it. A host
-    /// already in the rail is switched to rather than added twice.
     pub fn add_server(&mut self, host: &str, invite: Option<String>) {
         let ix = self.add_server_quietly(host, invite);
         self.switch_to(ix);
     }
 
-    /// `addServer(…, false)`: in the rail, and the window stays where it is.
     pub fn add_server_quietly(&mut self, host: &str, invite: Option<String>) -> usize {
         let host = gryt_core::invites::normalize_host(host);
         if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
             return ix;
         }
-        // The global contact answer is one for every server, so a new one starts with it.
         let contact_prefs = gryt_core::contact_prefs::Stored {
             global: self.shared.lock().expect("ui state").contact_prefs.global,
             servers: Default::default(),
@@ -4255,19 +3675,16 @@ impl Client {
         self.servers.push(Server { host, shared, commands: tx });
         push_contact_prefs(self.servers.last().expect("just pushed"));
         let _ = self.servers.last().expect("just pushed").commands.send(Command::SetBackground(away::current()));
-        // The first one has nothing to stay put on: the window was on the no-servers placeholder.
         if self.servers.len() == 1 {
             self.switch_to(0);
         }
         self.servers.len() - 1
     }
 
-    /// The `--secret` every added server joins with, or none for a guest on the stored seed.
     pub fn join_key(&self) -> Option<String> {
         self.session.secret.clone()
     }
 
-    /// A notification's click: its server, then its channel, as Gryt's `notification-click` does.
     fn open_from_notification(&mut self, host: &str, channel: &str) {
         let Some(ix) = self.servers.iter().position(|s| s.host == host) else { return };
         self.switch_to(ix);
@@ -4275,7 +3692,6 @@ impl Client {
         self.open_channel(channel);
     }
 
-    /// `switchToServer`: picking a server leaves direct messages, the one you were on included.
     fn leave_dms(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.panel == Panel::Messages {
@@ -4295,7 +3711,6 @@ impl Client {
         target.commands = server.commands.clone();
     }
 
-    /// The server the call is on, which stays put while you look at another one. The active one without a call.
     fn call_server(&self) -> (Arc<Mutex<Shared>>, UnboundedSender<Command>) {
         self.servers
             .iter()
@@ -4303,8 +3718,6 @@ impl Client {
             .map_or_else(|| (self.shared.clone(), self.commands.clone()), |s| (s.shared.clone(), s.commands.clone()))
     }
 
-    /// `useJumpToMessage`: a loaded message is scrolled to and marked for five seconds. One that
-    /// isn't is looked for in older pages, up to 20, paced under the server's chat:fetch limit.
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
@@ -4313,7 +3726,6 @@ impl Client {
         };
         let in_dm = dm.is_some();
         let Some(ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
-            // A DM's archive is all here, so there's nothing older to load.
             if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
@@ -4321,7 +3733,6 @@ impl Client {
                 return;
             }
             st.pending_jump = Some(message_id.to_string());
-            // `openAt` first: one fetch for the page around it. Paging back is for a server without `around`.
             if self.window_tried.as_deref() != Some(message_id) {
                 self.window_tried = Some(message_id.to_string());
                 if let Some(conversation_id) = st.open.clone() {
@@ -4351,7 +3762,6 @@ impl Client {
         });
     }
 
-    /// `scrollIntoView({ block: "center" })` once the row has bounds, and a waiting jump once its history is in.
     fn settle_jump(&mut self, view: &Shared) {
         self.advance_jump(view);
         let Some((ix, tries)) = self.centre_on else { return };
@@ -4365,8 +3775,6 @@ impl Client {
         }
     }
 
-    /// A waiting jump: shown once its message is in, waiting on an `around` answer until that times
-    /// out, then paging back. Called from the frame timer too, since a covered window doesn't render.
     fn advance_jump(&mut self, view: &Shared) {
         let Some(id) = view.pending_jump.clone() else {
             self.window_tried = None;
@@ -4385,8 +3793,6 @@ impl Client {
         }
     }
 
-    /// One more older page while a jump is looking, until it shows, the history ends or 20 pages
-    /// have gone. A search belongs to the conversation it started in.
     fn search_older(&mut self, view: &Shared) {
         let Some((_, conversation, pages, last_at)) = self.jump_search.clone() else { return };
         let give_up = |c: &mut Client, text: Option<&str>| {
@@ -4408,7 +3814,6 @@ impl Client {
         if view.exhausted || pages >= JUMP_MAX_PAGES {
             return give_up(self, Some(JUMP_NOT_FOUND));
         }
-        // Rendering stops when nothing changes, so this keeps a frame coming until the next page.
         ANIMATE_UNTIL.fetch_max(now_ms() + JUMP_PAGE_GAP_MS + 50, std::sync::atomic::Ordering::Relaxed);
         if now_ms() < last_at + JUMP_PAGE_GAP_MS {
             return;
@@ -4417,9 +3822,6 @@ impl Client {
         self.load_older();
     }
 
-    /// Tells the list element what changed, with the smallest splice that is
-    /// true. A reset loses the scroll position, so that is only for a
-    /// different channel.
     fn sync_list(&mut self, view: &Shared) {
         let len = view.messages.len();
         let first = view.messages.first().map(|m| m.message_id.clone()).unwrap_or_default();
@@ -4441,8 +3843,6 @@ impl Client {
         self.listed = now;
     }
 
-    /// Moves `by` channels down the text channels. Voice channels are skipped:
-    /// arrowing into one would join it, which is not what an arrow key means.
     fn step_channel(&self, by: i32) {
         let (ids, at) = {
             let st = self.shared.lock().expect("ui state");
@@ -4468,10 +3868,6 @@ impl Client {
         self.open_channel(&ids[next]);
     }
 
-    /// `setShowDiscovery(!showDiscovery)`. Opening starts the browse if it
-    /// isn't running, and asks the network again.
-    /// `reorderServers`: `from` takes `to`'s place, as `arrayMove` does, and the
-    /// server on screen stays on screen. The new order is saved.
     pub fn reorder_servers(&mut self, from: &str, to: &str) {
         let (Some(a), Some(b)) = (self.servers.iter().position(|s| s.host == from), self.servers.iter().position(|s| s.host == to)) else {
             return;
@@ -4486,7 +3882,6 @@ impl Client {
         rail_order::write(&self.servers.iter().map(|s| s.host.clone()).collect::<Vec<_>>());
     }
 
-    /// `orderServerHosts` at launch: the saved order first, anything new after it in join order.
     fn apply_server_order(&mut self) {
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         let order = gryt_core::server_order::order_server_hosts(&hosts, &rail_order::read());
@@ -4497,12 +3892,9 @@ impl Client {
             }
         }
         self.servers.extend(left);
-        // The top of the rail opens, unless the last view says otherwise.
         self.switch_to(0);
     }
 
-    /// `useServerSettings`' first focus and `useRememberView`'s restore, once at launch.
-    /// A server since removed falls through to the top of the rail.
     fn restore_last_view(&mut self) {
         use gryt_core::last_view::LastView;
         let Some(view) = last_view::read() else { return };
@@ -4521,8 +3913,6 @@ impl Client {
         }
     }
 
-    /// What `useRememberView` writes after every move. An open DM with no messages
-    /// is saved as none, since closing the window is leaving it.
     fn current_view(&self) -> gryt_core::last_view::LastView {
         use gryt_core::last_view::LastView;
         let st = self.shared.lock().expect("ui state");
@@ -4551,10 +3941,6 @@ impl Client {
         };
     }
 
-    /// `openUserSettings(tab)`.
-    /// Opens or closes a call bar device menu. Opening asks the engine for its devices again, so
-    /// a headset plugged in mid-call is there.
-    /// `setCameraEnabled`: from the preview, the same capture starts going out; otherwise it starts.
     #[cfg(target_os = "macos")]
     pub fn set_camera(&mut self, on: bool) {
         let commands = self.call_server().1;
@@ -4576,7 +3962,6 @@ impl Client {
         face::follow(commands);
     }
 
-    /// `setCameraID`. A camera that's running moves onto it.
     pub fn choose_camera(&mut self, id: String) {
         user_store_file::set("cameraID", serde_json::json!(id));
         #[cfg(target_os = "macos")]
@@ -4605,7 +3990,6 @@ impl Client {
         }
     }
 
-    /// The system's devices read directly where the OS allows, else the helper's own list.
     pub fn ask_devices(&mut self) {
         match audio_devices::list() {
             Some((mics, speakers)) => self.set_devices(mics, speakers),
@@ -4615,7 +3999,6 @@ impl Client {
 
     fn set_devices(&mut self, mics: Vec<String>, speakers: Vec<String>) {
         let mut st = self.shared.lock().expect("ui state");
-        // `MicMenu` marks what's new since its last open, so only an open menu compares.
         if st.device_menu == Some(call_devices::Menu::Mic) {
             st.fresh_mics = gryt_core::call_devices::fresh(self.mics_seen.as_deref(), &mics);
             self.mics_seen = Some(mics.clone());
@@ -4625,7 +4008,6 @@ impl Client {
         self.devices = Some((mics, speakers));
     }
 
-    /// A fresh helper on the current devices. A call in progress gets its `start` line again.
     fn restart_engine(&mut self) {
         let Some(exe) = voice::exe().filter(|_| self.real_voice) else { return };
         let started = voice::restart_allowed().then(|| voice::Engine::spawn(&exe).ok()).flatten();
@@ -4648,7 +4030,6 @@ impl Client {
         }
     }
 
-    /// The helper is gone and cannot come back, so the call is over rather than shown as up.
     fn leave_voice_after_engine_loss(&mut self) {
         let (call, commands) = self.call_server();
         {
@@ -4661,14 +4042,12 @@ impl Client {
         let _ = commands.send(Command::VoiceJoined(false));
     }
 
-    /// `setMicID`, by the device's name. The engine moves a running call onto it.
     pub fn choose_mic(&mut self, name: String) {
         self.engine.send(&format!("mic {name}"));
         user_store_file::set("micID", serde_json::json!(name));
         self.shared.lock().expect("ui state").mic_name = name;
     }
 
-    /// `setOutputDeviceID`, with None for Default.
     pub fn choose_speaker(&mut self, name: Option<String>) {
         let name = name.unwrap_or_default();
         self.engine.send(&format!("speaker {name}"));
@@ -4676,8 +4055,6 @@ impl Client {
         self.shared.lock().expect("ui state").speaker_name = name;
     }
 
-    /// The invite dialog for a host and code, from a `gryt://invite` link or the debug socket.
-    /// `guest` shows it as if this machine weren't on that server yet.
     #[allow(clippy::too_many_arguments)]
     pub fn offer_invite(&mut self, host: &str, code: &str, guest: bool, refused: bool, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
         let host = gryt_core::invites::normalize_host(host);
@@ -4699,7 +4076,6 @@ impl Client {
         invite_accept::look_up(host, self.shared.clone());
     }
 
-    /// The tray's side of a frame: the window remembered and the close hooked once.
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tray::remember_window();
         if !CLOSE_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -4708,7 +4084,6 @@ impl Client {
                     return false;
                 }
                 tray::stop();
-                // GPUI on macOS keeps running with no window, and nothing brings one back.
                 if cfg!(target_os = "macos") {
                     cx.defer(|cx| cx.quit());
                 }
@@ -4717,11 +4092,8 @@ impl Client {
         }
     }
 
-    /// The voice state shown and whatever the menu asked for done, from the frame timer, since a
-    /// hidden window doesn't render.
     fn tick_tray(&mut self, cx: &mut Context<Self>) {
         let (state, muted, deafened) = {
-            // The rail's names live on the server on screen; the call may be on another.
             let rail = self.shared.lock().expect("ui state").rail_servers.clone();
             let call = self.call_server().0;
             let st = call.lock().expect("ui state");
@@ -4743,11 +4115,8 @@ impl Client {
         }
     }
 
-    /// What the background hook caught: an action pressed, or a mouse button for the action
-    /// that's listening for its combo.
     fn sync_hotkeys(&mut self, cx: &mut Context<Self>) {
         if hotkeys::set_ptt_mode(self.push_to_talk_now()) {
-            // Entering push to talk starts closed, and leaving it can't strand a held key.
             self.ptt_held = false;
             user_store_file::set(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::json!(gryt_core::push_to_talk::input_mode(self.push_to_talk)));
             self.apply_sending();
@@ -4798,7 +4167,6 @@ impl Client {
         self.settings_search.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// Switches to the server at `host`, if it's one of this client's.
     pub fn go_to_host(&mut self, host: &str) {
         if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
             self.switch_to(ix);
@@ -4813,7 +4181,6 @@ impl Client {
         self.switch_to(next);
     }
 
-    /// Opens a member's card, or closes it if it is already that member's.
     pub fn toggle_card(&self, member_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.card = match st.card.as_deref() {
@@ -4824,8 +4191,6 @@ impl Client {
         st.card_menu = false;
     }
 
-    /// Puts `@name ` in the composer. That is also what goes on the wire: the
-    /// server turns the text into a mention when it stores the message.
     fn mention(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let composer = self.composer.clone();
         let text = format!("@{name} ");
@@ -4833,10 +4198,6 @@ impl Client {
         window.focus(&composer.read(cx).focus_handle.clone(), cx);
     }
 
-    /// One step louder for one person, to 2x, then back to 1. The engine takes
-    /// the whole table on every change, so this sends all of it.
-    /// `updateUserVolume`, and `resetUserVolume` at 100: one person's gain
-    /// on the engine, by the same slot `bump_gain` uses.
     pub fn set_user_volume(&mut self, member_id: &str, percent: u32) {
         let slot = {
             let mut st = self.shared.lock().expect("ui state");
@@ -4853,12 +4214,10 @@ impl Client {
         self.engine.send(&format!("gains {line}"));
     }
 
-    /// `gains`: every voice's own volume, and the sound of each share whose slider was moved.
     fn gains_line(&self) -> String {
         self.gains.iter().map(|(id, g)| (*id, *g)).chain(voice_view::share_gains()).map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ")
     }
 
-    /// `ShareTileBar`'s slider: the volume of a share's sound, by its id on the engine.
     pub fn set_share_volume(&mut self, audio: u32, percent: u32) {
         voice_view::set_share_volume(audio, percent);
         let line = self.gains_line();
@@ -4880,15 +4239,12 @@ impl Client {
             format!("{member_id} at {:.0}%", next * 100.0);
     }
 
-    /// What the pill does: back to the end, and the count goes with it.
     fn jump_to_present(&mut self) {
         leave_window(&mut self.shared.lock().expect("ui state"));
         self.messages.scroll_to_end();
         self.new_below = 0;
     }
 
-    /// `loadNewer`: the page below a window. The scroll position is pinned first, or the list
-    /// would follow the new rows to its end and ask for the next page straight away.
     fn load_newer(&self) {
         let (open, newest) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -4907,8 +4263,6 @@ impl Client {
         }
     }
 
-    /// `CollapsibleText`'s toggle, by row rather than by id: the row is what
-    /// the click knows about.
     fn toggle_fold(&self, ix: usize) {
         let mut st = self.shared.lock().expect("ui state");
         let Some(id) = st.messages.get(ix).map(|m| m.message_id.clone()) else {
@@ -4920,8 +4274,6 @@ impl Client {
         st.revision += 1;
     }
 
-    /// `ImageLightbox`: opens on one picture, with the rest of the message's
-    /// pictures either side of it.
     fn open_lightbox(&self, files: Vec<String>, at: usize) {
         let mut st = self.shared.lock().expect("ui state");
         st.lightbox = files;
@@ -4948,15 +4300,10 @@ impl Client {
         st.row_menu = Some(open);
     }
 
-    /// `fakeParticipantOptionsFromSettings`, as the Developer panel builds
-    /// it. The rows go in the member list in voice, which is where the grid
-    /// reads them from, and nothing is sent to the server.
     pub fn set_fake_participants(&self, count: usize, muted: usize) {
         self.set_fakes(gryt_core::fake_participants::options(count, 0, muted, false, false, true));
     }
 
-    /// All of the Developer panel's fakes: the ones in voice, then the ones
-    /// in the server around them.
     pub fn set_fakes(&self, options: Option<gryt_core::fake_participants::Options>) {
         use gryt_core::fake_participants as fake;
         let mut st = self.shared.lock().expect("ui state");
@@ -4971,8 +4318,6 @@ impl Client {
             role: "member".into(),
             presence: presence.into(),
             level,
-            // The target too, or `tick`'s smoothing pulls it straight back
-            // to silence on the next frame.
             target: level,
             avatar: None,
             worn: None,
@@ -4988,9 +4333,6 @@ impl Client {
             profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
         };
         for ix in 0..o.count {
-            // Muted, deafened (the last one) and "They talk" off stay silent.
-            // The rest are stepped by index rather than driven, so a shot is
-            // stable and one of them shows the halo at full.
             let silent = ix < o.muted || (o.deafened && ix + 1 == o.count) || !o.speak;
             let level = if silent { 0.0 } else { (ix % 4) as f32 / 3.0 };
             st.members.push(row(fake::participant_id(ix), fake::participant_name(ix), "in_voice", level));
@@ -5000,8 +4342,6 @@ impl Client {
         }
     }
 
-    /// `handleDragEnd`. The drop writes a custom order rather than moving
-    /// anybody: who is in the call is the server's business.
     pub fn reorder_tiles(&self, active: &str, over: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.dragging = None;
@@ -5017,9 +4357,6 @@ impl Client {
         }
     }
 
-    /// `onPointerEnter` / `onPointerLeave`. The leave only clears when it
-    /// is still this bubble's turn: two of them can report in either order
-    /// and the second must not undo the first.
     pub fn hover_bubble(&self, on: Option<&str>, leaving: &str) {
         let mut st = self.shared.lock().expect("ui state");
         match on {
@@ -5029,8 +4366,6 @@ impl Client {
         }
     }
 
-    /// `onAction`. Reply and Open both put the chat where that message is;
-    /// React opens the picker on it, the way the hover bar's smiley does.
     pub fn bubble_action(
         &mut self,
         kind: &str,
@@ -5041,9 +4376,6 @@ impl Client {
         match kind {
             "reply" => self.reply_to(message_id),
             "react" => self.toggle_picker(message_id, window, cx),
-            // `open`: the real one closes the call view and scrolls the chat
-            // to that message. The chat is always beside the call here, so
-            // this only brings the call panel down to let it through.
             _ => self.set_voice_stop(gryt_core::voice_grip::Stop::Hidden),
         }
     }
@@ -5053,7 +4385,6 @@ impl Client {
         st.capsule_card = !st.capsule_card;
     }
 
-    /// `backToCall`: the channel the call is in, brought back on screen.
     pub fn back_to_call(&self) {
         let channel = {
             let mut st = self.shared.lock().expect("ui state");
@@ -5084,21 +4415,15 @@ impl Client {
         self.shared.lock().expect("ui state").ringing = None;
     }
 
-    /// `onPointerMove`: the width follows the pointer and the lit mark is
-    /// where a release would land.
     pub fn grip_dragged(&self, x: f32) {
         use gryt_core::voice_grip as grip;
         let room = voice_grip_room();
-        // `xIn`: the pointer's x inside the middle area, less the 8px that
-        // puts the grip in the middle of the gap.
         let at = (x - voice_view::MIDDLE_LEFT - 8.0).round() as i64;
         let mut st = self.shared.lock().expect("ui state");
         st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
         st.grip_target = Some(grip::dragged_stop(at, room));
     }
 
-    /// `onPointerUp`: land on the nearest stop. Nothing to do when the drag
-    /// never passed the threshold, since the width never moved.
     pub fn grip_released(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if let Some(target) = st.grip_target.take() {
@@ -5106,12 +4431,10 @@ impl Client {
         }
     }
 
-    /// A press with no drag behind it: the same as Enter on the real grip.
     pub fn grip_press(&self) {
         self.cycle_voice_stop(voice_grip_room());
     }
 
-    /// The arrow keys, one mark at a time.
     pub fn grip_step(&self, by: i64) {
         use gryt_core::voice_grip as grip;
         let room = voice_grip_room();
@@ -5122,14 +4445,6 @@ impl Client {
         }
     }
 
-    /// `handleMute`: an admin's mute refuses rather than toggling, and says
-    /// so. The real bar puts that in a toast with the mic glyph on it.
-    /// `useVoiceLifecycle`'s effects, run off the frame clock.
-    ///
-    /// The connect sound on the change into Connected, where the engine used
-    /// to play it partway through the flow. The message when the engine has
-    /// stopped trying, not while it still has retries. And the call ending
-    /// when the server it is on is gone from the list.
     fn tick_voice_life(&mut self) {
         use gryt_core::voice_lifecycle as life;
         let (message, end_call) = {
@@ -5139,18 +4454,12 @@ impl Client {
             let host = st.host.clone();
             st.voice_life.remember(Some(&host), in_voice.as_deref());
             if st.voice_life.saw(state) {
-                // `playConnect`. No sound engine here; the status line is
-                // what this client has to say it with.
                 st.status = "voice connected".into();
             }
             let channel = in_voice
                 .clone()
                 .unwrap_or_else(|| st.voice_life.last_channel.clone());
             let ever = st.voice_life.ever_connected();
-            // Peeked rather than taken: the engine sets the error while it
-            // is still retrying, and the effect there re-runs when the state
-            // reaches DISCONNECTED with that same error still in hand. Taking
-            // it on the first tick threw away the reason.
             let message = life::failure_message(
                 st.voice_error.as_deref(),
                 state,
@@ -5170,7 +4479,6 @@ impl Client {
                     id: "voice-connection".into(),
                     text: message,
                     action: None,
-                    // `duration: 8000`, twice a plain toast's.
                     until: now_ms() + 8_000,
                     tone: toasts::Tone::Bad,
                     stacked: false,
@@ -5184,8 +4492,6 @@ impl Client {
         }
     }
 
-    /// `server_voice_disconnect` in `useVoiceLifecycle`, then `useServerState`'s
-    /// `voice_disconnect_text_switch`. Every server is read, since the call needn't be on screen.
     fn tick_hang_ups(&mut self) {
         use gryt_core::channel_selection::{first_text_channel, Selectable};
         for ix in 0..self.servers.len() {
@@ -5246,8 +4552,6 @@ impl Client {
         }
     }
 
-    /// `mergeDuplicates`: drop the other entries for the server at `keep`. It keeps the
-    /// group's earliest place in the rail, a last channel if it had none, and the view.
     pub fn merge_duplicates(&mut self, keep: &str) {
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         let dropped = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).duplicates_of(&hosts, keep);
@@ -5276,11 +4580,9 @@ impl Client {
         }
     }
 
-    /// `removeServers` in `useServerManagement`, where `server_force_remove` lands.
     fn remove_servers(&mut self, hosts: &[String]) {
         let viewing = self.servers.get(self.active).map(|s| s.host.clone());
         let mut call_gone = None;
-        // Gryt's toasts are app-wide, so the kick's own toast outlives the server.
         let mut carried = Vec::new();
         for host in hosts {
             let Some(ix) = self.servers.iter().position(|s| &s.host == host) else { continue };
@@ -5293,13 +4595,11 @@ impl Client {
                 if st.in_voice.is_some() {
                     call_gone = Some((st.voice_state, host.clone()));
                 }
-                // Wakes a session that gave up, so it sees `closing` and ends.
                 if let Some(nudge) = st.retry_now.clone() {
                     nudge.notify_one();
                 }
             }
             let _ = server.commands.send(Command::Close);
-            // `removeServers`: a server rebuilt at this address is a first join again.
             {
                 let pins = pins_store::shared();
                 let mut pins = pins.lock().unwrap_or_else(|e| e.into_inner());
@@ -5311,7 +4611,6 @@ impl Client {
             signed_out_store(|stored| gryt_core::signed_out::clear_signed_out(stored, host));
         }
         if self.servers.is_empty() {
-            // Gryt's screen for no server at all isn't ported; an empty state stands in.
             let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
             let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off, ..Default::default() }));
             let (tx, _) = unbounded_channel();
@@ -5398,7 +4697,6 @@ impl Client {
         st.dm_hidden_expanded = !st.dm_hidden_expanded;
     }
 
-    /// A control whose own row has not landed. Said rather than drawn dead.
     pub fn say_not_ported(&self, what: &str) {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(
@@ -5412,7 +4710,6 @@ impl Client {
         );
     }
 
-    /// `hideConversationWithUndo` from the row's menu.
     pub fn hide_dm(&self, conversation_id: &str) {
         let title = dm_feeds::store()
             .all()
@@ -5423,9 +4720,6 @@ impl Client {
         self.hide_conversation(conversation_id, &title);
     }
 
-    /// `outbound` in `contactFilter.ts`. Writing to somebody counts as
-    /// knowing them, and a conversation this device asked to open comes back
-    /// admitted. Knowledge is a convenience, so this never fails a send.
     fn note_wrote(&self, conversation_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.contact.wrote(conversation_id);
@@ -5436,8 +4730,6 @@ impl Client {
         st.contact.expect_open(target_server_user_id);
     }
 
-    /// `chat:new` from somebody this device has never heard of, through the
-    /// guard rather than around it.
     fn try_contact(&self, who: &str, times: usize) {
         let mut st = self.shared.lock().expect("ui state");
         let me = st.me.clone();
@@ -5449,8 +4741,6 @@ impl Client {
             None,
         );
         for n in 0..times.max(1) {
-            // Decoded the way the socket decodes one, so the fields the guard
-            // reads are the ones the wire carries.
             let m: gryt_core::protocol::Message = serde_json::from_value(serde_json::json!({
                 "conversation_id": id,
                 "message_id": format!("m-{}-{n}", now_ms()),
@@ -5465,8 +4755,6 @@ impl Client {
         }
     }
 
-    /// `?friend fake`: a list in the shape `friend:list` carries, so the
-    /// panel has all three kinds on a box with one account.
     fn fake_friends(&self) {
         use gryt_core::fake_participants::dms;
         let host = self.shared.lock().expect("ui state").host.clone();
@@ -5476,9 +4764,6 @@ impl Client {
             nickname: Some(people[ix].1.to_string()),
             at: "2026-10-02T19:20:00Z".into(),
         };
-        // Carlo and Al were asked for here, so they land as friends. Mira is
-        // the server listing one this device never agreed to, and Ole is
-        // asking.
         for ix in [0, 1] {
             friends::store().note_outbound(
                 &host,
@@ -5495,9 +4780,6 @@ impl Client {
         friends::store().reconcile(&host, list, now_ms());
         let mut st = self.shared.lock().expect("ui state");
         st.contact.friends.ids = friends::store().ids_on(&host).into_iter().collect();
-        // `server:clients` is the one place that says which voice channel
-        // somebody is in, and a fake has no connection to say it. Carlo
-        // sits in the first voice channel so the tile has something to be.
         let voice = st
             .channels
             .iter()
@@ -5513,8 +4795,6 @@ impl Client {
         }
     }
 
-    /// `friendAction`: the book is told before the send goes out, so a
-    /// removal here holds even if the server never answers.
     pub fn friend_action(&self, host: &str, action: &str, server_user_id: &str) {
         let event = format!("friend:{action}");
         friends::store().note_outbound(host, &event, server_user_id, now_ms());
@@ -5524,9 +4804,6 @@ impl Client {
         });
     }
 
-    /// `confirmServerFriend`: you said yes here to one the server already
-    /// listed, from another device or before this one. No send: the server
-    /// already thinks you are friends.
     pub fn confirm_server_friend(&self, host: &str, server_user_id: &str) {
         let Some(person) = friends::store().person(host, server_user_id) else {
             return;
@@ -5538,7 +4815,6 @@ impl Client {
         }
     }
 
-    /// `useMessagePerson`: ask that server for a conversation with them.
     pub fn message_person(&self, host: &str, server_user_id: &str) {
         let _ = host;
         self.note_opening(server_user_id);
@@ -5547,8 +4823,6 @@ impl Client {
         });
     }
 
-    /// `setNewMessageOpen(true)`, with the reset the dialog's own effect
-    /// does on open.
     pub fn open_new_message(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = true;
@@ -5567,8 +4841,6 @@ impl Client {
         st.new_message_problem = None;
     }
 
-    /// Cancelling while a server is still answering drops the answer, or the
-    /// conversation would open by itself after the dialog had gone.
     pub fn close_new_message(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = false;
@@ -5578,8 +4850,6 @@ impl Client {
         st.new_message_deadline = None;
     }
 
-    /// `switchTo`: the mode changing clears what was picked, since a group
-    /// and a message do not pick the same way.
     pub fn set_new_message_mode(&self, group: bool) {
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_mode = if group {
@@ -5605,10 +4875,6 @@ impl Client {
         st.new_message_group_host = group_host;
     }
 
-    /// A row in the Message tab. An existing one-to-one opens straight away;
-    /// anything else asks the server and waits for the conversation to turn
-    /// up in the directory, since neither `dm:open` nor `dm:group:create`
-    /// answers the asker with anything else.
     pub fn start_direct_message(&self, host: &str, server_user_id: &str) {
         let existing = gryt_core::new_message::direct_with(
             &dm_feeds::store().all(),
@@ -5657,7 +4923,6 @@ impl Client {
         let _ = self.commands.send(Command::CreateGroup { member_ids: picked });
     }
 
-    /// `activate`: a step that asks first goes to the dialog, the rest fire.
     pub fn friend_step(
         &self,
         host: &str,
@@ -5673,7 +4938,6 @@ impl Client {
         self.run_friend_step(host, server_user_id, step);
     }
 
-    /// `run`: confirm is this device's own, the rest go to the server.
     pub fn run_friend_step(
         &self,
         host: &str,
@@ -5687,7 +4951,6 @@ impl Client {
         }
     }
 
-    /// The nth step a person's state offers, taken as a click would take it.
     fn take_friend_step(&self, server_user_id: &str, nth: usize) {
         let (host, name) = {
             let st = self.shared.lock().expect("ui state");
@@ -5723,15 +4986,11 @@ impl Client {
         st.friend_request_open = None;
     }
 
-    /// The dialog's own answer, which closes it either way.
     pub fn answer_friend_request(&self, host: &str, server_user_id: &str, action: &str) {
         self.friend_action(host, action, server_user_id);
         self.close_friend_request();
     }
 
-    /// `setGroupDialog`. Resets every time it opens rather than on mount:
-    /// the dialog outlives one use of it, so a previous group's fields would
-    /// still be there next time.
     pub fn open_group_dialog(&self, conversation_id: &str) {
         let name = crate::dm_feeds::store()
             .all()
@@ -5750,8 +5009,6 @@ impl Client {
             let st = self.shared.lock().expect("ui state");
             (st.group_open.clone(), st.group_name.clone())
         };
-        // `commitName` runs on blur and on the way out, so closing never
-        // loses a name.
         if let Some(id) = id {
             self.commit_group_name(&id, &typed);
         }
@@ -5764,8 +5021,6 @@ impl Client {
         st.group_name = name.chars().take(gryt_core::group_dialog::MAX_NAME).collect();
     }
 
-    /// Only sent where it differs, and an emptied name unnames the group
-    /// rather than doing nothing.
     fn commit_group_name(&self, conversation_id: &str, typed: &str) {
         let existing = crate::dm_feeds::store()
             .all()
@@ -5783,8 +5038,6 @@ impl Client {
         });
     }
 
-    /// Adding is one way once picked: there is no Save to cancel out of, so
-    /// this goes straight to the server (GRYT-1350).
     pub fn add_to_group(&self, conversation_id: &str, server_user_id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -5807,9 +5060,6 @@ impl Client {
         }
     }
 
-    /// `showDmKeyWarning`: every server with the mismatch in one toast
-    /// rather than one each. Never expires, which is what `Infinity` is
-    /// there, and silent where the device has said it does not care.
     pub fn show_key_warning(
         &self,
         server_names: &[String],
@@ -5825,15 +5075,12 @@ impl Client {
             toasts::Toast {
                 id: "dm-key".into(),
                 text,
-                // Two buttons there: Dismiss, which closing already is, and
-                // this one, which is the only one that changes anything.
                 action: Some((
                     gryt_core::dm_privacy::NEVER_AGAIN.to_string(),
                     toasts::Action::SilenceKeyWarnings,
                 )),
                 until: i64::MAX,
                 tone: toasts::Tone::Bad,
-                // 350px of warning needs the room.
                 stacked: true,
                 close: false,
                 second: None,
@@ -5841,7 +5088,6 @@ impl Client {
         );
     }
 
-    /// The `server_settings_open` event, which carries the tab to land on.
     pub fn open_server_settings(&self, tab: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
@@ -5850,8 +5096,6 @@ impl Client {
         if matches!(tab, "overview" | "settings") {
             let _ = self.commands.send(Command::GetServerSettings);
         }
-        // The server refuses this without the permission, so asking without it
-        // would be an error toast on every open.
         if st.permissions.iter().any(|p| p == "view_server_status") {
             let _ = self.commands.send(Command::CheckVersion);
         }
@@ -5863,7 +5107,6 @@ impl Client {
         }
     }
 
-    /// The server version chip: `ServerReleaseNotes`.
     pub fn open_server_notes(&self) {
         let mut st = self.shared.lock().expect("ui state");
         let Some(server) = st.version_status.as_ref().map(|v| v.server.clone()) else { return };
@@ -5884,7 +5127,6 @@ impl Client {
         st.cloud_usage = None;
     }
 
-    /// A rail press: the tab and page, then whatever that page asks for on mount.
     pub fn set_server_settings_tab(&mut self, tab: &str, page: &str, cx: &mut Context<Self>) {
         let shown = {
             let mut st = self.shared.lock().expect("ui state");
@@ -5896,8 +5138,6 @@ impl Client {
         }
     }
 
-    /// Each of these tabs asks for its list on mount there, so opening one
-    /// here does the same. The webhooks tab has no Refresh button at all.
     pub fn load_settings_tab(&mut self, tab: &str, cx: &mut Context<Self>) {
         let send = |this: &Self, command: Command| {
             let ok = {
@@ -5914,7 +5154,6 @@ impl Client {
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
             "role-editor" => send(self, Command::ListRoleDefinitions),
-            // `ServerRolesTab` asks on mount. It needs manage_roles, so not on join.
             "roles" => {
                 send(self, Command::ListMemberRoles);
                 self.ask_member_invites();
@@ -5937,13 +5176,11 @@ impl Client {
         }
     }
 
-    /// `refresh`: the roles list and the member list, together.
     pub fn refresh_roles(&self) {
         let _ = self.commands.send(Command::ListMemberRoles);
         self.ask_member_invites();
     }
 
-    /// `has("manage_invites")`, not the optimistic `can`: a refused request is worse than not asking.
     fn ask_member_invites(&self) {
         let has = {
             let st = self.shared.lock().expect("ui state");
@@ -5954,8 +5191,6 @@ impl Client {
         }
     }
 
-    /// The Refresh button on all three moderation tabs. The guard is
-    /// theirs: it toasts rather than emitting into a dead socket.
     pub fn refresh_moderation(&self, which: &str) {
         let refused = {
             let mut st = self.shared.lock().expect("ui state");
@@ -5986,8 +5221,6 @@ impl Client {
         });
     }
 
-    /// Approving somebody does not pull them in. The server records the
-    /// decision and they get in the next time they try.
     pub fn decide_join_request(&self, gryt_user_id: &str, approved: bool) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -6015,8 +5248,6 @@ impl Client {
         });
     }
 
-    /// Every bot emit goes through the same guard and sets `busy`, which
-    /// the list coming back clears.
     fn bot_emit(&self, command: Command) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -6048,8 +5279,6 @@ impl Client {
         }));
     }
 
-    /// A tick on one bot's row. Held per registration rather than per
-    /// bot id, because a bot that never claimed its token has no bot id.
     pub fn toggle_bot_permission(&self, registration_id: &str, permission: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let held = st.bot_ticked.entry(registration_id.to_string()).or_default();
@@ -6058,9 +5287,6 @@ impl Client {
         }
     }
 
-    /// Approve or decline. A bot asking for more keeps what it holds:
-    /// sending only the new half would take permissions away as the
-    /// price of answering.
     pub fn decide_bot(&self, registration_id: &str, approved: bool) {
         let command = {
             let st = self.shared.lock().expect("ui state");
@@ -6111,8 +5337,6 @@ impl Client {
         self.bot_emit(Command::RegisterBot(name));
     }
 
-    /// One call to `/api/webhooks`, off the UI thread, and what to do with
-    /// the answer once it lands. A refusal toasts and leaves the list.
     fn webhook_request(
         &mut self,
         method: &'static str,
@@ -6178,8 +5402,6 @@ impl Client {
         self.webhook_request("GET", String::new(), None, Hook::Listed, cx);
     }
 
-    /// No picker on create. It goes into the first text channel under a
-    /// placeholder name, and is renamed after.
     pub fn create_webhook(&mut self, cx: &mut Context<Self>) {
         let target = {
             let st = self.shared.lock().expect("ui state");
@@ -6203,7 +5425,6 @@ impl Client {
         );
     }
 
-    /// No confirmation there: the bin deletes on the first click.
     pub fn delete_webhook(&mut self, id: &str, cx: &mut Context<Self>) {
         self.webhook_request("DELETE", format!("/{id}"), None, Hook::Deleted(id.to_string()), cx);
     }
@@ -6213,7 +5434,6 @@ impl Client {
         st.webhook_names.insert(id.to_string(), text.to_string());
     }
 
-    /// `handleNameBlur`. A blank field or the same name sends nothing.
     pub fn commit_webhook_name(&mut self, id: &str, cx: &mut Context<Self>) {
         let send = {
             let st = self.shared.lock().expect("ui state");
@@ -6238,7 +5458,6 @@ impl Client {
         }
     }
 
-    /// The channel picker saves on change, with no wait.
     pub fn set_webhook_channel(&mut self, id: &str, channel_id: &str, cx: &mut Context<Self>) {
         self.webhook_request(
             "PATCH",
@@ -6249,7 +5468,6 @@ impl Client {
         );
     }
 
-    /// The URL is the secret: whoever has it can post as this webhook.
     pub fn copy_webhook_url(&self, id: &str, cx: &mut Context<Self>) {
         let url = {
             let st = self.shared.lock().expect("ui state");
@@ -6269,7 +5487,6 @@ impl Client {
         );
     }
 
-    /// The claim token, which the server never sends again.
     pub fn copy_bot_token(&self, cx: &mut Context<Self>) {
         let token = self.shared.lock().expect("ui state").bot_token.clone();
         let Some((_, token)) = token else {
@@ -6283,7 +5500,6 @@ impl Client {
         );
     }
 
-    /// `reports …`: the queue filled from the debug socket. Nothing is sent.
     fn fake_reports(&self, rest: &str) {
         use gryt_core::reports::{MessageAction, MessageReport, Reason, UserAction, UserReport};
         let words: Vec<&str> = rest.split_whitespace().collect();
@@ -6365,8 +5581,6 @@ impl Client {
         }
     }
 
-    /// `grid fake`: role definitions as a server would send them, for the
-    /// grid without `manage_roles` on the dev server.
     fn fake_grid(&self) {
         use gryt_core::invites::Definition;
         let all: Vec<String> = gryt_core::permission_labels::LABELS.iter().map(|(id, _, _)| id.to_string()).collect();
@@ -6431,8 +5645,6 @@ impl Client {
             local: "guest".into(),
         };
         st.identity_tiers = None;
-        // The list beside the panel comes from the handshake, which has no
-        // Trusted. Add one, not built in, so its panel can be opened.
         if !st.roles.iter().any(|r| r.id == "trusted") {
             let mut trusted = st.roles.iter().find(|r| r.id == "member").cloned();
             if let Some(r) = trusted.as_mut() {
@@ -6449,7 +5661,6 @@ impl Client {
         st.role_defs = defs;
     }
 
-    /// `tpl fake`: the templates tab without `manage_roles` on the server.
     fn fake_templates(&self) {
         use gryt_core::scope::{Effect, Rule};
         use gryt_core::templates::Template;
@@ -6501,10 +5712,6 @@ impl Client {
         st.tpl_saving = false;
     }
 
-    /// `fetchReports`. With no socket or no token there is nothing to wait
-    /// for, so it says why at once rather than showing a spinner.
-    /// `onReport` on a member card. The reason is cleared on open rather than
-    /// on close, so one half typed survives a stray click outside.
     pub fn open_report_user(
         &self,
         target: gryt_core::report_user::Target,
@@ -6521,8 +5728,6 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    /// Opens a member's disconnect, kick or ban dialog with its fields cleared, as
-    /// `ServerConfirmDialogs` clears them on open so a reason never carries to the next person.
     pub fn open_server_confirm(&self, pending: server_confirm::Pending, window: &mut Window, cx: &mut App) {
         for f in [&self.kick_reason, &self.ban_reason, &self.ban_phrase] {
             f.update(cx, |f, cx| f.clear(window, cx));
@@ -6538,8 +5743,6 @@ impl Client {
         }
     }
 
-    /// `moveItem`: a swap in the server's order, or, while rows are hidden, a step past them with
-    /// the hidden ones put back where they were. None when there's nothing that way.
     pub fn sidebar_move(view: &Shared, item_id: &str, up: bool) -> Option<Vec<serde_json::Value>> {
         use gryt_core::sidebar as sb;
         let items = &view.sidebar;
@@ -6569,8 +5772,6 @@ impl Client {
         }
     }
 
-    /// `handleDragEnd` then `moveSidebarItem`: into a different folder, a channel's scope decides
-    /// whether it follows the folder, keeps its own, or asks.
     pub fn drop_sidebar_item(&mut self, moved: &str, target: &str, dx: f32) {
         let mut st = self.shared.lock().expect("ui state");
         let Some((order, parent)) = sidebar_drag::plan(&st, moved, target, dx) else { return };
@@ -6590,7 +5791,6 @@ impl Client {
         let _ = self.commands.send(Command::GetScope { channel_id: Some(channel_id), folder_id: None });
     }
 
-    /// `answerFolderMove`. Follow sends the move, then the follow, on the same socket.
     pub fn answer_folder_move(&self, follow: Option<bool>) {
         let Some(mv) = self.shared.lock().expect("ui state").folder_move.take() else { return };
         let Some(follow) = follow else { return };
@@ -6600,7 +5800,6 @@ impl Client {
         }
     }
 
-    /// The ban dialog's duration, whether its list is open, and delete-content.
     pub fn edit_ban(&self, f: impl FnOnce(&mut usize, &mut bool, &mut bool)) {
         if let Some(server_confirm::Pending::Ban { duration, choosing, delete_content, .. }) = self.shared.lock().expect("ui state").server_confirm.as_mut() {
             f(duration, choosing, delete_content);
@@ -6640,14 +5839,12 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    /// The server isn't told.
     pub fn dismiss_server_notice(&self, kind: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
         st.server_notices.dismiss(&host, kind);
     }
 
-    /// Opens on the first step, as the dialog's own effect resets it.
     pub fn open_discord_dialog(&self) {
         self.shared.lock().expect("ui state").discord_dialog =
             Some(discord_import::Dialog { step: 1, ..Default::default() });
@@ -6669,8 +5866,6 @@ impl Client {
         }
     }
 
-    /// `next()`: the picked DM, read into a plan. Without a package, as after the debug
-    /// verb, the picked row alone.
     pub fn discord_next(&self) {
         if discord_job::has_package() {
             return discord_job::plan(self.shared.clone());
@@ -6682,7 +5877,6 @@ impl Client {
         }
     }
 
-    /// "Dismiss", or "Not now" on the offer to add your side.
     pub fn dismiss_discord(&self) {
         let asked = {
             let st = self.shared.lock().expect("ui state");
@@ -6698,8 +5892,6 @@ impl Client {
         discord_job::pause(&self.shared);
     }
 
-    /// Either answer takes the prompt away. Gryt stores it in settings; the
-    /// port has nowhere to yet, so a show doesn't reach the card.
     pub fn answer_game(&self, app_id: &str) {
         self.shared.lock().expect("ui state").game_prompts.retain(|(id, _)| id != app_id);
     }
@@ -6710,8 +5902,6 @@ impl Client {
         }
     }
 
-    /// Report. The block doesn't wait on the report: it's the reporter's own
-    /// act, and a server too old for `user:report` still takes it.
     pub fn submit_report_user(&self, window: &mut Window, cx: &mut App) {
         let reason = self.report_reason.read(cx).text().to_string();
         let submit = {
@@ -6738,8 +5928,6 @@ impl Client {
         self.close_report_user(window, cx);
     }
 
-    /// `useReportForm().open`. The form starts from `draft`, which is empty
-    /// unless the caller knows what the report is about.
     pub fn open_bug_report(
         &self,
         kind: gryt_core::bug_report::Kind,
@@ -6781,16 +5969,12 @@ impl Client {
         }
     }
 
-    /// The port keeps no log of its own, so ticking it attaches nothing yet.
     pub fn toggle_bug_logs(&self) {
         if let Some(f) = self.shared.lock().expect("ui state").bug_report.as_mut() {
-            // `[...recentLogs(), ...callTimeline()]`: the port keeps no console tail, so it's the call's lines.
             f.logs = if f.logs.is_some() { None } else { Some(call_stats::lines()) };
         }
     }
 
-    /// `send()`. The report is built once and those bytes are what's posted.
-    /// A failure leaves the message in the box.
     pub fn send_bug_report(&self, cx: &mut Context<Self>) {
         use gryt_core::bug_report as br;
         let message = self.bug_message.read(cx).text().to_string();
@@ -6876,8 +6060,6 @@ impl Client {
         }
     }
 
-    /// A message card's buttons. Dismiss goes straight away; the other two
-    /// open a confirmation first.
     pub fn report_action(&self, message_id: &str, action: gryt_core::reports::MessageAction) {
         use gryt_core::reports::MessageAction;
         if action == MessageAction::Approve {
@@ -6900,8 +6082,6 @@ impl Client {
         let _ = self.commands.send(Command::ResolveReport(payload));
     }
 
-    /// A person card's buttons. Dismiss goes straight away; kick and ban
-    /// confirm first.
     pub fn user_report_action(&self, reported: &str, action: gryt_core::reports::UserAction) {
         use gryt_core::reports::UserAction;
         if action == UserAction::Dismiss {
@@ -6929,8 +6109,6 @@ impl Client {
         st.user_report_confirm = None;
     }
 
-    /// One tick in the grid. It saves the whole role at once, from the
-    /// definition, so nothing else about the role is reset by it.
     pub fn toggle_grid_cell(&self, role_id: &str, permission: &str) {
         use gryt_core::role_grid as rg;
         if gryt_core::role_order::read_only(role_id) {
@@ -6964,7 +6142,6 @@ impl Client {
         self.shared.lock().expect("ui state").grid_compare = on;
     }
 
-    /// Picking either side of the comparison turns it on.
     pub fn set_grid_side(&self, left: bool, role_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let (mut l, mut r) = st.grid_pair.clone().unwrap_or_default();
@@ -6973,8 +6150,6 @@ impl Client {
         st.grid_compare = true;
     }
 
-    /// One change to a role's settings, saved whole. Editing an existing
-    /// role commits as you go, the way the panel does there.
     fn save_role_def(&self, change: impl FnOnce(&mut gryt_core::invites::Definition)) {
         let payload = {
             let mut st = self.shared.lock().expect("ui state");
@@ -7003,7 +6178,6 @@ impl Client {
         self.save_role_def(|d| d.grantable_by_invite = !d.grantable_by_invite);
     }
 
-    /// `onBlur`: both fields go together, blank as none.
     pub fn commit_role_auto(&self) {
         let typed = {
             let st = self.shared.lock().expect("ui state");
@@ -7036,8 +6210,6 @@ impl Client {
         }
     }
 
-    /// The list and the role definitions together: the matrix needs both,
-    /// and both need `manage_roles`.
     pub fn refresh_templates(&self) {
         let ok = {
             let st = self.shared.lock().expect("ui state");
@@ -7049,7 +6221,6 @@ impl Client {
         }
     }
 
-    /// `setTimeout(refresh, 400)` after a save or a delete.
     fn refresh_templates_later(&self) {
         let tx = self.commands.clone();
         std::thread::spawn(move || {
@@ -7109,8 +6280,6 @@ impl Client {
         self.refresh_templates_later();
     }
 
-    /// No confirmation there. Every channel and folder on it goes back to
-    /// Everyone, which can open channels the template was keeping closed.
     pub fn delete_template(&self, id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -7125,8 +6294,6 @@ impl Client {
         self.refresh_templates_later();
     }
 
-    /// Opening a field's dropdown. A field holding a picked member empties
-    /// when it is focused, so the list shows everyone again.
     pub fn focus_replace_field(&self, which: u8) {
         let mut st = self.shared.lock().expect("ui state");
         let target_picked = st.members.iter().any(|m| m.id == st.replace_target);
@@ -7140,8 +6307,6 @@ impl Client {
         st.replace_open = Some(which);
     }
 
-    /// A dropdown row. Both fields take the member's server user id, the
-    /// "New Gryt User ID" field included.
     pub fn pick_replace_member(&self, which: u8, server_user_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         if which == 0 {
@@ -7156,7 +6321,6 @@ impl Client {
         self.shared.lock().expect("ui state").replace_confirm = open;
     }
 
-    /// `handleReplace`, from the confirmation's button.
     pub fn replace_user(&self) {
         let command = {
             let mut st = self.shared.lock().expect("ui state");
@@ -7180,8 +6344,6 @@ impl Client {
         let _ = self.commands.send(command);
     }
 
-    /// The guard every invite emit runs, toasting rather than sending into
-    /// a dead socket. True when it may go.
     fn invite_guard(&self) -> bool {
         let mut st = self.shared.lock().expect("ui state");
         let token = st.token.clone();
@@ -7225,9 +6387,6 @@ impl Client {
         st.invite_draft.infinite = !st.invite_draft.infinite;
     }
 
-    /// GRYT-135. Connected over 127.0.0.1 with nothing better known, a link
-    /// would point whoever opens it at their own machine, so it refuses.
-    /// This POC runs no server of its own, so there is no advertisement.
     pub fn copy_invite(&self, code: &str, cx: &mut Context<Self>) {
         use gryt_core::invites as inv;
         let host = self.shared.lock().expect("ui state").host.clone();
@@ -7251,7 +6410,6 @@ impl Client {
         }
     }
 
-    /// The code-less link on an open server.
     pub fn copy_open_link(&self, cx: &mut Context<Self>) {
         use gryt_core::invites as inv;
         let host = self.shared.lock().expect("ui state").host.clone();
@@ -7262,7 +6420,6 @@ impl Client {
         }
     }
 
-    /// The emoji tab's text fields, for whichever place mounts it.
     pub fn emoji_fields(&self) -> emoji_upload::Fields<'_> {
         emoji_upload::Fields {
             names: &self.emoji_names,
@@ -7278,13 +6435,10 @@ impl Client {
         st.bot_token = None;
     }
 
-    /// `onUnban`. Answered by `server:unban:success`, which asks for the list again.
     pub fn unban(&self, gryt_user_id: &str) {
         let _ = self.commands.send(Command::Unban { gryt_user_id: gryt_user_id.to_string() });
     }
 
-    /// `bots ...`: the bots tab filled from the debug socket, so a shot can
-    /// be taken without deploying one.
     fn fake_bots(&self, rest: &str) {
         use gryt_core::bots::Policy;
         use gryt_core::protocol::BotEntry;
@@ -7327,7 +6481,6 @@ impl Client {
                         awaiting_claim: false,
                         created_at: Some(json!("2026-10-02T11:00:00Z")),
                         decided_at: Some(json!("2026-10-02T11:04:00Z")),
-                        // Asked for since it was let in (GRYT-2006).
                         more: vec!["ban_members".into(), "kick_members".into()],
                     },
                     BotEntry {
@@ -7369,8 +6522,6 @@ impl Client {
                         st.bot_ticked.insert(bot.registration_id.clone(), seeded);
                     }
                 }
-                // `bots settled` drops the two waiting ones, so the
-                // answered list fits in one window.
                 st.bots = Some(if arg == "settled" {
                     bots.into_iter()
                         .filter(|b| b.status != "pending" && b.more.is_empty())
@@ -7401,8 +6552,6 @@ impl Client {
         }
     }
 
-    /// `mod …`: the three moderation tabs filled from the debug socket, so
-    /// a shot can be taken without banning anybody on the dev server.
     fn fake_moderation(&self, rest: &str) {
         use gryt_core::protocol::{AuditEntry, Ban, JoinRequest};
         use serde_json::json;
@@ -7528,11 +6677,6 @@ impl Client {
         st.filtered_expanded = false;
     }
 
-    /// `openFiltered`: admit it, take its row away, then open it.
-    ///
-    /// It may not be in the directory at all, since its arrival was the thing
-    /// that got dropped. That server is asked for its list again, and the row
-    /// opens when it lands.
     pub fn admit_filtered(&self, host: &str, conversation_id: &str) {
         let known = {
             let mut st = self.shared.lock().expect("ui state");
@@ -7569,16 +6713,11 @@ impl Client {
                 let _ = mls.send(mls_desktop::Job::Opened { conversation_id: conversation_id.to_string() });
             }
         }
-        // `Pinned`'s own effect, once per conversation. The hook keeps the
-        // list current after that, which `chat:pinned` does here.
         let _ = self.commands.send(Command::FetchPins {
             conversation_id: conversation_id.to_string(),
         });
     }
 
-    /// `?fakedms`: the boards' conversations beside the real ones
-    /// (GRYT-1741). A fresh server refuses every `dm:open`, so this is how
-    /// the list has rows at all on a dev box.
     pub fn set_fake_dms(&self, on: bool) {
         use gryt_core::fake_participants::dms;
         let mut st = self.shared.lock().expect("ui state");
@@ -7589,9 +6728,6 @@ impl Client {
             dm_feeds::store().clear_previews(&host);
             return;
         }
-        // The panel reads the other side off the member list, the way
-        // `memberListMap[activeDm.other.server_user_id]` does there. A DM on
-        // this server means they are a member of it.
         for (id, name, status) in dms::people() {
             st.members.push(Row {
                 id,
@@ -7607,7 +6743,6 @@ impl Client {
                 avatar_video: false,
                 activity: (name == "Carlo").then(|| "Factorio".to_string()),
                 game: None,
-                // The fakes say nothing, which draws no chip.
                 tier: String::new(),
                 roles: Vec::new(),
                 joined_ms: None,
@@ -7640,16 +6775,11 @@ impl Client {
         self.shared.lock().expect("ui state").voice_stop = stop;
     }
 
-    /// The grip's click, which is the only way to this in the port so far:
-    /// hidden, preset 1, preset 2, full, hidden.
     pub fn cycle_voice_stop(&self, room: i64) {
         let mut st = self.shared.lock().expect("ui state");
         st.voice_stop = gryt_core::voice_grip::next_stop(st.voice_stop, room);
     }
 
-    /// `stay`. Back to zero, not to the start of the warning window: the SFU
-    /// restarts its whole clock on `still_here`, so a countdown that
-    /// reappeared would count to nothing.
     pub fn stay_in_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.alone_since.is_some() {
@@ -7658,10 +6788,6 @@ impl Client {
         }
     }
 
-    /// `useAloneInCall`'s effect and interval in one, run off the frame
-    /// clock. Hanging up is done here rather than inside the count, so the
-    /// frame that drew "0s" has already gone out.
-    /// `usePeerVoiceSounds`: a sound when someone joins or leaves the call you're connected to.
     fn tick_peer_sounds(&self) {
         use gryt_core::voice_call::{peer_change, peers_in_channel, PeerChange};
         type Seen = (usize, String, std::collections::BTreeSet<String>);
@@ -7674,7 +6800,6 @@ impl Client {
             })
         };
         let before = std::mem::replace(&mut *LAST.lock().expect("peer sounds"), now.clone());
-        // The people already there when you join are the baseline, not arrivals.
         let (Some((server, ch, peers)), Some((was_server, was_ch, was))) = (now, before) else { return };
         if (server, ch) != (was_server, was_ch) {
             return;
@@ -7694,9 +6819,6 @@ impl Client {
         use gryt_core::voice_call::{call_countdown, ALONE_SECONDS};
         let (ended, alone_now) = {
             let mut st = self.shared.lock().expect("ui state");
-            // A call, not a voice channel. A channel is never ended for being
-            // quiet, which is why this counts people rather than seats.
-            // The call's tiles, as Gryt counts them: presence reads "afk" for someone idle in the call.
             let alone = st.in_voice.as_deref().is_some_and(|ch| {
                 crate::voice_view::in_channel(&st.roster, ch, Some(ch), &st.me).iter().all(|id| *id == st.me)
             });
@@ -7717,7 +6839,6 @@ impl Client {
         }
     }
 
-    /// On every server: an item can switch servers before the menu shuts.
     pub fn close_rail_menu(&self) {
         sidebar_menu::close_sub();
         for s in &self.servers {
@@ -7737,7 +6858,6 @@ impl Client {
         self.shared.lock().expect("ui state").rail_menu = Some(rail_menu::Open { host: server.host.clone(), name, at });
     }
 
-    /// `setGlobalContactRule`, on every server's copy, then each server hears its own answer.
     pub fn set_contact_global(&self, kind: gryt_core::contact_prefs::Kind, rule: gryt_core::contact_prefs::Rule) {
         use gryt_core::contact_prefs::Kind;
         for server in &self.servers {
@@ -7752,7 +6872,6 @@ impl Client {
         }
     }
 
-    /// `setServerContactRule`: `None` is Default.
     pub fn set_contact_override(&self, host: &str, kind: gryt_core::contact_prefs::Kind, rule: Option<gryt_core::contact_prefs::Rule>) {
         if let Some(server) = self.servers.iter().find(|s| s.host == host) {
             gryt_core::contact_prefs::set_server_rule(&mut server.shared.lock().expect("ui state").contact_prefs, host, kind, rule);
@@ -7773,7 +6892,6 @@ impl Client {
         self.shared.lock().expect("ui state").list_menu = Some(at);
     }
 
-    /// `insertFromPalette` for a separator or a spacer, after the last item as stored.
     pub fn add_from_palette(&self, kind: &str) {
         let items = self.shared.lock().expect("ui state").sidebar.clone();
         let position = gryt_core::sidebar::palette_position(&items, items.len());
@@ -7787,7 +6905,6 @@ impl Client {
         });
     }
 
-    /// `setSuppressEveryone`, then `mentions:list` again so the badges take the new answer.
     pub fn set_suppress_everyone(&self, host: &str, on: bool) {
         notify_prefs::set_suppress_everyone(host, on);
         if let Some(server) = self.servers.iter().find(|s| s.host == host) {
@@ -7804,7 +6921,6 @@ impl Client {
         self.shared.lock().expect("ui state").server_menu = false;
     }
 
-    /// `copyHost` in `ServerHeader`.
     pub fn copy_server_address(&self, host: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(host.to_string()));
         let mut st = self.shared.lock().expect("ui state");
@@ -7818,21 +6934,17 @@ impl Client {
         st.user_menu = None;
     }
 
-    /// `handleCopyId`.
     pub fn copy_user_id(&self, server_user_id: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(server_user_id.to_string()));
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::line("copy-id", gryt_core::user_menu::COPIED, toasts::Tone::Good, now_ms()));
     }
 
-    /// `useBlocks`' block and unblock. The list comes back on `user:blocked`.
     pub fn block(&self, server_user_id: &str, on: bool) {
         let id = server_user_id.to_string();
         let _ = self.commands.send(if on { Command::Block(id) } else { Command::Unblock(id) });
     }
 
-    /// `MarkAsReadItem`'s `onClick`. The local clears first, then the emits,
-    /// in the order `mark_read::work_for` lays them out.
     pub fn mark_read(&self, scope: &gryt_core::mark_read::Scope) {
         use gryt_core::mark_read::Clear;
         let work = {
@@ -7862,7 +6974,6 @@ impl Client {
         }
     }
 
-    /// Carries the server, so it links from any server the reader is also in.
     pub fn copy_channel_mention(&self, channel_id: &str, host: &str, cx: &mut Context<Self>) {
         let href = gryt_core::mentions::channel_href(channel_id, Some(host));
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(
@@ -7880,7 +6991,6 @@ impl Client {
         );
     }
 
-    /// Opened, so the channel is in sight when it lands.
     pub fn create_channel_in_folder(
         &mut self,
         folder_id: &str,
@@ -7917,15 +7027,10 @@ impl Client {
             Some(after_item_id.to_string());
     }
 
-    /// `hideConversationWithUndo`. Hiding, with the way back attached: an Undo
-    /// toast, and the Hidden group holds it.
     pub fn hide_conversation(&self, conversation_id: &str, title: &str) {
         let mut st = self.shared.lock().expect("ui state");
         gryt_core::hidden::hide(&mut st.hidden, conversation_id, now_ms());
         hidden_dms::save(&st.host, &st.me, &st.hidden);
-        /* Otherwise a badge counted for a row nobody can see, and the
-           server's own dot kept pointing at a conversation that is not in
-           the list. */
         st.unread.remove(conversation_id);
         st.first_unread.remove(conversation_id);
         let until = now_ms() + gryt_core::hidden::UNDO_MS as i64;
@@ -7993,13 +7098,11 @@ impl Client {
         toasts::dismiss(&mut st, id);
     }
 
-    /// `termsGate.agree`: stored, then the waiting send goes and the box empties.
     fn agree_to_terms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         terms::agree();
         let queued = self.shared.lock().expect("ui state").terms_queued.take();
         let files = !self.composer.read(cx).staged.is_empty();
         match queued {
-            // The channel box's own send with files waiting: send it again from the box, uploads and all.
             Some(Command::Send { thread_id: None, .. }) if files => self.composer.update(cx, |c, cx| c.submit_now(window, cx)),
             Some(command) => {
                 let _ = self.commands.send(command);
@@ -8013,8 +7116,6 @@ impl Client {
         self.shared.lock().expect("ui state").menu = None;
     }
 
-    /// + → Poll. The fields are emptied on open, the way the dialog's own
-    /// effect resets its state.
     fn open_poll(&self, window: &mut Window, cx: &mut App) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -8029,7 +7130,6 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    /// `fileInputRef.current?.click()`: the platform picker, any number of files, staged in the composer.
     fn choose_attachments(&self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         let composer = self.composer.clone();
@@ -8046,8 +7146,6 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    /// `removeOption`: the row goes and the ones under it move up, so the
-    /// fields keep the order somebody typed them in.
     fn remove_poll_option(&self, at: usize, window: &mut Window, cx: &mut App) {
         let mut texts: Vec<String> = self
             .poll_options
@@ -8089,7 +7187,6 @@ impl Client {
         self.close_poll(window, cx);
     }
 
-    /// `poll:vote`. An empty `choices` takes the vote back.
     fn vote(&self, conversation_id: &str, message_id: &str, choices: Vec<usize>) {
         let _ = self.commands.send(Command::Vote {
             conversation_id: conversation_id.to_string(),
@@ -8098,8 +7195,6 @@ impl Client {
         });
     }
 
-    /// `handleFetch`: work out which site the link belongs to, ask our own
-    /// server for the listing, and turn it into rows.
     pub fn fetch_emotes(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let link = self.import_url.read(cx).text().trim().to_string();
         let (base, token) = {
@@ -8136,9 +7231,6 @@ impl Client {
         cx.notify();
     }
 
-    /// What the fetch came back with, as rows. The dedupe is
-    /// `preferredOfDuplicates`: where one shortcode is claimed twice, only
-    /// the animated one starts picked, and both rows stay.
     fn take_listing(
         &mut self,
         got: Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>,
@@ -8206,8 +7298,6 @@ impl Client {
             st.import_emotes.iter().map(|r| r.name.clone()).collect::<Vec<_>>()
         };
         self.sync_import_fields(&names, cx);
-        // Emptied once the fetch produced something, so the box is ready for
-        // the next link.
         self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
 
@@ -8219,8 +7309,6 @@ impl Client {
         }
     }
 
-    /// The fields are positional and the filter changes which rows are drawn,
-    /// so the names are read back against the rows that were on screen.
     fn read_import_fields(&mut self, cx: &mut Context<Self>) {
         let texts: Vec<String> = self
             .import_names
@@ -8295,8 +7383,6 @@ impl Client {
         cx.notify();
     }
 
-    /// `handleImport`: each picked row is downloaded through our server and
-    /// then staged, one after another.
     pub fn import_emotes(&mut self, cx: &mut Context<Self>) {
         self.read_import_fields(cx);
         let next = {
@@ -8356,8 +7442,6 @@ impl Client {
         cx.spawn(async move |this, cx| {
             let Ok(_) = wait.await else { return };
             let _ = this.update(cx, |this, cx| {
-                // Keep going down the list, which is what the worker pool
-                // there does six at a time.
                 let next = {
                     let st = this.shared.lock().expect("ui state");
                     st.import_emotes.iter().position(|r| {
@@ -8376,9 +7460,6 @@ impl Client {
         cx.notify();
     }
 
-    /// "Choose files". `prompt_for_paths` is the platform picker, and what
-    /// comes back is paths rather than file handles, so the bytes are read
-    /// when one goes out rather than now.
     pub fn choose_emoji_files(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
@@ -8395,8 +7476,6 @@ impl Client {
         .detach();
     }
 
-    /// `handleFileSelect`: sort what was picked, say what was dropped, and
-    /// add the rest.
     pub fn take_emoji_files(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         let sized: Vec<(String, u64)> = paths
             .iter()
@@ -8431,8 +7510,6 @@ impl Client {
         cx.notify();
     }
 
-    /// The fields follow the list, since a row and its field are not made
-    /// together here the way they are in React.
     fn sync_emoji_fields(&mut self, names: &[String], cx: &mut Context<Self>) {
         let fields = self.emoji_names.clone();
         for (field, name) in fields.iter().zip(names) {
@@ -8441,8 +7518,6 @@ impl Client {
         }
     }
 
-    /// `updatePendingName` runs on every keystroke there. Here the field owns
-    /// the text and this reads it back before anything that uses the names.
     fn read_emoji_fields(&mut self, cx: &mut Context<Self>) {
         let texts: Vec<String> = self
             .emoji_names
@@ -8456,7 +7531,6 @@ impl Client {
             .map(|c| c.name)
             .collect();
         for (item, text) in st.pending_emojis.iter_mut().zip(&texts) {
-            // `replace(/[^A-Za-z0-9_]/g, "")` as it is typed.
             item.name = text
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -8471,8 +7545,6 @@ impl Client {
         cx.notify();
     }
 
-    /// Take one row out and put the rest back in step, which both the trash
-    /// button and a landed upload want.
     fn drop_pending(&mut self, id: u64, cx: &mut Context<Self>) {
         let names = {
             let mut st = self.shared.lock().expect("ui state");
@@ -8501,10 +7573,6 @@ impl Client {
         cx.notify();
     }
 
-    /// `handleUploadAll`. There it runs six at once; here it is one after
-    /// another, which the batch flag on `upload_emoji` carries. The server
-    /// rate-limits writes either way, and this is the half that waits it out
-    /// without six threads racing over the same list.
     pub fn upload_all_emoji(&mut self, cx: &mut Context<Self>) {
         self.read_emoji_fields(cx);
         let next = {
@@ -8516,9 +7584,6 @@ impl Client {
         }
     }
 
-    /// `uploadOne` through `stageEmojiViaXhr`: a multipart POST to
-    /// `/api/emojis/stage`, which answers with a job rather than an emoji.
-    /// A row that lands leaves the list, which is what it does there.
     pub fn upload_emoji(&mut self, id: u64, batch: bool, cx: &mut Context<Self>) {
         self.read_emoji_fields(cx);
         let (path, filename, name, base, token) = {
@@ -8584,14 +7649,12 @@ impl Client {
         cx.notify();
     }
 
-    /// `startEditing`: the box opens holding the name it is about.
     pub fn start_renaming(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         {
             let mut st = self.shared.lock().expect("ui state");
             st.emoji_editing = Some(name.to_string());
             st.emoji_error = None;
         }
-        // Enter saves and Escape cancels, which is what the box binds there.
         let about = name.to_string();
         let save = {
             let post = self.actions.clone();
@@ -8614,15 +7677,11 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    /// `cancelEditing`.
     pub fn stop_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_renaming(cx);
         self.emoji_name.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// The same, without touching the field. Escape comes from inside the
-    /// field, which is leased while its handler runs, so the next
-    /// `start_renaming` is what resets the text.
     pub fn clear_renaming(&mut self, cx: &mut Context<Self>) {
         let mut st = self.shared.lock().expect("ui state");
         st.emoji_editing = None;
@@ -8631,8 +7690,6 @@ impl Client {
         cx.notify();
     }
 
-    /// `handleRename`. The checks are `emoji_list::check`; this is the request
-    /// and what it does to the list afterwards.
     pub fn rename_emoji(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         let (base, token) = {
             let st = self.shared.lock().expect("ui state");
@@ -8661,7 +7718,6 @@ impl Client {
         self.clear_renaming(cx);
     }
 
-    /// The answer to the confirmation that is up: one delete, or all of them.
     pub fn run_emoji_confirm(&mut self, cx: &mut Context<Self>) {
         let (about, base, token) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -8678,9 +7734,6 @@ impl Client {
         self.emoji_request("DELETE", url, token, None, base, cx);
     }
 
-    /// One write to the emoji routes, off the UI thread, and a refresh of the
-    /// list when it lands. A refused one leaves the list alone, the way
-    /// `refresh()` only runs after an ok there.
     fn emoji_request(
         &mut self,
         method: &'static str,
@@ -8690,9 +7743,6 @@ impl Client {
         base: String,
         cx: &mut Context<Self>,
     ) {
-        // The write runs on a thread of its own, and the frame that shows the
-        // result waits on it: a cache refresh with nothing to repaint it
-        // leaves a deleted row on screen until something else happens.
         let (done, wait) = tokio::sync::oneshot::channel::<()>();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -8723,7 +7773,6 @@ impl Client {
         cx.notify();
     }
 
-    /// `NewFolderDialog` opens empty.
     pub fn open_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shared.lock().expect("ui state").folder_open = true;
         self.folder_name.update(cx, |f, cx| f.clear(window, cx));
@@ -8732,8 +7781,6 @@ impl Client {
     }
 
     pub fn close_sidebar_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // `handleClose` flushes a save still waiting before it closes. There
-        // is no debounce here, so the fields are written on the way out.
         if self.shared.lock().expect("ui state").edit_item.is_some() {
             self.save_edit(cx);
         }
@@ -8746,8 +7793,6 @@ impl Client {
         self.folder_name.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// A folder is named on creation rather than left blank, because one with
-    /// no name draws as "Folder" and is a row nobody can tell apart.
     pub fn create_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.folder_name.read(cx).text().trim().to_string();
         if typed.is_empty() {
@@ -8768,7 +7813,6 @@ impl Client {
         self.close_sidebar_dialogs(window, cx);
     }
 
-    /// `SidebarEditDialog` opens on the row's own values.
     pub fn open_sidebar_edit(&mut self, item_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         use gryt_core::channel_kind as kinds;
         let (item, channel) = {
@@ -8803,8 +7847,6 @@ impl Client {
             st.edit_menu = None;
             st.edit_item = Some(item.clone());
         }
-        // `server:channels:scope:get` on open, the way the dialog's own
-        // effect does. The reply fills the picker.
         {
             let mut st = self.shared.lock().expect("ui state");
             st.scope = scope_picker::State { loading: true, ..Default::default() };
@@ -8850,14 +7892,10 @@ impl Client {
         self.bind_tag_fields(cx);
     }
 
-    /// Changing the kind keeps the voice block in step, which is what
-    /// `setSheetChannelIsVoice` does there.
     pub fn set_edit_kind(&mut self, kind: gryt_core::channel_kind::Kind) {
         self.shared.lock().expect("ui state").edit_kind = kind;
     }
 
-    /// `pickChannelScope`: Follow folder is its own event, and picking it
-    /// while already following does nothing.
     pub fn pick_scope(&mut self, value: Option<String>) {
         use gryt_core::scope;
         let Some(value) = value else { return };
@@ -8888,8 +7926,6 @@ impl Client {
         let rules = {
             let mut st = self.shared.lock().expect("ui state");
             st.scope.choice = value.clone();
-            // Anything picked for a channel is its own now, as the server
-            // records it.
             if channel_id.is_some() {
                 st.scope.follows_folder = false;
             }
@@ -8903,8 +7939,6 @@ impl Client {
         });
     }
 
-    /// One cell: inherit, deny, allow, inherit, and the whole set goes back
-    /// each time, which is what `onRules` does there.
     pub fn click_scope_cell(&mut self, role_id: &str, permission: &str) {
         use gryt_core::scope;
         let (rules, channel_id, folder_id) = {
@@ -8951,8 +7985,6 @@ impl Client {
         st.edit_menu = None;
     }
 
-    /// eSports mode turns Push to Talk on and noise reduction off with it,
-    /// which is what its own handler does there.
     pub fn toggle_edit_switch(&mut self, which: &str) {
         let mut st = self.shared.lock().expect("ui state");
         match which {
@@ -8970,9 +8002,6 @@ impl Client {
         }
     }
 
-    /// `saveSelectedSidebarItem`: one write per kind, and for a channel every
-    /// field every time, because the server writes whatever comes and leaving
-    /// one out cleared it.
     pub fn save_edit(&mut self, cx: &mut Context<Self>) {
         use gryt_core::channel_kind as kinds;
         use gryt_core::sidebar::Kind;
@@ -9045,8 +8074,6 @@ impl Client {
         }
     }
 
-    /// The dialog opens on the kind it was opened for and nothing else kept
-    /// from last time, which is what its own effect does on `open`.
     pub fn open_create_channel(
         &mut self,
         kind: gryt_core::channel_kind::Kind,
@@ -9083,7 +8110,6 @@ impl Client {
         self.create_desc.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// One row of a `Select`, which is a folder id or a level on the wire.
     pub fn pick_create_option(&mut self, which: create_channel::Menu, value: Option<String>) {
         use gryt_core::channel_kind::Level;
         let mut st = self.shared.lock().expect("ui state");
@@ -9101,9 +8127,6 @@ impl Client {
         st.create_menu = None;
     }
 
-    /// `createChannel`: `placeNewChannel` for the spot, then the two upserts.
-    /// The channel carries `parentItemId` as well as the row, so one made in
-    /// a folder is never drawn outside it first.
     pub fn create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use gryt_core::channel_kind as kinds;
         let name = self.create_name.read(cx).text().trim().to_string();
@@ -9140,7 +8163,6 @@ impl Client {
             description: (!description.is_empty()).then_some(description),
             level: level.wire().to_string(),
             parent_item_id: spot.parent_item_id.clone(),
-            // Only a forum keeps them; the picker clears them otherwise.
             tags: if kind == kinds::Kind::Forum { tags } else { Vec::new() },
         });
         let _ = self.commands.send(Command::UpsertSidebarItem {
@@ -9153,8 +8175,6 @@ impl Client {
         self.close_create_channel(window, cx);
     }
 
-    /// Both tag fields bind Enter to add. Escape clears the draft, which is
-    /// what a `Role::Field` does with no handler of its own.
     fn bind_tag_fields(&mut self, cx: &mut Context<Self>) {
         for (owner, field) in [
             ("create", self.create_tag.clone()),
@@ -9173,9 +8193,6 @@ impl Client {
         }
     }
 
-    /// Enter in the tag field. A duplicate, a full palette and an empty
-    /// draft all clear it and change nothing, which is what the field does
-    /// there rather than saying no.
     pub fn add_forum_tag(
         &mut self,
         owner: forum_tags::Owner,
@@ -9201,7 +8218,6 @@ impl Client {
         field.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// Backspace in an empty field takes the last one off.
     pub fn pop_forum_tag(&mut self, owner: forum_tags::Owner) {
         let mut st = self.shared.lock().expect("ui state");
         let tags = match owner {
@@ -9220,7 +8236,6 @@ impl Client {
         tags.retain(|t| t.id != id);
     }
 
-    /// `useForum`'s fetch, sent when a forum channel opens.
     pub fn load_topics(&self, conversation_id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -9278,8 +8293,6 @@ impl Client {
         self.topic_body.update(cx, |f, cx| f.clear(window, cx));
     }
 
-    /// Nothing is cleared or closed here. The composer closes when the server
-    /// accepts the topic, so a refusal keeps what was typed.
     pub fn post_topic(&mut self, cx: &mut Context<Self>) {
         let title = self.topic_title.read(cx).text().trim().to_string();
         let text = self.topic_body.read(cx).text().trim().to_string();
@@ -9298,8 +8311,6 @@ impl Client {
         });
     }
 
-    /// A row opens its thread in the panel. The summary is already here, so
-    /// the panel draws its header before `thread:history` lands.
     pub fn open_topic(&mut self, thread_id: &str) {
         let about = {
             let st = self.shared.lock().expect("ui state");
@@ -9339,9 +8350,6 @@ impl Client {
         });
     }
 
-    /// Open a thread on a message, or the one it already has. `thread:create`
-    /// is idempotent there, so this sends it either way and the reply names
-    /// the thread.
     pub fn open_thread(&mut self, message_id: &str, title: Option<String>) {
         let conversation_id = {
             let mut st = self.shared.lock().expect("ui state");
@@ -9359,7 +8367,6 @@ impl Client {
         });
     }
 
-    /// Once the summary is in, its replies.
     pub fn load_thread(&mut self, thread_id: &str, conversation_id: &str, before: Option<String>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -9418,7 +8425,6 @@ impl Client {
         });
     }
 
-    /// The whole set goes back each time, which is what `onSetTags` sends.
     pub fn toggle_thread_tag(&self, id: &str) {
         let about = {
             let mut st = self.shared.lock().expect("ui state");
@@ -9442,8 +8448,6 @@ impl Client {
         });
     }
 
-    /// `toggleCollapsed`. A view preference there, kept per server in local
-    /// storage; here it goes with the window.
     pub fn toggle_folder(&self, id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         match st.collapsed.iter().position(|c| c == id) {
@@ -9454,8 +8458,6 @@ impl Client {
         }
     }
 
-    /// "Check the connection": opens the doctor and runs it at once, which
-    /// is what the real dialog's own effect does.
     pub fn run_doctor(&self) {
         let (host, connected, sfu_hosts) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -9465,7 +8467,6 @@ impl Client {
         doctor::run(self.doctor.clone(), host, connected, sfu_hosts);
     }
 
-    /// `onResumeHere`. Cleared first, or the next challenge is refused again.
     fn resume_here(&self) {
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
@@ -9481,8 +8482,6 @@ impl Client {
         }
     }
 
-    /// `onTryNow`, and the Retry on a failure card. The connect loop is
-    /// already waiting on its backoff; this rings the bell beside it.
     fn reconnect(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if let Some(nudge) = st.retry_now.clone() {
@@ -9491,8 +8490,6 @@ impl Client {
         }
     }
 
-    /// `push:presence` to every server when `watchAway` flips. Each session sends it again on its next join.
-    /// `toggleFullscreen`: the window and the panel together.
     pub fn set_voice_fullscreen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let was = std::mem::replace(&mut self.shared.lock().expect("ui state").voice_fullscreen, on);
         if was != on {
@@ -9511,7 +8508,6 @@ impl Client {
         }
     }
 
-    /// The open DM and its server's MLS task, when the chat pane is showing one.
     fn dm_shown(&self) -> Option<(String, tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>)> {
         let st = self.shared.lock().expect("ui state");
         match (st.panel, st.dm_open.clone(), st.mls.clone()) {
@@ -9526,7 +8522,6 @@ impl Client {
             let mine = shown_message(&st, message_id).and_then(|m| m.reactions).is_some_and(|r| r.iter().any(|r| r.src == src && r.users.contains(&st.me)));
             (st.open.clone(), st.host.clone(), mine)
         };
-        // `recordReaction`, which the hover bar and the picker read back.
         crate::reactions::record(&host, src);
         if let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Reaction { id: message_id.into(), emoji: src.into(), add: !mine };
@@ -9548,9 +8543,6 @@ impl Client {
         st.picking_for = None;
     }
 
-    /// Editing loads the text into the composer rather than opening a second
-    /// field in the row: one input element, and the banner above it says which
-    /// message is being rewritten.
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = {
             let mut st = self.shared.lock().expect("ui state");
@@ -9610,11 +8602,6 @@ impl Client {
         });
     }
 
-    /// Opens the picker on one message, or closes it. An empty id closes it,
-    /// which is what picking an emoji does.
-    /// `autoFocusSearch` is on by default in `EmojiPickerContent`, so the
-    /// search box takes the caret as the picker opens and gives it back to
-    /// the composer when it closes.
     fn toggle_picker(&self, message_id: &str, window: &mut Window, cx: &mut App) {
         let open = {
             let mut st = self.shared.lock().expect("ui state");
@@ -9647,15 +8634,11 @@ impl Client {
                 let _ = self.commands.send(Command::FetchPins { conversation_id });
             }
         }
-        // `server:emojiQueue:get` on mount, which is what the tab's effect
-        // does. Anything already converting shows without waiting for the
-        // next broadcast.
         if st.panel == Panel::Emoji {
             let _ = self.commands.send(Command::EmojiQueue);
         }
     }
 
-    /// One setting by its slot in `gv_effect_settings`. The slots `transportEffects` works out itself are ignored.
     fn set_effect(&mut self, ix: usize, value: f64) {
         match ix {
             0 => self.audio.volume = value,
@@ -9670,7 +8653,6 @@ impl Client {
         self.apply_audio();
     }
 
-    /// `transportEffects` over the settings, sent to the helper as its effects line.
     fn apply_audio(&mut self) {
         self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
         self.engine.send(&effects_line(&self.effects));
@@ -9698,9 +8680,6 @@ impl Client {
         }
     }
 
-    /// `goToNext`: the first channel with something waiting on that side, or
-    /// the nearest one. The real one scrolls it into view; this opens it,
-    /// because a sidebar of three rows has nowhere to scroll to.
     fn jump_to_unread(&self, above: bool) {
         let target = {
             let st = self.shared.lock().expect("ui state");
@@ -9727,8 +8706,6 @@ impl Client {
                 st.thread = None;
             }
         }
-        // A forum channel lists topics rather than a stream, so the index is
-        // asked for as it opens.
         let forum = {
             let st = self.shared.lock().expect("ui state");
             st.channels
@@ -9762,9 +8739,6 @@ impl Client {
             st.revision += 1;
             fetch
         };
-        // `serverView`'s own effect on the open channel. No message id:
-        // the server reads up to its newest. Without this the badge cleared
-        // here and came back on the next connection.
         let _ = self.commands.send(Command::MarkRead(
             gryt_core::mark_read::Emit::ReadSet { conversation_id: id.to_string() },
         ));
@@ -9780,7 +8754,6 @@ impl Client {
     }
 
     pub fn join_voice(&mut self, channel_id: &str) {
-        // One call at a time: joining on another server ends the one you're in there.
         if !Arc::ptr_eq(&self.call_server().0, &self.shared) {
             self.leave_voice();
         }
@@ -9789,12 +8762,10 @@ impl Client {
             st.status = "asking for a voice seat".into();
             st.in_voice = Some(channel_id.to_string());
         }
-        // `voice:channel:joined` waits for the grant, since it's what puts the socket in the
-        // call's room, and the server only knows the room once the request has finished.
+        // `voice:channel:joined` waits for the grant: the server only knows the room once the request has finished.
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
     }
 
-    /// `handleDisconnect`: leaving because you asked to, which is what plays the disconnect sound.
     pub(crate) fn hang_up(&mut self) {
         if self.call_server().0.lock().expect("ui state").in_voice.is_some() {
             sounds::voice(sounds::Voice::Disconnect);
@@ -9818,22 +8789,17 @@ impl Client {
             st.status = "left voice".into();
         }
         self.routed = false;
-        // The engine stops regardless of what the server does with it, so the
-        // microphone closes even if the socket is already gone.
         self.engine.send("stop");
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
     }
 
-    /// Mute is the engine's business as well as the server's: `sending 0` stops
-    /// the packets, and telling only the server would leave the microphone on.
     fn set_muted(&mut self, muted: bool) {
         self.call_server().0.lock().expect("ui state").muted = muted;
         self.apply_sending();
         self.push_voice_state();
     }
 
-    /// `usePushToTalkGate` for the engine, which has no graph: its mute is the gate.
     fn apply_sending(&self) {
         let muted = self.call_server().0.lock().expect("ui state").muted;
         let open = gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held);
@@ -9841,8 +8807,6 @@ impl Client {
         self.engine.sending(open);
     }
 
-    /// Deafen mutes the speakers by taking output gain to zero, and mutes the
-    /// microphone too, which is what every client does and what people expect.
     fn set_deafened(&mut self, deafened: bool) {
         {
             let call = self.call_server().0;
@@ -9867,7 +8831,6 @@ impl Client {
         let _ = commands.send(Command::VoiceState { muted, deafened, afk });
     }
 
-    /// `markActivity` for the voice AFK watch: input in the window, or the engine hearing you.
     fn voice_activity(&mut self) {
         let flipped = self.voice_afk.as_mut().and_then(|w| w.activity(now_ms()));
         if flipped.is_some() {
@@ -9898,23 +8861,6 @@ impl Client {
     }
 }
 
-/// `ServerSidebar` + `ServerHeader` + `ChannelList`, at their own sizes:
-/// `SIDEBAR_WIDTH_PX` is 200, the column is `flex flex-col h-full w-full
-/// items-center gap-4`, the header is a `Surface`, and the scroller inside is
-/// `padding: 2px 6px` so a row growing on hover is not clipped.
-/// `UnreadScroller.tsx`: a pill on each side where a channel with something
-/// waiting is out of view. Measured the way `rowsOn` measures: a row is off
-/// the top when its middle is above the scroller's top edge, and off the
-/// bottom when its middle is below the bottom edge.
-///
-/// `data-activity` on a row is its mention count, set when the channel has
-/// unread or mentions. Nothing counts mentions per channel on this client
-/// yet, so every row is zero and the pill reads "New activity" in
-/// `--gryt-unread` — which is the real one's own case for an unread channel
-/// with no mention in it.
-///
-/// The fade over each end is a `mask-image` there. GPUI paints no mask, so
-/// the pill is all of it here.
 fn waiting(
     scroll: &gpui::ScrollHandle,
     view: &Shared,
@@ -9946,8 +8892,6 @@ fn waiting(
     found
 }
 
-/// `Pill`: `--gryt-neutral-3` behind a `--gryt-neutral-6` border at the pill
-/// radius, `px-3.5 py-1.5`, 12px, with a 12px arrow on the side it points to.
 fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
@@ -9998,8 +8942,6 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
     .into_any_element()
 }
 
-/// `ChannelList`'s voice row indicators, in its order: eSports mode, push to
-/// talk required, noise suppression off as a "RAW" tag, and a bitrate cap.
 fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
     let voice = c.kind == "voice";
     if !voice || !(c.esports || c.require_ptt || c.disable_rnnoise || c.max_bitrate.is_some()) {
@@ -10036,8 +8978,6 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
     )
 }
 
-/// One drawn sidebar row. `INDENT_PX` is 14 there, which is the caret's own
-/// width, and depth is never more than 1.
 #[allow(clippy::too_many_arguments)]
 fn sidebar_row(
     n: usize,
@@ -10057,16 +8997,10 @@ fn sidebar_row(
     let inset = f32::from(row.depth) * INDENT_PX;
 
     match row.item.kind {
-        // `renderSpacer`: its own height, clamped 0 to 500, and 16 when it
-        // does not say.
         Kind::Spacer => {
             let h = row.item.spacer_height.unwrap_or(16).clamp(0, 500) as f32;
-            // flex_none: the scroller is the flex column, so an overflowing list shrinks an empty div to 0.
             div().w_full().h(px(h)).flex_none().into_any_element()
         }
-        // `renderSeparator` through `LabelledDivider`: a rule, the label in
-        // the middle at `text-xs` on `--gryt-muted`, a rule. With no label it
-        // is one rule across rather than two halves meeting at a gap.
         Kind::Separator => {
             let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER)).opacity(0.7);
             let label = row.item.label.clone().unwrap_or_default();
@@ -10091,28 +9025,16 @@ fn sidebar_row(
                 .child(rule())
                 .into_any_element()
         }
-        // `renderFolder`: a header rather than a destination, so it never
-        // steals the selection. No folder icon — a row that opens and shuts
-        // is already a folder, and the glyph cost 12px of indent on every
-        // label. The label sits at the row's own 8px padding, 8px left of
-        // where the channel icons start, which reads as a heading over the
-        // rows rather than as another row. The rule runs from the label out
-        // to the caret and gives the eye a line down to the children.
         Kind::Folder => {
             let id = row.item.id.clone();
             let label = row.item.label.clone().unwrap_or_default();
             let label = if label.is_empty() { "Folder".to_string() } else { label };
-            // Read in rather than looked up: an entity cannot be read
-            // while it is being updated, and render is inside one.
             let collapsed = collapsed.iter().any(|c| *c == id);
-            // `folderRollup`, only while shut: open, every child draws its own state.
             let inside = rollup.iter().find(|(f, _)| *f == id).map(|(_, r)| r.clone()).unwrap_or_default();
             let holds_selected = collapsed && inside.holds_selected;
             let (waiting, named) = if collapsed { (inside.unread, inside.mentions) } else { (0, 0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let (menu_item_id, menu_label) = (row.item.id.clone(), label.clone());
-            // `folderTone`: accent holding the open channel, the text colour with something
-            // waiting, and otherwise muted until the pointer is over it.
             let tone = if holds_selected { t::ACCENT } else if indicator.is_some() { t::TEXT } else { t::MUTED };
             fade::fill(div().id(("folder", n as u64)), rgba(0), rgba(0))
                 .text(rgb(tone), rgb(if tone == t::MUTED { t::TEXT } else { tone }))
@@ -10185,20 +9107,16 @@ fn sidebar_row(
                 .clone()
                 .unwrap_or_else(|| row.item.id.clone());
             let Some(c) = channels.iter().find(|c| c.id == channel_id).cloned() else {
-                // A sidebar row for a channel this member cannot see.
                 return div().into_any_element();
             };
             let selected = open.as_deref() == Some(c.id.as_str());
             let id = c.id.clone();
             let voice = c.kind == "voice";
-            // Unread only off the open channel; a mention shows even there,
-            // since reading clears it rather than having it open.
             let silent = muted.contains(&c.id);
             let waiting = if selected || silent { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
-            // `rowLabel`: a channel row is named by its channel.
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
             let drawn = ui::button(
@@ -10212,8 +9130,6 @@ fn sidebar_row(
             .when(connected && !selected, |d| {
                 d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
             })
-            // `ChannelGlyph`: the speaker for voice, the teardrop for text,
-            // both at 16.
             .child(
                 div().flex().flex_none().items_center().child(icons::icon(
                     if voice {
@@ -10236,7 +9152,6 @@ fn sidebar_row(
                     .child(ui::lift(emoji::shortcodes(&c.name).into_owned())),
             )
             .children(channel_badges(&c))
-            // `.gryt-channel-unread`, there on every row: empty, it still takes a gap.
             .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_mouse_down(
                 MouseButton::Left,
@@ -10259,14 +9174,11 @@ fn sidebar_row(
                         folder: false,
                         name: menu_name.clone(),
                     });
-                    // Or the list's own right-click opens over it.
                     cx.stop_propagation();
                     cx.notify();
                 }),
             )
             .into_any_element();
-            // Padding, not a margin: the list centres its rows, so a full-width row pushed right by a margin
-            // overflows and gets centred back by half.
             if inset > 0.0 { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
         }
     }
@@ -10277,8 +9189,6 @@ fn sidebar(
     scroll: gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> impl IntoElement {
-    // `flattenSidebar`. A server that sends no sidebar items has the channel
-    // list for a sidebar, which is every row at depth 0.
     let from_channels = view.sidebar.is_empty();
     let items: Vec<gryt_core::sidebar::Item> = if from_channels {
         view.channels
@@ -10314,8 +9224,6 @@ fn sidebar(
         gryt_core::sidebar::flatten(&items, &view.collapsed, false)
     };
     let hidden_line = hiding.map(|(_, n)| n).filter(|n| *n > 0).map(|n| hidden_muted_line(n, view.host.clone(), cx));
-    // Which drawn row is which channel, for the pills: a separator and a
-    // spacer are rows too, so the index is no longer the channel's.
     let drawn: Vec<(usize, String)> = rows
         .iter()
         .enumerate()
@@ -10325,10 +9233,8 @@ fn sidebar(
         })
         .collect();
 
-    // Before the list, because the row closure takes `cx` with it.
     let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, cx));
     let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, cx));
-    // `threadHere`: an open thread's channel gets its row under it, and an expanded one takes the selection.
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
@@ -10343,10 +9249,7 @@ fn sidebar(
     } else {
         view.server.clone()
     };
-    // `statusLine`: the short form of `connectionLine`, only while the server
-    // can't be reached. The port's own status is the debug socket's.
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
-    // `ChannelList`'s motion: rows in, out and moving, see `channel_motion`.
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
         .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
@@ -10433,8 +9336,6 @@ fn sidebar(
         .gap_4()
         .child(
             ui::surface(false)
-                // `ServerHeader`'s trigger is `-m-4 p-4` inside this surface: it fills the card,
-                // so the card's padding is the trigger's, and its hover reaches every edge.
                 .p_0()
                 .w_full()
                 .flex_none()
@@ -10503,9 +9404,6 @@ fn sidebar(
                 ),
         )
         .child(
-            // The scroller, with its pills over it. They are children of the
-            // wrapper rather than of the list, so scrolling does not move
-            // them, and they come after it so they paint on top.
             div()
                 .relative()
                 .flex()
@@ -10545,11 +9443,8 @@ fn sidebar(
         )
 }
 
-/// Each overlay drawn lately, with the frame it was last open in and, once shut, when that was.
 static OVERLAYS: Mutex<Option<std::collections::HashMap<&'static str, (Arc<Shared>, Option<std::time::Instant>)>>> = Mutex::new(None);
 
-/// A dialog or menu that fades in as it opens and out as it shuts, as @gryt/ui's do. Shut, it is
-/// drawn from the last frame it was open in until the fade is over.
 fn pop(
     id: &'static str,
     view: &Arc<Shared>,
@@ -10574,8 +9469,6 @@ fn pop(
     drawn
 }
 
-/// `watchAway`'s ticks, every 15 seconds. It starts at not away, which each new session already says.
-/// `shot <path>`: draws a fresh frame and saves it as a PNG without presenting it, so a hidden window still answers.
 #[cfg(feature = "shot")]
 fn shot(path: String, window: &mut Window, cx: &mut Context<Client>) {
     if let Some(path) = path.strip_prefix("popout:") {
@@ -10599,8 +9492,6 @@ fn shot(_: String, _: &mut Window, _: &mut Context<Client>) {
     eprintln!("shot     needs a build with --features shot");
 }
 
-/// The debug socket's DOM: every element of one frame with its bounds, nesting, source
-/// line and text, written to `path` as JSON.
 fn tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
     if let Some(path) = path.strip_prefix("video:") {
         return video_popout::debug(path.to_string(), true, cx);
@@ -10619,8 +9510,6 @@ fn tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
     });
 }
 
-/// What a screen reader gets: GPUI's accessibility tree, built for one frame without one
-/// connected, and written to `path`.
 fn a11y_tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
     window.force_a11y_active();
     window.defer(cx, move |window, cx| {
@@ -10649,8 +9538,6 @@ fn start_away(cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `useRememberView`: restore once, first, then write after every move. Writing first
-/// would record the launch's own default over the page that was actually open.
 fn start_last_view(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
         let _ = this.update(cx, |client, cx| {
@@ -10668,8 +9555,6 @@ fn start_last_view(cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `tick` drains the voice engine but runs from `render`, which a hidden window skips. In a call
-/// it runs on this timer too, so the call settles and the queue empties with the window away.
 fn start_engine_drain(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
@@ -10687,12 +9572,10 @@ fn start_engine_drain(cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `CallStatsRecorder`'s once a second: whether any server has you in voice, and that server's socket ping.
 fn start_call_stats(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
         let alive = this.update(cx, |client, cx| {
-            // The pills on watched shares read stats that roll over once a second.
             if !crate::share_ui::watched().is_empty() {
                 cx.notify();
             }
@@ -10700,7 +9583,6 @@ fn start_call_stats(cx: &mut Context<Client>) {
                 let st = s.shared.lock().expect("ui state");
                 st.in_voice.is_some().then_some((st.latency_ms, &s.commands))
             });
-            // Pinged every second during a call, as the debug overlay does; the transport's own is every 25.
             let voice = voice.map(|(latency, commands)| {
                 let _ = commands.send(Command::Ping);
                 latency
@@ -10714,14 +9596,11 @@ fn start_call_stats(cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `useContactPrefsSync`: the answer resolved for this server. The session holds it for each join.
 fn push_contact_prefs(server: &Server) {
     let prefs = gryt_core::contact_prefs::resolve(&server.shared.lock().expect("ui state").contact_prefs, &server.host);
     let _ = server.commands.send(Command::SetContactPrefs(prefs));
 }
 
-/// `hiddenLine` in `ChannelList`: styled like the Hidden row over conversations, and
-/// pressing it shows them all again.
 fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
         .id("hidden-muted")
@@ -10754,43 +9633,13 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .into_any_element()
 }
 
-/// Three states, not two. The engine being spawned is not the same as audio
-/// flowing, and calling it live before a route answers would mislead exactly
-/// like the synthetic halos did.
 #[derive(Clone, Copy, PartialEq)]
 enum VoiceState {
-    /// No real engine: the feeder is driving the levels.
     Synthetic,
-    /// The engine is running and the pipe is open, but no address has
-    /// answered.
     Spawned,
-    /// A route answered, so the levels on screen are somebody's microphone.
     Flowing,
 }
 
-/// `MemberIdentityCard` and `memberCard.css`. A 320px card on
-/// `--gryt-surface` at `--gryt-radius-surface`: a band with the avatar and the
-/// name, then a body holding the fingerprint and the action row. In the real
-/// client it is a popover off the member row; here it opens above the list,
-/// because that is where the click is.
-///
-/// The fingerprint is the point of this card. The note under it is the real
-/// client's own line, and it is the reason the card exists at all.
-/// `GameBand` in `MemberCardView`: a game's Rich Presence, as the band
-/// between the banner and the rest of the card.
-///
-/// `.gmc-band` is `14px 16px` at gap 10 with a rule under it. The verb is 12px
-/// at weight 700 in the card's accent; the clock is 24px mono at weight 600
-/// on the other end of that row. The name is 20px at weight 800, with the
-/// details and the state under it at 12.5px. Party pips are 14×6 at radius 3,
-/// and a button is a solid accent row at `7px 10px` with its host on the
-/// right.
-///
-/// Two gaps. The clock is read per frame rather than on a one-second timer,
-/// which is the same thing while the window draws and stops when it does not.
-/// And the game's icon is an AVIF on jsDelivr, which GPUI cannot decode, so
-/// the slot stays empty \u2014 the same AV1 wall as `findings/avif-avatars.md`.
-/// The band's colours, which `member-card.css` takes from the card: its own ink on a card coloured whole.
 pub(crate) struct BandInk {
     pub verb: gpui::Rgba,
     pub muted: gpui::Rgba,
@@ -10884,7 +9733,6 @@ pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk)
             .gap_2()
             .text_size(px(12.0))
             .text_color(ink.muted);
-        // `MAX_PIPS`: past that the pips stop saying anything the words do not.
         if let Some(max) = party.max.filter(|m| *m <= 8) {
             row = row.child(
                 div()
@@ -10940,7 +9788,6 @@ pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk)
     band.into_any_element()
 }
 
-/// `GameIconSlot`: the mirrored icon at 56px, and the pad while it loads or when there's none.
 fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
     const SIDE: f32 = 56.0;
     let slot = div().relative().flex_none().size(px(SIDE)).rounded(px((SIDE * 0.24).min(t::radius_md())));
@@ -10951,32 +9798,20 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
             .items_center()
             .justify_center()
             .bg(gpui::linear_gradient(160.0, gpui::linear_color_stop(ink.slot.0, 0.0), gpui::linear_color_stop(ink.slot.1, 1.0)))
-            // shortcut: Phosphor's controller stands in for `CardIcon.pad`; draw Gryt's own glyph if they differ visibly.
             .child(icons::icon_rgba(icons::GAME_CONTROLLER_FILL, SIDE * 0.46, ink.slot_ink))
             .into_any_element(),
     }
 }
 
-/// The members pane, or whatever panel is open in its place.
-/// `inbound` in `contactFilter.ts`, over this port's own events.
-///
-/// Returns false to drop the event. A judgement that fails is recorded so the
-/// Filtered strip has something to show, which is the whole point of holding
-/// it back quietly rather than refusing it loudly.
-/// What the window draws: with a DM open over MLS, its archive in place of the channel's
-/// history. Everything that draws the chat goes through this, rows included.
 pub fn shown(mut s: Shared) -> Shared {
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
-        // MLS only, so an open DM is always encrypted, archive or not.
         s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
-        // The list keys on `open`, so the DM is its own conversation there, not the channel's.
         s.open = Some(id);
     }
     s
 }
 
-/// A message in what the chat pane shows, the open DM's included.
 fn shown_message(st: &Shared, id: &str) -> Option<Message> {
     let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
         (Panel::Messages, Some(c), true) => st.dm_messages.get(c),
@@ -10999,9 +9834,6 @@ fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
             }
             let ids: Vec<String> =
                 conversations.iter().map(|c| c.conversation_id.clone()).collect();
-            // The first list is where this device starts. Later ones name
-            // conversations but do not vouch for them, so each goes through
-            // the same check a `dm:opened` would.
             st.contact.baseline(&ids);
             return true;
         }
@@ -11056,8 +9888,6 @@ fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
     false
 }
 
-/// `remember`: the members a view names, `other` folded in, so a one-to-one
-/// can be checked against its derived id without asking the server.
 fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
     let kind = if c.is_group() {
         gryt_core::contact_filter::ViewKind::Group
@@ -11074,12 +9904,6 @@ fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
     );
 }
 
-/// The dialog's own effect: `dm:open` and `dm:group:create` answer the asker
-/// with nothing but the conversation arriving, so this looks for it every
-/// time the directory changes.
-///
-/// A create also opens the name-and-picture step there. `GroupFaceFields` is
-/// `GroupDialog`'s row, so this opens the group and stops.
 fn settle_new_message(st: &mut Shared) {
     let Some((host, server_user_id)) = st.new_message_waiting.clone() else {
         return;
@@ -11096,7 +9920,6 @@ fn settle_new_message(st: &mut Shared) {
             .map(|c| c.conversation_id.clone())
     };
     let Some(id) = found else {
-        // Not here yet, and the deadline is what gives up.
         if st.new_message_deadline.is_some_and(|at| now_ms() > at) {
             let name = dm_feeds::store().name(&host);
             st.new_message_waiting = None;
@@ -11122,8 +9945,6 @@ fn members_pane_or_panel(
 ) -> gpui::AnyElement {
     match panel {
         Some(panel) => panel,
-        // `sidePanelOf`: inside the Messages space the slot is the open DM's
-        // info panel or nothing, since the member list is closed there.
         None if view.panel == Panel::Messages => {
             dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
         }
@@ -11135,13 +9956,10 @@ fn members_pane_or_panel(
     }
 }
 
-/// `effects <nine numbers>`, in `gv_effect_settings` order.
 fn effects_line(fx: &[f64; 9]) -> String {
     format!("effects {}", fx.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(" "))
 }
 
-/// The id in groups of four, which is what `.gmc-code` does to a fingerprint
-/// so two people can read it to each other.
 fn grouped(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + value.len() / 4);
     for (i, c) in value.chars().enumerate() {
@@ -11153,7 +9971,6 @@ fn grouped(value: &str) -> String {
     out
 }
 
-/// `mainApp`'s screen for no server at all, in the server view's place beside the rail.
 fn nothing_here(cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
         .flex()
@@ -11181,14 +9998,7 @@ fn nothing_here(cx: &mut Context<Client>) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
-/// `SIDEBAR_WIDTH_PX` wide, `flex flex-col h-full p-3 gap-1` inside. Rows are
-/// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
-/// There is deliberately no "Members — n" heading above the groups: GRYT-904
-/// took it out because it and a group heading were the same construct.
 fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> impl IntoElement {
-    // `groupMembersByRole`: online people by role, highest rank first, then
-    // anyone whose role isn't known, then everyone offline.
     let roles: Vec<gryt_core::member_groups::RoleInfo> = view
         .roles
         .iter()
@@ -11204,8 +10014,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
     .into_iter()
     .map(|g| (g.title, g.members))
     .collect();
-    // `UserSkeleton` while the list has not arrived. Four of them, which is
-    // about what a small server fills the column with.
     let loading = view.members.is_empty() && !view.failed;
     let any_group = groups.iter().any(|(_, rows)| !rows.is_empty());
 
@@ -11218,7 +10026,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .overflow_hidden()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
-        // The pane's padding is outside the scroller, so the thumb and the clip sit 12px in.
         .p_3()
         .child(
             div().relative().flex().flex_col().flex_1().min_h(px(0.0)).children(ui::scrollbar(scroll)).child(
@@ -11235,7 +10042,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .children((0..if loading { 4 } else { 0 }).map(|_| skeletons::user()))
-                // The sections share one gapless column, so the list's gap-1 isn't between them.
                 .child(div().flex().flex_col().children(
                     groups
                         .into_iter()
@@ -11259,7 +10065,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                                         .text_size(px(t::TEXT_XS))
                                         .line_height(px(16.0))
                                         .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
-                                        // `tracking-wide`: 0.025em.
                                         .letter_spacing(px(t::TEXT_XS * 0.025))
                                         .text_color(rgb(t::MUTED))
                                         .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase()))),
@@ -11278,9 +10083,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
 
 }
 
-/// `MemberSidebar` with `avatarsOnly`, beside a call with no room for names: a people icon, then each
-/// group's faces at 24px in `MemberItem`'s compact rows, the headings left for screen readers.
-// shortcut: a face opens the card on click; Gryt's opens it on hover after 250ms. Add the hover when the card can follow it.
 fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let roles: Vec<gryt_core::member_groups::RoleInfo> = view
         .roles
@@ -11330,11 +10132,6 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// `MemberItem`: `flex items-center gap-2 w-full`, a 32px avatar, then the
-/// name over the status in a 1px-gap column.
-/// `MemberSidebar`'s activity line: 14px of game icon, then what they are
-/// doing, on one line in `--gryt-neutral-11`. Offline says nothing, which is
-/// what `offline ? null` does on the card.
 fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
     if m.presence == "offline" {
         return None;
@@ -11374,7 +10171,6 @@ fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
     )
 }
 
-/// A role's colour, through `readableRoleColor` for the dark theme.
 fn role_colour(view: &Shared, role: &str) -> Option<u32> {
     let hex = view.roles.iter().find(|r| r.id == role)?.color.clone()?;
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
@@ -11404,8 +10200,6 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .cursor_pointer()
         .group(group.clone())
         .children(member_card::row_layers(m, group.clone(), open, 12.0))
-        // `Avatar size="small"`, at 0.4 when offline. The member list has no
-        // speaking halo; that's the voice channel's rows and tiles.
         .child(
             ui::avatar_for(&m.name, m.worn.as_deref(), picture, 32.0)
                 .text_size(px(t::TEXT_XS))
@@ -11419,15 +10213,12 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                 .min_w(px(0.0))
                 .gap(px(1.0))
                 .child(
-                    // `flex items-center gap-1` at the inherited 16px, which is what the tag's 0.85em is of.
                     div()
                         .flex()
                         .items_center()
                         .gap_1()
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
-                        // The role's colour, dimmed to 0.7 rather than greyed
-                        // when offline, so it still reads as that role.
                         .child(
                             div()
                                 .text_color(rgb(role_colour(view, &m.role).unwrap_or(if open { 0xffffff } else { t::TEXT })))
@@ -11437,8 +10228,6 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                         )
                         .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0))),
                 )
-                // Only In Voice and AFK say anything. A column of "Online"
-                // under people who are all here says nothing.
                 .children(gryt_core::member_groups::status_line(&m.presence).map(|label| {
                     div()
                         .text_size(px(t::TEXT_XS))
@@ -11446,8 +10235,6 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                         .text_color(rgb(t::presence_colour(&m.presence)))
                         .child(label)
                 }))
-                // `MemberSidebar`: the activity line under the presence, with
-                // the game's own icon in front of it at 14px.
                 .children(activity_line(m)),
         )
         .on_mouse_down(
@@ -11470,8 +10257,6 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .into_any_element()
 }
 
-/// What the rail needs from one server, read once a frame so no lock is held
-/// while the tree is built.
 pub struct RailItem {
     pub host: String,
     pub name: String,
@@ -11483,16 +10268,7 @@ pub struct RailItem {
     pub starting: bool,
 }
 
-/// `src/components/sidebar.tsx`: a column, `gap-4 items-center
-/// justify-between`, the top group `gap-4 pt-2`. The direct-messages button
-/// and the add-server button are drawn as they are there even though neither
-/// does anything yet, because their absence is what makes the column read as
-/// the wrong width.
 #[allow(clippy::too_many_arguments)]
-/// `ServerStatusRing`: the sweep, 3px outside the icon. Butt caps, where the
-/// SVG's are round: GPUI's stroke has no cap option.
-/// `serverView`'s effect: a mention in the conversation on screen is read as
-/// it lands, and the server is told.
 fn seen_open(st: &mut Shared, tx: &tokio::sync::mpsc::UnboundedSender<Command>) {
     let Some(open) = st.open.clone() else { return };
     if st.mentions.contains_key(&open) {
@@ -11565,7 +10341,6 @@ fn server_rail(
                 .gap_4()
                 .pt_2()
                 .items_center()
-                // Above the servers, because a conversation is not one of them.
                 .child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
                         .aria_label("Direct messages")
@@ -11587,10 +10362,6 @@ fn server_rail(
                         .gap_4()
                         .children(items.iter().enumerate().map(|(ix, item)| {
                             let selected = ix == active;
-                            // Avatar size="small" with the radius overridden to
-                            // --gryt-radius-md, which is what makes a server a
-                            // rounded square rather than a circle.
-                            // `iconOpacity`, and grey for gone, reconnecting or waiting.
                             let reconnecting = item.link == gryt_core::server_ring::Link::Reconnecting;
                             let opacity = if selected || item.starting {
                                 1.0
@@ -11628,13 +10399,9 @@ fn server_rail(
                                         ),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
-                                // Bottom-right, as in the TSX: the mic pill has
-                                // the top corner while a call is up.
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
                                         .absolute()
-                                        // Measured against Gryt: its ring sits 2px past the pill's `-right-1`,
-                                        // and the pill's bottom meets the icon's.
                                         .bottom(px(-3.0))
                                         .right(px(-6.0))
                                         .child(ui::server_badge(count, named))
@@ -11655,7 +10422,6 @@ fn server_rail(
                                         cx.notify();
                                     }),
                                 )
-                                // `Reorder.Group` on the rail: drag a server onto another to put it there.
                                 .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
                                     let image = crate::owls::for_server(&item.name);
                                     move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone(), since: now_ms() })
@@ -11689,7 +10455,6 @@ fn server_rail(
                 .flex_col()
                 .items_center()
                 .justify_center()
-                // `gap: isColumn ? "5px" : "8px"`.
                 .pb_3()
                 .gap(px(5.0))
                 .children((in_call).then(|| {
@@ -11698,8 +10463,6 @@ fn server_rail(
                     rows.extend(call_motion::stagger(voice_rail_controls(in_call, muted, deafened, media, cx)));
                     call_capsule::capsule(live_call, rows)
                 }))
-                // The settings-and-account menu's trigger: your own 40px `Avatar` in an xsmall
-                // `IconButton`. The button is 32px, so the avatar spills 4px over each edge.
                 .child(
                     div()
                         .id(account_menu::TRIGGER)
@@ -11729,8 +10492,6 @@ fn server_rail(
         .into_any_element()
 }
 
-/// `MiniControls direction="column"`: mute and deafen, always there, because
-/// they are how you stop talking in a hurry. The camera and the share follow where the room allows them.
 fn voice_rail_controls(
     in_call: bool,
     muted: bool,
@@ -11738,8 +10499,6 @@ fn voice_rail_controls(
     (camera_allowed, share_allowed): (bool, bool),
     cx: &mut Context<Client>,
 ) -> Vec<gpui::AnyElement> {
-    // Nothing at all when there is no call: `MiniControls` is inside an
-    // AnimatePresence that only mounts while `voice.inCall`.
     if !in_call {
         return Vec::new();
     }
@@ -11818,8 +10577,6 @@ fn voice_rail_controls(
     .collect()
 }
 
-/// Redraws when `WAKE` moves. Motion asks the display for its next frame in
-/// `render` instead, and nothing redraws while the window is still.
 fn start_frames(window: &Window, cx: &mut Context<Client>) {
     reduced_motion::watch();
     let handle = window.window_handle();
@@ -11829,10 +10586,8 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
             let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
             let alive = this.update(cx, |client, cx| {
-                // Here rather than in render, which a covered window doesn't run.
                 pairing_run::join_pending(client);
                 client.tick_tray(cx);
-                // A jump keeps going while the window is covered.
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
                     client.advance_jump(&view);
@@ -11844,7 +10599,6 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             if alive.is_err() {
                 break;
             }
-            // Sounds play here rather than in render, so they play behind other windows too.
             let _ = this.update(cx, |client, _| {
                 let ringing = client.servers.iter().any(|s| s.shared.lock().expect("ui state").ringing.is_some());
                 sounds::tick(ringing);
@@ -11874,15 +10628,11 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
 }
 
 impl Client {
-    /// A call's clock and voice levels move on their own, and this timer's 60 a second is plenty for them.
-    /// Video doesn't wait for GPUI, so a call needn't redraw at the display's rate.
     fn in_call(&self) -> bool {
         let st = self.shared.lock().expect("ui state");
         st.in_voice.is_some() || st.call_since.is_some()
     }
 
-    /// What changes on screen with no event behind it, at the display's rate: toasts expiring,
-    /// a spinner, a deadline being waited out.
     fn animating(&self) -> bool {
         let ringing = self.servers.iter().any(|s| {
             gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link, embedded_server::starting_at(&s.host)) != gryt_core::server_ring::Ring::None
@@ -11918,7 +10668,6 @@ impl Render for Client {
         google_fonts::sync(window, cx);
         #[cfg(target_os = "macos")]
         media_player::sweep(window);
-        // UI scale is the window's zoom, as Electron's page zoom is Gryt's.
         if (window.zoom() - display::ui_scale()).abs() > 0.001 {
             window.set_zoom(display::ui_scale(), cx);
         }
@@ -11950,8 +10699,6 @@ impl Render for Client {
         }
         #[cfg(target_os = "macos")]
         camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
-        // The next frame comes from the display, so motion runs at the
-        // monitor's refresh rate rather than the background timer's 60.
         #[cfg(target_os = "macos")]
         let playing = media_player::any_playing();
         #[cfg(not(target_os = "macos"))]
@@ -11978,9 +10725,6 @@ impl Render for Client {
         self.tick();
 
         {
-            // GPUI has no drag-end hook on the source element, so the dimmed
-            // tile is cleared here instead: the drag is over when the app
-            // stops holding one.
             let mut st = self.shared.lock().expect("ui state");
             if st.dragging.is_some() && !cx.has_active_drag() {
                 st.dragging = None;
@@ -11989,7 +10733,6 @@ impl Render for Client {
                 st.drag_handle = Arc::downgrade(&self.shared);
             }
         }
-        // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
         let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
         crash::ask(window, cx);
@@ -12010,7 +10753,6 @@ impl Render for Client {
                 RailItem {
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
-                    // Muted conversations stay out of the rail (GRYT-1465).
                     unread: notify_prefs::visible_sum(&st, &st.unread),
                     mentions: notify_prefs::visible_sum(&st, &st.mentions),
                     failed: st.link == gryt_core::server_ring::Link::Down,
@@ -12029,7 +10771,6 @@ impl Render for Client {
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
-        // `MiniControls` mounts only while the call is off screen: another server, another channel, or the panel hidden.
         let call_on_screen = view.in_voice.is_some()
             && view.open == view.in_voice
             && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
@@ -12042,7 +10783,6 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened, media)
         };
-        // `dmSpaceOpen`: the button goes primary and no server is the selected one.
         let dms_open = view.panel == Panel::Messages;
         let rail = server_rail(
             &items,
@@ -12065,9 +10805,6 @@ impl Render for Client {
             cx,
         );
 
-        // A live message scrolls to the end only if the end is where you
-        // already were. Scrolling somebody back down while they are reading
-        // is the behaviour `ChatView` has a whole pill to avoid.
         if view.appended > self.scrolled_at {
             let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
@@ -12077,8 +10814,6 @@ impl Render for Client {
                 self.new_below += landed;
             }
         }
-        // Reaching the end clears the count, which is what pressing the pill
-        // does and what scrolling there by hand does too.
         if self.messages.is_scrolled_to_end().unwrap_or(false) {
             self.new_below = 0;
             if view.present.is_some() {
@@ -12086,7 +10821,6 @@ impl Render for Client {
             }
         }
 
-        // Fullscreen is the voice panel alone at the window's size, with nothing else drawn.
         if view.voice_fullscreen {
             let size = window.viewport_size();
             let (w, h) = (f32::from(size.width), f32::from(size.height));
@@ -12109,7 +10843,6 @@ impl Render for Client {
                         .child(panel)
                         .into_any_element();
                 }
-                // The call it was showing has gone.
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
@@ -12117,7 +10850,6 @@ impl Render for Client {
         let width = gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32;
         let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
             .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), full, voice_view::PANEL_HEIGHT, true, cx).map(|p| panel_motion::voice_slot(p, width, full)));
-        // `memberListMode`. The strip of faces it allows beside a call isn't drawn yet, so that folds too.
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
@@ -12136,25 +10868,18 @@ impl Render for Client {
                 window.request_animation_frame();
             }
         }
-        // Only where there is a panel to resize.
         let grip = voice_panel
             .is_some()
             .then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
-        // `MessagesHome` is what the middle shows while the messages space
-        // is open with nothing selected. The chat takes it back the moment a
-        // conversation is.
         let chat = if view.panel == Panel::Messages && view.dm_open.is_none() {
             div()
                 .flex()
                 .flex_1()
                 .min_w(px(0.0))
-                // `MessagesHome`'s `main` has no panel of its own: it sits on the page.
                 .child(messages_home::pane(&view, cx))
                 .into_any_element()
         } else if view.panel == Panel::Messages && view.mls.is_none() {
-            // The DM's own `ChatView` needs MLS, so the middle says so rather
-            // than showing whichever server channel was open last.
             div()
                 .flex()
                 .flex_1()
@@ -12178,14 +10903,8 @@ impl Render for Client {
                 cx,
             )
         };
-        // `mainApp.tsx`: `flex gap-4 p-4`. The gutters are what make Gryt read
-        // as panels on a page rather than as flush columns.
         let app = div()
             .key_context("Gryt")
-            // `onPointerMove` and `onPointerUp` on the grip itself there,
-            // which has the pointer captured. GPUI routes a drag's moves to
-            // whatever is under the pointer, so the root takes them: the
-            // pointer leaves the 22px pill the moment it starts moving.
             .on_drag_move(cx.listener(
                 |this, e: &gpui::DragMoveEvent<voice_grip::GripDrag>, _, cx| {
                     this.grip_dragged(f32::from(e.event.position.x));
@@ -12248,26 +10967,17 @@ impl Render for Client {
             .w_full()
             .gap_4()
             .p_4()
-            // `ServiceStatusBanner` is a strip above the app, so the panels
-            // start under it.
             .when(service_banner::shown(&view).is_some(), |d| d.pt(px(16.0 + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .font(t::font())
-            // Tailwind's base `line-height: 1.5`, where GPUI's default is 1.618.
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx))
             .child(rail)
-            // `Discovery` takes the server view's place, next to the rail.
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![nothing_here(cx)] } else { match states::pane(&view, cx) {
-                // `ServerLoadingStates` and `UnreachableServer` replace the
-                // whole view, sidebar included: there are no channels to show
-                // from a server that has not answered.
                 Some(state) => vec![state],
                 None => vec![
-                    // `dmSpace` swaps the channel list for every server's
-                    // conversations, in the same slot.
                     {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, cx), dm_space::WIDTH)
@@ -12278,9 +10988,6 @@ impl Render for Client {
                     },
                 ]
                 .into_iter()
-                // Left of the chat, the way `serverView` lays the middle out:
-                // the call panel, the grip in the gap after it, then the chat.
-                // Absent rather than empty, or each one takes a `gap-4`.
                 .chain(voice_panel)
                 .chain(grip)
                 .chain([
@@ -12289,14 +10996,12 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        // `handleViewDrop`: files dropped anywhere on the chat are staged in the composer.
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }))
                         .child(chat)
                         .child(probe::probe("thread-slot"))
-                        // `.chat-view-drop-overlay`, shown only while files are dragged over the chat.
                         .child(
                             div()
                                 .absolute()
@@ -12343,14 +11048,8 @@ impl Render for Client {
                 ])
                 .collect(),
             }})
-            // The member card is a popover in the real client, so it is drawn
-            // over the layout rather than inside the 200px column it opens
-            // from: at 320 it would wrap a name one character per line. After
-            // the panes, because a later child paints over an earlier one and
-            // a card drawn before the chat is a card the chat covers.
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).or_else(|| discord_members::card(&view)).map(|card| {
-                // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     Some(row) => gpui::anchored()
                         .position(gpui::point(row.origin.x - px(8.0), row.origin.y))
@@ -12361,13 +11060,9 @@ impl Render for Client {
                     None => div().absolute().top(px(72.0)).right(px(SIDEBAR_WIDTH + 24.0)).child(card).into_any_element(),
                 }
             }))
-            // Last, because a later child paints over an earlier one: the
-            // lightbox covers the whole window including the rail.
             .children(lightbox::render(&view, window, cx))
             .children(mobile_sheet::button(&view, cx))
             .children(mobile_sheet::voice_sheet(&view, cx))
-            // The marks span the whole middle, so they are drawn here
-            // rather than by the zero-width grip.
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)))
@@ -12416,10 +11111,7 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )))
-            // Mounted once above the server view, which a conversation on
-            // another server moves.
             .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, cx)))
-            // Both are above the card, since both are opened from one.
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
@@ -12463,13 +11155,11 @@ impl Render for Client {
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
             })
-            // Over the settings dialog it was opened from.
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("card_page_dialog", &view, |view| card_page::dialog(self, h, cx))
             })
             .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
-            // Over the settings dialog it was opened from.
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
@@ -12497,27 +11187,19 @@ impl Render for Client {
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
             .children(pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)))
-            // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
-            // a toast from inside the settings dialog shows above it.
             .children(debug_overlay::mic(&view, self))
             .children(debug_overlay::video(&view))
             .children(toasts::stack(&view, cx))
-            // One rung over the toasts, which share this corner: one covered
-            // Decline in testing (GRYT-1759).
             .children(incoming_call::card(&view, cx))
-            // `--gryt-z-splash`: over everything, toasts and calls included.
             .children({
                 let size = window.viewport_size();
                 tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::HEIGHT), cx)
             })
             .children(first_run::splash(&view));
-        // Everything sits under the bar, dialogs and the splash included, the
-        // way `--titlebar-inset` keeps Gryt's overlays off the drag region.
         div()
             .flex()
             .flex_col()
             .size_full()
-            // `browserAwayDeps`' input: only the time of the last one matters, so nothing redraws.
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| {
                 this.away_flip(away::input());
                 this.voice_activity();
@@ -12538,7 +11220,6 @@ impl Render for Client {
                     cx.notify();
                 }
             }))
-            // Escape is the composer's `Cancel` binding everywhere, so it never arrives as a key here.
             .capture_action(cx.listener(|_, _: &composer::Cancel, _, cx| {
                 if voice_view::leave_focus() {
                     cx.notify();
@@ -12558,15 +11239,9 @@ struct Args {
     secret: Option<String>,
     invite: Option<String>,
     activate: bool,
-    /// Path to the real gryt-voice binary. Without it the halos run off the
-    /// synthetic feeder, and the member pane says so.
     voice_exe: Option<String>,
-    /// Join this voice channel as soon as the server says we are in, so the
-    /// whole chain can be driven without a click.
     join_voice: Option<String>,
-    /// Opens a line protocol on loopback for reading and driving the window.
     debug_port: Option<u16>,
-    /// A `gryt://` link, as Windows passes one to the app it's registered to.
     link: Option<String>,
     register_protocol: bool,
 }
@@ -12604,18 +11279,12 @@ fn parse() -> Result<Args, String> {
 
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 
-/// Drops the SFU signalling socket along with the engine, which is how the SFU hears we left.
 fn close_sfu() {
     if let Some(tx) = SFU_LEAVE.get() {
         let _ = tx.send(());
     }
 }
 
-/// Turns a voice grant into a running session: connect to the SFU, join the
-/// room, hand the engine its start line, then hold the signalling socket open
-/// because the SFU sweeps a session whose signalling has gone. Leaving, or a
-/// grant for another call, drops it.
-/// What a fresh helper needs from the stored settings: it starts on its own defaults, which leave the compressor off.
 fn configure_engine(engine: &voice::Engine) {
     let (_, esports, output) = user_store_file::switches();
     let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
@@ -12643,7 +11312,6 @@ fn spawn_voice_joiner(
         rt.block_on(async move {
             let mut next = grants.recv().await;
             while let Some(grant) = next.take() {
-                // Leaves from before this grant were for calls already gone.
                 while leaves.try_recv().is_ok() {}
                 match gryt_core::sfu::join(&grant).await {
                     Ok((udp, link)) => {
@@ -12658,8 +11326,6 @@ fn spawn_voice_joiner(
                         voice::command(line);
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
-                        // Holds the socket until it closes, then loops for the
-                        // next grant rather than ending the thread.
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
                         let held = link.keep_alive_with_video(
                             |senders| {
@@ -12702,12 +11368,9 @@ fn spawn_voice_joiner(
     });
 }
 
-/// What a server that can't be reached looks like: the ring, the unreachable
-/// card, and its rows forgotten. `gave_up` adds Gryt's toast.
 fn show_down(st: &mut Shared, gave_up: bool) {
     st.link = if gave_up { gryt_core::server_ring::Link::Down } else { gryt_core::server_ring::Link::Reconnecting };
     if gave_up {
-        // `showReconnectGaveUpToast`.
         let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
         let id = format!("conn-{}", st.host);
         let mut toast = toasts::line(&id, gryt_core::connection::gave_up(&name), toasts::Tone::Bad, now_ms());
@@ -12722,11 +11385,8 @@ fn show_down(st: &mut Shared, gave_up: bool) {
         st.reports_loading = false;
         st.reports_error = Some(gryt_core::reports::LOST.to_string());
     }
-    // Rows stay while it reconnects, as `HostFeed` keeps them; removing the server forgets them.
 }
 
-/// The session runs on its own thread with its own current-thread runtime and
-/// talks to the window through the mutex, so GPUI's loop stays synchronous.
 fn spawn_session(
     host: String,
     secure: bool,
@@ -12759,7 +11419,6 @@ fn spawn_session(
         },
     };
     println!("subject  {}  on {host}", identity.subject());
-    // Without --secret this is a guest, and each server's key comes from the seed at its challenge.
     let seed = if key.is_none() { seed_store::seed().ok() } else { None };
 
     let nudge = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -12777,7 +11436,6 @@ fn spawn_session(
             .enable_all()
             .build()
             .expect("runtime");
-        // `--secure` forces https; otherwise what answered before, or `ensureSchemeKnown`'s probe.
         let secure = secure || {
             use gryt_core::server_scheme as ss;
             let stored = local_store::get_item(ss::KEY);
@@ -12791,7 +11449,6 @@ fn spawn_session(
         };
         shared.lock().expect("ui state").secure = secure;
         rt.block_on(async move {
-            // MLS rides on this connection's runtime; its requests wait here across reconnects.
             let (mls_requests, mut mls_requests_rx) = tokio::sync::mpsc::unbounded_channel();
             let mls = seed.map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
             if let Some((jobs, _)) = &mls {
@@ -12806,16 +11463,10 @@ fn spawn_session(
                     }
                     let mut st = shared.lock().expect("ui state");
                     wake();
-                    // `installContactGuard` wraps `onevent`, so an event that
-                    // fails never reaches a listener: no notification, badge,
-                    // unread mark or ring.
-                    // True keeps the session running: the event is dropped,
-                    // not the socket.
                     if !guard_lets_in(&mut st, &event) {
                         return true;
                     }
                     match event {
-                        // `useServerPermissions` reads the latest details, so a role given or taken shows at once.
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
                                 st.state.apply_info(info);
@@ -12827,13 +11478,11 @@ fn spawn_session(
                             avatar_change::joined(&st.host);
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
-                            // The grace timer can fire between the connect and Ready and leave the card up.
                             st.failed = false;
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
                             }
                             guest_claim::joined(&mut st, s);
-                            // Said out loud: the dialog that asked closed long ago.
                             if std::mem::take(&mut st.awaiting_approval) {
                                 let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
                                 let mut toast = toasts::line(&format!("let-in-{}", st.host), gryt_core::add_server::let_in(&name), toasts::Tone::Good, now_ms());
@@ -12841,22 +11490,15 @@ fn spawn_session(
                                 toasts::push(&mut st, toast);
                             }
                             if let Some(info) = s.info() {
-                                // The Messages column names any server, not
-                                // just the one on screen.
                                 dm_feeds::store()
                                     .set_name(&st.host.clone(), &info.name);
                                 user_store_file::save_server(&st.host, &info.name);
-                                // `useAllFriends` asks each socket as it
-                                // comes up.
                                 let _ = auto_tx.send(Command::ListFriends);
                                 let _ = auto_tx.send(Command::ListRead);
                                 let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
                                 st.state.apply_info(info);
-                                // The form starts from what the handshake
-                                // already said, so it is not blank before
-                                // `server:settings` answers.
                                 if st.overview.display_name.is_empty() {
                                     st.overview.display_name = info.name.clone();
                                     st.overview.description = info.description.clone();
@@ -12886,26 +11528,18 @@ fn spawn_session(
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
                             st.hidden = hidden_dms::load(&st.host, &st.me);
-                            // The contact guard admits a DM you opened by pairing your id with theirs.
                             st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
                             st.contact.host = st.host.clone();
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
                             if let Some(ch) = &auto_voice {
-                                // As `join_voice` does, so the window knows it's in the call.
                                 st.in_voice = Some(ch.clone());
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
                             }
-                            // `useDirectMessages` asks as soon as the
-                            // socket is up. A server from before direct
-                            // messages answers neither this nor `dm:opened`,
-                            // so the list stays empty and nothing appears.
                             let _ = auto_tx.send(Command::ListDirectMessages);
                             st.status = "joined".into();
                         }
-                        // `thread:created` and `thread:updated` are the same
-                        // summary, and both land on whatever is open.
                         Event::Topics(list) => {
                             if st.open.as_deref() == Some(list.conversation_id.as_str())
                                 || list.conversation_id.is_empty()
@@ -12914,9 +11548,6 @@ fn spawn_session(
                                 st.forum.loading = false;
                             }
                         }
-                        // The list is asked for again rather than appended
-                        // to, which is what `useForum` does on every create,
-                        // update and delete.
                         Event::TopicCreated => {
                             st.forum.creating = false;
                             st.forum.composing = false;
@@ -12943,9 +11574,6 @@ fn spawn_session(
                         }
                         Event::ThreadChanged(t) => {
                             if let Some(open) = st.thread.as_mut() {
-                                // `thread:create` answers with the summary
-                                // and nothing else, so the replies are asked
-                                // for on the back of it.
                                 if open.thread.thread_id.is_empty() {
                                     open.thread = t.clone();
                                     let _ = auto_tx.send(Command::FetchThread {
@@ -12971,7 +11599,6 @@ fn spawn_session(
                             open.error = None;
                             open.has_older = h.has_more;
                             if h.before.is_some() && !fresh {
-                                // A page goes in above what is there.
                                 let mut older = h.items;
                                 older.extend(open.replies.drain(..));
                                 open.replies = older;
@@ -12988,10 +11615,6 @@ fn spawn_session(
                             }
                         }
                         Event::Scope(state) => {
-                            // The reply names the item it is about: without
-                            // this, opening one row and quickly opening
-                            // another paints the first one's rules into the
-                            // second.
                             let about = state
                                 .channel_id
                                 .clone()
@@ -13052,8 +11675,6 @@ fn spawn_session(
                                     },
                                 })
                                 .collect();
-                            // `selectChannel`: the open one while it exists, the
-                            // first text channel when there's none or it went.
                             let next = {
                                 use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
                                 let current = ChannelSelection { host: Some(st.host.clone()), channel_id: st.open.clone() };
@@ -13078,8 +11699,6 @@ fn spawn_session(
                         Event::DiscordPeople => discord_members::load(&st),
                         Event::PluginMessage { plugin_id, topic, data } => addons::deliver(&st.host, plugin_id, topic, data),
                         Event::Members(ms) => {
-                            // One pass per member-list update, which is what
-                            // `nameTagsFor`'s cache buys in the web client.
                             let taggable: Vec<gryt_core::name_tags::Taggable> = ms
                                 .iter()
                                 .map(|m| gryt_core::name_tags::Taggable {
@@ -13118,8 +11737,6 @@ fn spawn_session(
                                 .collect();
                             avatar_change::on_members(&st, &auto_tx);
                         }
-                        // `onEmojisUpdated`: the list moved for somebody, so
-                        // drop what is held and let the next frame ask again.
                         Event::EmojiQueue(q) => {
                             st.emoji_jobs = q
                                 .jobs
@@ -13128,13 +11745,9 @@ fn spawn_session(
                                 .collect();
                         }
                         Event::EmojisUpdated => {
-                            // `st` is already held here, so this reads it
-                            // rather than locking again.
                             custom_emoji::cache().refresh(&st.http_base());
                         }
                         Event::PollUpdated(u) => {
-                            // The server sends the poll rather than the whole
-                            // message, so this patches the row it is about.
                             let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
                                 Some(m) => {
                                     m.poll = Some(u.poll);
@@ -13156,8 +11769,6 @@ fn spawn_session(
                             }
                         }
                         Event::Pinned(ps) => {
-                            // The server sends the state rather than the whole
-                            // message, so this patches the row it is about.
                             let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
                                 Some(m) => {
                                     m.pinned_at = ps.pinned_at.clone().map(Into::into);
@@ -13180,20 +11791,16 @@ fn spawn_session(
                         }
                         Event::History(ms, of) => {
                             st.revision += 1;
-                            // `handleHistoryPayload`: merged into what's shown, and a page
-                            // for a channel no longer open into its cached copy.
                             let open = st.open.clone();
                             let (page, elsewhere): (Vec<Message>, Vec<Message>) =
                                 ms.into_iter().partition(|m| open.as_deref() == Some(m.conversation_id.as_str()));
                             if of.around.is_some() || of.after.is_some() {
                                 window_page(&mut st, &page, &of);
                             } else if of.before.is_none() && st.present.is_some() {
-                                // The newest page belongs to the channel's run, below the window's gap.
                                 let st = &mut *st;
                                 let (run, _) = st.present.as_mut().expect("window open");
                                 *run = gryt_core::message_merge::merge_messages(run, &page, &st.deleted_ids, &|_| false);
                             } else {
-                                // A server without `around` answers it with the newest page, so the jump pages back instead.
                                 if of.before.is_none() {
                                     st.opening_at = None;
                                 }
@@ -13213,7 +11820,6 @@ fn spawn_session(
                         }
                         Event::Message(m) => {
                             st.revision += 1;
-                            // `shouldNotifyForMessage`, which the badge and the desktop notification will ask too.
                             let notify = {
                                 let id = m.conversation_id.clone();
                                 let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
@@ -13234,7 +11840,6 @@ fn spawn_session(
                                     mentions_me,
                                 })
                             };
-                            // An MLS message notifies once it's decrypted, from `mls_desktop`.
                             if notify && m.mls_placeholder.is_none() {
                                 sounds::message_arrived();
                                 let channel = |id: &str, _: Option<&str>| st.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
@@ -13251,9 +11856,6 @@ fn spawn_session(
                                     }),
                                 });
                             }
-                            // `useCallBubbles` listens to the same `chat:new`
-                            // as the stream does, filtered to the channel the
-                            // call is in.
                             if let Some(call) = st.in_voice.clone() {
                                 let plain = gryt_core::mentions::plain_text(
                                     m.body(),
@@ -13272,9 +11874,6 @@ fn spawn_session(
                                 };
                                 st.call_bubbles.said(&said, &call, now_ms());
                             }
-                            // A reply in a thread belongs to the panel, not
-                            // to the channel's stream. Drawn in both is what
-                            // the web client filters out in `ChatView`.
                             let in_thread = m.thread_id.clone().filter(|id| !id.is_empty());
                             if let Some(thread_id) = in_thread {
                                 if let Some(open) = st.thread.as_mut() {
@@ -13297,19 +11896,12 @@ fn spawn_session(
                                     .entry(m.conversation_id.clone())
                                     .or_insert(m.message_id.clone());
                                 *st.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
-                                // `handleNewMessage` caches it whether or not the channel is open.
                                 let held = st.cache.remove(&m.conversation_id).unwrap_or_default();
                                 let merged = gryt_core::message_merge::merge_messages(&held, std::slice::from_ref(&m), &st.deleted_ids, &|_| false);
                                 st.cache.insert(m.conversation_id.clone(), merged);
                             }
                         }
-                        // A refusal after the handshake is a report: a
-                        // contact preference turning down one DM, or a
-                        // message the server would not take. Only a session
-                        // that actually gave up marks the server unreachable.
                         Event::Refused(why, refusal) => {
-                            // `socket.once("server:error")` there: any refusal
-                            // ends a replace that was out, whatever it was for.
                             st.replace_since = None;
                             if st.reports_loading {
                                 st.reports_loading = false;
@@ -13325,9 +11917,7 @@ fn spawn_session(
                                 st.overview.saving = false;
                                 let _ = auto_tx.send(Command::GetServerSettings);
                             }
-                            // The waiting state already says it; the rail is greyed.
                             if st.awaiting_approval && refusal.error.as_deref() == Some("approval_pending") {
-                                // Reachable and answering, so no ring.
                                 st.link = gryt_core::server_ring::Link::Up;
                                 return true;
                             }
@@ -13390,7 +11980,6 @@ fn spawn_session(
                             st.token = s.access_token().unwrap_or_default().to_string();
                             let host = st.host.clone();
                             match outcome {
-                                // Once: five toasts about a replaced session is worse than none.
                                 Revocation::Retrying { retry } => {
                                     if let Some(m) = message.filter(|_| retry == 1) {
                                         toasts::push(&mut st, toasts::line("revoked", m, toasts::Tone::Bad, now_ms()));
@@ -13414,7 +12003,6 @@ fn spawn_session(
                                 }
                             }
                         }
-                        // `console.error` there, and nothing on screen.
                         Event::WrongHost { claimed } => {
                             println!("verify   refusing to sign for {}: challenge claims to be {:?}", st.host, claimed.as_deref().unwrap_or("undefined"));
                         }
@@ -13457,9 +12045,6 @@ fn spawn_session(
                         Event::DirectMessages { conversations, allow_dms } => {
                             let host = st.host.clone();
                             dm_feeds::store().set_host(&host, conversations);
-                            // `pendingFiltered`: the row the strip admitted,
-                            // opened now that the list it was missing from
-                            // has been asked for again.
                             if let Some((h, id)) = st.pending_filtered.clone()
                                 && h == host
                                 && dm_feeds::store().for_host(&host).iter().any(|c| {
@@ -13471,15 +12056,11 @@ fn spawn_session(
                                 st.unread.remove(&id);
                             }
                             settle_new_message(&mut st);
-                            // An older server never says, and is heard from
-                            // when it refuses one.
                             if let Some(allow) = allow_dms {
                                 dm_feeds::store().set_dms_off(&host, !allow);
                             }
                         }
                         Event::DirectOpened(c) => {
-                            // Replaces the one with this id, or goes on the
-                            // end: the directory sorts it either way.
                             let host = st.host.clone();
                             let mut held = dm_feeds::store().for_host(&host);
                             match held
@@ -13537,7 +12118,6 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::StorageFiles(again));
                             }
                         }
-                        // `ServerRolesTab` toasts it, so only while that tab is open.
                         Event::MemberRoleUpdated(one) => {
                             let held = one.held();
                             if st.server_settings_open && server_settings::shown(&st) == Some("roles") {
@@ -13554,14 +12134,11 @@ fn spawn_session(
                         Event::Clients(clients) => {
                             st.clients = clients;
                         }
-                        // `useHeldVoicePresence`. The port can't see anyone else's stream, so only your own
-                        // presence is held; somebody else's drops the moment their new socket leaves it out.
                         Event::Roster(roster) => {
                             let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
                             let live = |c: &serde_json::Value| in_voice && c.get("serverUserId").and_then(serde_json::Value::as_str) == Some(me.as_str());
                             st.state.apply_roster(&roster, &live);
                         }
-                        // For `call_members`, which only a DM call uses, and the port has none.
                         Event::CallMembers { .. } => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
@@ -13594,14 +12171,12 @@ fn spawn_session(
                                 st.text_mutes.set(&host, Some(gryt_core::text_mute::TextMute { until }));
                                 redraw_at(st.text_mutes.next_lift(now as f64));
                             }
-                            // `rateLimitedUntilMs`: no history fetch for this channel until it passes.
                             if let (Some(until), Some(open)) = (out.rate_limited_until, st.open.clone()) {
                                 st.cache_meta.entry(open).or_default().rate_limited_until_ms = Some(until);
                             }
                             if let Some(seconds) = out.countdown {
                                 let until = now + (seconds * 1000.0) as i64;
                                 st.rate_limited_until = Some(until);
-                                // A redraw each second, as the countdown's interval ticks.
                                 std::thread::spawn(move || {
                                     while now_ms() < until {
                                         std::thread::sleep(std::time::Duration::from_millis(((until - now_ms()) % 1000).max(1) as u64));
@@ -13648,7 +12223,6 @@ fn spawn_session(
                         }
                         Event::InviteRevoked { code, revoked } => {
                             gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
-                            // The roles tab's row says whether the door is still open.
                             for invite in st.member_invites.iter_mut().flat_map(|m| m.values_mut()).filter(|i| i.code == code) {
                                 invite.revoked = Some(true);
                             }
@@ -13700,7 +12274,6 @@ fn spawn_session(
                                 st.reachable = Some(ids.into_iter().collect());
                             }
                         }
-                        // `setServerJoinPolicy`: what "Copy invite link" is offered on.
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
                         Event::UserReportSubmitted(id) => {
                             if st.report_waiting.settle(&id) {
@@ -13714,7 +12287,6 @@ fn spawn_session(
                                 toasts::push(&mut st, line);
                             }
                         }
-                        // `onReportSubmitted` and `onAlreadyReported` in `useChat`.
                         Event::MessageReported { new, .. } => {
                             let (text, tone) = if new {
                                 ("Report submitted", toasts::Tone::Good)
@@ -13733,8 +12305,6 @@ fn spawn_session(
                         }
                         Event::RoleSaved => {
                             st.role_saves = st.role_saves.saturating_sub(1);
-                            // The server answers with the saved role, and two
-                            // people can have this open, so ask for the list.
                             if st.role_saves == 0 {
                                 let _ = auto_tx.send(Command::ListRoleDefinitions);
                             }
@@ -13745,7 +12315,6 @@ fn spawn_session(
                             }
                             st.role_defaults = defaults;
                             st.identity_tiers = identity_tiers;
-                            // The auto-grant fields start from what the server holds.
                             st.role_auto = defs
                                 .iter()
                                 .map(|d| {
@@ -13761,8 +12330,6 @@ fn spawn_session(
                             if !permissions.is_empty() {
                                 st.role_catalogue = permissions;
                             }
-                            // Not while a save is out: this list doesn't know
-                            // about it, and would untick it.
                             if st.role_saves == 0 {
                                 st.role_drafts = defs
                                     .iter()
@@ -13814,8 +12381,6 @@ fn spawn_session(
                             st.tpl_list = templates;
                         }
                         Event::Bots { bots, policy } => {
-                            // Seeded once per registration: a refresh
-                            // must not put back what was unticked.
                             for bot in &bots {
                                 if let Some(seeded) = gryt_core::bots::seed(
                                     st.bot_ticked.get(&bot.registration_id),
@@ -13840,8 +12405,6 @@ fn spawn_session(
                         }
                         Event::Unbanned => {
                             toasts::push(&mut st, toasts::line("moderation", "Unbanned.", toasts::Tone::Good, now_ms()));
-                            // Answered on its own rather than with a
-                            // fresh list, so ask for one.
                             let _ = auto_tx.send(Command::ListBans);
                         }
                         Event::Audit(items) => {
@@ -13862,23 +12425,15 @@ fn spawn_session(
                                     now_ms(),
                                 ),
                             );
-                            // Two moderators can be in the same queue,
-                            // so ask again rather than dropping the row.
                             let _ = auto_tx.send(Command::ListJoinRequests);
                         }
                         Event::Friends(list) => {
-                            // Reconciled into the book rather than taken as
-                            // it is: the server's word adds nobody this
-                            // device did not say yes to (GRYT-1471).
                             let host = st.host.clone();
                             friends::store().reconcile(&host, list, now_ms());
-                            // The contact guard's friend gate reads the book,
-                            // so a new friend loosens `friends` at once.
                             st.contact.friends.ids =
                                 friends::store().ids_on(&host).into_iter().collect();
                         }
                         Event::FriendRequest(p) => {
-                            // Held back where a message from them would be.
                             let prefs = gryt_core::contact_prefs::resolve(
                                 &st.contact_prefs,
                                 &st.host.clone(),
@@ -13967,9 +12522,6 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line("media-refused", &text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::ProfileError(text) => st.card_refusal = Some(text),
-                        // Ahead of the three events that actually drop this
-                        // device, so the modal is up before the status line
-                        // says the server ended it.
                         Event::DeviceSwitch { message, new_device } => {
                             st.device_switch = Some(device_switch::Switch {
                                 message,
@@ -13977,8 +12529,6 @@ fn spawn_session(
                             });
                         }
                         Event::VoiceGranted(g) => {
-                            // A seat is the start of the way in, not the
-                            // call being up: a route has to answer first.
                             st.voice_state =
                                 gryt_core::voice_lifecycle::Connection::Connecting;
                             st.status = format!("voice seat in {}", g.room_id);
@@ -13988,9 +12538,6 @@ fn spawn_session(
                             }
                         }
                         Event::Typing(who, typing) => {
-                            // The call's own layer takes it too, which is the
-                            // dots over a tile rather than the line under the
-                            // composer.
                             if st.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
                                 st.call_bubbles.set_typing(
                                     &who.server_user_id,
@@ -13998,8 +12545,6 @@ fn spawn_session(
                                     now_ms(),
                                 );
                             }
-                            // Only for the channel on screen; the server tells
-                            // us about every one.
                             if st.open.as_deref() == Some(who.conversation_id.as_str()) {
                                 st.typing.retain(|(id, _)| id != &who.server_user_id);
                                 if typing {
@@ -14021,7 +12566,6 @@ fn spawn_session(
                         Event::Undecodable(what) => st.status = format!("unread: {what}"),
                         Event::PinsChanged(pins) => pins_store::save(&pins),
                         Event::IdentityLog(line) => println!("identity {line}"),
-                        // `guardSocket`'s refuse: no more reconnecting, and the reason on screen for 12s.
                         Event::IdentityRefused { reason, message, help_url } => {
                             println!("identity refused {host}: {reason}");
                             st.failed = true;
@@ -14047,7 +12591,6 @@ fn spawn_session(
     });
 }
 
-/// The desktop around `gryt_session::connection::run`: a session per connection, and the ring and toasts when it drops.
 struct Connection {
     shared: Arc<Mutex<Shared>>,
     host: String,
@@ -14078,7 +12621,6 @@ impl gryt_session::connection::Host for Connection {
         guest_claim::offer(&mut shared.lock().expect("ui state"));
         let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), host);
         session = session.with_signed_out(signed_out);
-        // Every connection is a new session, and Gryt sends both again on each one.
         let prefs = gryt_core::contact_prefs::resolve(&shared.lock().expect("ui state").contact_prefs, host);
         let _ = session.apply(Command::SetContactPrefs(prefs));
         let _ = session.apply(Command::SetBackground(away::current()));
@@ -14100,7 +12642,6 @@ impl gryt_session::connection::Host for Connection {
             st.grace.disconnected(false, now_ms());
             show_down(&mut st, true);
         } else if d.came_up {
-            // A live session dropped: socket.io's quick retry gets the grace first.
             st.grace.disconnected(true, now_ms());
             let shared = self.shared.clone();
             tokio::spawn(async move {
@@ -14150,12 +12691,9 @@ fn main() {
             return;
         }
     }
-    // No server named: the ones joined before, as Gryt reopens with its `servers`. None at all
-    // opens on "Nothing here yet".
     if args.hosts.is_empty() {
         args.hosts = user_store_file::servers();
     }
-    // `useSettings`: the stored name, or one from the pool written back, so nobody joins as a default.
     if args.nickname.is_empty() {
         args.nickname = user_store_file::read().get("nickname", serde_json::json!("")).as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| {
             let name = gryt_core::random_name::pick().to_string();
@@ -14175,9 +12713,6 @@ fn main() {
 
     let activate = args.activate;
 
-    // The real engine if a path was given and it starts, the feeder otherwise.
-    // Falling back silently would be worse than saying which one is running.
-    // A bundle carries the helper next to the app, so `--voice` is only needed outside one.
     let bundled = std::env::current_exe().ok().map(|e| e.with_file_name("gryt-voice")).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
     let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
         Some(path) => match voice::Engine::spawn(path) {
@@ -14195,14 +12730,9 @@ fn main() {
         None => (voice::Engine::synthetic(12), false),
     };
 
-    // Voice grants go to their own task, which joins the SFU and hands the
-    // engine its start line. Only wired when there is a real engine to start.
     let (grant_tx, grant_rx) = unbounded_channel();
     let voice_grants = real_voice.then(|| grant_tx.clone());
 
-    // One session per host, each with its own state and its own channel. The
-    // identity is the same across all of them when --secret is given, which is
-    // how a Gryt account works: one keypair, many servers.
     let mut servers: Vec<Server> = Vec::new();
     for (ix, host) in args.hosts.iter().enumerate() {
         let shared = Arc::new(Mutex::new(Shared {
@@ -14222,7 +12752,6 @@ fn main() {
             shared.clone(),
             rx,
             voice_grants.clone(),
-            // There is one engine, so one server auto-joins voice.
             if ix == 0 { args.join_voice.clone() } else { None },
             tx.clone(),
         );
@@ -14230,10 +12759,6 @@ fn main() {
         push_contact_prefs(servers.last().expect("just pushed"));
     }
 
-    // One socket, on the server the panes are showing. Switching servers
-    // re-points the window, and `state` follows it.
-    // Always made, because the message list posts its own clicks through it.
-    // The socket is what `--debug-port` adds.
     let (debug_tx, debug_rx) = unbounded_channel();
 
     let (shared, tx) = match servers.first() {
@@ -14262,15 +12787,11 @@ fn main() {
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
-        // After the bindings, which is where the menu reads its shortcuts from.
         #[cfg(target_os = "macos")]
         app_menu::install(cx);
         hotkeys::intercept(cx);
         os_notify::prepare();
-        // Gryt's `BrowserWindow`: 1600x900 with a 300x300 floor, and the
-        // OS titlebar hidden for its own.
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
-        // Back where it was, after an update swapped the app.
         #[cfg(target_os = "macos")]
         let resumed = updater::resume();
         #[cfg(not(target_os = "macos"))]
@@ -14285,8 +12806,6 @@ fn main() {
                 window_bounds: Some(resumed.unwrap_or(WindowBounds::Windowed(bounds))),
                 window_min_size: Some(size(px(300.0), px(300.0))),
                 titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
-                // Opens behind whatever has focus unless `--focus`, like the
-                // activate below: a rebuild must not pull somebody out of a game.
                 focus: activate,
                 // GPUI holds an inactive window to 30 fps. Electron doesn't, so animations and shares beside another app keep their rate.
                 inactive_frame_interval: None,
@@ -14370,7 +12889,6 @@ fn main() {
                 let search_box = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), "Search");
                     f.keys_pass = true;
-                    // `py-0.5 text-sm` inside the box that draws the border.
                     f.height = Some(24.0);
                     f
                 });
@@ -14393,7 +12911,6 @@ fn main() {
                     f
                 });
                 let host_port = cx.new(|cx| composer::Composer::field(cx, target.clone(), "5000"));
-                // Enter saves, as both boxes bind it there.
                 let profile_field = |placeholder: &'static str, max: usize, what: &'static str, cx: &mut App| {
                     let post = debug_tx.clone();
                     cx.new(|cx| {
@@ -14493,7 +13010,6 @@ fn main() {
                     .map(|i| {
                         let target = target.clone();
                         cx.new(move |cx| {
-                            // `Option 1`, `Option 2`, then `Add an option`.
                             let hint = if i < 2 {
                                 format!("Option {}", i + 1)
                             } else {
@@ -14507,8 +13023,6 @@ fn main() {
                 window.focus(&handle, cx);
                 cx.new(|cx| {
                 start_frames(window, cx);
-                // Base UI shuts a menu on Escape wherever focus is. An interceptor runs before the
-                // focused field's own Escape binding, which would otherwise take it.
                 let weak = cx.entity().downgrade();
                 cx.intercept_keystrokes(move |e, window, cx| {
                     if e.keystroke.key == "escape" {
@@ -14517,7 +13031,6 @@ fn main() {
                             let _ = weak.update(cx, |_, cx| cx.notify());
                             return;
                         }
-                        // Base UI shuts any open menu on Escape, before the field under it sees the key.
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
                                 let st = this.shared.lock().expect("ui state");
@@ -14682,8 +13195,6 @@ fn main() {
                     import_names,
                     poll_question,
                     poll_options,
-                    // The helper's own defaults, so the panel shows what the
-                    // engine is actually running rather than zeroes.
                     effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), user_store_file::switches().1)),
                     audio: user_store_file::audio(),
                     rnnoise: user_store_file::switches().0,
@@ -14715,16 +13226,12 @@ fn main() {
             },
         )
         .unwrap();
-        // Only steal focus when asked. A window that activates itself while
-        // somebody is in a game is worse than one they have to click.
         if activate {
             cx.activate(true);
         }
     });
 }
 
-/// `blockAndHide`'s second half: a DM with them goes off the list too,
-/// quietly, since hiding is this device's own.
 fn hide_dm_with(st: &mut Shared, server_user_id: &str) {
     let found = dm_feeds::store().all().iter().find_map(|e| {
         let c = &e.conversation;

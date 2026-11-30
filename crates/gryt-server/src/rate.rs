@@ -1,6 +1,3 @@
-//! `utils/rateLimiter.ts`: a sliding window per event, caller and address, with an optional score
-//! that decays over time and an optional ban. Process-local, as in TS.
-
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
@@ -12,7 +9,6 @@ pub(crate) struct Rule {
     pub limit: usize,
     pub window_ms: i64,
     pub ban_ms: Option<i64>,
-    /// Zero for either turns the score off, as a falsy value does in TS.
     pub score_per_action: f64,
     pub max_score: f64,
     pub score_decay_ms: i64,
@@ -66,20 +62,14 @@ pub(crate) const JOIN: Rule = banned(rule(20, 60_000, 0.5, 10.0, 5_000), 60_000)
 pub(crate) const JOIN_REQUEST: Rule = banned(rule(10, 3_600_000, 1.0, 10.0, 60_000), 600_000);
 pub(crate) const ACTIVITY: Rule = banned(rule(10, 10_000, 1.0, 10.0, 2_000), 30_000);
 
-/// How a refusal goes back.
 #[derive(Clone, Copy)]
 enum Shape {
-    /// `{ error, retryAfterMs, message }` on this event.
     Emit(&'static str),
-    /// `{ error, retryAfterMs }` on `server:error`.
     Bare,
-    /// The friend handlers' own sentence.
     Friend,
-    /// `fail("rate_limited", ..)` through the ack.
     Ack,
 }
 
-/// What a handler that checks on its first line checks: the key, the rule and how a refusal goes.
 fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
     use Shape::*;
     Some(match event {
@@ -115,7 +105,6 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
     })
 }
 
-/// The rule each admin event checks first.
 fn admin_rule(event: &str) -> Option<&'static Rule> {
     Some(match event {
         "server:kick" | "server:ban" | "server:unban" | "server:mute" | "server:deafen" | "server:user:replace" => &MODERATION,
@@ -143,7 +132,6 @@ pub(crate) struct Limiter {
     swept: i64,
 }
 
-/// Whole decay steps before the next action scores at or under the max, by the same arithmetic.
 fn steps_until_allowed(score: f64, per: f64, max: f64) -> i64 {
     let passes = |steps: f64| (score - steps).max(0.0) + per <= max;
     if per > max {
@@ -157,7 +145,6 @@ fn steps_until_allowed(score: f64, per: f64, max: f64) -> i64 {
 }
 
 impl Limiter {
-    /// `evictStale`, once a minute: only memory, since what it drops answers the same.
     fn sweep(&mut self, now: i64) {
         if now - self.swept < 60_000 {
             return;
@@ -209,7 +196,6 @@ impl Limiter {
     }
 }
 
-/// `checkRateLimit`: never off in production, whatever the flag says.
 pub(crate) fn check_as(state: &State, key: &str, user: Option<&str>, ip: Option<&str>, rule: &Rule) -> Verdict {
     if state.cfg.rate_limits_off && !state.cfg.production {
         return Verdict { allowed: true, retry_after_ms: None };
@@ -217,19 +203,16 @@ pub(crate) fn check_as(state: &State, key: &str, user: Option<&str>, ip: Option<
     state.limiter.lock().unwrap().check(key, user, ip, rule, crate::time::now_ms())
 }
 
-/// Keyed on the socket's member and address, as nearly every handler calls it.
 fn check(state: &State, conn: &Conn, key: &str, rule: &Rule) -> Verdict {
     let user = state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
     check_as(state, key, user.as_deref(), Some(&conn.ip), rule)
 }
 
-/// `inviteArrivalRule`: per invite code, since once a link is public the code is all that's left to limit.
 pub(crate) fn invite_arrivals() -> Rule {
     let limit = std::env::var("GRYT_INVITE_MAX_JOINS_PER_HOUR").ok().and_then(|v| crate::js::parse_int(&v)).filter(|n| *n > 0).unwrap_or(60);
     rule(limit as usize, 3_600_000, 0.0, 0.0, 0)
 }
 
-/// `{ error: "rate_limited", retryAfterMs, message }`, the shape most refusals take.
 pub(crate) fn refusal(v: &Verdict) -> Value {
     let ms = v.retry_after_ms.unwrap_or(0);
     let mut data = json!({ "error": "rate_limited" });
@@ -240,7 +223,6 @@ pub(crate) fn refusal(v: &Verdict) -> Value {
     data
 }
 
-/// For an event whose handler checks on its first line. True when it was refused.
 pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: Option<u64>) -> bool {
     let Some((key, rule, shape)) = first_line(event) else { return false };
     let v = check(state, conn, key, rule);
@@ -249,7 +231,6 @@ pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: O
     }
     let mut r = refusal(&v);
     match shape {
-        // A send names its nonce, so a burst of refusals settles every row it queued.
         Shape::Emit(target) => match crate::send::nonce_of(p).filter(|_| event == "chat:send") {
             Some(n) => conn.emit_args(target, vec![r, json!({ "nonce": n })]),
             None => conn.emit(target, r),
@@ -275,13 +256,11 @@ pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: O
     true
 }
 
-/// For a handler that checks part way through: the refusal to send, or None to carry on.
 pub(crate) fn limited(state: &State, conn: &Conn, key: &str, rule: &Rule) -> Option<Value> {
     let v = check(state, conn, key, rule);
     (!v.allowed).then(|| refusal(&v))
 }
 
-/// `{ error, retryAfterMs }` with no sentence, as presence and profile cards send it.
 pub(crate) fn bare(state: &State, conn: &Conn, key: &str, rule: &Rule) -> bool {
     let Some(mut r) = limited(state, conn, key, rule) else { return false };
     r.as_object_mut().unwrap().remove("message");
@@ -289,7 +268,6 @@ pub(crate) fn bare(state: &State, conn: &Conn, key: &str, rule: &Rule) -> bool {
     true
 }
 
-/// The same, for a handler that drops a refused call without a word.
 pub(crate) fn over(state: &State, conn: &Conn, key: &str, rule: &Rule) -> bool {
     !check(state, conn, key, rule).allowed
 }
@@ -306,7 +284,6 @@ mod tests {
         ("more than a point", rule(1000, 60_000, 2.0, 5.0, 1000)),
     ];
 
-    /// Hammered until refused, then `extra` more times; returns the last refusal's wait.
     fn refuse(l: &mut Limiter, rule: &Rule, extra: usize, now: i64) -> i64 {
         for _ in 0..1000 {
             let r = l.check("t", Some("u1"), Some("203.0.113.7"), rule, now);

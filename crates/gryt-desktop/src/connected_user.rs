@@ -1,22 +1,16 @@
-//! `ConnectedUser`: the people under a voice channel in the sidebar.
-
 use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context, MouseButton};
 use serde_json::Value;
 
 use crate::{icons, images, skeletons, theme as t, Client, Shared};
 
-/// Radix Avatar size="1", and the ring two pixels outside it, thinner than the tile's.
 const AVATAR: f32 = 24.0;
 const RING: f32 = 2.0;
-/// `px-3 py-2` round the 24px avatar.
 const ROW_HEIGHT: f32 = 40.0;
 const ENTER_MS: u64 = 250;
-/// `LiveDot`'s `h-7 w-7`, and Base UI `PreviewCard`'s default open and close delays.
 const LIVE: f32 = 28.0;
 const CARD_OPEN_MS: i64 = 600;
 const CARD_CLOSE_MS: i64 = 300;
 
-/// The one LiveDot the pointer is on or just left, and whether its card has opened.
 struct Pointed {
     client: String,
     entered: i64,
@@ -27,7 +21,6 @@ struct Pointed {
 
 static POINTED: std::sync::Mutex<Option<Pointed>> = std::sync::Mutex::new(None);
 
-/// The pointer onto or off a dot or its card.
 fn point(client: &str, over: bool) {
     let now = crate::now_ms();
     let mut p = POINTED.lock().unwrap();
@@ -45,7 +38,6 @@ fn point(client: &str, over: bool) {
     crate::ANIMATE_UNTIL.fetch_max(now + CARD_OPEN_MS + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Open once the pointer has stayed 600 ms, and shut 300 ms after it leaves both dot and card.
 fn settle(q: &mut Pointed, now: i64) -> bool {
     if q.over && now - q.entered >= CARD_OPEN_MS {
         q.open = true;
@@ -78,7 +70,6 @@ pub struct Seat {
     pub connecting: bool,
 }
 
-/// One per client whose `voiceChannelId` is this channel, in the server's order, as `Object.keys(clients)` gives them.
 pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Seat> {
     let flag = |c: &Value, k: &str| c.get(k).and_then(Value::as_bool).unwrap_or(false);
     roster
@@ -92,7 +83,6 @@ pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Se
             deafened: flag(c, "isDeafened"),
             afk: flag(c, "isAFK"),
             camera: flag(c, "cameraEnabled"),
-            // `shareCount`: the list when the server sends one, else the one share the flag says.
             shares: match c.get("screenShares").and_then(Value::as_array) {
                 Some(list) if !list.is_empty() => list.len(),
                 _ => usize::from(flag(c, "screenShareEnabled")),
@@ -102,12 +92,9 @@ pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Se
         .collect()
 }
 
-/// `ChannelList`'s voice item: the row and its people in one card, outlined in the accent and filled when it's your call.
-/// Each channel's seats as last drawn, and the ones that left with where they sat and when.
 static LAST: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<Seat>>>> = std::sync::Mutex::new(None);
 static LEAVING: std::sync::Mutex<Vec<(String, usize, Seat, i64)>> = std::sync::Mutex::new(Vec::new());
 
-/// The seats to draw: those here, and for 250 ms those that just left, at the place they had.
 fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     let now = crate::now_ms();
     let mut last = LAST.lock().unwrap();
@@ -143,7 +130,6 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
             if !leaving {
                 return drawn;
             }
-            // `AnimatePresence`'s exit: the row folds and fades over the same 250 ms it came in over.
             let exit = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
             div()
                 .w_full()
@@ -159,9 +145,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        // `outline: 1px`, which sits outside the box and takes no room. GPUI has no outline, so a border 1px out.
         .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(edge))
-        // Behind the lower half of the round row, so the people read as part of it, not a box under it.
         .when(in_call, |d| d.child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(rgb(t::ACCENT_3))))
         .child(row)
         .child(
@@ -182,7 +166,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
     let level = member.map_or(0.0, |m| m.level);
-    // Your own state is local and goes out before the server echoes it back.
     let (muted, deafened) = if me { (view.muted, view.deafened) } else { (seat.muted, seat.deafened) };
     let connecting = if me {
         view.in_voice.as_deref() == Some(channel) && view.voice_state == gryt_core::voice_lifecycle::Connection::Connecting
@@ -193,7 +176,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
     let speaking = level > 0.25;
     let picture = crate::owls::designed_for(&seat.name, worn.as_deref())
         .or_else(|| view.avatar_url(&seat.user).and_then(|url| images::cache().get(&url)));
-    // `liveCameraFor`: in the call you're in, while its view is hidden, a camera replaces the avatar.
     let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
     let live = hidden.then(|| crate::voice_view::camera_underlay(view, &seat.user)).flatten();
     let card = live.is_some() && card_open(&seat.client);
@@ -201,7 +183,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         Some(image) => img(image).size(px(AVATAR)).rounded(px(AVATAR / 2.0)).into_any_element(),
         None => crate::ui::avatar_for(&seat.name, worn.as_deref(), None, AVATAR).into_any_element(),
     };
-    // `speakingRingStyle`: an outline two pixels off the avatar, in its own hue, drawn above the halo.
     let ring = div()
         .absolute()
         .top(px(-2.0 - RING))
@@ -245,7 +226,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
             )
         });
     let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
-    // `RowPeek`: in the call you're in, while its view is hidden, their newest call message beside the row.
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     div()
@@ -253,7 +233,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         .relative()
         .w_full()
         .overflow_hidden()
-        // `UserContextMenu`, as on a member row: disconnect, mute and deafen on the server, kick, ban, roles.
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             st.row_menu = None;
@@ -287,7 +266,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                                 .size(px(if live.is_some() { LIVE } else { AVATAR }))
                                 .child(crate::voice_view::halo(hue, level, AVATAR))
                                 .child(match live {
-                                    // Without a second view (Windows) the dot shows the avatar while its card has the camera.
                                     Some(underlay) => live_dot(&seat.client, channel, if card && crate::video_presenter::second_view(underlay).is_none() { face } else { crate::video_presenter::video_tile(underlay, LIVE / 2.0).into_any_element() }, cx),
                                     None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),
                                 }),
@@ -305,10 +283,8 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                 .child(status),
         )
         .child(crate::probe::probe(format!("seat-row:{}", seat.client)))
-        // Placed against where the row was drawn last frame, as the port's other popups are.
         .children(peek.zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(text, at)| {
             let slide = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
-            // Deferred and anchored, as Gryt portals it: the card and the list both clip, and the peek reaches past them.
             let left = at.left() + px(96.0_f32.min(f32::from(at.size.width) - 8.0));
             div().child(gpui::deferred(
                 gpui::anchored().position(gpui::point(left, at.top() + px(2.0))).child(
@@ -344,7 +320,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         .into_any_element()
 }
 
-/// `LiveDot`: their camera in a 28px circle ringed in `--gryt-success-11`. A press opens the call.
 fn live_dot(client: &str, channel: &str, picture: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let (who, channel) = (client.to_string(), channel.to_string());
     div()
@@ -367,7 +342,6 @@ fn live_dot(client: &str, channel: &str, picture: AnyElement, cx: &mut Context<C
         .into_any_element()
 }
 
-/// `PreviewCard.Popup`: 208 wide, 16px right of the whole row and centred on it, with the camera and Open the call.
 fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::Bounds<gpui::Pixels>, cx: &mut Context<Client>) -> AnyElement {
     const HEIGHT: f32 = 8.0 + 108.0 + 8.0 + 32.0 + 8.0;
     let (who, channel) = (client.to_string(), channel.to_string());

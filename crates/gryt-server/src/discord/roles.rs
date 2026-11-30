@@ -1,11 +1,8 @@
-//! `discord/roles.ts`: the Discord server's roles copied once each, with the nearest Gryt permissions.
-
 use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::permissions::{PERMISSIONS, Permission};
 
-/// Discord's permission bit to the nearest Gryt ones. Nothing here reaches the escalation set.
 const MAP: [(u32, &[Permission]); 20] = [
     (10, &["read_messages"]),
     (11, &["send_messages"]),
@@ -31,11 +28,9 @@ const MAP: [(u32, &[Permission]); 20] = [
 const ADMINISTRATOR: u64 = 1 << 3;
 const ESCALATION: [&str; 4] = ["manage_roles", "manage_server", "replace_identity", "manage_bots"];
 
-/// Between Member (40) and Moderator (60), in Discord's order, so an imported role never outranks Gryt's own.
 const RANK_LOW: f64 = 41.0;
 const RANK_HIGH: f64 = 59.0;
 
-/// `grytPermissionsFor`, in the catalogue's order as the row stores it.
 pub(crate) fn gryt_permissions_for(bits: u64) -> Vec<Permission> {
     if bits & ADMINISTRATOR != 0 {
         return PERMISSIONS.iter().copied().filter(|p| !ESCALATION.contains(p)).collect();
@@ -44,14 +39,12 @@ pub(crate) fn gryt_permissions_for(bits: u64) -> Vec<Permission> {
     PERMISSIONS.iter().copied().filter(|p| held.contains(p)).collect()
 }
 
-/// discord.js's `role.position`: roles below it, where a tie goes to the higher id.
 fn position(all: &[Value], r: &Value) -> usize {
     let key = |v: &Value| (v["position"].as_i64().unwrap_or(0), v["id"].as_str().and_then(|i| i.parse::<u64>().ok()).unwrap_or(0));
     let (raw, id) = key(r);
     all.iter().map(key).filter(|&(p, i)| if p == raw { id < i } else { raw > p }).count()
 }
 
-/// `importRoles`: each Discord role once; an existing one is left as the owner may have changed it.
 pub(crate) fn import(db: &Connection, guild_id: &str, roles: &Value) -> usize {
     let all: &[Value] = roles.as_array().map_or(&[], Vec::as_slice);
     let mut roles: Vec<&Value> = all.iter().filter(|r| r["id"].as_str() != Some(guild_id) && r["managed"] != true).collect();

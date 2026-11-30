@@ -1,15 +1,9 @@
-//! `sound_fixtures.json` is what the client's own `soundPresets.ts` and
-//! `audioVolume.ts` give, in Gryt's dev Electron through a dynamic import over
-//! CDP: both preset lists, 200 stored settings resolved, and 300 slider and gain
-//! values, a zero and a negative max among them. JSON writes NaN as null.
-
 use gryt_core::sound::{gain_to_slider, preset_id_of, resolve_sound, slider_to_gain, slider_to_output_gain, Sound, MESSAGE_SOUNDS, RINGTONES};
 use serde_json::Value;
 
 fn same(got: f64, want: &Value) -> bool {
     match want.as_f64() {
         None => got.is_nan(),
-        // `-0` and `0` are one number to JSON.
         Some(w) => got == w,
     }
 }

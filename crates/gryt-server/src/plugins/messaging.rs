@@ -1,5 +1,3 @@
-//! `messaging.ts` and `handlers/plugins.ts`: the pipe between a client plugin and the server plugin with its id.
-
 use std::sync::{LazyLock, Weak};
 
 use regex::Regex;
@@ -18,10 +16,8 @@ const FORBIDDEN_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
 // Spelled out rather than `(?i)`: Rust's case folding lets the Kelvin sign through, JS's doesn't.
 static TOPIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$").unwrap());
 
-/// `RL_PLUGIN_MESSAGE`: per member, per plugin.
 const RULE: Rule = Rule { limit: 30, window_ms: 10_000, ban_ms: None, score_per_action: 0.5, max_score: 10.0, score_decay_ms: 2_000 };
 
-/// `readTopic`.
 pub fn read_topic(v: Option<&Value>) -> Result<String, String> {
     let topic = v.and_then(Value::as_str).map(crate::js::trim).filter(|t| !t.is_empty()).ok_or("a topic is required")?;
     if crate::js::len(topic) > MAX_TOPIC_LENGTH {
@@ -33,8 +29,6 @@ pub fn read_topic(v: Option<&Value>) -> Result<String, String> {
     Ok(topic.to_string())
 }
 
-/// `inspectPayload`: structure, then size. `None` is `undefined`, which JSON can't carry.
-/// shortcut: a lone surrogate never gets here, since the socket layer drops a packet serde can't parse.
 pub fn inspect_payload(data: Option<&Value>) -> Result<usize, String> {
     let data = data.ok_or("that payload cannot be sent as JSON")?;
     let mut stack = vec![(data, 0)];
@@ -65,7 +59,6 @@ pub fn inspect_payload(data: Option<&Value>) -> Result<usize, String> {
     Ok(bytes)
 }
 
-/// `send` on a plugin's messaging: false when refused, with the reason in the log.
 pub(super) fn send(state: &Weak<State>, id: &str, req: &Value) -> bool {
     let warn = |what: String| eprintln!("[{id}] plugin {id} {what}");
     let Some(state) = state.upgrade() else {
@@ -90,7 +83,6 @@ pub(super) fn send(state: &Weak<State>, id: &str, req: &Value) -> bool {
     clients.sort_by_key(|(_, c)| c.seq);
     let sockets = state.sockets.lock().unwrap();
     for (socket_id, c) in clients {
-        // Somebody mid-join has a temporary id and no member behind it yet.
         let Some(sid) = c.server_user_id.filter(|s| !s.is_empty() && !s.starts_with("temp_")) else { continue };
         if wanted.as_ref().is_some_and(|w| !w.contains(&sid.as_str())) {
             continue;
@@ -111,7 +103,6 @@ fn refuse(conn: &Conn, error: &str, plugin_id: &str, extra: Map<String, Value>, 
     conn.emit("plugin:error", Value::Object(e));
 }
 
-/// `plugin:message` from a member's client. Checks the sender, the plugin id, the topic and the size.
 pub(crate) fn from_client(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let auth = match crate::send::require_auth(&db.lock().unwrap(), state, conn, p, crate::time::now_ms()) {
@@ -120,7 +111,6 @@ pub(crate) fn from_client(state: &State, conn: &Conn, p: &Value) {
         Err(e) => return eprintln!("plugin:message failed {e}"),
     };
     let plugin_id = p.get("pluginId").and_then(Value::as_str).map(crate::js::trim).unwrap_or_default();
-    // Before the rate limit: a client running a plugin this server doesn't isn't misbehaving.
     if plugin_id.is_empty() || !super::is_listening(plugin_id) {
         return;
     }
@@ -144,7 +134,6 @@ pub(crate) fn from_client(state: &State, conn: &Conn, p: &Value) {
 mod tests {
     use super::*;
 
-    /// `messaging_corpus.json` is `readTopic` and `inspectPayload` run by the TS server on each input.
     #[test]
     fn topics_and_payloads_are_judged_as_ts_judges_them() {
         let corpus: Value = serde_json::from_str(include_str!("messaging_corpus.json")).unwrap();

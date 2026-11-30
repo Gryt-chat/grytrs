@@ -1,6 +1,3 @@
-//! The middleware the REST routes share: `httpRateLimit`, `requireBearerToken` and
-//! `ensurePermission`. Each gives the refusal to send, or lets the request through.
-
 use hyper::StatusCode;
 use hyper::header::HeaderValue;
 use rusqlite::Connection;
@@ -14,20 +11,15 @@ const fn per_minute(limit: usize, ban_ms: Option<i64>) -> Rule {
     Rule { limit, window_ms: 60_000, ban_ms, score_per_action: 0.0, max_score: 0.0, score_decay_ms: 0 }
 }
 
-/// Chat files. A Discord import sends hundreds in one go, and each is capped by size.
 pub(crate) const CHAT_UPLOAD: Rule = per_minute(300, Some(30_000));
 pub(crate) const LINK_HISTORY: Rule = per_minute(300, Some(30_000));
-/// No ban: a ban is what took the emoji list down with the writes.
 pub(crate) const EMOJI_WRITE: Rule = per_minute(150, None);
 pub(crate) const FILE: Rule = per_minute(240, None);
 pub(crate) const PUBLIC: Rule = per_minute(60, None);
 pub(crate) const API: Rule = per_minute(240, None);
-/// Writing bytes to disk, which costs storage rather than only time.
-/// Each call turns one request into an outbound one.
 pub(crate) const OUTBOUND: Rule = per_minute(20, Some(60_000));
 pub(crate) const UPLOAD: Rule = per_minute(30, Some(30_000));
 
-/// Keyed on address alone: most routes are reachable without a token.
 pub(crate) fn limited(state: &State, ip: &str, event: &str, rule: &Rule) -> Option<Res> {
     let v = crate::rate::check_as(state, event, None, Some(ip), rule);
     if v.allowed {
@@ -44,8 +36,6 @@ fn refuse(status: StatusCode, error: &str, message: &str) -> Res {
     json(status, &json!({ "error": error, "message": message }))
 }
 
-/// `requireBearerToken`. A stale server token version lets the request through when the
-/// config can't be read; the ban and membership check refuses instead.
 pub(crate) fn bearer(state: &State, db: &Connection, header: Option<&str>, host: &str) -> Result<TokenPayload, Res> {
     let Some(h) = header.filter(|h| !h.is_empty()) else { return Err(refuse(StatusCode::UNAUTHORIZED, "auth_required", "Missing Authorization header.")) };
     let Some(token) = crate::http::bearer(Some(h)) else { return Err(refuse(StatusCode::UNAUTHORIZED, "auth_required", "Invalid Authorization header format.")) };
@@ -69,7 +59,6 @@ pub(crate) fn bearer(state: &State, db: &Connection, header: Option<&str>, host:
     }
 }
 
-/// `ensurePermission`: names the permission rather than a role, since roles are editable.
 pub(crate) fn may(db: &Connection, p: &TokenPayload, permission: &str) -> Result<(), Res> {
     if p.server_user_id.is_empty() {
         return Err(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));

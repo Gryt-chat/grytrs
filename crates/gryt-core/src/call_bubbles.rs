@@ -1,19 +1,8 @@
-//! `useCallBubbles.ts`: the call chat's live layer, which is who is typing in
-//! it and what each person just said (GRYT-1911).
-//!
-//! A bubble pops from that person's tile, lasts ten seconds and goes. Nothing
-//! here is history — the channel's own messages are that, and this is the two
-//! most recent lines per person, drawn over their face.
-
 use std::collections::{HashMap, HashSet};
 
-/// How long a bubble stays up.
 pub const BUBBLE_MS: i64 = 10_000;
-/// How long a typing dot stays up with nothing further said.
 pub const TYPING_MS: i64 = 8_000;
-/// Bubbles kept per person, newest last.
 pub const KEEP: usize = 2;
-/// How many messages back a reply can quote.
 pub const QUOTABLE: usize = 30;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,26 +15,18 @@ pub struct Reaction {
 pub struct Bubble {
     pub id: String,
     pub text: String,
-    /// "Name: text" of the message this one answers, when it was said
-    /// recently.
     pub quote: Option<String>,
     pub reactions: Vec<Reaction>,
-    /// The first link in it, drawn as a small card.
     pub url: Option<String>,
-    /// When it goes. Epoch milliseconds.
     pub until: i64,
 }
 
-/// The first `https?://` run in the text, as `/https?:\/\/[^\s<>)\]]+/` finds
-/// it. Written out rather than with a regex crate: one pattern is not worth a
-/// dependency, and this one is three characters of class.
 pub fn first_url(text: &str) -> Option<String> {
     let stop = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | ')' | ']');
     for scheme in ["https://", "http://"] {
         if let Some(at) = text.find(scheme) {
             let rest = &text[at..];
             let end = rest.find(stop).unwrap_or(rest.len());
-            // A bare scheme with nothing after it is not a link.
             if end > scheme.len() {
                 return Some(rest[..end].to_string());
             }
@@ -54,9 +35,6 @@ pub fn first_url(text: &str) -> Option<String> {
     None
 }
 
-/// What `recent` holds, so a reply can say what it answers. Insertion
-/// ordered and capped: the oldest goes when the cap is passed, which is
-/// `recent.delete(recent.keys().next().value)`.
 #[derive(Debug, Clone, Default)]
 pub struct Recent {
     order: Vec<String>,
@@ -88,7 +66,6 @@ impl Recent {
     }
 }
 
-/// A message as far as this cares.
 #[derive(Debug, Clone, Default)]
 pub struct Said<'a> {
     pub message_id: &'a str,
@@ -97,18 +74,11 @@ pub struct Said<'a> {
     pub nickname: Option<&'a str>,
     pub thread_id: Option<&'a str>,
     pub reply_to: Option<&'a str>,
-    /// Already through `plain_text`.
     pub text: &'a str,
-    /// The original, for the link scan: `plain_text` eats a Markdown link's
-    /// href and keeps only its label.
     pub raw: &'a str,
-    /// A placeholder the server sends when it could not read the real thing.
     pub text_fallback: bool,
 }
 
-/// `onMessage`'s guard. A thread reply belongs to the thread panel, an empty
-/// message has nothing to draw, and a fallback is the server saying it does
-/// not know what was said.
 pub fn accepts(msg: &Said, conversation_id: &str) -> bool {
     msg.conversation_id == conversation_id
         && msg.thread_id.is_none_or(str::is_empty)
@@ -118,19 +88,14 @@ pub fn accepts(msg: &Said, conversation_id: &str) -> bool {
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// Newest last; only the last two per person are kept.
     pub bubbles: HashMap<String, Vec<Bubble>>,
     pub typing: HashSet<String>,
-    /// Messages seen since the call started, for "n new" while the view is
-    /// hidden.
     pub total: usize,
-    /// When each person's typing dot goes.
     typing_until: HashMap<String, i64>,
     recent: Recent,
 }
 
 impl State {
-    /// `onMessage`. Returns false when the guard turned it away.
     pub fn said(&mut self, msg: &Said, conversation_id: &str, now_ms: i64) -> bool {
         if !accepts(msg, conversation_id) {
             return false;
@@ -144,7 +109,6 @@ impl State {
             until: now_ms + BUBBLE_MS,
         };
         self.recent.remember(msg.message_id, msg.nickname, msg.text);
-        // Saying something is the end of typing it.
         self.set_typing(msg.sender_id, false, now_ms);
         self.total += 1;
         let list = self.bubbles.entry(msg.sender_id.to_string()).or_default();
@@ -155,8 +119,6 @@ impl State {
         true
     }
 
-    /// `onReaction`. Only a bubble still up takes one: a reaction on an older
-    /// message has nowhere to go.
     pub fn reacted(&mut self, sender_id: &str, message_id: &str, reactions: Vec<Reaction>) -> bool {
         let Some(list) = self.bubbles.get_mut(sender_id) else {
             return false;
@@ -179,7 +141,6 @@ impl State {
         }
     }
 
-    /// The timers, run off the frame clock rather than one `setTimeout` each.
     pub fn expire(&mut self, now_ms: i64) {
         for list in self.bubbles.values_mut() {
             list.retain(|b| b.until > now_ms);
@@ -203,14 +164,12 @@ impl State {
     }
 }
 
-/// The three rows under a hovered bubble, in order.
 pub const ACTIONS: [(&str, &str); 3] = [
     ("reply", "Reply"),
     ("react", "React"),
     ("open", "Open in chat"),
 ];
 
-/// The link card's second line.
 pub fn card_line(host: &str) -> String {
     format!("{host} \u{b7} opens in the chat")
 }
@@ -253,8 +212,6 @@ mod tests {
 
     #[test]
     fn https_is_preferred_over_http_wherever_it_sits() {
-        // The original alternation tries `https?`, so the earliest match in
-        // the string wins. Both spellings resolve to the same first run here.
         assert_eq!(
             first_url("http://a.example https://b.example").as_deref(),
             Some("https://b.example")
@@ -331,7 +288,6 @@ mod tests {
         assert_eq!(s.for_person("kari").len(), 1);
         s.expire(NOW + BUBBLE_MS);
         assert!(s.for_person("kari").is_empty());
-        // The map does not keep an empty list behind.
         assert!(s.bubbles.is_empty());
     }
 

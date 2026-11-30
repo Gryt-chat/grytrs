@@ -1,6 +1,3 @@
-//! `videoDimensions.ts`: a video's display size from its MP4/MOV boxes or WebM/Matroska
-//! elements. Headers only, never a decode.
-
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -12,7 +9,6 @@ const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 type Dims = (i64, i64);
 
-/// Over budget or a failed read: the whole parse answers `None`.
 struct Stop;
 
 struct Src<'a> {
@@ -52,7 +48,6 @@ struct IsoBox {
     end: u64,
 }
 
-/// A box that claims to run past its parent ends the walk, which is how a truncated file is refused.
 struct Boxes {
     pos: u64,
     end: u64,
@@ -99,7 +94,6 @@ fn payload(src: &mut Src, b: IsoBox, max: u64) -> Result<Vec<u8>, Stop> {
     src.read(b.start, max.min(b.end - b.start))
 }
 
-/// Width and height are 16.16 fixed point after the matrix; a 90° matrix swaps them.
 fn tkhd_dimensions(tkhd: &[u8]) -> Option<Dims> {
     let version = *tkhd.first()?;
     if version > 1 {
@@ -169,12 +163,10 @@ const DISPLAY_UNIT: u32 = 0x54b2;
 
 struct Element {
     id: u32,
-    /// `None` for the "unknown size" a live recording writes.
     size: Option<u64>,
     header: usize,
 }
 
-/// An ID keeps its length marker and a size drops it. IDs are at most 4 bytes, sizes 8.
 fn element_header(buf: &[u8], pos: usize) -> Option<Element> {
     let first = *buf.get(pos).filter(|&&b| b != 0)?;
     let id_len = first.leading_zeros() as usize + 1;
@@ -205,7 +197,6 @@ fn read_uint(buf: &[u8], start: usize, length: usize) -> Option<u64> {
     (1..=4).contains(&length).then(|| buf[start..start + length].iter().fold(0, |n, &b| n << 8 | b as u64))
 }
 
-/// Calls `visit` for each child in [start, end). False if a child is malformed or overruns.
 fn each_child(buf: &[u8], start: usize, end: usize, visit: &mut dyn FnMut(u32, usize, usize)) -> bool {
     let mut pos = start;
     while pos < end {
@@ -231,7 +222,6 @@ struct VideoFields {
     display_unit: Option<u64>,
 }
 
-/// Display size wins over pixel size. In any unit but pixels it is only a ratio.
 fn video_field_dimensions(f: &VideoFields) -> Option<Dims> {
     let set = |v: Option<u64>| v.filter(|&n| n != 0);
     let (pw, ph) = (set(f.pixel_width)? as f64, set(f.pixel_height)? as f64);
@@ -282,7 +272,6 @@ fn tracks_dimensions(buf: &[u8]) -> Option<Dims> {
     if ok && !malformed { result } else { None }
 }
 
-/// Tracks come before the first Cluster in anything a browser or ffmpeg writes.
 fn ebml_dimensions(src: &mut Src) -> Result<Option<Dims>, Stop> {
     let mut pos = 0;
     let mut segment_end = None;
@@ -313,7 +302,6 @@ fn ebml_dimensions(src: &mut Src) -> Result<Option<Dims>, Stop> {
     Ok(None)
 }
 
-/// `readVideoDimensions`: `None` for anything it cannot read, including a file that is not a video.
 fn read_dimensions(size: u64, read: &mut dyn FnMut(u64, u64) -> std::io::Result<Vec<u8>>) -> Option<Dims> {
     let src = &mut Src { size, read, elements: MAX_ELEMENTS, bytes: MAX_BYTES_READ };
     let run = |src: &mut Src| -> Result<Option<Dims>, Stop> {
@@ -329,7 +317,6 @@ fn read_dimensions(size: u64, read: &mut dyn FnMut(u64, u64) -> std::io::Result<
     run(src).ok().flatten()
 }
 
-/// `readVideoDimensionsFromFile`: reads through a handle, so a large upload is never loaded.
 pub(crate) fn from_file(path: &Path) -> Option<Dims> {
     let mut file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();

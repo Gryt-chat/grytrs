@@ -1,6 +1,3 @@
-//! `SoundSettings`: one sound's switch, volume, preset and uploaded file, as the Voice and
-//! Notifications pages show it.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::sound::{preset_id_of, preset_value};
 
@@ -9,7 +6,6 @@ use crate::theme::rgb;
 use crate::confirm_dialog::notice;
 use crate::{icons, theme as t, ui, Client};
 
-/// `maxSizeBytes`: an uploaded sound is kept in the user store as a data URL.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 fn store(key: &str, value: serde_json::Value) {
@@ -81,7 +77,6 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                     .gap_2()
                     .child(div().flex_1().child(crate::display::slider(id, volume, 0, 100, 1, move |_, v| {
                         store(spec.volume, serde_json::json!(v));
-                        // shortcut: a ringtone plays once when the slider settles; Gryt's loops while it's dragged.
                         crate::sounds::preview_when_still(spec, v);
                     }, cx)))
                     .child(div().min_w(px(36.0)).text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(ui::lift(format!("{volume}%")))),
@@ -96,7 +91,6 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                 let next = (*pid != presets[0].0).then(|| preset_value(pid));
                 let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
                     store(spec.file, next.clone().map_or(serde_json::Value::Null, serde_json::Value::String));
-                    // Picking one plays it, so the list can be listened through.
                     crate::sounds::preview(spec, next.as_deref(), volume);
                 });
                 (plabel.to_string(), current == *pid, pick)
@@ -142,7 +136,6 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
     col.into_any_element()
 }
 
-/// `handleFileUpload`: the platform picker, a 1MB cap, then the file as a data URL, played once.
 fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {

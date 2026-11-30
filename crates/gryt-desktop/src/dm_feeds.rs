@@ -1,19 +1,3 @@
-//! `DmFeeds.tsx`: every server's conversations, into one store.
-//!
-//! `useDirectMessages` answers for one socket and the messages space needs
-//! all of them at once (GRYT-1134), so there is one directory for the
-//! process rather than one per server. The Messages column is the only
-//! column in Gryt that crosses servers, and this is what lets it.
-//!
-//! The per-server event loop writes its own host's slice. A connection going
-//! away forgets it, so a server that is gone stops contributing rows — that
-//! is `forgetHost` in the effect's cleanup there.
-//!
-//! One thing there is React's and not ours. The publish and the forget are
-//! one effect, because split in two, StrictMode's cleanup ran the forget
-//! while the publish saw unchanged deps and never re-fired. Nothing here
-//! double-mounts, so they are two calls.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -21,14 +5,7 @@ use gryt_core::dm::{Conversation, Directory, Entry};
 
 pub struct Feeds {
     held: Mutex<Directory>,
-    /// `useConversationPreviews`, keyed by `preview_key`. Read from this
-    /// device's archive there, so it crosses servers exactly as the
-    /// directory does — one per server left the rows on every other one
-    /// blank.
     previews: Mutex<HashMap<String, String>>,
-    /// `servers[host].name`. The column names a server when two rows carry
-    /// one name, and it has to be able to name any of them, not just the one
-    /// being looked at.
     names: Mutex<HashMap<String, String>>,
 }
 
@@ -42,7 +19,6 @@ pub fn store() -> &'static Feeds {
 }
 
 impl Feeds {
-    /// One server's answer, replacing whatever it said before.
     pub fn set_host(&self, host: &str, conversations: Vec<Conversation>) {
         self.held
             .lock()
@@ -50,7 +26,6 @@ impl Feeds {
             .set_host(host, conversations);
     }
 
-    /// Everything that server holds, for the arrive-one-at-a-time events.
     pub fn for_host(&self, host: &str) -> Vec<Conversation> {
         self.held
             .lock()
@@ -77,7 +52,6 @@ impl Feeds {
         self.held.lock().expect("dm directory").dms_off(host)
     }
 
-    /// Newest first, across every server.
     pub fn all(&self) -> Vec<Entry> {
         self.held.lock().expect("dm directory").all().to_vec()
     }
@@ -108,7 +82,6 @@ impl Feeds {
             .insert(host.to_string(), name.to_string());
     }
 
-    /// The server's own name, or its host where it has not said one.
     pub fn name(&self, host: &str) -> String {
         self.names
             .lock()

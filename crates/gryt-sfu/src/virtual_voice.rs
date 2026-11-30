@@ -1,6 +1,3 @@
-//! `handler_virtual.go`: voice members a Gryt server speaks for, such as people on Discord. A
-//! binary frame on the server connection is op, peer id length, peer id, then one datagram.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
@@ -12,7 +9,6 @@ use crate::hub::{Member, Out};
 use crate::signal::Sfu;
 
 const TO_ROOM: u8 = 1;
-/// Room to server: the sender's user id, length first, goes in front of the datagram.
 const FROM_ROOM: u8 = 2;
 const MAX_ID: usize = 128;
 
@@ -20,7 +16,6 @@ pub fn peer_id(user_id: &str) -> String {
     format!("virtual:{user_id}")
 }
 
-/// The virtual members one server connection added; they go when it does.
 #[derive(Default)]
 pub struct Set(HashMap<String, Arc<Member>>);
 
@@ -42,7 +37,6 @@ struct Listener {
     conn: Conn,
     peer_id: String,
     room_id: String,
-    /// By user id rather than the hub's number, so the server can leave out someone switched off for the bridge.
     users: Mutex<HashMap<u32, String>>,
 }
 
@@ -72,7 +66,6 @@ impl Out for Listener {
     }
 }
 
-/// `handleVirtualJoin`: only the room's own server may add a member to it.
 pub fn join(sfu: &Arc<Sfu>, conn: &Conn, set: &mut Set, d: &Value) {
     let field = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default();
     let (room_id, user_id) = (field("room_id"), field("user_id"));
@@ -88,7 +81,6 @@ pub fn join(sfu: &Arc<Sfu>, conn: &Conn, set: &mut Set, d: &Value) {
     if let Some(old) = set.0.remove(&peer) {
         sfu.audio.leave(&old);
     }
-    // Named first, so the sender map the join sends already has the user.
     sfu.virtual_users.lock().unwrap().insert(peer.clone(), user_id.into());
     let m = sfu.audio.join_virtual(room_id, &peer, out);
     set.0.insert(peer, m);
@@ -107,7 +99,6 @@ pub fn leave_all(sfu: &Sfu, set: &mut Set) {
     }
 }
 
-/// `handleVirtualFrame`: a datagram for a member this connection added; anything else is dropped.
 pub fn forward(sfu: &Sfu, set: &Set, b: &[u8]) {
     if b.len() < 2 || b[0] != TO_ROOM || b.len() < 2 + b[1] as usize {
         return;

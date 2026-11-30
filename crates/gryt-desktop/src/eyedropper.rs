@@ -1,13 +1,8 @@
-//! The eyedropper in Chromium's colour chooser, which Electron opens for Gryt's swatches: a
-//! colour from anywhere on screen. The monitor under the pointer is captured once, shown frozen
-//! in a borderless window over it, and a click reads the pixel. Escape gives up.
-
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyWindowHandle, App, FocusHandle, MouseButton, Window};
 
 struct Shot {
-    /// BGRA, top-down, as GDI hands it back.
     bgra: Arc<Vec<u8>>,
     width: u32,
     height: u32,
@@ -16,7 +11,6 @@ struct Shot {
 static OPEN: Mutex<Option<(AnyWindowHandle, Arc<Shot>)>> = Mutex::new(None);
 static PICKED: Mutex<Option<String>> = Mutex::new(None);
 
-/// The colour picked since last asked, as `#rrggbb`.
 pub fn take() -> Option<String> {
     PICKED.lock().expect("eyedropper").take()
 }
@@ -74,7 +68,6 @@ mod gdi {
     }
 }
 
-/// The monitor under the pointer, in device pixels, and its pixels.
 #[cfg(windows)]
 fn capture() -> Option<(gdi::Rect, Shot)> {
     use gdi::*;
@@ -117,7 +110,6 @@ fn capture() -> Option<((), Shot)> {
     None
 }
 
-/// The pixel at a device-pixel point in the capture, as `#rrggbb`.
 fn pixel(shot: &Shot, x: u32, y: u32) -> Option<String> {
     if x >= shot.width || y >= shot.height {
         return None;
@@ -139,7 +131,6 @@ fn finish(picked: Option<String>, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// A click at a device-pixel point of the capture, for the debug socket.
 pub fn pick_at(x: u32, y: u32, cx: &mut App) {
     let shot = OPEN.lock().expect("eyedropper").as_ref().map(|(_, s)| s.clone());
     finish(shot.and_then(|s| pixel(&s, x, y)), cx);
@@ -178,8 +169,6 @@ impl Render for Dropper {
     }
 }
 
-/// Captures the monitor under the pointer and covers it with the capture. False where there's
-/// no capture to be had, which hides the button.
 pub fn start(scale: f32, cx: &mut App) -> bool {
     #[cfg(windows)]
     {

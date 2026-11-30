@@ -1,6 +1,3 @@
-//! `nodemailer`, for what the service sends: SMTP with STARTTLS where the server offers it (or
-//! implicit TLS on 465), a login when both user and password are set, and the mark attached inline.
-
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
@@ -25,7 +22,6 @@ pub struct Mail<'a> {
     pub html: &'a str,
 }
 
-/// An address with its domain in lower case, as nodemailer writes it.
 fn address(a: &str) -> Result<lettre::Address, String> {
     let fixed = match a.rsplit_once('@') {
         Some((user, domain)) => format!("{user}@{}", domain.to_lowercase()),

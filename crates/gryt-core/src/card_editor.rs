@@ -1,5 +1,3 @@
-//! `CardSettings` and `MemberCardEditor`'s colour half: what Save sends, and the wording.
-
 use serde_json::{json, Value};
 
 use crate::card_style::{for_wire, CardProfile, CardStyle, Fade, Fill};
@@ -7,7 +5,6 @@ use crate::card_style::{for_wire, CardProfile, CardStyle, Fade, Fill};
 pub const TITLE: &str = "Edit my card";
 pub const PAGE_TEXT: &str = "The card people see when they hover your name. It's the same on every server you're on.";
 pub const OPEN_TEXT: &str = "Colours, patterns, banner, bio and styles, with your card beside you the whole time.";
-/// Over `RowPreview`, which `uppercase` sets in capitals.
 pub const IN_MEMBER_LIST: &str = "In the member list";
 pub const OPEN_EDITOR: &str = "Open the card editor";
 pub const NOT_SAVED: &str = "Not saved yet";
@@ -36,10 +33,8 @@ pub fn bio_text() -> String {
     format!("A line or two about you. Up to {} characters.", crate::card_style::BIO_MAX)
 }
 
-/// `START`: the colours a Solid or Gradient pick starts from.
 pub const START: (&str, &str, i64) = ("#7c5cff", "#ff7a59", 135);
 
-/// `cardUpdatePayload`: null clears a field, and the plain card goes as a choice.
 pub fn payload(card: &CardProfile) -> Value {
     json!({
         "cardStyle": for_wire(&card.card_style).unwrap_or_else(|| json!({ "plain": true })),
@@ -49,7 +44,6 @@ pub fn payload(card: &CardProfile) -> Value {
     })
 }
 
-/// `colourOf`: switching the fill keeps the picks for when it comes back.
 pub fn with_fill(style: &CardStyle, fill: Fill, picks: &(String, String, i64)) -> CardStyle {
     let mut next = style.clone();
     next.fill = fill;
@@ -72,7 +66,6 @@ pub fn with_fill(style: &CardStyle, fill: Fill, picks: &(String, String, i64)) -
     next
 }
 
-/// A `#rrggbb` typed by hand, lower-cased, or None.
 pub fn hex_input(text: &str) -> Option<String> {
     let t = text.trim().trim_start_matches('#');
     (t.len() == 6 && t.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", t.to_ascii_lowercase()))
@@ -100,7 +93,6 @@ pub const USE_CARDS_OWN: &str = "Use the card’s own";
 pub const SHUFFLE: &str = "Shuffle";
 pub const RESET: &str = "Reset";
 
-/// `PATTERN_GROUPS`, in the order Edit my card lists them.
 pub const PATTERN_GROUPS: [&str; 7] = ["Classic", "Gryt", "Lines", "Waves", "Grids", "Shapes", "Decorative"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +104,6 @@ pub enum PatternKind {
     Tile,
 }
 
-/// `CARD_PATTERNS`: id, name, group and kind, the built-ins first and then every tile.
 pub fn patterns() -> Vec<(&'static str, &'static str, &'static str, PatternKind)> {
     use PatternKind::*;
     let mut all = vec![
@@ -131,12 +122,10 @@ pub fn patterns() -> Vec<(&'static str, &'static str, &'static str, PatternKind)
     all
 }
 
-/// `cardPattern`: an id this build doesn't know reads as None.
 pub fn pattern(id: &str) -> (&'static str, &'static str, &'static str, PatternKind) {
     patterns().into_iter().find(|p| p.0 == id).unwrap_or(("none", "None", "Classic", PatternKind::None))
 }
 
-/// `isTunable`: size, turn and strength only mean something for lines, tiles and marks.
 pub fn is_tunable(id: &str) -> bool {
     matches!(pattern(id).3, PatternKind::Svg | PatternKind::Tile | PatternKind::Scatter)
 }
@@ -152,7 +141,6 @@ pub fn fade_label(fade: &str) -> &'static str {
     }
 }
 
-/// `Held at N%`: the strength asked for is over what keeps small text readable.
 pub fn held_line(strength: i64) -> String {
     format!("Held at {strength}% so the small text on your card stays readable.")
 }
@@ -162,7 +150,6 @@ pub const UPLOAD_BANNER: &str = "Upload a banner";
 pub const CHANGE_BANNER: &str = "Change banner";
 pub const REMOVE_BANNER: &str = "Remove banner";
 
-/// `emojiLabel` in `Choose emoji · ✨`: the character, or `server emoji` for one of a server's own.
 pub fn choose_emoji(picked: Option<&str>) -> String {
     let label = match picked {
         Some(p) => p.strip_prefix("unicode:").unwrap_or("server emoji"),
@@ -176,8 +163,6 @@ pub const LIGHT_APP: &str = "Light app";
 pub const DARK_APP: &str = "Dark app";
 pub const SHOW_YOUR_GAME: &str = "Show your game";
 
-/// `SAMPLE_GAME`: the preview's game when you aren't playing one, so the band can be seen.
-/// `started` is when the app started, as Gryt takes it when the module loads.
 pub fn sample_game(started: i64) -> crate::activity::RichActivity {
     crate::activity::RichActivity {
         kind: "playing".into(),
@@ -191,7 +176,6 @@ pub fn sample_game(started: i64) -> crate::activity::RichActivity {
     }
 }
 
-/// `BannerCropDialog`.
 pub const CROP_TITLE: &str = "Frame your banner";
 pub const CROP_TEXT: &str = "Drag to move it, scroll or pinch to zoom. The box is exactly what your card shows.";
 pub const ZOOM: &str = "Zoom";
@@ -200,7 +184,6 @@ pub const USE_THIS: &str = "Use this";
 pub const CANT_OPEN: &str = "Couldn't open that picture";
 pub const CANT_CROP: &str = "Couldn't crop the banner";
 
-/// The Banner group's line: every server you're on, or only the ones that let you upload.
 pub fn banner_text(hosts: usize, connected: usize) -> String {
     if hosts == connected {
         "A picture across the top of your card. Everywhere else your pattern shows instead.".into()
@@ -209,7 +192,6 @@ pub fn banner_text(hosts: usize, connected: usize) -> String {
     }
 }
 
-/// `bannerHint`: whether a video banner can go up, by how many of the banner's servers take one.
 pub fn banner_hint(video_hosts: usize, hosts: usize) -> String {
     if video_hosts == 0 {
         "Pictures only: none of your servers takes a video banner.".into()
@@ -220,8 +202,6 @@ pub fn banner_hint(video_hosts: usize, hosts: usize) -> String {
     }
 }
 
-/// `mayUpload`: `upload_banner_image`, or the avatar's where a server has no banner permission
-/// of its own. A server that hasn't said what you hold is left out.
 pub fn may_upload_banner(catalogue: &[String], permissions: Option<&[String]>) -> bool {
     let Some(held) = permissions else { return false };
     if held.iter().any(|p| p == "upload_banner_image") {
@@ -230,7 +210,6 @@ pub fn may_upload_banner(catalogue: &[String], permissions: Option<&[String]>) -
     !catalogue.iter().any(|p| p == "upload_banner_image") && held.iter().any(|p| p == "upload_avatar_image")
 }
 
-/// `sendBanner`'s error: a server with no banner route, or what it said.
 pub fn banner_error(status: u16, body: &[u8]) -> String {
     if status == 404 {
         return "this server can't take a banner yet".into();
@@ -252,8 +231,6 @@ pub const BOTTOM_EDGE: &str = "Bottom edge";
 pub const PATTERN_SITS: (&str, &str) = ("Pattern sits", "Over your banner picture, or behind it so the picture covers it.");
 pub const SITS: [(&str, &str); 2] = [("behind", "Behind the banner"), ("front", "In front of the banner")];
 
-/// A banner swatch: the bottom edge, then the palette. A flat bottom edge needs only the short
-/// fade, and anything else is faded all the way down.
 pub fn banner_swatches(read: &crate::banner_colours::BannerColours) -> Vec<(String, Fade)> {
     let mut out = vec![(read.bottom.clone(), if read.flat { Fade::Bottom } else { Fade::Banner })];
     out.extend(read.palette.iter().map(|hex| (hex.clone(), Fade::Banner)));
@@ -262,12 +239,10 @@ pub fn banner_swatches(read: &crate::banner_colours::BannerColours) -> Vec<(Stri
 
 pub const FROM_AVATAR: (&str, &str) = ("From your avatar", "Colour the card to match your picture.");
 
-/// `avatarSwatches`: the picture's palette, or its bottom edge when nothing in it stands apart.
 pub fn avatar_swatches(read: &crate::banner_colours::BannerColours) -> Vec<String> {
     if read.palette.is_empty() { vec![read.bottom.clone()] } else { read.palette.clone() }
 }
 
-/// A swatch from a picture: a solid card in that colour, filling the whole card.
 pub fn in_colour(style: &CardStyle, hex: &str) -> CardStyle {
     let mut next = style.clone();
     next.fill = Fill::Solid;
@@ -277,7 +252,6 @@ pub fn in_colour(style: &CardStyle, hex: &str) -> CardStyle {
     next
 }
 
-/// The link `CopyCardLink` copies.
 pub fn link(style: &CardStyle) -> String {
     let code = crate::card_style::encode(style);
     if code.is_empty() { "https://ui.gryt.chat/card".into() } else { format!("https://ui.gryt.chat/card?{code}") }

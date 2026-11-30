@@ -1,12 +1,6 @@
-//! `@gryt/voice`'s `transportEffects` and the client's `effectValues`: the
-//! audio settings as the native voice helper's nine effect numbers.
-
-/// The settings the helper's effects come from, as `useAudioSettings` keeps them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Audio {
-    /// Percent, 100 unchanged, up to `MAX_VOLUME_PERCENT`.
     pub volume: f64,
-    /// Percent of the meter, 0 for no gate.
     pub noise_gate: f64,
     pub noise_gate_release_ms: f64,
     pub auto_gain: bool,
@@ -15,7 +9,6 @@ pub struct Audio {
     pub compressor_amount: f64,
 }
 
-/// `AUDIO_DEFAULTS`.
 pub const DEFAULTS: Audio = Audio {
     volume: 50.0,
     noise_gate: 1.0,
@@ -28,7 +21,6 @@ pub const DEFAULTS: Audio = Audio {
 
 pub const MAX_VOLUME_PERCENT: f64 = 200.0;
 
-/// `gv_effect_settings`, in its order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Effects {
     pub volume: f64,
@@ -42,7 +34,6 @@ pub struct Effects {
     pub limiter: bool,
 }
 
-/// `transportEffects`. With neither stage on, or in eSports, the path is lean: no limiter either.
 pub fn transport_effects(a: &Audio, esports: bool) -> Effects {
     let lean = esports || (!a.auto_gain && !a.compressor);
     Effects {
@@ -58,7 +49,6 @@ pub fn transport_effects(a: &Audio, esports: bool) -> Effects {
     }
 }
 
-/// `effectValues`: what follows `effects` on the line the helper reads.
 pub fn effect_values(e: &Effects) -> [f64; 9] {
     let b = |on: bool| if on { 1.0 } else { 0.0 };
     [e.volume, e.gate_threshold, e.gate_release_ms, e.gate_smoothing, b(e.auto_gain), e.auto_gain_target_db, b(e.compressor), e.compressor_amount, b(e.limiter)]

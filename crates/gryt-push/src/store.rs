@@ -1,6 +1,3 @@
-//! `db.ts`: `push.db`, keyed by a hash of the capability, never the capability itself. A copy
-//! of the file holds device tokens but nothing that can make one ring.
-
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -10,7 +7,6 @@ pub struct Device {
     pub platform: String,
     pub token: String,
     pub env: String,
-    /// An Android app that opens sealed previews itself, so it's sent data-only messages.
     pub opens: bool,
 }
 
@@ -88,7 +84,6 @@ impl Store {
         Ok(self.db().execute("DELETE FROM devices WHERE cap_hash = ?", [cap_hash])? > 0)
     }
 
-    /// The platform said the token is dead, so every capability pointing at it is too.
     pub fn remove_token(&self, token: &str) -> R<usize> {
         self.db().execute("DELETE FROM devices WHERE token = ?", [token])
     }
@@ -97,7 +92,6 @@ impl Store {
         self.db().execute("DELETE FROM devices WHERE last_used_at < ?", [before])
     }
 
-    /// `kind` is the push kind for `sent`, and empty for the rest. Days are UTC.
     pub fn bump(&self, event: &str, platform: &str, kind: &str, now: i64) -> R<()> {
         self.db()
             .execute(
@@ -111,13 +105,11 @@ impl Store {
         self.db().query_row("SELECT COUNT(*) FROM devices", [], |r| r.get(0))
     }
 
-    /// For the metrics port: one query under the lock.
     pub fn with<T>(&self, f: impl FnOnce(&Connection) -> R<T>) -> R<T> {
         f(&self.db())
     }
 }
 
-/// `new Date(ms).toISOString().slice(0, 10)`.
 pub fn day(ms: i64) -> String {
     let z = ms.div_euclid(86_400_000) + 719_468;
     let era = z.div_euclid(146_097);

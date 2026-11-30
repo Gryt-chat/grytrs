@@ -1,7 +1,3 @@
-//! Sharing a display or window from macOS: ScreenCaptureKit hands over frames already scaled and in the
-//! encoder's pixel format, VideoToolbox encodes them on a thread of its own, and each frame goes
-//! out through the call's video session. The same calls as Windows' `video_send`.
-
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
@@ -13,16 +9,11 @@ use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
 
 use crate::h264::Encoder;
 
-/// A screen share goes out on track 1; 0 is left for a camera.
 pub const SCREEN_TRACK: u8 = 1;
 
-/// Several windows can go out at once, each on a track of its own from 1 up.
 pub const MULTI: bool = true;
-/// Tracks whose next frame must be a keyframe, one bit each.
 static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
-/// Per track, and kept across shares: a viewer drops frame numbers at or behind the last it showed.
 static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
-/// The window whose sound goes out; the voice helper captures one at a time.
 static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
@@ -30,11 +21,9 @@ static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 static AUDIO_OUT: AtomicU64 = AtomicU64::new(0);
 static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
-/// Per track, the worst loss and delay the SFU's demand sums carried since the encoder last looked.
 static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
-/// Per track, the SFU's last sum said nobody draws it: nothing is encoded or sent until somebody does.
 pub static UNWATCHED: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -51,29 +40,23 @@ fn take_keyframe(track: u8) -> bool {
     KEYFRAMES.fetch_and(!(1 << track), Ordering::Relaxed) & (1 << track) != 0
 }
 
-/// The tracks going out now.
 pub fn tracks() -> Vec<u8> {
     RUNNING.lock().unwrap().iter().map(|(t, _)| *t).collect()
 }
 
-/// A captured frame on its way to the encoder.
 struct Captured(objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>, u32);
 // SAFETY: a CVImageBuffer is a CoreFoundation object, safe to retain, release and read from any thread.
 unsafe impl Send for Captured {}
 
-/// The capture starting up, waited on from a thread of its own.
 struct Starting<T>(T);
 // SAFETY: as Running; the stream inside is only stored or dropped.
 unsafe impl<T> Send for Starting<T> {}
 
-/// Starts sharing `source` at `fps`, scaled to `height` (even width, the source's shape),
-/// replacing any share already running.
 pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     stop();
     start_on(SCREEN_TRACK, source, fps, height, kbps, true);
 }
 
-/// `source` on `track` (1 to 63), next to whatever else is out. `sound_too` moves the share's sound to it.
 pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, sound_too: bool) {
     let track = track.clamp(1, 63);
     stop_track(track);
@@ -123,7 +106,6 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
                 }
                 let began = Instant::now();
-                // A report is read as it comes, so a cut doesn't wait for the next reading.
                 if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
                     let loss = VIEWER_LOSS[track as usize].swap(0, Ordering::Relaxed) as f64 / 255.0;
                     let delay = VIEWER_DELAY[track as usize].swap(0, Ordering::Relaxed) as f64 * 4.0;
@@ -172,7 +154,6 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
         source.target(),
         settings,
         Box::new(move |frame| {
-            // A frame the encoder hasn't room for is dropped, so the share never runs behind.
             let _ = frames_in.try_send(Captured(frame.0, crate::video_receive::server_now_us()));
         }),
     );
@@ -197,7 +178,6 @@ pub fn stop() {
     crate::voice::command("share off".into());
 }
 
-/// Stops the window on `track` and leaves the rest; its sound goes with it.
 pub fn stop_track(track: u8) {
     let mut running = RUNNING.lock().unwrap();
     if let Some(at) = running.iter().position(|(t, _)| *t == track) {
@@ -223,10 +203,8 @@ unsafe extern "C" {
     fn CFRelease(cf: *const std::ffi::c_void);
 }
 
-/// The process that owns a window, from the window server's own list.
 fn window_pid(window: u32) -> Option<u32> {
-    // SAFETY: CoreGraphics' documented window list for one window (kCGWindowListOptionIncludingWindow),
-    // read as the CFArray of CFDictionary it is and released here.
+    // SAFETY: CoreGraphics' window list for one window, read as the CFArray of CFDictionary it is and released here.
     unsafe {
         let list = CGWindowListCopyWindowInfo(1 << 3, window);
         if list.is_null() {
@@ -235,7 +213,6 @@ fn window_pid(window: u32) -> Option<u32> {
         let mut pid: i32 = 0;
         if CFArrayGetCount(list) > 0 {
             let number = CFDictionaryGetValue(CFArrayGetValueAtIndex(list, 0), kCGWindowOwnerPID);
-            // kCFNumberSInt32Type
             if !number.is_null() {
                 CFNumberGetValue(number, 3, (&mut pid as *mut i32).cast());
             }
@@ -245,7 +222,6 @@ fn window_pid(window: u32) -> Option<u32> {
     }
 }
 
-/// The share's sound from the window on `track` now, in place of wherever it came from.
 pub fn sound_to(track: u8, source: &Source) {
     SOUND_TRACK.store(track, Ordering::Relaxed);
     sound(source);
@@ -255,13 +231,10 @@ pub fn sound_off() {
     crate::voice::command("share off".into());
 }
 
-/// One of Gryt's own windows, whose sound would play the call back to everyone.
 pub fn is_own(source: &Source) -> bool {
     matches!(source, Source::Window { id, .. } if window_pid(*id) == Some(std::process::id()))
 }
 
-/// `screenAudio`, as on Windows: everything but Gryt for a screen, the window's own app for a window,
-/// and nothing for one of ours. Our process tree takes in the voice helper, so nobody's voice goes out again.
 fn sound(source: &Source) {
     let own = std::process::id();
     let line = match source {
@@ -271,7 +244,6 @@ fn sound(source: &Source) {
     crate::voice::command(line.unwrap_or_else(|| "share off".into()));
 }
 
-/// A frame of the share's sound from the voice helper, on the screen track's audio twin.
 pub fn share_audio(seq: u16, opus: &[u8]) {
     let track = SOUND_TRACK.load(Ordering::Relaxed);
     if !tracks().contains(&track) || opus.len() > gryt_core::video_wire::MAX_PIECE {
@@ -291,7 +263,6 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
     crate::video_receive::send(head, opus.to_vec());
 }
 
-/// The SFU's sum of what the viewers of `track` draw and how it reaches them; the encoder reads it.
 pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand) {
     if let (Some(loss), Some(delay), Some(heard)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize), VIEWER_HEARD.get(track as usize)) {
         loss.fetch_max(demand.loss, Ordering::Relaxed);
@@ -301,7 +272,6 @@ pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand)
     }
 }
 
-/// The viewers' worst loss (0 to 1) and delay (ms) on `track` since the last call, or None if none reported.
 pub fn viewer_report(track: u8) -> Option<(f64, f64)> {
     let t = track as usize;
     let loss = VIEWER_LOSS[t].swap(0, Ordering::Relaxed) as f64 / 255.0;
@@ -309,15 +279,12 @@ pub fn viewer_report(track: u8) -> Option<(f64, f64)> {
     VIEWER_HEARD[t].swap(false, Ordering::Relaxed).then_some((loss, delay))
 }
 
-/// A viewer asked the SFU for a keyframe of the window on `track`.
 pub fn keyframe_wanted_on(track: u8) {
     if track < 64 {
         KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
     }
 }
 
-/// `share <fps> [height] [kbps] [source]`, `share stop`, `share stats`, `share sources`; source is an
-/// index into `capture_sources::list`, the first display by default.
 pub fn verb(line: &str) -> serde_json::Value {
     let mut words = line.split_whitespace();
     match words.next() {

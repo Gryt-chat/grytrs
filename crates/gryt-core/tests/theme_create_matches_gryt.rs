@@ -1,6 +1,3 @@
-//! `theme_create_fixtures.jsonl` is what `@gryt/theme`'s own `createGrytTheme`
-//! and `sampleCurve` give, written by running them under bun.
-
 use gryt_core::theme::create::{create_gryt_theme, Appearance, Curve, Motion, ThemeOptions};
 use gryt_core::theme::motion::{sample_curve, SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
 use serde_json::Value;

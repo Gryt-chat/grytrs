@@ -1,7 +1,3 @@
-//! Reading uploads: `GET /api/uploads/files/:fileId` from `routes/uploads.ts`, streamed from disk.
-//! shortcut: a small MIME table where TS has the `mime-types` database, so a type it doesn't
-//! list is named `.bin` in a download.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,13 +18,11 @@ const EXTENSIONS: [(&str, &str); 14] = [
     ("pdf", "application/pdf"), ("txt", "text/plain"), ("zip", "application/zip"),
 ];
 
-/// `mime.lookup`, by the key's extension.
 pub(crate) fn lookup(key: &str) -> Option<&'static str> {
     let ext = key.rsplit_once('.')?.1.to_ascii_lowercase();
     EXTENSIONS.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }
 
-/// `mime.extension`: the first extension `mime-types` lists for a type.
 fn extension(mime: &str) -> Option<&'static str> {
     let m = mime.split(';').next()?.trim().to_ascii_lowercase();
     match m.as_str() {
@@ -37,7 +31,6 @@ fn extension(mime: &str) -> Option<&'static str> {
     }
 }
 
-/// SVG is here only because it has been sanitised, is drawn through `<img>`, and the CSP sandboxes it.
 fn inline_safe(content_type: Option<&str>) -> bool {
     let Some(t) = content_type else { return false };
     let t = t.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
@@ -54,7 +47,6 @@ fn set(r: &mut Response<Body>, name: &'static str, value: &str) {
     }
 }
 
-/// Express's `req.query`: a key given twice is an array, which reads as no string at all.
 pub(crate) fn query(raw: Option<&str>) -> HashMap<String, Option<String>> {
     let mut out: HashMap<String, Option<String>> = HashMap::new();
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
@@ -84,9 +76,6 @@ fn file(db: &Connection, id: &str) -> rusqlite::Result<Option<Row>> {
     .optional()
 }
 
-/// `fileReader`: a signed URL, or the old `?t=` file token, checked against the member's counters.
-/// `readSignedFileUrl` and `signedFileReader`: Some(reader) when the link is signed and holds,
-/// Some(None) when it's signed and doesn't, None when it isn't a signed link at all.
 pub(crate) fn signed_reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, file_id: &str, thumb: bool, host: &str) -> Option<Option<(String, String)>> {
     let get = |k: &str| q.get(k).cloned().flatten();
     let int = |s: &str| (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
@@ -112,7 +101,6 @@ fn reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, f
     }
     let config_version = crate::db::members::server_config(db).ok()?.map_or(0, |c| c.token_version);
     let p = crate::auth::tokens::verify_file_token(&get("t")?, &state.cfg.jwt_secret, now / 1000)?;
-    // A file token lives twelve hours, so an ended session would keep reading all day without these.
     if p.server_host != host || p.token_version != config_version {
         return None;
     }
@@ -120,8 +108,6 @@ fn reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, f
     (p.user_token_version.unwrap_or(0) == member.token_version).then_some((p.server_user_id, p.gryt_user_id))
 }
 
-/// A file just uploaded is usually written out within a second or two, so a read waits for it.
-/// Some(None) is the worker giving up on it, None is still waiting at the deadline.
 async fn out_of_quarantine(state: &Arc<State>, id: &str, mut row: Row) -> rusqlite::Result<Option<Option<Row>>> {
     let wait = std::env::var("GRYT_QUARANTINE_WAIT_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v != 0.0).unwrap_or(15_000.0);
     let until = crate::time::now_ms() + wait as i64;
@@ -143,7 +129,6 @@ async fn out_of_quarantine(state: &Arc<State>, id: &str, mut row: Row) -> rusqli
     Ok(Some(Some(row)))
 }
 
-/// The file, chunk by chunk, so a large video is never held in memory.
 fn stream(f: tokio::fs::File, len: u64) -> Body {
     let chunks = futures_util::stream::unfold((f, len), |(mut file, left)| async move {
         if left == 0 {
@@ -173,11 +158,9 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     let q = query(raw_query.as_deref());
     let found = {
         let db = db.lock().unwrap();
-        // Before the lookup, so an unauthenticated caller can't use the 404 to learn which ids exist.
         let Some((sid, gryt)) = reader(&state, &db, &q, &file_id, &host) else {
             return json(StatusCode::UNAUTHORIZED, json!({ "error": "auth_required", "message": "A signed link or file token is required to read uploads." }));
         };
-        // Somebody else's file answers exactly like no file.
         match crate::files::read_verdict(&db, &file_id, Some(&sid), Some(&gryt)) {
             crate::files::Verdict::Undetermined => return json(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "unavailable", "message": "Could not check that just now. Try again in a moment." })),
             crate::files::Verdict::Denied => None,
@@ -234,10 +217,8 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     if let Some(t) = &content_type {
         set(&mut r, "content-type", t);
     }
-    // `private`: the URL carries a credential, and a shared cache would hand the file to whoever asked next.
     set(&mut r, "cache-control", "private, max-age=60");
     set(&mut r, "accept-ranges", "bytes");
-    // Uploads share the API's origin, so a document that ran here would run with the session.
     set(&mut r, "x-content-type-options", "nosniff");
     set(&mut r, "content-security-policy", "default-src 'none'; sandbox");
     if q.get("download").cloned().flatten().as_deref() == Some("1") || !inline_safe(content_type.as_deref()) {
@@ -252,7 +233,6 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     r
 }
 
-/// What TS's error handler makes of the storage's `NoSuchKey`.
 pub(crate) fn missing(key: &str) -> Response<Body> {
     eprintln!("Object not found: {key}");
     json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "NoSuchKey", "message": format!("Object not found: {key}") }))
@@ -279,7 +259,6 @@ fn failed(e: rusqlite::Error) -> Response<Body> {
     crate::http::json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": e.to_string() }))
 }
 
-/// Same permission as setting one, or "reset to default" walks around the gate. The old file stays.
 pub(crate) fn delete_avatar(state: &State, auth: Option<&str>, host: &str) -> Response<Body> {
     with_db(state, |db| {
         let p = crate::api::bearer(state, db, auth, host)?;
@@ -289,7 +268,6 @@ pub(crate) fn delete_avatar(state: &State, auth: Option<&str>, host: &str) -> Re
     })
 }
 
-/// Ungated, unlike the avatar: losing the upload permission mustn't strand a banner.
 pub(crate) fn delete_banner(state: &State, auth: Option<&str>, host: &str) -> Response<Body> {
     with_db(state, |db| {
         let p = crate::api::bearer(state, db, auth, host)?;

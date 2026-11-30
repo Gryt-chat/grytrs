@@ -1,7 +1,3 @@
-//! `ChannelList`'s drag to reorder, for whoever can manage channels. Gryt reorders under the
-//! pointer as it moves; GPUI drops onto a row, so the row lands where that row was. Dragged
-//! 24px or more to the right it joins the folder above, as `resolveDropParent` decides.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, Pixels, Render, Window};
 use crate::theme::{rgb};
 use gryt_core::sidebar as sb;
@@ -15,7 +11,6 @@ pub struct Drag {
     pub start_x: Pixels,
 }
 
-/// What follows the pointer: the row's name at `whileDrag`'s 1.02 with its shadow.
 pub struct Ghost {
     label: String,
 }
@@ -34,7 +29,6 @@ impl Render for Ghost {
     }
 }
 
-/// A drag that put a channel in another folder, waiting on the channel's scope or on the answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FolderMove {
     pub order: Vec<serde_json::Value>,
@@ -42,11 +36,9 @@ pub struct FolderMove {
     pub channel_id: String,
     pub folder_id: String,
     pub from: Option<String>,
-    /// True once the scope came back and said to ask.
     pub asking: bool,
 }
 
-/// Wraps a row so it can be picked up and dropped on.
 pub fn wrap(row: AnyElement, item: &sb::Item, label: String, n: usize, cx: &mut Context<Client>) -> AnyElement {
     let (id, target) = (item.id.clone(), item.id.clone());
     div()
@@ -72,8 +64,6 @@ thread_local! {
     static START_X: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
-/// The order and folder after dropping `moved` on `target`: `handleDragEnd` over the drawn rows,
-/// with the hidden ones put back. None when nothing changed.
 pub fn plan(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<(Vec<serde_json::Value>, Option<String>)> {
     let items = &view.sidebar;
     let hiding = crate::notify_prefs::hidden_rows(view, items).map(|(gone, _)| gone.into_iter().collect::<Vec<String>>());

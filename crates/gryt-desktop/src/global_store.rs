@@ -1,6 +1,3 @@
-//! `globalStore.ts`: settings that belong to this machine rather than a user, as one JSON object
-//! in `%APPDATA%/gryt-rs/gryt-global.json`.
-
 use serde_json::{Map, Value};
 
 fn path() -> Option<std::path::PathBuf> {
@@ -20,7 +17,6 @@ pub fn get(key: &str) -> Option<Value> {
     read().remove(key).filter(|v| !v.is_null())
 }
 
-/// `setGlobalValue`, written to a temporary file and renamed over, as `atomicWrite` does.
 pub fn set(key: &str, value: Value) {
     let mut all = read();
     all.insert(key.to_string(), value);

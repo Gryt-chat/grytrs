@@ -1,6 +1,3 @@
-//! `AvatarChoiceDialog` and `OwlDesignerDialog`: clicking your avatar asks whether to design
-//! an owl or upload a picture, and the designer dresses the owl your name draws.
-
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -25,13 +22,9 @@ struct Designer {
 }
 
 static OPEN: Mutex<Option<Designer>> = Mutex::new(None);
-/// The preview's worn code on top, the one it's fading in over, and when it started.
 static FADE: Mutex<Option<(String, Option<String>, i64)>> = Mutex::new(None);
-/// `OwlPreview`'s `Q`: a new look fades in over the last for 250ms, ease-out.
 const FADE_MS: i64 = 250;
 
-/// The preview's two layers and the top one's opacity. The first look shows at once.
-// shortcut: a change mid-fade drops what's under the fading one; Gryt keeps the stack until each settles.
 fn faded(worn: String, now: i64) -> (String, Option<String>, f32) {
     let mut fade = FADE.lock().expect("owl fade");
     let (top, under, since) = fade.get_or_insert((worn.clone(), None, 0));
@@ -51,7 +44,6 @@ fn with<R>(f: impl FnOnce(&mut Designer) -> R) -> Option<R> {
     OPEN.lock().expect("owl designer").as_mut().map(f)
 }
 
-/// The camera badge: the choice first, as Gryt asks.
 pub fn open(tab: String) {
     *FADE.lock().expect("owl fade") = None;
     *OPEN.lock().expect("owl designer") = Some(Designer {
@@ -71,8 +63,6 @@ pub fn close() {
     *OPEN.lock().expect("owl designer") = None;
 }
 
-/// "Design your owl": opens on the last look worn, with what's new read now, since an update
-/// can bring cosmetics between two openings.
 fn design() {
     with(|d| {
         d.wardrobe = od::Wardrobe::from_json(get_item(od::WARDROBE_KEY).as_deref());
@@ -87,8 +77,6 @@ fn design() {
     });
 }
 
-/// A `gryt://owl` link: the designer, straight away, on the look it carries. It's only worn on
-/// Use this owl.
 pub fn open_shared(tab: String, worn: &str) {
     open(tab);
     design();
@@ -123,7 +111,6 @@ fn seed(c: &Client, cx: &gpui::App) -> String {
     owl::avatar_seed(&c.profile_name.read(cx).text()).unwrap_or_default()
 }
 
-/// The owl as RGBA at `size`, drawn by GPUI's own SVG renderer.
 fn raster(cx: &gpui::App, svg: &str, size: u32) -> Option<image::RgbaImage> {
     let renderer = cx.svg_renderer();
     let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
@@ -151,7 +138,6 @@ fn encoded(img: &image::RgbaImage, format: image::ImageFormat) -> Option<Vec<u8>
     ok.ok().map(|_| out.into_inner())
 }
 
-/// "Use this owl": a 512px PNG and the worn code, to the servers the tab covers.
 fn use_owl(c: &mut Client, cx: &mut Context<Client>) {
     let Some((tab, look)) = with(|d| (d.tab.clone(), d.look.clone())) else { return };
     let seed = seed(c, cx);
@@ -182,7 +168,6 @@ fn copy_link(c: &Client, cx: &mut Context<Client>) {
     .detach();
 }
 
-/// `SaveAs`: the owl as a file, SVG at any size and the rasters at 1024px.
 fn save_as(c: &Client, id: &'static str, to: Option<std::path::PathBuf>, cx: &mut Context<Client>) {
     let Some(look) = with(|d| {
         d.menu = false;
@@ -236,7 +221,6 @@ fn dirs_download() -> std::path::PathBuf {
     std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default()
 }
 
-/// `owl <verb>` on the debug socket.
 pub fn verb(c: &mut Client, verb: &str, cx: &mut Context<Client>) {
     let (head, rest) = verb.split_once(' ').unwrap_or((verb, ""));
     match head {
@@ -282,7 +266,6 @@ pub fn verb(c: &mut Client, verb: &str, cx: &mut Context<Client>) {
     }
 }
 
-/// "Upload a picture": refused out loud when no server the tab covers takes one.
 fn choose_upload(c: &mut Client, cx: &mut Context<Client>) {
     let Some(tab) = with(|d| d.tab.clone()) else { return };
     let hosts: Vec<bool> = crate::avatar_change::permitted(c, &tab);
@@ -322,7 +305,6 @@ fn choice_card(id: &'static str, art: AnyElement, title: &'static str, text: &'s
         .id(id)
         .flex()
         .flex_1()
-        // `grid-cols-2`: equal halves, however long either card's line is.
         .min_w(px(0.0))
         .flex_col()
         .items_center()
@@ -340,7 +322,6 @@ fn choice_card(id: &'static str, art: AnyElement, title: &'static str, text: &'s
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_center().child(text))
 }
 
-/// `AvatarChoiceDialog`.
 fn choice(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let name = c.profile_name.read(cx).text().to_string();
     let owl_art = div().size(px(64.0)).rounded_full().overflow_hidden().child(ui::owl_fill(&name)).into_any_element();
@@ -401,7 +382,6 @@ fn pane_icon(pane: &str) -> &'static str {
     }
 }
 
-/// A tab on the rail: a dot when something's worn there, then `+n` new or the total.
 fn rail_tab(pane: &'static str, shown: &'static str, d: &Designer, cx: &mut Context<Client>) -> AnyElement {
     let on = d.pane == pane;
     let colour = pane == od::COLOUR;
@@ -453,7 +433,6 @@ fn picture(seed: &str, look: &Options) -> Option<Arc<gpui::Image>> {
     crate::owls::designed(seed, &encode_worn(look))
 }
 
-/// An option tile: the owl with that one thing swapped in, outlined when it's the one worn.
 fn tile(id: String, art: Option<Arc<gpui::Image>>, on: bool, new: bool, tip: String, pick: impl Fn() + 'static, cx: &mut Context<Client>) -> AnyElement {
     let id = SharedString::from(id);
     let face = div()
@@ -496,7 +475,6 @@ fn pill(id: String, on: bool, text: &'static str, pick: impl Fn() + 'static, cx:
         .into_any_element()
 }
 
-/// The grid for the pane, with Nothing first in a slot's.
 fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mut tiles = Vec::new();
     if d.pane == od::COLOUR {
@@ -613,7 +591,6 @@ fn field(title: &'static str, pills: Vec<AnyElement>) -> AnyElement {
     div().flex().flex_col().gap(px(6.0)).child(label(title)).child(div().flex().gap(px(6.0)).children(pills)).into_any_element()
 }
 
-/// `OwlDesigner` in its dialog: the rail, the grid, and the owl with its buttons.
 fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) -> AnyElement {
     let seed = seed(c, cx);
     let nickname = c.profile_name.read(cx).text().to_string();
@@ -778,7 +755,6 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
     backdrop("owl-designer-backdrop", popup, cx)
 }
 
-/// Whichever of the two dialogs is open.
 pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let held = OPEN.lock().expect("owl designer");
     let d = held.as_ref()?;

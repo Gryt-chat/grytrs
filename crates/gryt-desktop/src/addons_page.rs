@@ -1,7 +1,3 @@
-//! `AddonsSettings`: the addons in `%APPDATA%/gryt-rs/addons`, each a folder with a
-//! `manifest.json`, as Electron's `addonManager` reads them. The switches are stored under
-//! Gryt's keys. Nothing here runs an addon: that needs a JavaScript engine and a stylesheet.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -39,7 +35,6 @@ fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(base).join("gryt-rs").join("addons"))
 }
 
-/// `listAddons`: every folder whose manifest passes, sorted by id.
 pub(crate) fn list() -> Vec<Addon> {
     let Some(dir) = folder() else { return Vec::new() };
     let mut out: Vec<Addon> = std::fs::read_dir(dir)
@@ -50,7 +45,6 @@ pub(crate) fn list() -> Vec<Addon> {
             let dir = entry.path();
             let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
             let mut manifest: Value = serde_json::from_str(&text).ok()?;
-            // The folder name is the id, as in `scanAddons`, so a grant can't be claimed by another folder's manifest.
             let folder = entry.file_name().to_str()?.to_string();
             if !ad::is_valid_manifest(&manifest) {
                 return None;
@@ -67,7 +61,6 @@ pub(crate) fn enabled(id: &str) -> bool {
     crate::local_store::get_item(&format!("{ENABLED_PREFIX}{id}")).as_deref() == Some("true")
 }
 
-/// The banner, read once, from inside the addon's own folder only.
 fn banner(addon: &Addon) -> Option<Arc<gpui::RenderImage>> {
     static HELD: Mutex<Option<std::collections::HashMap<PathBuf, Option<Arc<gpui::RenderImage>>>>> = Mutex::new(None);
     let root = addon.dir.canonicalize().ok()?;
@@ -103,7 +96,6 @@ fn chip(label: String, border: u32, bg: u32, ink: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// `AddonCapabilities`: the risk, and a switch per thing it asks for.
 fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let declared = ad::declared_capabilities(addon.manifest.get("capabilities").unwrap_or(&Value::Null));
     if declared.is_empty() {
@@ -153,7 +145,6 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
     )
 }
 
-/// `AddonCard`.
 fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
     let id = addon.text("id").unwrap_or_default().to_string();
     let theme = addon.text("type") == Some("theme");

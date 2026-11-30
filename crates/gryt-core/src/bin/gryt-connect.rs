@@ -1,12 +1,3 @@
-//! Joins a Gryt server and prints what it learns, so the handshake can be
-//! tested against a real server.
-//!
-//!   gryt-connect 127.0.0.1:5001 --nickname Sivert
-//!   gryt-connect chat.example.com --secure
-//!
-//! The identity is generated per run unless --secret is given, so each run
-//! knocks as a stranger.
-
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport;
@@ -25,27 +16,19 @@ struct Args {
     voice_channel: Option<String>,
     search: Option<String>,
     pins: bool,
-    /// Pin, unpin, edit or delete the newest message in the channel, so the
-    /// round trip can be driven without the window.
     pin_last: bool,
     unpin_last: bool,
     edit_last: Option<String>,
     delete_last: bool,
     reply_last: Option<String>,
-    /// Fetch this file id over HTTP with a signed URL, to prove the signing
-    /// and the GET against a real server.
     file: Option<String>,
-    /// `server:kick` for this server user id, with `--reason`.
     kick: Option<String>,
     disconnect: Option<String>,
     mute: Option<(String, bool)>,
     card: Option<serde_json::Value>,
     reason: Option<String>,
-    /// Send this clip on the video hub, looping: frames of u32 length, a flags byte (1 keyframe), Annex B.
     video_send: Option<String>,
-    /// Take video from the hub, put frames back together and say what came.
     video_recv: bool,
-    /// Send the clip as a camera, on track 0, rather than as a shared window.
     video_camera: bool,
 }
 
@@ -143,7 +126,6 @@ async fn main() {
     }
     println!("connect  {}\n", gryt_core::socketio::url(&args.host, args.secure));
 
-    // Pinned for this run only, so a join can be bound to the key the server proves.
     let mut session = Session::new(identity, &args.nickname, &args.host).with_pins(Default::default());
     if let Some(code) = &args.invite {
         session = session.with_invite(code);
@@ -204,7 +186,6 @@ async fn main() {
             println!(
                 "  permissions  {}",
                 match info.permissions.as_deref() {
-                    // A server that predates permissions sends no list.
                     None => "not sent".to_string(),
                     Some([]) => "none".to_string(),
                     Some(list) => list.join(", "),
@@ -395,8 +376,6 @@ async fn main() {
         }
         Event::VoiceGranted(g) => {
             println!("voice    room {} at {}", g.room_id, g.sfu_url);
-            // The join is async and this callback is not, so it goes to the
-            // runtime this is already running on.
             let (video_send, video_recv) = (args.video_send.clone(), args.video_recv);
             let tx_joined = tx_share.clone();
             let announce = video_send.is_some();
@@ -405,7 +384,6 @@ async fn main() {
                 match gryt_core::sfu::join(&g).await {
                     Ok((udp, link)) => {
                         println!("sfu      joined, udp session {}", udp.session);
-                        // What the window sends once the SFU has it: without it the server keeps us out of the channel.
                         let _ = tx_joined.send(Command::VoiceJoined(true));
                         if announce && camera {
                             let _ = tx_joined.send(Command::CameraState(true));
@@ -601,7 +579,6 @@ async fn main() {
         }
         Event::Refused(why, _) => {
             println!("refused  {why}");
-            // Fatal during the handshake, a report once joined.
             s.state() != gryt_core::session::State::Failed
         }
         Event::Pins(ps) => {
@@ -820,7 +797,6 @@ fn read_clip(path: &str) -> Result<Vec<(bool, Vec<u8>)>, String> {
     }
 }
 
-/// Sends a clip at 30 fps on `track`, and/or takes what others send. Prints a line a second.
 async fn video(offer: gryt_core::sfu::VideoOffer, send: Option<String>, recv: bool, track: u8) {
     use gryt_core::video_assembly::Assembler;
     use gryt_core::video_link::{Incoming, VideoLink};

@@ -1,17 +1,8 @@
-//! `common/src/hooks/contactPrefs.ts`: who may message or ring you
-//! (GRYT-1470).
-//!
-//! One answer for every server, with an override per server. Kept on this
-//! device and written to each server on connect, which is the half a server
-//! can ignore — `contact_filter` is the other half.
-
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rule {
     Everyone,
-    /// Friends on that server, or people you have written to until you have
-    /// one (GRYT-1471).
     Friends,
     Nobody,
 }
@@ -34,8 +25,6 @@ impl Rule {
         }
     }
 
-    /// `LOOSENESS`: how loose a rule is, so the call rule can be held under
-    /// the message rule.
     fn looseness(self) -> u8 {
         match self {
             Rule::Everyone => 2,
@@ -55,8 +44,6 @@ pub struct Prefs {
     pub calls: Rule,
 }
 
-/// Sivert's defaults, messages tightened to friends on 2026-10-19
-/// (GRYT-1814). The server holds the same pair.
 pub const DEFAULT: Prefs = Prefs {
     messages: Rule::Friends,
     calls: Rule::Friends,
@@ -68,7 +55,6 @@ impl Default for Prefs {
     }
 }
 
-/// Either half left out follows the global answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Override {
     pub messages: Option<Rule>,
@@ -87,8 +73,6 @@ pub struct Stored {
     pub servers: BTreeMap<String, Override>,
 }
 
-/// Anything unreadable falls back to the defaults, per half rather than
-/// whole: a stored `messages` that still parses survives a broken `calls`.
 pub fn parse_stored(raw: &serde_json::Value) -> Stored {
     let mut out = Stored::default();
     let Some(outer) = raw.as_object() else {
@@ -119,8 +103,6 @@ pub fn parse_stored(raw: &serde_json::Value) -> Stored {
     out
 }
 
-/// What a server is told and what this device checks against. Calls are
-/// never looser than messages, since a ring happens inside a conversation.
 pub fn resolve(stored: &Stored, host: &str) -> Prefs {
     let own = stored.servers.get(host).copied().unwrap_or_default();
     let messages = own.messages.unwrap_or(stored.global.messages);
@@ -137,7 +119,6 @@ pub enum Kind {
     Calls,
 }
 
-/// `setServerContactRule`. `None` is Default, and an entry left with neither half goes.
 pub fn set_server_rule(stored: &mut Stored, host: &str, kind: Kind, rule: Option<Rule>) {
     let mut entry = stored.servers.get(host).copied().unwrap_or_default();
     match kind {
@@ -151,7 +132,6 @@ pub fn set_server_rule(stored: &mut Stored, host: &str, kind: Kind, rule: Option
     }
 }
 
-/// `TITLES` in `ContactPrivacyMenu`.
 pub fn title(kind: Kind) -> &'static str {
     match kind {
         Kind::Messages => "Who can send me messages",
@@ -159,7 +139,6 @@ pub fn title(kind: Kind) -> &'static str {
     }
 }
 
-/// `WORDS` in `ContactPrivacyMenu`.
 pub fn words(kind: Kind, rule: Rule) -> &'static str {
     match (kind, rule) {
         (Kind::Messages, Rule::Everyone) => "Anyone on the server",
@@ -169,7 +148,6 @@ pub fn words(kind: Kind, rule: Rule) -> &'static str {
     }
 }
 
-/// The submenu's four rows: the three rules, then Default naming what it follows.
 pub fn menu_choices(stored: &Stored, kind: Kind) -> Vec<(String, Option<Rule>)> {
     let inherited = match kind {
         Kind::Messages => stored.global.messages,
@@ -220,7 +198,6 @@ mod tests {
             global: Prefs { messages: Rule::Friends, calls: Rule::Everyone },
             servers: BTreeMap::new(),
         };
-        // A ring happens inside a conversation, so it is held under it.
         assert_eq!(resolve(&stored, "a").calls, Rule::Friends);
     }
 
@@ -233,7 +210,6 @@ mod tests {
         let here = resolve(&stored, "gryt.chat");
         assert_eq!(here.messages, Rule::Everyone);
         assert_eq!(here.calls, Rule::Nobody);
-        // Another server still follows the global answer.
         assert_eq!(resolve(&stored, "other").calls, Rule::Everyone);
     }
 

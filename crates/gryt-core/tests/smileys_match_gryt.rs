@@ -1,5 +1,3 @@
-//! `smileys::preprocess` against Gryt's own `preprocessSmileys`.
-
 #[test]
 fn matches_gryt() {
     let mut n = 0;

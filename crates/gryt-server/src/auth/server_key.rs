@@ -1,6 +1,3 @@
-//! The server proving who it is: `server/src/auth/serverIdentity.ts`. Same file,
-//! so either server can run on the other's data directory and keep its pins.
-
 use std::path::Path;
 
 use p256::ecdsa::signature::Signer as _;
@@ -12,20 +9,16 @@ use super::jws::{Claims, b64url, import_p256};
 const FILE: &str = "server-identity-key.json";
 const PROOF_TTL_SECS: i64 = 60;
 const MAX_VOUCH_CHAIN: usize = 16;
-/// jose's "180d". Long enough for a client offline during the rotation to catch up.
 const VOUCH_TTL_SECS: i64 = 180 * 86_400;
 
 pub struct ServerKey {
     signing: SigningKey,
-    /// As stored, plus `use`, `alg` and `kid`, in that order, as TS adds them.
     pub public_jwk: Claims,
     pub key_id: String,
-    /// Oldest first. Whatever the file held, typed or not, as TS passes it on.
     pub vouches: Vec<Value>,
 }
 
 impl ServerKey {
-    /// Reads the key, or makes one on first start.
     pub fn load(data_dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
         let path = data_dir.join(FILE);
@@ -59,7 +52,6 @@ impl ServerKey {
         Ok(Self { signing, public_jwk, key_id, vouches })
     }
 
-    /// `signServerProof`. The embedded key gives a first-time client something to pin, nothing more.
     pub fn proof(&self, client_nonce: &str, host: Option<&str>, now: i64) -> String {
         let header = json!({ "alg": "ES256", "kid": self.key_id, "jwk": self.public_jwk });
         let mut claims = json!({ "nonce": client_nonce });
@@ -75,8 +67,6 @@ impl ServerKey {
     }
 }
 
-/// `rotateServerIdentity`: a new key, vouched for by the outgoing one so a client pinned to it
-/// can follow. Anybody holding the old key can sign the same, so it's no fix for a leaked one.
 pub fn rotate(data_dir: &Path, now: i64) -> Result<(String, String), String> {
     let current = ServerKey::load(data_dir)?;
     let (_, mut public, private) = generate();
@@ -96,7 +86,6 @@ pub fn rotate(data_dir: &Path, now: i64) -> Result<(String, String), String> {
     Ok((current.key_id, next_id))
 }
 
-/// `generateKeyPair` then `exportJWK`, members in the order Node writes them.
 fn generate() -> (SigningKey, Claims, Value) {
     let signing = SigningKey::random(&mut rand_core::OsRng);
     let point = signing.verifying_key().to_encoded_point(false);
@@ -106,7 +95,6 @@ fn generate() -> (SigningKey, Claims, Value) {
     (signing, public.as_object().unwrap().clone(), private)
 }
 
-/// 0600: whoever reads it can impersonate the server to every client that pinned it.
 fn write_private(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write as _;
     let mut o = std::fs::OpenOptions::new();

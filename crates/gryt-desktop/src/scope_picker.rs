@@ -1,8 +1,3 @@
-//! `ScopePicker` and `ChannelPermissionMatrix`: Everyone, a template or
-//! rules of its own, for a channel or a folder.
-//!
-//! Saving is the caller's, so one debounce in the dialog covers both there.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -12,16 +7,11 @@ use gryt_core::scope::{self, Cell, Rule};
 use crate::theme as t;
 use crate::{icons, Client, Shared};
 
-/// What the dialog holds while the picker is up. All of it comes from one
-/// `server:channels:scope` or `server:folders:scope` reply.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
-    /// The dropdown's value: `everyone`, a template id, or `custom`.
     pub choice: String,
     pub rules: Vec<Rule>,
-    /// The permissions this server will scope, in the server's own order.
     pub permissions: Vec<String>,
-    /// `(id, name)`, lowest rank first.
     pub roles: Vec<Role>,
     pub templates: Vec<(String, Option<String>)>,
     pub folder: Option<(String, Option<String>)>,
@@ -34,11 +24,9 @@ pub struct Role {
     pub id: String,
     pub name: String,
     pub rank: i64,
-    /// What the role can do anyway, which is what an inheriting cell shows.
     pub permissions: Vec<String>,
 }
 
-/// `CELL_LABEL`, the tooltip on each cell.
 pub fn cell_label(state: Cell) -> &'static str {
     match state {
         Cell::Inherit => "Inherits from the role",
@@ -47,8 +35,6 @@ pub fn cell_label(state: Cell) -> &'static str {
     }
 }
 
-/// `CellIcon`. Inheriting shows what it inherits rather than nothing, so a
-/// column of grey ticks reads as "this role can already do all of these".
 fn cell_icon(state: Cell, inherited: bool) -> AnyElement {
     let (glyph, colour, dim) = match state {
         Cell::Allow => (icons::CHECK_BOLD, t::SUCCESS_11, false),
@@ -62,19 +48,13 @@ fn cell_icon(state: Cell, inherited: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Whose rules a cell click changes: a channel's or folder's in the sidebar
-/// dialog, or the template being edited in server settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     Scope,
     Template,
 }
 
-/// `ChannelPermissionMatrix`: a row per permission, a column per role, and a
-/// 24px cell at each crossing.
 pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Client>) -> AnyElement {
-    // Low rank first, so the columns run from the people a channel is
-    // usually being closed to towards the people it is being kept open for.
     let mut roles = state.roles.clone();
     roles.sort_by_key(|r| r.rank);
 
@@ -188,9 +168,6 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
         .into_any_element()
 }
 
-/// The dropdown, its sentence, and the matrix when there is one to draw.
-/// `locked` greys the matrix out: what a channel follows is edited on the
-/// folder.
 pub fn picker(
     view: &Shared,
     state: &State,
@@ -200,8 +177,6 @@ pub fn picker(
     let following = state.folder.is_some() && state.follows_folder;
     let locked = following && state.choice == scope::CUSTOM_VALUE;
 
-    // Only a channel in a folder gets Follow folder, and it is first because
-    // it is what a new channel there does.
     let mut options = Vec::new();
     if !folder_half {
         if let Some((_, name)) = &state.folder {

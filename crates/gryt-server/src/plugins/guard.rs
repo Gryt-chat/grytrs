@@ -1,6 +1,3 @@
-//! `guard.ts`: counts each plugin's failures, events and messages together, and turns it off at ten.
-
-/// `FAILURES_BEFORE_DISABLE`.
 pub const FAILURES_BEFORE_DISABLE: u32 = 10;
 
 #[derive(Default)]
@@ -14,7 +11,6 @@ impl Guard {
         self.disabled.get(i).copied().unwrap_or(false)
     }
 
-    /// `recordFailure`. True when this one turned the plugin off.
     pub fn failed(&mut self, i: usize, id: &str, what: &str, message: &str) -> bool {
         if self.failures.len() <= i {
             self.failures.resize(i + 1, 0);

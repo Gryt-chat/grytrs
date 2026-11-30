@@ -1,6 +1,3 @@
-//! The call's small motion: things popping in when they mount, and fades that turn round from
-//! wherever they are. All of it runs off the clock and asks for frames while it moves.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -9,11 +6,8 @@ use gryt_core::spring::{Preset, Spring};
 
 use crate::theme as t;
 
-/// `CallBubbles`' spring.
 pub const BUBBLE: Preset = Preset { stiffness: 420.0, damping: 30.0, mass: 1.0 };
-/// `MobileSheet`'s panel.
 pub const SHEET: Preset = Preset { stiffness: 400.0, damping: 36.0, mass: 1.0 };
-/// `VoiceSheetButton`'s pop.
 pub const SHEET_BUTTON: Preset = Preset { stiffness: 400.0, damping: 24.0, mass: 1.0 };
 
 thread_local! {
@@ -25,7 +19,6 @@ fn keep_drawing(now: i64) {
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// When `key` was first drawn. Not drawn for 200ms counts as gone, so it pops in again next time.
 pub fn mounted(key: &str, now: i64) -> i64 {
     MOUNTED.with(|m| {
         let mut m = m.borrow_mut();
@@ -36,7 +29,6 @@ pub fn mounted(key: &str, now: i64) -> i64 {
     })
 }
 
-/// A 0 to 1 spring started at `since`, as motion's `initial` to `animate`.
 pub fn sprung(preset: Preset, since: i64, now: i64) -> f32 {
     let mut s = Spring::new(0.0, preset);
     s.set_target(1.0);
@@ -47,7 +39,6 @@ pub fn sprung(preset: Preset, since: i64, now: i64) -> f32 {
     v as f32
 }
 
-/// A tween of `ms` from `since`, on `ease`, 0 to 1.
 pub fn tween(since: i64, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
     let p = ((now - since) as f32 / ms).clamp(0.0, 1.0);
     if p < 1.0 {
@@ -56,12 +47,10 @@ pub fn tween(since: i64, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
     ease(p)
 }
 
-/// motion's `backOut`: `cubic-bezier(0.33, 1.53, 0.69, 0.99)`.
 pub fn back_out(p: f32) -> f32 {
     t::cubic_bezier(0.33, 1.53, 0.69, 0.99, p)
 }
 
-/// `MiniControls`' entrance: each button from 15px to the left and clear, 0.2s `backOut`, 75ms apart.
 pub fn stagger(items: Vec<AnyElement>) -> Vec<AnyElement> {
     if items.is_empty() {
         return items;
@@ -78,8 +67,6 @@ pub fn stagger(items: Vec<AnyElement>) -> Vec<AnyElement> {
         .collect()
 }
 
-/// How far `name` is towards on, 0 to 1, fading over `ms` on `ease` and turning round from where
-/// it is when `on` flips mid-fade, as a CSS transition does.
 pub fn fade(name: &str, on: bool, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
     FADES.with(|f| {
         let mut f = f.borrow_mut();

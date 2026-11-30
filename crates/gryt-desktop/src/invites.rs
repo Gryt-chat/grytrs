@@ -1,14 +1,3 @@
-//! `ServerInvitesTab.tsx`: the invite form and the list under it.
-//!
-//! A `gap-4` column. The intro, which reads differently on a server anyone
-//! can join. On such a server, the invite-link card. Then the form in one
-//! Surface, and the list of codes with Copy and Revoke on each.
-//!
-//! Three gaps. The fields draw their text rather than taking the caret. The
-//! role `Select` draws its current option, with the menu its own row. And
-//! the expiry text is worked out when the tab draws rather than on its own
-//! one-minute clock.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -35,8 +24,6 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     page.child(form(view, cx)).child(list(view, cx)).into_any_element()
 }
 
-/// On a server anyone can join, the address is the whole invite, and the
-/// codes below are for roles and limits.
 fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let body = match inv::open_server_link(&view.host, None) {
         inv::OpenLink::Ok(url) => div()
@@ -83,8 +70,6 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 fn form(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let d = &view.invite_draft;
     let roles = if view.invite_roles.is_empty() {
-        // Says why there is no picker. A form with no mention of roles left
-        // nobody able to tell whether the feature was missing, broken or off.
         div()
             .flex()
             .w_full()
@@ -323,7 +308,6 @@ fn labelled(
         .into_any_element()
 }
 
-/// `TextField`, drawing its value or its placeholder.
 fn field_box(value: &str, placeholder: &str, disabled: bool) -> AnyElement {
     let empty = value.is_empty();
     div()
@@ -346,7 +330,6 @@ fn field_box(value: &str, placeholder: &str, disabled: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// `Select size="small"`, drawing its current option.
 fn select(current: &str) -> AnyElement {
     div()
         .flex()

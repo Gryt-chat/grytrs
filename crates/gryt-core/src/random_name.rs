@@ -1,6 +1,3 @@
-//! `randomName.ts`: the name a new user starts with, so nobody joins as "Unknown" and every
-//! face seeded on the name isn't the same one. Nouns only, nothing that reads as a person.
-
 pub const NAME_POOL: [&str; 669] = [
     "Marcus", "Ruby", "Emerald", "Diamond", "Sapphire", "Topaz", "Opal", "Amber", "Jade", "Onyx",
     "Pearl", "Quartz", "Garnet", "Amethyst", "Turquoise", "Obsidian", "Marble", "Granite", "Flint",
@@ -79,7 +76,6 @@ pub const NAME_POOL: [&str; 669] = [
     "Sundial", "Hourglass",
 ];
 
-/// One name from the pool. Not a secret, so any randomness will do.
 pub fn pick() -> &'static str {
     let mut b = [0u8; 4];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);

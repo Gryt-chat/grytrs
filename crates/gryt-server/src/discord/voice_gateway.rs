@@ -1,6 +1,3 @@
-//! Discord's voice connection as `@discordjs/voice`'s `Networking` and `VoiceReceiver` run it:
-//! the voice gateway (v8), IP discovery, keep-alives, RTP in an `*_rtpsize` mode and DAVE.
-
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -14,7 +11,6 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::dave::{Dave, Out};
 
-/// What `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` hand over.
 pub(crate) struct Join {
     pub endpoint: String,
     pub server_id: String,
@@ -28,7 +24,6 @@ pub(crate) struct Join {
 pub(crate) enum Event {
     Ready,
     Audio { user_id: String, opus: Vec<u8> },
-    /// One of this user's packets didn't decrypt, and none of theirs come after it (GRYT-2407, copied).
     Failed(String),
     Closed(#[allow(dead_code)] u16),
 }
@@ -38,13 +33,11 @@ enum Cmd {
     Speaking(bool),
 }
 
-/// Dropping it leaves the voice connection.
 pub(crate) struct Voice {
     tx: mpsc::UnboundedSender<Cmd>,
 }
 
 impl Voice {
-    /// One Opus packet, sent now; nothing before the connection is ready.
     pub(crate) fn play(&self, opus: Vec<u8>) {
         let _ = self.tx.send(Cmd::Audio(opus));
     }
@@ -68,7 +61,6 @@ struct Media {
     speaking: bool,
 }
 
-/// The nonce is a 4-byte counter, padded with zeros to the cipher's size and sent after the packet.
 fn seal(xchacha: bool, key: &[u8; 32], counter: u32, header: &[u8], payload: &[u8]) -> Vec<u8> {
     let mut nonce = [0u8; 24];
     nonce[..4].copy_from_slice(&counter.to_be_bytes());
@@ -81,8 +73,6 @@ fn seal(xchacha: bool, key: &[u8; 32], counter: u32, header: &[u8], payload: &[u
     [header, &sealed.expect("in-memory AEAD"), &counter.to_be_bytes()].concat()
 }
 
-/// `VoiceReceiver.parsePacket` on an Opus packet: the clear header is 12 bytes, 16 with an
-/// extension, whose body comes out of the payload; CSRCs aren't counted, as in TS.
 fn open(xchacha: bool, key: &[u8; 32], b: &[u8]) -> Option<Vec<u8>> {
     let header = 12 + if b[0] >> 4 & 1 == 1 { 4 } else { 0 };
     if b.len() < header + 16 + 4 {
@@ -110,7 +100,6 @@ fn open(xchacha: bool, key: &[u8; 32], b: &[u8]) -> Option<Vec<u8>> {
     Some(packet)
 }
 
-/// What the DAVE layer queued, in the order it did.
 fn dave_out(d: &mut Dave) -> Vec<Message> {
     d.out
         .drain(..)
@@ -121,7 +110,6 @@ fn dave_out(d: &mut Dave) -> Vec<Message> {
         .collect()
 }
 
-/// `parseLocalPacket`: the address up to the first zero, which has to be IPv4, and the port last.
 fn discovered(b: &[u8]) -> Option<(String, u16)> {
     if b.len() < 10 || u16::from_be_bytes([b[0], b[1]]) != 2 {
         return None;
@@ -230,7 +218,6 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                             continue;
                         }
                         Some(Ok(Message::Close(f))) => {
-                            // Sends the echo tungstenite queued, as ws does.
                             let _ = tx.flush().await;
                             break f.map_or(1005, |f| u16::from(f.code));
                         }
@@ -259,7 +246,6 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                             let _ = s.send_to(&[0u8; 8], remote).await;
                             keep_alive = 1;
                             alive = tokio::time::interval_at(tokio::time::Instant::now() + KEEP_ALIVE, KEEP_ALIVE);
-                            // Discord lists the modes; the first one this side has is taken, as `chooseEncryptionMode` does.
                             let modes: Vec<String> = d["modes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
                             let mode = modes.into_iter().find(|m| m == AES || m == XCHACHA);
                             udp = Some((s, remote, ssrc as u32));
@@ -372,7 +358,6 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                         let _ = tx.send(Message::Close(None)).await;
                         return;
                     };
-                    // As `prepareAudioPacket` and `setSpeaking`: nothing until ready, or while resuming.
                     let (Some(m), Some((s, remote, ssrc)), false) = (media.as_mut(), &udp, resuming) else { continue };
                     let speaking = match &cmd {
                         Cmd::Audio(_) => true,
@@ -403,7 +388,6 @@ async fn run(join: Join, mut cmds: mpsc::UnboundedReceiver<Cmd>, events: mpsc::U
                 }
             }
         };
-        // `onWsClose`: a code under 4000, or 4015, resumes once the connection was ready.
         if media.is_some() && (code < 4000 || code == 4015) {
             resuming = true;
             continue;
@@ -439,7 +423,6 @@ mod tests {
         assert_eq!(super::discovered(&reply), Some(("127.0.0.1".into(), 5000)));
     }
 
-    /// Against `fake-voice.cjs`: `GRYT_FAKE_VOICE=ws://127.0.0.1:<port> cargo test -p gryt-server fake_voice -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore = "needs the fake Discord voice endpoint"]
     async fn fake_voice() {
@@ -472,7 +455,6 @@ mod tests {
         println!("{}", serde_json::Value::from(out));
     }
 
-    /// `ts-dave.cjs` against `fake-dave.cjs`: `GRYT_FAKE_VOICE=ws://127.0.0.1:<port> cargo test -p gryt-server fake_dave -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore = "needs the fake Discord voice endpoint"]
     async fn fake_dave() {

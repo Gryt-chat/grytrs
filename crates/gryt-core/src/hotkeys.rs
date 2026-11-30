@@ -1,9 +1,3 @@
-//! `lib/hotkeys.ts`'s combo grammar: modifiers and one base token joined with
-//! "+", like `Ctrl+Shift+KeyM`. The base is a DOM `KeyboardEvent.code`, so a
-//! key name from the window system is turned into one first.
-
-/// The DOM code for a key name as GPUI reports it. `None` for a modifier
-/// pressed on its own, which adds no base token.
 pub fn code_for_key(key: &str) -> Option<String> {
     let k = key.to_ascii_lowercase();
     if matches!(k.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "capslock") {
@@ -59,8 +53,6 @@ pub fn code_for_key(key: &str) -> Option<String> {
     )
 }
 
-/// `buildKeyCombo`: the modifiers in Gryt's order, then the code unless the
-/// key is itself a modifier.
 pub fn build_key_combo(code: Option<&str>, ctrl: bool, shift: bool, alt: bool, meta: bool) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if ctrl {
@@ -85,7 +77,6 @@ fn is_mouse_token(part: &str) -> bool {
     part.len() == 6 && part.starts_with("Mouse") && matches!(part.as_bytes()[5], b'1'..=b'5')
 }
 
-/// `formatCombo`: "Not set" for an empty one, "Ctrl + Shift + M" otherwise.
 pub fn format_combo(combo: &str) -> String {
     if combo.is_empty() {
         return "Not set".into();
@@ -103,9 +94,6 @@ pub fn format_combo(combo: &str) -> String {
         .join(" + ")
 }
 
-/// A combo as a GPUI keystroke, like `ctrl-shift-m`. `None` for an empty
-/// combo, a mouse button, or modifiers with no key, none of which GPUI can
-/// bind.
 pub fn gpui_keystroke(combo: &str) -> Option<String> {
     let parts: Vec<&str> = combo.split('+').filter(|p| !p.is_empty()).collect();
     let (base, mods) = parts.split_last()?;
@@ -154,8 +142,6 @@ pub const EDIT: &str = "Edit";
 pub const CANCEL: &str = "Cancel";
 pub const CLEAR: &str = "Clear";
 
-/// The ones this port binds, in the page's order. Push to talk shows only
-/// in push-to-talk mode, which the port doesn't have.
 pub const ACTIONS: [(&str, &str, &str); 3] = [
     ("mute", "Toggle mute", "Toggle your microphone on or off."),
     ("deafen", "Toggle deafen", "Mute all incoming audio and your microphone."),

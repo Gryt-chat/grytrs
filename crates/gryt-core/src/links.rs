@@ -1,12 +1,5 @@
-//! `@gryt/core`'s `links/preview.ts` and `links/providers.ts`: what a link
-//! preview means, and the sites we know by name. Fetching is not here, the
-//! same way it is not there — the two apps reach a server differently.
-
 use serde::Deserialize;
 
-/// The shape `GET /api/link-preview` answers with. Every field after
-/// `favicon` is sent by a server new enough to send it, so a card drawn
-/// against an old one still comes out right.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Preview {
     #[serde(default)]
@@ -27,36 +20,28 @@ pub struct Preview {
     pub favicon: Option<String>,
     #[serde(rename = "imageAlt", default)]
     pub image_alt: Option<String>,
-    /// The colour the page declares for itself, used when we know no brand.
     #[serde(rename = "themeColor", default)]
     pub theme_color: Option<String>,
     #[serde(default)]
     pub author: Option<String>,
     #[serde(rename = "publishedAt", default)]
     pub published_at: Option<String>,
-    /// What the page answered with, so a 404 can say so rather than guess.
     #[serde(default)]
     pub status: Option<i32>,
-    /// The server's own copy of the picture, when it kept one.
     #[serde(rename = "imageId", default)]
     pub image_id: Option<String>,
     #[serde(rename = "faviconId", default)]
     pub favicon_id: Option<String>,
 }
 
-/// `[^\s<>[\](){}'"`,]` — what a URL may carry.
 fn url_char(c: char) -> bool {
     !c.is_whitespace() && !"<>[](){}'\"`,".contains(c)
 }
 
-/// What a URL may not end on, so a sentence's full stop is not part of it.
 fn trailing(c: char) -> bool {
     "<>[](){}'\"`,.:;!?)".contains(c)
 }
 
-/// The links in a message, minus the ones that are already something else: a
-/// URL in backticks is being quoted rather than shared, and a Markdown image
-/// is already drawn. Each one once, in the order they appear.
 pub fn extract_urls(text: &str) -> Vec<String> {
     let cleaned = strip(text);
     let mut out: Vec<String> = Vec::new();
@@ -102,7 +87,6 @@ pub fn extract_urls(text: &str) -> Vec<String> {
     out
 }
 
-/// Fenced code, inline code and Markdown images taken out before the scan.
 fn strip(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -139,8 +123,6 @@ fn strip(text: &str) -> String {
     out
 }
 
-/// How much of a card a preview can fill. A wide image sits under the text, a
-/// small one beside it, and no image takes no space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Large,
@@ -149,7 +131,6 @@ pub enum Layout {
     Bare,
 }
 
-/// Wide enough, and landscape enough, to be a header rather than a thumbnail.
 const LARGE_IMAGE_MIN_WIDTH: u32 = 400;
 const LARGE_IMAGE_MIN_ASPECT: f32 = 1.2;
 
@@ -158,9 +139,6 @@ pub fn layout(data: &Preview) -> Layout {
     if data.image.is_none() {
         return if has_text { Layout::Text } else { Layout::Bare };
     }
-    // Unknown dimensions count as large: a site that sets og:image and says
-    // nothing about its size has almost always set a share card, and those
-    // lose most by being shrunk.
     let (Some(w), Some(h)) = (data.image_width, data.image_height) else {
         return Layout::Large;
     };
@@ -177,13 +155,9 @@ pub fn layout(data: &Preview) -> Layout {
     }
 }
 
-/// Why a page gave us nothing, in words worth showing somebody. Only for
-/// statuses that mean something to a reader: a 500 is the site's problem.
 pub fn describe_failure(status: Option<i32>) -> Option<&'static str> {
     match status? {
         401 => Some("Sign-in only"),
-        // Not "private": a 403 is as often a site refusing our fetcher as a
-        // page somebody may not see.
         403 => Some("The site would not let us look"),
         404 | 410 => Some("Page not found"),
         429 => Some("The site is rate limiting us"),
@@ -191,7 +165,6 @@ pub fn describe_failure(status: Option<i32>) -> Option<&'static str> {
     }
 }
 
-/// The line under the title, where the path says something the title does not.
 pub fn card_subtitle(title: Option<&str>, detail: Option<&str>) -> Option<String> {
     let (title, detail) = (title?, detail?);
     if detail.is_empty() || title.is_empty() {
@@ -207,8 +180,6 @@ pub fn card_subtitle(title: Option<&str>, detail: Option<&str>) -> Option<String
 pub struct Provider {
     pub id: &'static str,
     pub label: &'static str,
-    /// Brands that are essentially black vanish on a dark card, so some carry
-    /// a second colour for one.
     pub brand: u32,
     pub brand_dark: Option<u32>,
     pub hosts: &'static [&'static str],
@@ -217,7 +188,6 @@ pub struct Provider {
 
 include!("link_providers.rs");
 
-/// The hostname without `www.`, or the input when that was not a URL.
 pub fn hostname_of(url: &str) -> String {
     let rest = match url.split_once("://") {
         Some((_, rest)) => rest,
@@ -230,7 +200,6 @@ pub fn hostname_of(url: &str) -> String {
         .rsplit('@')
         .next()
         .unwrap_or("");
-    // A port is not part of the hostname.
     let host = match host.rsplit_once(':') {
         Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
         _ => host,
@@ -248,7 +217,6 @@ pub fn provider_for(url: &str) -> Option<&'static Provider> {
         .find(|p| p.host_suffixes.iter().any(|s| host.ends_with(s)))
 }
 
-/// The path segments of a URL, empty ones dropped.
 fn segments(url: &str) -> Vec<String> {
     let rest = match url.split_once("://") {
         Some((_, rest)) => rest,
@@ -265,7 +233,6 @@ fn segments(url: &str) -> Vec<String> {
         .collect()
 }
 
-/// Percent-decoding, for the article names Wikipedia puts in a path.
 fn decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -284,8 +251,6 @@ fn decode(s: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
-/// The line a provider can read out of the path, if it knows how. Seven of
-/// the seventy-three do.
 pub fn provider_detail(url: &str) -> Option<String> {
     let p = segments(url);
     let seg = |n: usize| p.get(n).map(String::as_str);
@@ -344,8 +309,6 @@ pub fn provider_detail(url: &str) -> Option<String> {
             let at = p.iter().position(|s| s == "wiki")?;
             p.get(at + 1).map(|a| a.replace('_', " "))
         }
-        // The model's name out of `/models/1642496-old-vikings-jewelry-box`:
-        // the number is an id that says nothing.
         "makerworld" => slug_name(&p, "models"),
         "printables" => slug_name(&p, "model"),
         "steam" => match (seg(0), seg(1), seg(2)) {
@@ -368,9 +331,6 @@ fn slug_name(p: &[String], after: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The accent a card is drawn with: the brand where we know it, the colour the
-/// page declared where we do not, and nothing for the app's own accent when
-/// neither is on offer. This client is dark, so `brand_dark` wins where set.
 pub fn accent(url: &str, theme_color: Option<&str>) -> Option<u32> {
     if let Some(p) = provider_for(url) {
         return Some(p.brand_dark.unwrap_or(p.brand));
@@ -378,7 +338,6 @@ pub fn accent(url: &str, theme_color: Option<&str>) -> Option<u32> {
     theme_color.and_then(parse_hex)
 }
 
-/// `#rgb` and `#rrggbb`, which is what a page's `theme-color` carries.
 fn parse_hex(colour: &str) -> Option<u32> {
     let hex = colour.trim().strip_prefix('#')?;
     match hex.len() {
@@ -487,7 +446,6 @@ mod tests {
     fn knows_the_sites_it_knows() {
         assert_eq!(provider_for("https://github.com/a/b").map(|p| p.id), Some("github"));
         assert_eq!(provider_for("https://www.reddit.com/r/x").map(|p| p.id), Some("reddit"));
-        // By suffix.
         assert_eq!(provider_for("https://no.wikipedia.org/wiki/X").map(|p| p.id), Some("wikipedia"));
         assert_eq!(provider_for("https://example.com").map(|p| p.id), None);
     }
@@ -524,7 +482,6 @@ mod tests {
 
     #[test]
     fn the_accent_is_the_brand_then_the_pages_own_colour() {
-        // GitHub is near-black, so a dark card gets its lighter mark.
         assert_eq!(accent("https://github.com/a", None), Some(0x8B949E));
         assert_eq!(accent("https://gitlab.com/a", None), Some(0xFC6D26));
         assert_eq!(accent("https://example.com", Some("#1b76c4")), Some(0x1B76C4));

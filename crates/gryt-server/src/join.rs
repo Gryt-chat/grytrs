@@ -1,6 +1,3 @@
-//! `server:join`, `server:verify` and `token:refresh`, from `server/src/socket/handlers/join.ts`
-//! and `joinHelpers.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -18,10 +15,7 @@ fn error(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
-/// Hands out the challenge. Nothing here is trusted: it's bound to the nonce so
-/// it can't change before `server:verify`, and checked again there.
 pub fn join(state: &State, conn: &Conn, p: &Value) {
-    // By address alone: a fresh identity costs nothing to make.
     let v = crate::rate::check_as(state, "server:join", None, Some(&conn.ip), &crate::rate::JOIN);
     if !v.allowed {
         return conn.emit("server:error", crate::rate::refusal(&v));
@@ -31,7 +25,6 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
         Service::Misconfigured { var, value } => return error(conn, "auth_misconfigured", &format!("Unsupported {var} \"{value}\".")),
         Service::Closed => return error(conn, "auth_disabled", "This server has disabled authentication."),
     }
-    // `(payload?.nickname || "User").trim()` throws on anything truthy but a string.
     let nickname = match p.get("nickname") {
         Some(Value::String(s)) if !s.is_empty() => js::trim(s),
         n if !js::truthy(n) => "User",
@@ -51,7 +44,6 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
             claim_token: text("claimToken"),
         }
     });
-    // No key means no proof either, so a client that checks will refuse to sign.
     let key = state.server_key().ok().map(|k| k.key_id.clone());
     let nonce = state.challenges.create(&conn.id, host, key.clone(), nickname, invite, bot);
     let mut challenge = json!({ "nonce": nonce, "serverHost": host });
@@ -87,7 +79,6 @@ fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, 
             skew_ms: None,
         });
     }
-    // Only an account may claim a prior identity, or two keys would shed a ban.
     let prior_sub = match p.get("link") {
         l if !js::truthy(l) || cert.tier != Tier::Account => None,
         Some(Value::String(link)) => Some(verify_identity_link(link, &ch.server_host, &ch.nonce, &cert.sub, now / 1000)?),
@@ -102,7 +93,6 @@ fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, 
     Ok(Proved { cert, prior_sub })
 }
 
-/// The second half of the join: the certificate and the assertion, then admission.
 pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     let Some(ch) = state.challenges.consume(&conn.id) else {
         return refuse(conn, json!({ "error": "challenge_expired", "message": "Challenge expired or not found. Please try joining again.", "canReapply": true }));
@@ -114,7 +104,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     let Some(assertion) = text("assertion") else {
         return refuse(conn, json!({ "error": "auth_required", "message": "Signed assertion is required.", "canReapply": true }));
     };
-    // After the challenge, as in TS: a socket that never asked for one can't make us fetch.
     let remote = crate::auth::jwks::prepare(&state.cfg.trusted_cert_issuers, cert).await;
     let now = now_ms();
     let proved = match prove(state, p, cert, assertion, &ch, now, remote) {
@@ -136,7 +125,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
         }
     };
     let gryt_user_id = proved.cert.gryt_user_id.clone();
-    // A socket proving somebody else stops being who it was, even if refused below.
     if let Some(c) = state.clients.lock().unwrap().get_mut(&conn.id)
         && c.gryt_user_id.as_ref().is_some_and(|g| *g != gryt_user_id)
     {
@@ -167,7 +155,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     } else if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
         return refuse(conn, json!({ "error": "identity_tier_refused", "tier": proved.cert.tier.as_str(), "message": "This server requires a Gryt account to join." }));
     }
-    // Whatever was approved, not what the bot sent this time: it's the label people trust.
     let nickname = bot_name.as_deref().unwrap_or_else(|| {
         [Some(ch.nickname.as_str()), proved.cert.preferred_username.as_deref()].into_iter().flatten().find(|n| !n.is_empty()).map_or("User", js::trim)
     });
@@ -180,8 +167,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
         let db = db.lock().unwrap();
         admit(state, conn, &db, &proved, nickname, bot_name.is_some(), ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer, &merged).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
-    // Another tab still on the guest: no message, so it rejoins quietly as whoever this device is now.
-    // Whatever the join's outcome: the guest's row is gone once the merge commits.
     let merged = merged.into_inner();
     if let Some(m) = &merged {
         let guests: Vec<String> = state.clients.lock().unwrap().iter().filter(|(id, c)| **id != conn.id && c.server_user_id.as_deref() == Some(m.guest_server_user_id.as_str())).map(|(id, _)| id.clone()).collect();
@@ -192,7 +177,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     match admitted {
         Ok(false) => {}
         Ok(true) => {
-            // As TS does: details, the info again now it's a member, then everyone else hears.
             crate::details::send_details(state, conn);
             crate::session::send_info(state, conn);
             crate::members::announce(state);
@@ -212,7 +196,6 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `announceMerge`: clients hold the guest's id on messages and conversations, so they're told it changed.
 fn announce_merge(state: &State, m: &crate::identity_carry::Merge) {
     crate::roles_admin::to_verified(state, "chat:merge_user", json!({ "from_server_user_id": m.guest_server_user_id, "to_server_user_id": m.account_server_user_id }));
     let Some(db) = &state.db else { return };
@@ -225,7 +208,6 @@ fn announce_merge(state: &State, m: &crate::identity_carry::Merge) {
     }
 }
 
-/// Once per process: a server set up this way hits it on every connection.
 static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[allow(clippy::too_many_arguments)]
@@ -233,8 +215,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
-    // Ahead of any invite, so a banned user doesn't burn one. The prior identity too,
-    // or signing up and linking back would shed every ban.
     if members::is_banned(db, gryt_user_id, now)? {
         refused();
         return Ok(false);
@@ -245,7 +225,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         refused();
         return Ok(false);
     }
-    // Before anything reads the member, so the join continues as who they already were.
     let mut identity_claim = None;
     let mut cfg = cfg;
     if let Some(prior) = &proved.prior_sub {
@@ -262,7 +241,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
                     ),
                     crate::identity_carry::Carry::NoPriorMembership => {}
                 }
-                // The carry-over can change who owns the server, and a stale row says `isOwner: false`.
                 if !matches!(carry, crate::identity_carry::Carry::NoPriorMembership) {
                     cfg = members::server_config(db).unwrap_or(cfg);
                 }
@@ -270,7 +248,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
                     *merged.borrow_mut() = Some(m);
                 }
             }
-            // Not fatal: the join stands on its own, and they arrive as a new member.
             Err(e) => {
                 identity_claim = Some("failed");
                 eprintln!("Identity carry-over failed: {e}");
@@ -290,14 +267,12 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         r["canReapply"] = true.into();
         refuse(conn, r);
     };
-    // A bot's admission is its registration; an invite as well would lock it out by default.
     let gate = !active && !bot;
     if gate && let Some(wait) = cooldowns.lock().unwrap().locked(&key, &conn.ip, now) {
         too_many(Some(wait));
         return Ok(false);
     }
     if gate && !invite.is_empty() {
-        // Before spending a use, and keyed on the code so it holds across every machine with the link.
         let arrivals = crate::rate::check_as(state, "invite:arrivals", Some(invite), None, &crate::rate::invite_arrivals());
         if !arrivals.allowed {
             eprintln!("An invite hit its hourly arrival limit");
@@ -324,7 +299,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
             refuse(conn, json!({ "error": "invalid_invite", "message": message, "canReapply": true }));
             return Ok(false);
         }
-        // Kept as typed, so another case spends a use but grants no role, as in TS (GRYT-2306).
         used_invite = Some(invite);
         cooldowns.lock().unwrap().clear(&key, &conn.ip);
     } else if gate {
@@ -335,13 +309,11 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         if lan && conn.own_address {
             cooldowns.lock().unwrap().clear(&key, &conn.ip);
         } else {
-            // Ahead of the policy: the first person in arrives without an invite.
             let owner = members::claim_server_owner(db, gryt_user_id, now)?;
             let claiming = owner.as_deref() == Some(gryt_user_id);
             claimed_owner = Some(owner);
             let policy = cfg.as_ref().map_or("invite", |c| c.join_policy);
             if !claiming && policy == "request" {
-                // Per address: the row is keyed on identity, and a fresh one costs nothing.
                 let asks = crate::rate::check_as(state, "join:requests", None, Some(&conn.ip), &crate::rate::JOIN_REQUEST);
                 if !asks.allowed {
                     let mut r = json!({ "error": "rate_limited", "message": "Too many requests to join. Please wait." });
@@ -352,7 +324,6 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
                     refuse(conn, r);
                     return Ok(false);
                 }
-                // A denial hears what a pending ask hears, or it confirms a moderator looked.
                 if crate::join_requests::ask(db, gryt_user_id, nickname, note, now)?.status != "approved" {
                     refuse(conn, json!({ "error": "approval_pending", "message": "This server admits people by request. Yours is with the moderators.", "canReapply": true }));
                     return Ok(false);
@@ -370,14 +341,12 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         None => members::create_server_config_if_not_exists(db, now)?,
     };
     let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), used_invite, now)?;
-    // `active` was read first, so a reconnect isn't a join.
     if !active {
         crate::plugins::emit("member:joined", json!({ "userId": user.server_user_id, "nickname": user.nickname, "inviteCode": used_invite, "at": crate::time::iso_now() }));
     }
     let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
     let is_owner = owner.as_deref() == Some(gryt_user_id);
     let setup_required = is_owner && !cfg.is_configured;
-    // A bot's permissions live on its registration, so a roles row would be a second place to widen them.
     if !bot && let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
         eprintln!("Failed to ensure role row: {e}");
     }
@@ -447,13 +416,11 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     Ok(true)
 }
 
-/// First-time joiners land on their tier's default; existing members keep what they have.
 fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfig, is_owner: bool, invite: Option<&str>, now: i64) -> rusqlite::Result<()> {
     let roles = members::member_roles(db, &user.server_user_id)?;
     let join_role = if tier_of(&user.gryt_user_id) == Tier::Local { &cfg.default_role_local } else { &cfg.default_role_account };
     if roles.is_empty() {
         members::set_member_roles(db, &user.server_user_id, &[if is_owner { "owner" } else { join_role }], now)?;
-        // First join only, and added, so an invite can only raise somebody.
         if let Some(code) = invite.filter(|_| !is_owner) {
             crate::invites::apply_role(db, code, &user.server_user_id, now)?;
         }
@@ -468,8 +435,6 @@ fn token_error(conn: &Conn, data: Value) {
     conn.emit("token:error", data);
 }
 
-/// `token:refresh`, from a refresh token or a still-valid access token. Both
-/// re-read the member, so a ban or a kick ends the session at the next refresh.
 pub fn refresh(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = state.db.as_ref() else { return token_error(conn, "Failed to refresh token".into()) };
     let db = db.lock().unwrap();
@@ -487,7 +452,6 @@ pub fn refresh(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// True when the member lists need sending: a socket this admits, or a record it changed.
 fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64) -> rusqlite::Result<bool> {
     let token_version = members::server_config(db)?.map_or(0, |c| c.token_version);
     let host = conn.host.as_deref();
@@ -501,7 +465,6 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
             token_error(conn, json!({ "error": "refresh_token_invalid", "message": "Refresh token is invalid or revoked. Please rejoin." }));
             return Ok(false);
         };
-        // Both sides are toISOString text, so comparing them compares the times.
         if !record.expires_at.is_empty() && record.expires_at < iso(now) {
             token_error(conn, json!({ "error": "refresh_token_expired", "message": "Refresh token expired. Please rejoin." }));
             return Ok(false);
@@ -543,7 +506,6 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
                 return Ok(false);
             }
         };
-        // Without this, a client refreshing in time would renew forever.
         if decoded.user_token_version.unwrap_or(0) != user.token_version {
             conn.emit("token:revoked", json!({ "reason": "user_token_version_mismatch", "message": "Your session was ended. Please sign in again." }));
             return Ok(false);
@@ -566,7 +528,6 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
     if let Some((muted, deafened)) = moderation {
         (c.is_server_muted, c.is_server_deafened) = (muted, deafened);
     }
-    // `refreshNeedsBroadcast`: a rotation alone isn't a membership change.
     let changed = !verified || before != fields(c);
     if changed {
         c.permissions = Some(crate::permissions::effective_standing(db, &renewed.server_user_id, Some(&renewed.gryt_user_id)).permissions);
@@ -580,7 +541,6 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
     Ok(changed)
 }
 
-/// `server:leave`: the row stays, since their messages are attributed to it; the picture goes.
 pub fn leave(state: &State, conn: &Conn) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(client) = client.filter(|c| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"))) else {
@@ -590,7 +550,6 @@ pub fn leave(state: &State, conn: &Conn) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<bool> {
         let db = db.lock().unwrap();
-        // Ownership is the config row, not a role somebody else can hold.
         let owner = members::server_config(&db)?.and_then(|c| c.owner_gryt_user_id);
         if client.gryt_user_id.is_some() && owner == client.gryt_user_id {
             error(conn, "owner_cannot_leave", "You own this server, so leaving it would leave nobody able to administer it. Hand ownership to somebody else first, or remove it from your sidebar instead.");

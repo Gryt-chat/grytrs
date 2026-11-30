@@ -1,6 +1,3 @@
-//! `server:details` and what it carries: `sendServerDetails` in `socket/utils/server.ts`,
-//! `publicClientList` in `clients.ts`, and the plan-mode gate every domain event passes.
-
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
@@ -13,13 +10,10 @@ use crate::socket::Conn;
 const DEFAULT_AVATAR_MAX_BYTES: i64 = 8 * 1024 * 1024;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
-/// A DM's id names who is talking to whom, so it's blanked like a hidden channel.
 fn public_voice_room<'a>(id: &'a str, visible: Option<&HashSet<&str>>) -> &'a str {
     if id.starts_with("dm_") || visible.is_some_and(|v| !v.contains(id)) { "" } else { id }
 }
 
-/// `publicClientList`: each field named, so the access token is never copied. People in a
-/// bridged Discord voice channel come last, as `discord-voice:<id>`.
 pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Option<&HashSet<&str>>) -> Map<String, Value> {
     let mut joined: Vec<(&String, &Client)> = clients
         .iter()
@@ -48,7 +42,6 @@ pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Opt
         .collect()
 }
 
-/// `parseVideoCeiling`: "1080p60" or the like, else no ceiling.
 pub(crate) fn video_ceiling(raw: Option<&str>) -> Option<Value> {
     let s = crate::js::trim(raw?).to_lowercase();
     let (h, f) = s.split_once('p')?;
@@ -73,8 +66,6 @@ pub(crate) fn video_ceiling(raw: Option<&str>) -> Option<Value> {
     Some(json!({ "maxHeight": height, "maxFps": fps as i64, "maxKbps": (bps * 1.25 / 1000.0).round() as i64 }))
 }
 
-/// `publicHost`: EXTERNAL_HOST is a URL, and clients save a bare host[:port].
-/// shortcut: takes what sits between `//` and the next `/`, without the URL parser's checks.
 fn public_host(external: Option<&str>) -> Option<String> {
     let raw = crate::js::trim(external?);
     let (scheme, rest) = match raw.find("://") {
@@ -91,13 +82,11 @@ fn public_host(external: Option<&str>) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
-/// A Cloud server whose payment failed refuses writes, or everything but its owner.
 const WRITE_EVENTS: &[&str] = &[
     "chat:send", "chat:edit", "chat:react", "chat:pin", "poll:vote", "thread:create", "forum:topic:create", "mls:send",
     "dm:group:create", "server:channels:upsert", "server:sidebar:item:upsert", "server:invites:create",
 ];
 
-/// `PLAN_MODE_MESSAGES`.
 pub(crate) fn plan_message(mode: &str) -> &'static str {
     match mode {
         "read_only" => "This server is read-only until its plan is renewed. You can still read and talk in voice.",
@@ -105,7 +94,6 @@ pub(crate) fn plan_message(mode: &str) -> &'static str {
     }
 }
 
-/// `refusedByPlan`. TS caches the mode for 5 s; this reads it each time.
 pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str) -> bool {
     let Some(cfg) = state.db.as_ref().and_then(|db| members::server_config(&db.lock().unwrap()).ok().flatten()) else { return false };
     let refused = match cfg.plan_mode {
@@ -139,7 +127,6 @@ fn put<T: Into<Value>>(m: &mut Map<String, Value>, k: &str, v: Option<T>) {
     }
 }
 
-/// The sidebar and channels this member may see, and every channel's id they may read.
 fn sidebar_for(db: &rusqlite::Connection, state: &State, sid: &str, gryt: Option<&str>) -> rusqlite::Result<(Vec<Value>, Vec<Value>, HashSet<String>)> {
     channels::ensure_default_sidebar_items(db, &state.cfg, crate::time::now_ms())?;
     let (all_items, all_channels) = (channels::list_sidebar_items(db)?, channels::list_channels(db)?);
@@ -191,14 +178,12 @@ fn sidebar_for(db: &rusqlite::Connection, state: &State, sid: &str, gryt: Option
         .filter_map(|it| it.channel_id.as_deref().filter(|c| !c.is_empty()).and_then(|c| by_id.get(c)))
         .map(|c| record(c))
         .collect();
-    // A sidebar naming no channels falls back to the list, filtered the same way.
     if chans.is_empty() {
         chans = all_channels.iter().filter(|c| visible.contains(&c.channel_id)).map(record).collect();
     }
     Ok((sidebar, chans, visible))
 }
 
-/// `sendServerDetails`. Only for someone who has joined.
 pub(crate) fn send_details(state: &State, conn: &Conn) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned().filter(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty()));
     let Some(client) = client else {
@@ -226,7 +211,6 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let (mut external_emojis, mut plan_mode, mut stored_video_max, mut video_profiles) = (false, "active", None, true);
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
-    // Each step keeps what the ones before it set, as the TS try block does.
     if let Ok(cfg) = members::server_config(&db) {
         if let Some(c) = &cfg {
             name = c.display_name.clone().filter(|s| !s.is_empty()).unwrap_or(name);
@@ -330,14 +314,10 @@ mod tests {
     }
 }
 
-/// `broadcastServerUiUpdate`: every caller can move somebody's standing, so the cached
-/// permissions are read again first. shortcut: sent at once, where TS's awaits send them later.
 pub(crate) fn broadcast_ui_update(state: &State) {
     broadcast_ui_update_then(state, || {});
 }
 
-/// `between` runs after every socket has its info and before the details, which is where a
-/// handler's own reply lands in TS.
 pub(crate) fn broadcast_ui_update_then(state: &State, between: impl FnOnce()) {
     if let Some(db) = &state.db {
         let db = db.lock().unwrap();

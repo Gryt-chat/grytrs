@@ -1,6 +1,3 @@
-//! `MicMenu` and `HeadsetMenu`: the call bar's two device menus. The engine names its devices,
-//! so a device's name stands in for the browser's `deviceId`.
-
 pub const MICROPHONE: &str = "Microphone";
 pub const SPEAKER: &str = "Speaker";
 pub const DEFAULT: &str = "Default";
@@ -11,8 +8,6 @@ pub const NEW: &str = "new";
 pub const MIC_OPTIONS: &str = "Microphone options";
 pub const SPEAKER_OPTIONS: &str = "Speaker options";
 
-/// Which devices weren't there the last time the menu opened. None on the first open, as
-/// `MicMenu` marks nothing new until it has something to compare with.
 pub fn fresh(before: Option<&[String]>, now: &[String]) -> Vec<String> {
     match before {
         Some(before) => now.iter().filter(|d| !before.contains(d)).cloned().collect(),
@@ -20,7 +15,6 @@ pub fn fresh(before: Option<&[String]>, now: &[String]) -> Vec<String> {
     }
 }
 
-/// `MicLevel`'s bar from the engine's mic level in dBFS: the RMS times four, capped at 1.
 pub fn level(mic_db: f32) -> f32 {
     if !mic_db.is_finite() {
         return 0.0;
@@ -28,12 +22,10 @@ pub fn level(mic_db: f32) -> f32 {
     (10f32.powf(mic_db / 20.0) * 4.0).clamp(0.0, 1.0)
 }
 
-/// The microphone shown as picked: the stored one, or the first there is.
 pub fn mic_value<'a>(stored: Option<&'a str>, devices: &'a [String]) -> Option<&'a str> {
     stored.filter(|s| !s.is_empty()).or_else(|| devices.first().map(String::as_str))
 }
 
-/// `HeadsetMenu`'s options: Default, then every device.
 pub fn speaker_options(devices: &[String]) -> Vec<(String, Option<String>)> {
     std::iter::once((DEFAULT.to_string(), None)).chain(devices.iter().map(|d| (d.clone(), Some(d.clone())))).collect()
 }

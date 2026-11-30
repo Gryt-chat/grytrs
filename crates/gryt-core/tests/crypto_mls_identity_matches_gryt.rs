@@ -1,6 +1,3 @@
-//! Person keys, their bindings and device certificates against `@gryt/crypto`'s
-//! `mls-person-key.ts` and `mls-device-certificate.ts`, from `scripts/crypto-fixtures.ts`.
-
 use gryt_core::identity::b64url;
 use gryt_core::{device_certificate, person_key};
 use serde_json::Value;
@@ -51,7 +48,7 @@ fn person_key_bindings_verify_or_fail_with_gryts_reason() {
 #[test]
 fn device_certificates_are_the_same_bytes_and_fail_the_same_way() {
     for r in rows("cert_sign") {
-        let Some(now) = r["now"].as_u64() else { continue }; // -1 and 1.5 can't be a u64 here.
+        let Some(now) = r["now"].as_u64() else { continue };
         let got = device_certificate::sign(
             &unhex(r["person_private"].as_str().unwrap()).try_into().unwrap(),
             r["scope"].as_str().unwrap(),

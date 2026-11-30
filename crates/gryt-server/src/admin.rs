@@ -1,6 +1,3 @@
-//! Moderation from `socket/handlers/admin.ts`: kick, ban, unban, the ban list, mute, deafen,
-//! the audit log, and which invite a member came in on.
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -16,13 +13,11 @@ fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
-/// `resolveBanExpiry` and `resolveMuteExpiry`: anything unusable means no end, not a refusal.
 fn expiry(v: Option<&Value>, cap: f64, now: i64) -> Option<i64> {
     let minutes = crate::polls::js_number(v.filter(|v| !v.is_null())?).floor();
     (minutes.is_finite() && minutes > 0.0).then(|| now + (minutes.min(cap) * 60_000.0) as i64)
 }
 
-/// TS trims whatever came, so a reason that isn't text throws.
 fn reason_of(p: &Value) -> rusqlite::Result<Option<&str>> {
     match p.get("reason") {
         None | Some(Value::Null) => Ok(None),
@@ -31,7 +26,6 @@ fn reason_of(p: &Value) -> rusqlite::Result<Option<&str>> {
     }
 }
 
-/// What a handler that changed somebody's standing does last: everyone hears it, as in TS.
 fn finish(state: &State, conn: &Conn, done: rusqlite::Result<bool>, event: &str, error: &str, message: &str) {
     match done {
         Ok(true) => {
@@ -71,7 +65,6 @@ pub(crate) fn kick(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:kick", "kick_failed", "Failed to kick user.");
 }
 
-/// Sent to the moderator alone: an invite code in the member list would hand every member working codes.
 pub(crate) fn member_invite(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -112,7 +105,6 @@ struct Invite {
     max_uses: i64,
 }
 
-/// The fields of `rowToInvite` these handlers read.
 fn invite_of(db: &Connection, code: &str) -> rusqlite::Result<Option<Invite>> {
     db.query_row("SELECT revoked, uses_consumed, max_uses, uses_remaining FROM invites WHERE code = ?", [code], |r| {
         let (max, remaining): (Option<i64>, Option<i64>) = (r.get(2)?, r.get(3)?);
@@ -126,7 +118,6 @@ fn invite_of(db: &Connection, code: &str) -> rusqlite::Result<Option<Invite>> {
     .optional()
 }
 
-/// The invite they came in on, if it still works, so a forgotten link can't let them straight back.
 fn revoke_their_invite(state: &State, db: &Connection, target: &str) -> rusqlite::Result<Option<String>> {
     let Some(code) = joined_with(db, target)?.filter(|c| !c.is_empty()) else { return Ok(None) };
     if !invite_of(db, &code)?.is_some_and(|i| !i.revoked) {
@@ -164,7 +155,6 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
         let purge = p.get("deleteContent") != Some(&Value::Bool(false));
         if purge {
             let (deleted, orphans) = crate::db::messages::purge_user_content(&db, target)?;
-            // Straight away: the sweep's grace period runs from upload, so it would keep these.
             let (files, _) = crate::media::delete_now(&db, &state.cfg.data_dir, &orphans)?;
             let mut affected: Vec<&str> = Vec::new();
             for (c, _) in &deleted {
@@ -172,7 +162,6 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
                     affected.push(c);
                 }
             }
-            // Every socket gets the DM ids too, as in TS (GRYT-2300).
             let mut everyone: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
             everyone.sort_by_key(|c| c.seq);
             for s in everyone {
@@ -194,7 +183,6 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:ban", "ban_failed", "Failed to ban user.");
 }
 
-/// Takes either id: a ban speaks server user ids, and unban used to want a Gryt id.
 pub(crate) fn unban(state: &State, conn: &Conn, p: &Value) {
     let id = |k: &str| p.get(k).and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
     let (direct, via) = (id("grytUserId"), id("targetServerUserId"));
@@ -221,7 +209,6 @@ pub(crate) fn unban(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:unban", "unban_failed", "Failed to unban user.");
 }
 
-/// `listBans`: lapsed rows go first. LEFT JOINed, because a banned member's row can be gone.
 pub(crate) fn bans_list(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -255,8 +242,6 @@ pub(crate) fn bans_list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The row is the truth and the socket flag its cache: without the write a reconnect cleared it.
-/// An unmute still reports the end it was given, as in TS.
 pub(crate) fn mute(state: &State, conn: &Conn, p: &Value) {
     let (Some(target), Some(muted)) = (target_of(p).map(crate::js::trim), p.get("muted").and_then(Value::as_bool)) else {
         return fail(conn, "invalid_payload", "targetServerUserId and muted required.");
@@ -313,8 +298,6 @@ pub(crate) fn deafen(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:deafen", "deafen_failed", "Failed to deafen user.");
 }
 
-/// Rank doesn't gate the log, so a row naming a channel this person can't see is dropped whole.
-/// shortcut: `before` is read as ISO only, where `new Date` takes more shapes.
 pub(crate) fn audit_list(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -357,14 +340,10 @@ pub(crate) fn audit_list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `carryBlocksForward` and `carryFriendsForward`, inside the caller's transaction. A pair
-/// between the two ids would be with yourself, and goes.
 pub(crate) fn carry_contacts(tx: &Connection, old: &str, new_gryt: &str) -> rusqlite::Result<()> {
-    // Blocks are keyed on the Gryt id, so without this every block on or by them stops applying.
     tx.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) SELECT ?1, blocked_gryt_user_id, created_at FROM blocks WHERE blocker_gryt_user_id = ?2 AND blocked_gryt_user_id <> ?1", [new_gryt, old])?;
     tx.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) SELECT blocker_gryt_user_id, ?1, created_at FROM blocks WHERE blocked_gryt_user_id = ?2 AND blocker_gryt_user_id <> ?1", [new_gryt, old])?;
     tx.execute("DELETE FROM blocks WHERE blocker_gryt_user_id = ?1 OR blocked_gryt_user_id = ?1", [old])?;
-    // `carryFriendsForward`.
     let pairs: Vec<(String, String, String)> = tx
         .prepare("SELECT a_gryt_user_id AS a, b_gryt_user_id AS b, created_at FROM friendships WHERE a_gryt_user_id = ?1 OR b_gryt_user_id = ?1")?
         .query_map([old], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -384,7 +363,6 @@ pub(crate) fn carry_contacts(tx: &Connection, old: &str, new_gryt: &str) -> rusq
     Ok(())
 }
 
-/// `replaceUserIdentity`: the membership moves to another identity, blocks and friends with it.
 pub(crate) fn replace_identity(db: &Connection, sid: &str, new_gryt: &str) -> rusqlite::Result<Result<(String, bool), &'static str>> {
     let Some(old) = crate::db::members::user_by_server_id(db, sid)?.map(|u| u.gryt_user_id) else { return Ok(Err("Target user not found on this server.")) };
     if old == new_gryt {
@@ -406,7 +384,6 @@ pub(crate) fn replace_identity(db: &Connection, sid: &str, new_gryt: &str) -> ru
     Ok(Ok((old, owner_updated)))
 }
 
-/// `forgetSocketIdentity`: out of voice while the record still carries the id, then unverified.
 pub(crate) fn forget_identity(state: &State, id: &str, revoked: Value) {
     crate::voice::remove_from_voice(state, id);
     if let Some(c) = state.clients.lock().unwrap().get_mut(id) {
@@ -421,7 +398,6 @@ pub(crate) fn forget_identity(state: &State, id: &str, revoked: Value) {
     }
 }
 
-/// Their sockets proved the old identity, and the membership isn't that identity's any more.
 pub(crate) fn user_replace(state: &State, conn: &Conn, p: &Value) {
     let (Some(target), Some(new_gryt)) = (p.get("targetServerUserId").and_then(Value::as_str), p.get("newGrytUserId").and_then(Value::as_str)) else {
         return fail(conn, "invalid_payload", "targetServerUserId and newGrytUserId required.");

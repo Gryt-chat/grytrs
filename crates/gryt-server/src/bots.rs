@@ -1,6 +1,3 @@
-//! The bot registry: `db/sqlite/bots.ts`, the `server:bots:` handlers in `admin.ts`, and
-//! `admitBot` from `join.ts`.
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -54,18 +51,15 @@ fn by(db: &Connection, col: &str, id: &str) -> rusqlite::Result<Option<Bot>> {
     db.query_row(&format!("SELECT * FROM bots WHERE {col} = ?"), [id], row).optional()
 }
 
-/// `JSON.stringify` of a number: 3 and not 3.0.
 fn number(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9.0e15 { json!(n as i64) } else { json!(n) }
 }
 
-/// `normalizePermissions` of a union, in catalogue order.
 fn perms_json(list: impl IntoIterator<Item = Permission>) -> String {
     let all: Vec<Value> = list.into_iter().map(Value::from).collect();
     Value::from(normalize(&Value::Array(all))).to_string()
 }
 
-/// `botsView`. The claim token is left out: it's shown once, in the reply to a register.
 fn view(db: &Connection) -> rusqlite::Result<Value> {
     let policy: Option<String> = db.query_row("SELECT bot_join_policy FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?.flatten();
     let bots: Vec<Bot> = db.prepare("SELECT * FROM bots ORDER BY created_at DESC")?.query_map([], row)?.collect::<rusqlite::Result<_>>()?;
@@ -83,8 +77,6 @@ fn view(db: &Connection) -> rusqlite::Result<Value> {
     Ok(json!({ "policy": policy, "bots": bots }))
 }
 
-/// `admitBot`: an approved bot gets in on what it already holds, and anything new it declares
-/// waits for an admin. Ok(nickname) or the refusal, and whether the UI needs a broadcast.
 pub(crate) fn admit(db: &Connection, bot_id: &str, decl: Option<&crate::auth::identity::BotDeclaration>, declared_name: &str) -> rusqlite::Result<(Result<String, Value>, bool)> {
     let pending = || json!({ "error": "bot_not_approved", "message": "This bot is waiting to be approved by a server admin.", "canReapply": true });
     let declared = normalize(&json!(decl.map(|d| d.permissions.clone()).unwrap_or_default()));
@@ -129,7 +121,6 @@ fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }
 
-/// A moderator can't route around their own ceiling by granting a greedier bot.
 fn within(conn: &Conn, st: &Standing, wanted: &[Permission]) -> bool {
     let over: Vec<&str> = wanted.iter().copied().filter(|p| !st.has(p)).collect();
     if !over.is_empty() {
@@ -138,7 +129,6 @@ fn within(conn: &Conn, st: &Standing, wanted: &[Permission]) -> bool {
     over.is_empty()
 }
 
-/// `Number.isFinite(rank) ? rank : 0`, refused at or above the moderator's own rank.
 fn rank_of(conn: &Conn, st: &Standing, p: &Value) -> Option<f64> {
     let rank = p.get("rank").and_then(Value::as_f64).unwrap_or(0.0);
     if rank >= st.rank as f64 {
@@ -152,8 +142,6 @@ fn wanted(p: &Value) -> Vec<Permission> {
     p.get("permissions").map(normalize).unwrap_or_default()
 }
 
-/// Runs a handler body; an error answers with `message`. A body returning the list wants the UI
-/// broadcast, with the list going out between the info and the details, as in TS.
 fn run(state: &State, conn: &Conn, event: &str, message: &str, body: impl FnOnce(&Connection) -> rusqlite::Result<Option<Value>>) {
     let Some(db) = &state.db else { return };
     let done = body(&db.lock().unwrap());
@@ -176,11 +164,9 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// `decideBot`: what's granted is intersected with what the bot asked for, so approving is never a blank cheque.
 fn decide_bot(db: &Connection, bot_id: &str, approved: bool, by_sid: &str, grant: &[Permission], rank: f64) -> rusqlite::Result<Option<Bot>> {
     let Some(b) = by(db, "bot_id", bot_id)? else { return Ok(None) };
     let now = crate::time::iso_now();
-    // An approved bot's later ask: a no keeps what it had, and only the new ones become declined.
     if b.status == "approved" && !b.more.is_empty() {
         let granted: Vec<Permission> = if approved { grant.iter().copied().filter(|x| b.requested.contains(x) || b.more.contains(x)).collect() } else { b.granted.clone() };
         let given = |x: &&str| granted.contains(x);
@@ -234,7 +220,6 @@ pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// The unattended path: approved from the start, with a one-time claim token.
 pub(crate) fn register(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "server:bots:register", "Failed to create the bot.", |db| {
         let Some((auth, st)) = auth_with(state, db, conn, p, Some("manage_bots"))? else { return Ok(None) };
@@ -264,8 +249,6 @@ pub(crate) fn register(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Still bounded by what it first asked for. The new rank isn't checked against the
-/// moderator's own, as in TS (GRYT-2308).
 pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "server:bots:update", "Failed to update the bot.", |db| {
         let Some((auth, st)) = auth_with(state, db, conn, p, Some("manage_bots"))? else { return Ok(None) };
@@ -282,12 +265,10 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
             return Ok(None);
         };
         let granted: Vec<Permission> = grant.into_iter().filter(|x| b.requested.contains(x)).collect();
-        // `Math.max(0, Math.floor(rank))`; TS's SQLite refuses to bind the NaN a non-number gives.
         let rank = match p.get("rank") {
             None => b.rank,
             Some(v) => crate::polls::js_number(v).floor(),
         };
-        // `f64::max` drops a NaN where `Math.max` keeps it.
         if rank.is_nan() {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -302,7 +283,6 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// Both halves: the permission goes with the row, and a bot that's a member is kicked.
 pub(crate) fn revoke(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "server:bots:revoke", "Failed to revoke the bot.", |db| {
         let Some((auth, _)) = auth_with(state, db, conn, p, Some("manage_bots"))? else { return Ok(None) };

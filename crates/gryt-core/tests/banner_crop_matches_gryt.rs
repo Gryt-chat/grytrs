@@ -1,6 +1,3 @@
-//! `banner_crop_fixtures.json` is what the client's own `bannerCrop.ts` gives in
-//! Gryt's dev Electron, over CDP: `isStillPicture` on real `File`s with WebP headers.
-
 use gryt_core::banner_crop::is_still_picture;
 use serde_json::Value;
 

@@ -1,10 +1,3 @@
-//! `embedUtils.ts`: what an embeddable URL is, and which site it belongs to.
-//!
-//! This is the half that decides. What gets drawn for each kind is the
-//! client's; most of them are iframes, which GPUI has no answer for, but the
-//! kind still matters because a third-party embed is held behind a consent
-//! card whether or not it can be drawn afterwards.
-
 use crate::links::hostname_of;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,13 +16,10 @@ pub enum Embed {
     Link,
 }
 
-/// `new URL(url).hostname.replace(/^www\./, "").toLowerCase()`.
 fn host(url: &str) -> String {
     hostname_of(url).to_lowercase()
 }
 
-/// The path, without the query or the fragment. A URL with no scheme has no
-/// path here, the way `new URL` would refuse it outright.
 fn path(url: &str) -> &str {
     let rest = match url.split_once("://") {
         Some((_, rest)) => rest,
@@ -42,12 +32,10 @@ fn path(url: &str) -> &str {
     rest.split(['?', '#']).next().unwrap_or("")
 }
 
-/// `pathname.split("/").filter(Boolean)`.
 fn parts(url: &str) -> Vec<&str> {
     path(url).split('/').filter(|p| !p.is_empty()).collect()
 }
 
-/// `searchParams.get(key)`, without the percent-decoding nothing here needs.
 fn param<'a>(url: &'a str, key: &str) -> Option<&'a str> {
     let query = url.split_once('?')?.1.split('#').next().unwrap_or("");
     query.split('&').find_map(|pair| {
@@ -60,8 +48,6 @@ fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The last extension on the path, which is what the three regexes match. The
-/// query is ignored because they allow one after the extension.
 fn extension(url: &str) -> String {
     let path = path(url);
     let last = path.rsplit('/').next().unwrap_or("");
@@ -82,7 +68,6 @@ pub enum Twitch {
     Clip(String),
 }
 
-/// Paths on twitch.tv that are the site rather than somebody's channel.
 const NOT_A_CHANNEL: [&str; 8] = [
     "directory",
     "downloads",
@@ -166,8 +151,6 @@ pub fn spotify(url: &str) -> Option<SpotifyEmbed> {
     }
     Some(SpotifyEmbed {
         src: format!("https://open.spotify.com/embed/{kind}/{id}"),
-        // A track and an episode get the short player; everything else is a
-        // list and gets the tall one.
         height: if kind == "track" || kind == "episode" { 152 } else { 352 },
     })
 }
@@ -177,8 +160,6 @@ pub fn tiktok(url: &str) -> Option<String> {
         return None;
     }
     let path = path(url);
-    // `/video/<at least ten digits>` first, then any run of ten or more
-    // anywhere in the path, which is what the short links carry.
     if let Some(at) = path.find("/video/") {
         let run = run_of_digits(&path[at + "/video/".len()..]);
         if run.len() >= 10 {
@@ -219,8 +200,6 @@ pub fn is_x(url: &str) -> bool {
     matches!(host(url).as_str(), "x.com" | "twitter.com")
 }
 
-/// `getEmbedType`, in its order. The order matters: a YouTube link that ends
-/// in `.png` is a YouTube link.
 pub fn embed_type(url: &str) -> Embed {
     if twitch(url).is_some() {
         return Embed::Twitch;
@@ -259,16 +238,12 @@ pub fn embed_type(url: &str) -> Embed {
     Embed::Link
 }
 
-/// What the consent card is asking about: what loads, and from where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
     pub name: String,
     pub host: String,
 }
 
-/// `THIRD_PARTY`: the embeds that run another company's JavaScript, so the
-/// only ones held back by kind. `link` is unfurled by our own server, and
-/// image, video and audio are files.
 fn third_party(kind: Embed) -> Option<Provider> {
     let (name, host) = match kind {
         Embed::YouTube => ("YouTube video", "youtube-nocookie.com"),
@@ -284,8 +259,6 @@ fn third_party(kind: Embed) -> Option<Provider> {
     Some(Provider { name: name.into(), host: host.into() })
 }
 
-/// `fileFromElsewhere`: a file on another site is fetched by every reader's
-/// app, so that site sees who read it. One on this server is not asked about.
 fn file_from_elsewhere(kind: Embed, url: &str, server_host: &str) -> Option<Provider> {
     let name = match kind {
         Embed::Image => "Picture",
@@ -293,7 +266,6 @@ fn file_from_elsewhere(kind: Embed, url: &str, server_host: &str) -> Option<Prov
         Embed::Audio => "Audio",
         _ => return None,
     };
-    // `new URL(url).host` keeps the port, and so does the server's own.
     let host = authority(url);
     if host.is_empty() || host == server_host.to_lowercase() {
         return None;
@@ -301,8 +273,6 @@ fn file_from_elsewhere(kind: Embed, url: &str, server_host: &str) -> Option<Prov
     Some(Provider { name: name.into(), host })
 }
 
-/// The host with its port, which is what `URL.host` is, as against
-/// `URL.hostname`.
 fn authority(url: &str) -> String {
     let rest = match url.split_once("://") {
         Some((_, rest)) => rest,
@@ -317,8 +287,6 @@ fn authority(url: &str) -> String {
         .to_lowercase()
 }
 
-/// What `MessageEmbeds` asks before it draws one: nothing to ask about, or
-/// this provider. `server_host` is the host and port the server is reached on.
 pub fn asks_first(kind: Embed, url: &str, server_host: &str) -> Option<Provider> {
     third_party(kind).or_else(|| file_from_elsewhere(kind, url, server_host))
 }
@@ -367,7 +335,6 @@ mod tests {
 
     #[test]
     fn a_site_comes_before_an_extension() {
-        // The regexes run last there, so this stays a YouTube link.
         assert_eq!(
             embed_type("https://youtube.com/watch?v=x&thumb=a.png"),
             Embed::YouTube
@@ -444,8 +411,6 @@ mod tests {
             .expect("asked");
         assert_eq!(p.name, "Picture");
         assert_eq!(p.host, "img.example");
-        // A port is part of the host on both sides, which is what a dev
-        // server depends on.
         assert_eq!(
             asks_first(Embed::Image, "http://127.0.0.1:5099/a.png", "127.0.0.1:5099"),
             None

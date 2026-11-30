@@ -1,5 +1,3 @@
-//! Read markers and the mention list: `socket/handlers/readMarkers.ts` and `mentions.ts`.
-
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
@@ -90,7 +88,6 @@ pub(crate) fn read_list(state: &State, conn: &Conn) {
     report("read:list", send_state(&db.lock().unwrap(), conn, &sid));
 }
 
-/// Forward only: two devices race, and the one that finishes last isn't the one that read furthest.
 pub(crate) fn read_set(state: &State, conn: &Conn, p: &Value) {
     let (Some(sid), Some(db)) = (user(state, conn), &state.db) else { return };
     if crate::rate::over(state, conn, "read:set", &crate::rate::SEEN) {
@@ -99,7 +96,6 @@ pub(crate) fn read_set(state: &State, conn: &Conn, p: &Value) {
     let Some(conversation_id) = p.get("conversationId").filter(|v| crate::js::truthy(Some(v))).and_then(Value::as_str) else { return };
     let db = db.lock().unwrap();
     report("read:set", (|| {
-        // A DM's marker would be a read receipt on an encrypted message.
         if crate::chat::conversation_access(&db, conversation_id, &sid)? != Ok("channel") {
             return Ok(());
         }
@@ -162,7 +158,6 @@ pub(crate) fn mentions_list(state: &State, conn: &Conn) {
     report("mentions:list", send_mentions(&db.lock().unwrap(), conn, &sid));
 }
 
-/// A conversation clears its timeline, a thread that thread, `includeThreads` both, nothing the lot.
 pub(crate) fn mentions_seen(state: &State, conn: &Conn, p: &Value) {
     let (Some(sid), Some(db)) = (user(state, conn), &state.db) else { return };
     if crate::rate::over(state, conn, "mentions:seen", &crate::rate::SEEN) {

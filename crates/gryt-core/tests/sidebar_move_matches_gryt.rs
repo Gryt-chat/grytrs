@@ -1,7 +1,3 @@
-//! `sidebar_move_fixtures.jsonl` is Gryt's own Move up and Move down while rows are hidden:
-//! `moveAmongDrawn`, `restoreHiddenRows` and `buildReorderPayload`, as `ChannelList`'s
-//! `moveItem` runs them, over 120 seeded sidebars.
-
 use gryt_core::sidebar::{flatten, folder_of, move_among_drawn, reorder_payload, restore_hidden_rows, Item};
 use serde_json::Value;
 

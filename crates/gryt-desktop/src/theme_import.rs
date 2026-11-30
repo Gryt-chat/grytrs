@@ -1,6 +1,3 @@
-//! `ImportThemeDialog`: a theme somebody sent you, read from a generator link or its JSON,
-//! looked at on real components, and only then saved and put in use.
-
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
@@ -52,7 +49,6 @@ pub fn flip() {
     with(|s| s.light = !s.light);
 }
 
-/// `read`: the name rides in the link, so the field starts with it.
 pub fn read(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     let text = c.theme_import_input.read(cx).text().to_string();
     let got = gryt_core::theme::document::decode_gryt_theme(&text).ok_or(if text.trim().starts_with('{') { NO_JSON } else { NO_LINK });
@@ -73,7 +69,6 @@ pub fn read(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     }
 }
 
-/// `saveTheme`: kept on this machine under a new id, and put in use.
 pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     let Some(theme) = with(|s| s.incoming.clone()) else { return };
     let name = c.theme_import_name.read(cx).text().to_string();
@@ -86,7 +81,6 @@ pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     cx.refresh_windows();
 }
 
-/// The dialog's `ThemePreview`: buttons, a chip and two bubbles, in the incoming theme.
 fn preview(theme: &GrytTheme, light: bool) -> AnyElement {
     let vars = create_gryt_theme(&theme_to_options(theme, if light { Appearance::Light } else { Appearance::Dark }));
     t::scoped(&vars, light, || {

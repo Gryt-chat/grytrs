@@ -1,5 +1,3 @@
-//! Channels, the sidebar, permission templates and scopes from `socket/handlers/adminChannels.ts`.
-
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
@@ -22,7 +20,6 @@ fn sockets(state: &State) -> Vec<Conn> {
     s
 }
 
-/// `broadcastDetails`: every caller moved a scope, a rule or a channel, so a call may owe the SFU.
 fn broadcast_details(state: &State) {
     for s in sockets(state) {
         if state.clients.lock().unwrap().get(&s.id).is_some_and(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) {
@@ -32,14 +29,11 @@ fn broadcast_details(state: &State) {
     crate::voice::push_all_capabilities(state);
 }
 
-/// `invalidateBroadcastDedupe`: the next lists go out even if they look the same.
 fn forget_dedupe(state: &State) {
     state.last_clients.lock().unwrap().clear();
     state.last_members.lock().unwrap().clear();
 }
 
-/// `evictNewlyHidden`, for one channel or every voice channel: the gate only decides who arrives,
-/// so whoever can't see the channel any more is taken out of it.
 fn evict_hidden(state: &State, only: Option<&str>) {
     let mut out = Vec::new();
     if let Some(db) = &state.db {
@@ -68,7 +62,6 @@ fn evict_hidden(state: &State, only: Option<&str>) {
     }
 }
 
-/// `refreshChannelAccess`: after a write that moved which scope decides a channel.
 fn refresh_access(state: &State) {
     forget_dedupe(state);
     evict_hidden(state, None);
@@ -84,8 +77,6 @@ fn scopes_differ(before: &HashMap<String, ResolvedScope>, after: &HashMap<String
     before.len() != after.len() || before.iter().any(|(id, was)| after.get(id).map(|a| &a.scope_id) != Some(&was.scope_id))
 }
 
-/// `movesChangeAccess`: a channel following its folder takes the next one's scope when it moves,
-/// and choosing a scope needs `manage_channels`.
 fn moves_change_access(db: &Connection, moves: &[(String, Option<String>)]) -> rusqlite::Result<bool> {
     let chans = channels::list_channels(db)?;
     let items = channels::list_sidebar_items(db)?;
@@ -111,7 +102,6 @@ fn may_move(conn: &Conn, st: &Standing) -> bool {
     st.has("manage_channels")
 }
 
-/// What a handler asks for once its write is in: `Some(true)` when access moved too.
 fn finish(state: &State, conn: &Conn, done: rusqlite::Result<Option<bool>>, event: &str, error: &str, message: &str) {
     match done {
         Ok(Some(moved)) => {
@@ -128,7 +118,6 @@ fn finish(state: &State, conn: &Conn, done: rusqlite::Result<Option<bool>>, even
     }
 }
 
-/// Behind `manage_channels`, since it names every hidden channel and its gate.
 pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -160,7 +149,6 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The scope isn't touched: only the scope handlers decide who can see a channel.
 pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
     if !(p.get("name").is_some_and(Value::is_string) && p.get("type").is_some_and(Value::is_string)) {
         return fail(conn, "invalid_payload", "name and type required.");
@@ -169,14 +157,12 @@ pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
     let done = (|| -> rusqlite::Result<Option<bool>> {
         let db = db.lock().unwrap();
         let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
-        // `payload.channelId?.trim()` throws on anything but a string.
         let given = match p.get("channelId") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(crate::js::trim(s).to_string()).filter(|s| !s.is_empty()),
             Some(_) => return Err(rusqlite::Error::InvalidQuery),
         };
         let channel_id = given.unwrap_or_else(|| format!("chan_{}", &crate::db::members::random_uuid()[..10]));
-        // An edit adds no sidebar row, so a rename can't undo one taken out on purpose.
         let is_new = match channels::list_channels(&db) {
             Ok(c) => !c.iter().any(|c| c.channel_id == channel_id),
             Err(e) => {
@@ -214,7 +200,6 @@ pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:channels:upsert", "channels_update_failed", "Failed to update channel.");
 }
 
-/// Its own event, so a rename from a client that doesn't know posters can't clear one.
 pub(crate) fn look(state: &State, conn: &Conn, p: &Value) {
     let Some(channel_id) = p.get("channelId").and_then(Value::as_str) else { return fail(conn, "invalid_payload", "channelId required.") };
     let Some(db) = &state.db else { return };
@@ -246,7 +231,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         Err(e) => return finish(state, conn, Err(e), "server:channels:delete", "channels_delete_failed", "Failed to delete channel."),
     };
     let voice = channels::list_channels(&db.lock().unwrap()).unwrap_or_default().iter().any(|c| c.channel_id == channel_id && c.kind == "voice");
-    // Nothing to restore them into, so a held call goes too.
     if voice {
         let inside: Vec<String> = {
             let clients = state.clients.lock().unwrap();
@@ -267,7 +251,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         channels::delete_channel(&db, &channel_id)?;
         forget_dedupe(state);
         let now = crate::time::iso_now();
-        // TS ignores a failure here: the channel is already gone.
         if let Ok(items) = channels::list_sidebar_items(&db) {
             for it in items.iter().filter(|i| i.kind == "channel" && i.channel_id.as_deref() == Some(channel_id.as_str())) {
                 if channels::delete_sidebar_item(&db, &it.item_id, &now).is_err() {
@@ -281,7 +264,6 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:channels:delete", "channels_delete_failed", "Failed to delete channel.");
 }
 
-/// The whole record goes back with its new position, since an upsert sets every column.
 pub(crate) fn reorder(state: &State, conn: &Conn, p: &Value) {
     let Some(order) = p.get("order").and_then(Value::as_array) else { return fail(conn, "invalid_payload", "order required.") };
     let Some(db) = &state.db else { return };
@@ -311,7 +293,6 @@ pub(crate) fn reorder(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:channels:reorder", "channels_reorder_failed", "Failed to reorder.");
 }
 
-/// Filtered as `server:details` is, so a hidden channel's row can't be had by asking here.
 pub(crate) fn sidebar(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -379,7 +360,6 @@ pub(crate) fn item_delete(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:sidebar:item:delete", "sidebar_delete_failed", "Failed to delete sidebar item.");
 }
 
-/// One drag moves order and folder together. A bare id keeps its folder, or every folder empties.
 pub(crate) fn sidebar_reorder(state: &State, conn: &Conn, p: &Value) {
     let Some(order) = p.get("order").and_then(Value::as_array) else { return fail(conn, "invalid_payload", "order required.") };
     let Some(db) = &state.db else { return };
@@ -434,7 +414,6 @@ fn rules_json(rules: &[channels::Rule]) -> Vec<Value> {
     rules.iter().map(|r| json!({ "roleId": r.role_id, "permission": r.permission, "effect": effect(r.allow) })).collect()
 }
 
-/// `describeScope`: null is Everyone, a template shows its name, anything else is Custom.
 fn describe(db: &Connection, scope_id: Option<&str>) -> rusqlite::Result<serde_json::Map<String, Value>> {
     let id = scope_id.filter(|s| !s.is_empty());
     let scope = match id {
@@ -453,12 +432,10 @@ fn describe(db: &Connection, scope_id: Option<&str>) -> rusqlite::Result<serde_j
     Ok(m)
 }
 
-/// `templateNames`: names without the rules they hold.
 fn template_names(db: &Connection) -> rusqlite::Result<Value> {
     Ok(channels::templates(db)?.into_iter().map(|t| json!({ "id": t.scope_id, "name": t.name, "isSystem": t.is_system })).collect())
 }
 
-/// `channelScopeReply`: while a channel follows a folder, the folder's scope is what it reads.
 fn channel_scope_reply(state: &State, db: &Connection, channel_id: &str) -> rusqlite::Result<Value> {
     let items = channels::list_sidebar_items(db)?;
     let scopes: HashMap<String, ResolvedScope> = channels::resolve_scopes(&channels::list_channels(db)?, &items).into_iter().collect();
@@ -475,8 +452,6 @@ fn channel_scope_reply(state: &State, db: &Connection, channel_id: &str) -> rusq
     Ok(Value::Object(m))
 }
 
-/// The rules a payload sends. A missing role reads as "undefined", and a list that isn't one throws
-/// after the scope is written, both as in TS (GRYT-2310).
 fn payload_rules(p: &Value) -> rusqlite::Result<Vec<(String, String, String)>> {
     let list = match p.get("rules") {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -492,8 +467,6 @@ fn payload_rules(p: &Value) -> rusqlite::Result<Vec<(String, String, String)>> {
         .collect()
 }
 
-/// `chosenScope`: `custom` reuses the private scope it already has, `templateId` must name a
-/// template (None if it doesn't), and neither is Everyone.
 fn chosen_scope(db: &Connection, current: Option<&str>, p: &Value, now: &str) -> rusqlite::Result<Option<Option<String>>> {
     if crate::js::truthy(p.get("custom")) {
         let existing = match current.filter(|c| !c.is_empty()) {
@@ -521,7 +494,6 @@ fn audit_choice(p: &Value) -> Value {
     json!({ "templateId": p.get("templateId").cloned().unwrap_or(Value::Null), "custom": crate::js::truthy(p.get("custom")) })
 }
 
-/// Templates only: a channel's private scope comes with the channel's own scope reply.
 pub(crate) fn templates(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -530,7 +502,6 @@ pub(crate) fn templates(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         }
         let rules = channels::all_permission_rules(&db)?;
-        // Editing a template changes every channel on it at once, so this is the number to know first.
         let mut used: HashMap<String, usize> = HashMap::new();
         for (_, r) in channels::resolve_scopes(&channels::list_channels(&db)?, &channels::list_sidebar_items(&db)?) {
             if let Some(s) = r.scope_id.filter(|s| !s.is_empty()) {
@@ -555,7 +526,6 @@ pub(crate) fn templates(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The one edit that can hide several channels at once, so everyone's access is checked after.
 pub(crate) fn template_save(state: &State, conn: &Conn, p: &Value) {
     if !p.get("name").and_then(Value::as_str).is_some_and(|n| !crate::js::trim(n).is_empty()) {
         return fail(conn, "invalid_payload", "name required.");
@@ -564,7 +534,6 @@ pub(crate) fn template_save(state: &State, conn: &Conn, p: &Value) {
     let done = (|| -> rusqlite::Result<Option<bool>> {
         let db = db.lock().unwrap();
         let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_roles"))? else { return Ok(None) };
-        // `options.scopeId?.trim()` throws on anything but a string.
         let given = match p.get("templateId") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(s.as_str()),
@@ -580,7 +549,6 @@ pub(crate) fn template_save(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:permissions:template:save", "template_save_failed", "Failed to save the template.");
 }
 
-/// What used it goes to Everyone, which only widens access, so nobody is evicted.
 pub(crate) fn template_delete(state: &State, conn: &Conn, p: &Value) {
     let Some(id) = p.get("templateId").and_then(Value::as_str) else { return fail(conn, "invalid_payload", "templateId required.") };
     let Some(db) = &state.db else { return };
@@ -595,7 +563,6 @@ pub(crate) fn template_delete(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:permissions:template:delete", "template_delete_failed", "Failed to delete the template.");
 }
 
-/// Choosing a scope is `manage_channels`; what a template says stays behind `manage_roles`.
 pub(crate) fn scope_get(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -616,7 +583,6 @@ pub(crate) fn scope_get(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// The channel's own scope, not its folder's: Custom from a folder copies what it shows.
 pub(crate) fn scope_set(state: &State, conn: &Conn, p: &Value) {
     let Some(channel_id) = p.get("channelId").and_then(Value::as_str).map(|c| crate::js::trim(c).to_string()) else {
         return fail(conn, "invalid_payload", "channelId required.");
@@ -654,7 +620,6 @@ pub(crate) fn scope_set(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// Back to whatever its folder says. The reply is the dialog's, since it can't know the folder's.
 pub(crate) fn scope_follow(state: &State, conn: &Conn, p: &Value) {
     let Some(channel_id) = p.get("channelId").and_then(Value::as_str).map(|c| crate::js::trim(c).to_string()) else {
         return fail(conn, "invalid_payload", "channelId required.");
@@ -692,7 +657,6 @@ pub(crate) fn scope_follow(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// `channelCount` is how many of its channels follow it, so how many a change reaches.
 pub(crate) fn folder_scope_get(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -726,7 +690,6 @@ pub(crate) fn folder_scope_get(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-/// As the channel's, for a folder, and so for every channel in it that follows it.
 pub(crate) fn folder_scope_set(state: &State, conn: &Conn, p: &Value) {
     let Some(folder_id) = p.get("folderId").and_then(Value::as_str).map(|f| crate::js::trim(f).to_string()) else {
         return fail(conn, "invalid_payload", "folderId required.");

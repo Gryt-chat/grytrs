@@ -61,7 +61,6 @@ pub fn run_cli(store: &Store, args: &[String]) -> i32 {
     }
 }
 
-/// fmt.Sscanf("%d"): leading spaces, a sign and digits, with anything after them ignored.
 fn atoi_or_usage(value: &str) -> i64 {
     let s = value.trim_start();
     let (sign, rest) = match s.strip_prefix('-') {
@@ -75,7 +74,6 @@ fn atoi_or_usage(value: &str) -> i64 {
     }
 }
 
-/// Err(None) is the preview: printed, nothing written, exit 1 with nothing on stderr.
 pub fn run(store: &Store, opts: &Options) -> Result<Profile, Option<String>> {
     let profiles = store.list().map_err(Some)?;
     if let Some(existing) = profiles.iter().find(|p| p.id == config::slug(&opts.name)) {
@@ -211,8 +209,6 @@ pub fn local_ipv4() -> Vec<String> {
 const VIRTUAL: [&str; 14] =
     ["bridge", "vmnet", "utun", "awdl", "llw", "ap", "anpi", "docker", "br-", "veth", "virbr", "tun", "tap", "cni"];
 
-/// config.LocalAddresses: IPv4 on up, non-loopback, non-virtual interfaces, sorted as strings,
-/// each with Go's label.
 #[cfg(unix)]
 pub fn local_addresses() -> Vec<(String, String)> {
     let mut found = Vec::new();
@@ -255,7 +251,6 @@ fn push_address(found: &mut Vec<(String, String)>, name: &str, description: &str
     found.push((ip.to_string(), format!("{name}, {reach}")));
 }
 
-/// The same list through GetAdaptersAddresses. Untested on a real machine: needs the Windows PC.
 #[cfg(windows)]
 pub fn local_addresses() -> Vec<(String, String)> {
     use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
@@ -267,7 +262,6 @@ pub fn local_addresses() -> Vec<(String, String)> {
     use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
 
     let mut found = Vec::new();
-    // u64 words keep the buffer aligned for the adapter structs.
     let mut size = 16384u32;
     let mut buf = vec![0u64; size as usize / 8];
     for _ in 0..4 {

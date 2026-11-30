@@ -1,7 +1,3 @@
-//! `oidc.ts`: signing in to the inbox through an OIDC realm, and the signed session cookie. The
-//! id token is checked as jose's `jwtVerify` with a remote key set checks it, for the RSA
-//! algorithms; any failure there is an unhandled throw in TS, so a 500 here.
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -35,7 +31,6 @@ pub struct OidcConfig {
 }
 
 impl OidcConfig {
-    /// `oidcFrom`: the issuer alone decides whether sign-in is on.
     pub fn from_env(public_url: Option<&str>) -> Result<Option<OidcConfig>, String> {
         let Some(issuer) = trimmed("REPORTS_OIDC_ISSUER") else { return Ok(None) };
         let (Some(client_id), Some(client_secret)) = (trimmed("REPORTS_OIDC_CLIENT_ID"), trimmed("REPORTS_OIDC_CLIENT_SECRET")) else {
@@ -65,7 +60,6 @@ struct Endpoints {
     end_session: Option<String>,
 }
 
-/// What `discover` and the remote key set remember between requests.
 #[derive(Default)]
 pub struct Runtime {
     endpoints: Mutex<Option<Endpoints>>,
@@ -93,13 +87,11 @@ fn internal<E>(_: E) -> HttpError {
     HttpError::internal()
 }
 
-/// `res.json()`: a leading BOM goes, bad UTF-8 becomes U+FFFD.
 fn parse_text(bytes: &[u8]) -> Option<Value> {
     let text = String::from_utf8_lossy(bytes);
     json::parse(&json::u(text.strip_prefix('\u{feff}').unwrap_or(&text)))
 }
 
-/// `JSON.parse(strictDecoder.decode(bytes))`.
 fn parse_strict(bytes: &[u8]) -> Option<Value> {
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf][..]).unwrap_or(bytes);
     json::parse(&json::u(std::str::from_utf8(bytes).ok()?))
@@ -116,7 +108,6 @@ fn is_str(v: Option<&Value>, want: &str) -> bool {
     matches!(v, Some(Value::Str(s)) if *s == json::u(want))
 }
 
-/// `searchParams.set`: the first pair of that name takes the value, the others go.
 pub(crate) fn set_pair(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
     match pairs.iter().position(|(k, _)| k == key) {
         Some(i) => {
@@ -144,7 +135,6 @@ fn sign(secret: &str, body: &str) -> String {
     B64.encode(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()), body.as_bytes()).as_ref())
 }
 
-/// `signSession`: who they are, when it stops being true, and a signature.
 pub fn sign_session(cfg: &OidcConfig, person: &Person, now_ms: i64) -> String {
     let mut payload = Obj::default();
     payload.set(json::u("sub"), json::s(&person.subject));
@@ -173,13 +163,11 @@ pub fn read_session(cfg: &OidcConfig, cookie: &str, now_ms: i64) -> Option<Sessi
     Some(Session { name: str_of(&payload, "name").unwrap_or_else(|| sub.clone()), subject: sub })
 }
 
-/// `new URL("/admin/login", redirectUri)`.
 fn post_logout_target(redirect_uri: &str) -> Result<String, HttpError> {
     Url::parse(redirect_uri).and_then(|u| u.join("/admin/login")).map(String::from).map_err(internal)
 }
 
 impl Runtime {
-    /// Ask the realm where its endpoints are, once.
     async fn discover(&self, cfg: &OidcConfig) -> Result<Endpoints, HttpError> {
         if let Some(e) = self.endpoints.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             return Ok(e);
@@ -208,7 +196,6 @@ impl Runtime {
         Ok(found)
     }
 
-    /// Where to send somebody who is not signed in.
     pub async fn start_login(&self, cfg: &OidcConfig) -> Result<LoginStart, HttpError> {
         let endpoints = self.discover(cfg).await?;
         let state = random_b64(16);
@@ -229,7 +216,6 @@ impl Runtime {
         Ok(LoginStart { url: url.into(), state, verifier })
     }
 
-    /// Where to send somebody who is signing out, or none when the realm advertises no logout.
     pub async fn end_session(&self, cfg: &OidcConfig) -> Option<String> {
         let found = async {
             let Some(endpoint) = self.discover(cfg).await?.end_session else { return Ok(None) };
@@ -244,7 +230,6 @@ impl Runtime {
         })
     }
 
-    /// Swap the code for tokens, and check the id token really came from the realm.
     pub async fn complete_login(&self, cfg: &OidcConfig, code: &str, verifier: &str) -> Result<Person, HttpError> {
         let endpoints = self.discover(cfg).await?;
         let form = url::form_urlencoded::Serializer::new(String::new())
@@ -292,7 +277,6 @@ impl Runtime {
         Ok(())
     }
 
-    /// `createRemoteJWKSet`'s lookup: fetch when empty or stale, once more on a miss after the cooldown.
     async fn pick_key(&self, url: &str, alg: &str, kid: Option<&Value>) -> Result<Obj, HttpError> {
         let age = || self.jwks.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, at)| at.elapsed());
         if age().is_none_or(|a| a >= JWKS_MAX_AGE) {
@@ -310,8 +294,6 @@ impl Runtime {
         }
     }
 
-    /// `jwtVerify(token, jwks, { issuer, audience })`.
-    // Every failure here is an unhandled throw in TS, so a 500 rather than a 401 (GRYT-2420).
     async fn verify(&self, cfg: &OidcConfig, endpoints: &Endpoints, jwt: &str) -> Result<Obj, HttpError> {
         let parts: Vec<&str> = jwt.split('.').collect();
         let [head, body, sig] = parts[..] else { return Err(HttpError::internal()) };
@@ -371,7 +353,6 @@ fn rsa_params(alg: &str) -> Option<&'static signature::RsaParameters> {
     })
 }
 
-/// `isUsableJWK` for an RSA signature algorithm.
 fn usable(jwk: &Obj, alg: &str, kid: Option<&Value>) -> bool {
     let ext_ok = matches!(jwk.get("ext"), None | Some(Value::Bool(_)));
     let ops_ok = match jwk.get("key_ops") {

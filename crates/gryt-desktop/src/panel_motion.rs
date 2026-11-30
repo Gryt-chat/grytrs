@@ -1,16 +1,11 @@
-//! Panels that open and change width on a spring: the voice panel on `VoiceView`'s 300/30, and the
-//! thread panel's expand on `PANEL` for its 0.36s width transition.
-
 use std::cell::RefCell;
 
 use gryt_core::spring::{Preset, Spring, PANEL};
 
-/// `VoiceView`'s own spring, for opening, shutting and moving between stops.
 const VOICE: Preset = Preset { stiffness: 300.0, damping: 30.0, mass: 1.0 };
 
 struct Voice {
     channel: Option<String>,
-    /// The width it opens to, kept while it shuts.
     full: f32,
     spring: Spring,
     at: i64,
@@ -32,8 +27,6 @@ fn step(spring: &mut Spring, at: &mut i64, now: i64) {
     }
 }
 
-/// The voice channel the panel draws, how wide and how wide it opens to, springing to `width`
-/// while `open` is a voice channel and to 0 after. A drag sets the width straight, as Gryt's does.
 pub fn voice(open: Option<&str>, width: f32, dragging: bool) -> Option<(String, f32, f32)> {
     let now = crate::now_ms();
     VOICE_PANEL.with(|v| {
@@ -55,8 +48,6 @@ pub fn voice(open: Option<&str>, width: f32, dragging: bool) -> Option<(String, 
     })
 }
 
-/// While it moves, the panel drawn at `full` inside a `width` slot, which also takes back the
-/// row's two `gap-4`s (beside the panel and beside the grip) as it closes, so it ends at nothing.
 pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyElement {
     use gpui::{div, prelude::*, px};
     if (width - full).abs() < 0.5 || full <= 0.0 {
@@ -66,7 +57,6 @@ pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyEl
     div().flex_none().w(px(width)).overflow_hidden().mr(px(-32.0 * gone)).child(panel).into_any_element()
 }
 
-/// How far the thread panel has expanded, 0 to 1.
 pub fn expand(expanded: bool) -> f32 {
     let now = crate::now_ms();
     EXPAND.with(|e| {
@@ -81,7 +71,6 @@ thread_local! {
     static DRAWER: RefCell<(Spring, i64)> = RefCell::new((Spring::new(0.0, PANEL), 0));
 }
 
-/// How far the settings drawer has slid in, 0 to 1.
 pub fn drawer(open: bool) -> f32 {
     let now = crate::now_ms();
     DRAWER.with(|e| {

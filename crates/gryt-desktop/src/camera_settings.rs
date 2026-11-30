@@ -1,6 +1,3 @@
-//! `CameraSettings`: the preview, the camera, its quality and rate, Flip camera, Keep my face
-//! centered and Mirror preview.
-
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,14 +9,12 @@ use crate::select::Pick;
 use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client};
 
-/// The frame the page was last drawn in, so the preview stops once it's left.
 static SHOWN_IN: AtomicU64 = AtomicU64::new(0);
 
 pub fn showing() -> bool {
     crate::FRAMES.load(Ordering::Relaxed).saturating_sub(SHOWN_IN.load(Ordering::Relaxed)) <= 1
 }
 
-/// `QUALITY_OPTIONS`' label: native says it's the camera's default.
 fn quality_label(q: &str) -> String {
     if q == "native" { "Native (camera default)".into() } else { sq::quality_label(q) }
 }

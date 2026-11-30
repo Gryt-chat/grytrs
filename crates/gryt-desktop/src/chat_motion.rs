@@ -1,13 +1,9 @@
-//! The chat's small things coming and going the way `AnimatePresence` moves them in Gryt: the
-//! format bar, the typing line, the hover bar, reaction chips and the room they take.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gryt_core::protocol::Reaction;
 use gryt_core::spring::{Preset, Spring};
 
-/// `MessageRow`'s room for reactions: its own spring, a little stiffer in the damping than `BOUNCY`.
 pub const ROOM: Preset = Preset { stiffness: 500.0, damping: 30.0, mass: 1.0 };
 
 thread_local! {
@@ -33,7 +29,6 @@ fn spring_to(key: &str, open: bool, preset: Preset, mount_open: bool) -> f32 {
         spring.set_target(if open { 1.0 } else { 0.0 });
         step(spring, at, now);
         let v = spring.value as f32;
-        // Shut and still is the same as never opened, so per-message keys don't pile up.
         if !mount_open && v == 0.0 && spring.is_settled() {
             pops.remove(key);
         }
@@ -41,18 +36,14 @@ fn spring_to(key: &str, open: bool, preset: Preset, mount_open: bool) -> f32 {
     })
 }
 
-/// How far in `key` is, 0 to 1, springing towards `open` from 0. Keeps the frames coming while it moves.
 pub fn amount(key: &str, open: bool, preset: Preset) -> f32 {
     spring_to(key, open, preset, false)
 }
 
-/// Like `amount`, but what's there the first time it's drawn is just there (`initial={false}`).
 pub fn follow(key: &str, open: bool, preset: Preset) -> f32 {
     spring_to(key, open, preset, true)
 }
 
-/// The message row under the pointer, which GPUI's `group_hover` can't animate. `part` is a bit:
-/// the bar sits above the row's bounds, so moving onto it must not count as leaving.
 pub fn set_hovered(id: &str, part: u8, on: bool) {
     HOVERED.with(|h| {
         let mut h = h.borrow_mut();
@@ -71,8 +62,6 @@ pub fn hovered(id: &str) -> bool {
     HOVERED.with(|h| h.borrow().as_ref().is_some_and(|(held, _)| held == id))
 }
 
-/// `message`'s reaction chips with how far in each is, 0 to 1 on `BOUNCY`. One that went keeps its
-/// place while it shrinks; those there when the message is first drawn don't pop, so call it for every row.
 pub fn chips(message: &str, now_live: &[Reaction]) -> Vec<(Reaction, f32, bool)> {
     let now = crate::now_ms();
     CHIPS.with(|all| {
@@ -109,7 +98,6 @@ pub fn chips(message: &str, now_live: &[Reaction]) -> Vec<(Reaction, f32, bool)>
     })
 }
 
-/// What `key` last showed, kept while it shuts and dropped once it's gone.
 pub struct Ghost<T>(RefCell<Option<T>>);
 
 impl<T: Clone> Ghost<T> {

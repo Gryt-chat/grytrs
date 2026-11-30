@@ -1,10 +1,3 @@
-//! `ServerHeader`'s menu: the server name at the top of the channel list opens
-//! it. `Menu.Positioner` is Base UI's default, under the trigger and centred
-//! on it, 8px off.
-//!
-//! Manage server isn't here: it's for a server this app hosts, and the port
-//! hosts none. Server settings has no update or report chip yet.
-
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
@@ -94,7 +87,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .border_1()
                             .border_color(rgb(t::BORDER))
                             .text_color(rgb(t::TEXT))
-                            // Clicks inside stay inside, or the backdrop shuts it first.
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .children(items),
                     ),

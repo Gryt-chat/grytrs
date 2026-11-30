@@ -1,6 +1,3 @@
-//! Signing in to a Gryt account, as `electron-auth.ts` and `identity-certificate.ts` do: the browser
-//! signs in, a listener on 127.0.0.1 takes the code, and the identity service certifies this device's key.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -13,11 +10,9 @@ use serde_json::Value;
 
 use crate::Shared;
 
-/// What signing in leaves on this device, kept as one Keychain item.
 #[derive(Clone)]
 pub struct Stored {
     pub tokens: Tokens,
-    /// The account key's private scalar, as hex. Random per device; only its certificate names the account.
     key: String,
     pub certificate: Certificate,
 }
@@ -37,7 +32,6 @@ impl Stored {
 }
 
 static ACCOUNT: Mutex<Option<Option<Stored>>> = Mutex::new(None);
-/// How long the browser gets before the listener gives up.
 const WAIT: Duration = Duration::from_secs(10 * 60);
 
 fn hex(bytes: &[u8]) -> String {
@@ -57,12 +51,10 @@ const SERVICE: &str = "gryt-rs";
 #[cfg(target_os = "macos")]
 const ITEM: &str = "account";
 
-/// Dev runs keep it beside their seed file, as the seed store does, so no Keychain prompt comes up.
 fn dev_path() -> Option<std::path::PathBuf> {
     std::env::var_os("GRYT_RS_SEED_FILE").map(|p| std::path::PathBuf::from(format!("{}.account", p.to_string_lossy())))
 }
 
-// shortcut: a plain file outside macOS, as the seed is there, until DPAPI lands (GRYT-2232).
 #[cfg(not(target_os = "macos"))]
 fn file_path() -> Option<std::path::PathBuf> {
     crate::local_store::config_base().map(|b| b.join("gryt-rs").join("account"))
@@ -104,7 +96,6 @@ fn write_raw(bytes: Option<&[u8]>) -> Result<(), String> {
     }
 }
 
-/// The stored sign-in, read once.
 pub fn stored() -> Option<Stored> {
     let mut slot = ACCOUNT.lock().unwrap();
     slot.get_or_insert_with(|| read_raw().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v))).clone()
@@ -116,18 +107,15 @@ fn save(s: Option<Stored>) -> Result<(), String> {
     Ok(())
 }
 
-/// The account key, its certificate and the account id, for a session to answer challenges with.
 pub fn for_session() -> Option<(Identity, String, String)> {
     let s = stored()?;
     let key = Identity::from_secret(&unhex(&s.key)?, gryt_core::identity::SELF_ISSUER).ok()?;
     Some((key, s.certificate.token.clone(), s.certificate.sub.clone()))
 }
 
-/// `getAccountProfile`'s first half: who's signed in, from the id token.
 pub struct Profile {
     pub sub: String,
     pub email: Option<String>,
-    /// `created_at`, in seconds, which Gryt's realm puts in the token.
     pub created_at: Option<i64>,
 }
 
@@ -140,7 +128,6 @@ pub fn profile() -> Option<Profile> {
     Some(Profile { sub: s.certificate.sub, email, created_at })
 }
 
-/// `getCustomAuthIssuer` and `getCustomIdentityUrl`: Advanced's own auth server, or Gryt's.
 pub const CUSTOM_AUTH_KEY: &str = "gryt_custom_auth";
 pub const CUSTOM_IDENTITY_KEY: &str = "gryt_custom_identity";
 
@@ -169,7 +156,6 @@ fn post_form(url: &str, body: &str) -> Result<(u16, Value), String> {
     Ok((r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null)))
 }
 
-/// A sign-in the identity service wants approved first, with its reset date if one is under way.
 static PENDING: Mutex<Option<(Tokens, Option<i64>)>> = Mutex::new(None);
 const APPROVAL: &str = "This sign-in needs approving from one of your devices.";
 
@@ -177,14 +163,12 @@ pub fn pending() -> Option<(Tokens, Option<i64>)> {
     PENDING.lock().unwrap().clone()
 }
 
-/// The waiting sign-in, certified under the seed the 24 words just gave. None waiting is fine.
 pub fn finish_pending(seed: &[u8; 32]) -> Result<(), String> {
     let Some((tokens, _)) = pending() else { return Ok(()) };
     let (key, certificate) = certify(&tokens, seed)?;
     save(Some(Stored { tokens, key, certificate }))
 }
 
-/// The identity service's certificate for a fresh account key, proved with the seed's key.
 fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), String> {
     let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE)?;
     let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
@@ -208,7 +192,6 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     Ok((hex(&key.secret_bytes()), certificate))
 }
 
-/// The browser's one request: answered with a page saying where to go next, and its query kept.
 fn wait_for_callback(listener: TcpListener) -> Result<String, String> {
     let until = Instant::now() + WAIT;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -238,16 +221,12 @@ fn wait_for_callback(listener: TcpListener) -> Result<String, String> {
     Err("The sign-in took too long. Try again.".into())
 }
 
-/// `startLogin`: the browser opens on Gryt's sign-in, and once it's done the app starts again signed in.
-/// What the browser goes to Keycloak for.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Flow {
     SignIn { another_account: bool },
-    /// `startRequiredAction`: one `kc_action` on the account, and back.
     Action(&'static str),
 }
 
-/// A browser sign-in or action is waiting to come back.
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn busy() -> bool {
@@ -258,7 +237,6 @@ pub fn sign_in(shared: Arc<Mutex<Shared>>, another_account: bool, cx: &mut gpui:
     start(shared, Flow::SignIn { another_account }, cx);
 }
 
-/// The new tokens from the code the browser brought back.
 fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refresh: Option<&str>) -> Result<Tokens, String> {
     let code = oidc::callback_code(query, state)?;
     let (status, body) = post_form(&oidc::token_url(&issuer()), &oidc::code_body(&code, redirect, verifier))?;
@@ -288,12 +266,10 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     };
     cx.open_url(&oidc::authorize_url(&issuer(), &redirect, &pkce, false, another_account, action));
     std::thread::spawn(move || {
-        // Ok(true): start the app again, since who's signed in changed.
         let done = (|| -> Result<bool, String> {
             let query = wait_for_callback(listener)?;
             match (action, oidc::action_status(&query).as_deref()) {
                 (Some(_), Some("cancelled")) => Ok(false),
-                // The account is gone, and with it the session: this device signs out too.
                 (Some("delete_account"), Some("success")) => save(None).map(|()| true),
                 (Some("delete_account"), _) => Err("The account wasn't deleted.".into()),
                 (Some(_), _) => {
@@ -317,7 +293,6 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     });
 }
 
-/// `logout`: Keycloak ends the session, best effort, and the app starts again as a guest.
 pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
         if let Some(s) = stored() {
@@ -331,7 +306,6 @@ pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     });
 }
 
-/// A link's sign-in: the device grant's tokens, certified under the seed the link just stored.
 pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), String> {
     let refresh_token = tokens.refresh_token.clone().ok_or("The sign-in gave no refresh token.")?;
     let expires_at_ms = crate::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
@@ -340,8 +314,6 @@ pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), Strin
     save(Some(Stored { tokens, key, certificate }))
 }
 
-/// An access token minted just now, kept with the account: the pairing extension refuses one
-/// over 60 seconds old.
 pub async fn fresh_access_token() -> Option<String> {
     let s = stored()?;
     let body = oidc::refresh_body(&s.tokens.refresh_token);
@@ -354,8 +326,6 @@ pub async fn fresh_access_token() -> Option<String> {
     Some(access)
 }
 
-/// At launch: a certificate within a day of running out is renewed with fresh tokens. A refresh the
-/// provider refuses ends the sign-in; one it can't answer keeps it until next time.
 pub fn renew(shared: Arc<Mutex<Shared>>) {
     let Some(s) = stored() else { return };
     crate::account_key::at_launch(shared.clone(), s.tokens.clone());
@@ -382,8 +352,6 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
     });
 }
 
-/// `clearIdentityCertificate` then `getValidCertificate`, for a key the identity service no longer
-/// knows. Held for approval, the sign-in waits as a new one does, so the old certificate isn't used.
 pub fn recertify(shared: &Arc<Mutex<Shared>>) {
     let Some(s) = stored() else { return };
     match crate::seed_store::seed().and_then(|seed| certify(&s.tokens, &seed)) {
@@ -398,7 +366,6 @@ pub fn recertify(shared: &Arc<Mutex<Shared>>) {
     }
 }
 
-/// `gryt:sign-in-approval`: the dialog that links, restores or resets, or the error as a toast.
 fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
     if e != APPROVAL {
         return toast(shared, e);

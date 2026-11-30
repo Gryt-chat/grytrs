@@ -1,5 +1,3 @@
-//! `import/discord/exportFolder.ts`: the folder under `DATA_DIR/imports` an export sits in.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -7,10 +5,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-/// Past this a folder is not an export, and walking it would hold the job for no reason.
 const MAX_FILES: usize = 1_000_000;
 
-/// Every regular file under the root, by path relative to it. Symlinks are never followed.
 pub(crate) struct ExportFolder {
     pub(crate) root: PathBuf,
     pub(crate) files: HashMap<String, PathBuf>,
@@ -21,7 +17,6 @@ pub(crate) fn imports_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("imports")
 }
 
-/// A folder name under `DATA_DIR/imports`, never a path: no slashes and no `..`.
 pub(crate) fn resolve(data_dir: &Path, name: &str) -> Option<PathBuf> {
     static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$").expect("a fixed pattern"));
     if !NAME.is_match(name) || name.contains("..") {
@@ -33,7 +28,6 @@ pub(crate) fn resolve(data_dir: &Path, name: &str) -> Option<PathBuf> {
     (inside && full.is_dir()).then_some(full)
 }
 
-/// `indexExportFolder`. Each folder is read in libuv's order, sorted by name.
 pub(crate) fn index(root: &Path) -> Result<ExportFolder, String> {
     let mut folder = ExportFolder { root: root.to_path_buf(), files: HashMap::new(), by_name: HashMap::new() };
     let mut pending = vec![root.to_path_buf()];
@@ -58,7 +52,6 @@ pub(crate) fn index(root: &Path) -> Result<ExportFolder, String> {
     Ok(folder)
 }
 
-/// `path.posix.normalize`.
 fn normalize(p: &str) -> String {
     let (absolute, trailing) = (p.starts_with('/'), p.ends_with('/'));
     let mut out: Vec<&str> = Vec::new();
@@ -78,13 +71,10 @@ fn normalize(p: &str) -> String {
     }
 }
 
-/// `path.posix.basename`.
 fn basename(p: &str) -> &str {
     p.trim_end_matches('/').rsplit('/').next().unwrap_or("")
 }
 
-/// The local file a DCE path points at. Paths come from the JSON and are untrusted, so only
-/// files found by the walk come back.
 pub(crate) fn asset(folder: &ExportFolder, json_dir: &str, reference: Option<&Value>) -> Option<PathBuf> {
     static SCHEME: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)^[a-z][a-z0-9+.-]*://").expect("a fixed pattern"));
     let r = reference?.as_str().filter(|r| !r.is_empty() && crate::js::len(r) <= 4096)?;
@@ -97,13 +87,9 @@ pub(crate) fn asset(folder: &ExportFolder, json_dir: &str, reference: Option<&Va
     if !absolute && let Some(hit) = folder.files.get(&normalize(&format!("{json_dir}/{clean}"))) {
         return Some(hit.clone());
     }
-    // DCE writes an absolute path when --media-dir is outside the output folder, and its file
-    // names carry a hash of the URL, so the name alone finds it.
     folder.by_name.get(basename(&clean)).and_then(|f| f.first()).cloned()
 }
 
-/// `readExportHead`: DCE writes `guild` and `channel` before `messages`, so the first megabyte
-/// is enough to plan with.
 pub(crate) fn head(path: &Path) -> std::io::Result<Option<Value>> {
     use std::io::Read;
     static MESSAGES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\n\s*"messages"\s*:\s*\["#).expect("a fixed pattern"));

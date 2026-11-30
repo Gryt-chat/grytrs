@@ -1,6 +1,3 @@
-//! The server identity pins, in `%APPDATA%/gryt-rs/server-pins.json`, shared by every
-//! connection so a key seen at one address is known at the next.
-
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::server_pins::Pins;
@@ -27,7 +24,6 @@ pub fn shared() -> Arc<Mutex<Pins>> {
     PINS.clone()
 }
 
-/// A file that can't be written loses the pins at the next launch, which is a first join again.
 pub fn save(pins: &Pins) {
     if let (Some(p), Ok(text)) = (path(), serde_json::to_string(pins)) {
         if let Some(dir) = p.parent() {

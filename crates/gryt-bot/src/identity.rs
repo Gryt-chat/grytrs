@@ -1,6 +1,3 @@
-//! A bot signs its own certificate and the server derives the identity from the key's
-//! thumbprint. The key file is the bot: lose it and the server sees a stranger.
-
 use std::io::Write as _;
 use std::path::Path;
 
@@ -10,10 +7,8 @@ use serde::Serialize;
 
 use crate::Error;
 
-/// Signs the certificate and the challenge assertion; `subject()` is the id it joins as.
 pub type BotIdentity = Identity;
 
-/// The private key as jose's `exportJWK` writes it. Field order is the file's byte order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PrivateJwk {
     pub kty: String,
@@ -35,14 +30,12 @@ fn private_jwk(identity: &Identity) -> PrivateJwk {
     PrivateJwk { kty: public.kty.clone(), x: public.x.clone(), y: public.y.clone(), crv: public.crv.clone(), d: b64url(&identity.secret_bytes()) }
 }
 
-/// Mint a new identity. The bot this belongs to has never been seen anywhere.
 pub fn create_identity() -> (BotIdentity, PrivateJwk) {
     let identity = Identity::generate_bot();
     let jwk = private_jwk(&identity);
     (identity, jwk)
 }
 
-/// The bytes `JSON.stringify(stored, null, 2)` writes, so either SDK reads the other's file.
 fn file_bytes(jwk: &PrivateJwk) -> String {
     serde_json::to_string_pretty(&StoredIdentity { v: 1, private_jwk: jwk }).expect("plain strings serialise")
 }
@@ -62,7 +55,6 @@ fn from_file(path: &Path, raw: &str) -> Result<BotIdentity, Error> {
     Identity::from_secret(&secret, BOT_ISSUER).map_err(|e| Error::new(format!("{}: {e}", path.display())))
 }
 
-/// The second run must be the same bot. Written `0o600`: anyone who can read it can be this bot.
 pub fn load_identity(path: impl AsRef<Path>) -> Result<BotIdentity, Error> {
     let path = path.as_ref();
     match std::fs::read_to_string(path) {
@@ -175,7 +167,6 @@ mod tests {
         assert_eq!(stored["v"], 1);
     }
 
-    // Written by `@gryt/bot`'s loadIdentity. A throwaway test key.
     const TS_FILE: &str = include_str!("../tests/fixtures/ts-identity.json");
 
     #[test]

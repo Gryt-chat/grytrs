@@ -1,6 +1,3 @@
-//! `admin.ts`, the JSON API and the actions behind it, with the static admin token. Sign-in
-//! through OIDC, the dashboard and the HTML pages, task filing and the digest come later.
-
 use hyper::HeaderMap;
 use hyper::Method;
 use hyper::body::Incoming;
@@ -39,7 +36,6 @@ fn token_matches(given: &str, expected: &str) -> bool {
     given.len() == expected.len() && given.bytes().zip(expected.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
-/// `decodeURIComponent`: a bad escape or invalid UTF-8 throws, which is a 500.
 fn decode_uri_component(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::new();
@@ -95,7 +91,6 @@ fn encode_uri_component(s: &str) -> String {
     out
 }
 
-/// `cookie()`: the first pair with this name, decoded.
 fn cookie(h: &HeaderMap, want: &str) -> Result<Option<String>, HttpError> {
     let all = header(h, "cookie").unwrap_or_default();
     for pair in all.split(';') {
@@ -109,7 +104,6 @@ fn cookie(h: &HeaderMap, want: &str) -> Result<Option<String>, HttpError> {
     Ok(None)
 }
 
-/// Who is asking: a person signed in with their account, or a script holding the static token.
 pub enum Actor {
     Token,
     Person(String),
@@ -124,7 +118,6 @@ impl Actor {
     }
 }
 
-/// `authorise`: the bearer token, else the session when sign-in is on, else the token's cookie.
 fn authorise(st: &State, h: &HeaderMap) -> Result<Option<Actor>, HttpError> {
     let token = st.cfg.admin_token.as_deref();
     if let (Some(token), Some(auth)) = (token, header(h, "authorization").filter(|a| a.starts_with("Bearer "))) {
@@ -159,14 +152,12 @@ fn filter_from(q: &[(String, String)]) -> db::ListFilter {
     }
 }
 
-/// `offsetFrom`, as the JS number it is.
 fn offset_from(q: &[(String, String)]) -> f64 {
     let raw = query(q, "page").filter(|v| !v.is_empty()).unwrap_or("1");
     let page = json::to_number(&json::u(raw));
     if page.is_finite() && page > 1.0 { (page.floor() - 1.0) * PAGE_SIZE as f64 } else { 0.0 }
 }
 
-/// `/admin{variant}{mid}{id}/{tail}`, with the id made of word characters and the tail one of `tails`.
 fn route<'a>(path: &'a str, variants: &[&'static str], mid: &str, tails: &[&str]) -> Option<(&'static str, &'a str, &'a str)> {
     for v in variants {
         let Some(rest) = path.strip_prefix(&format!("/admin{v}{mid}")) else { continue };
@@ -206,7 +197,6 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}{rand}", base36(time::now_ms() as u64))
 }
 
-/// `value.toString()` for what JSON can hold; an object with its own `toString` key throws.
 pub(crate) fn js_to_string(v: &Value) -> Result<String, HttpError> {
     Ok(match v {
         Value::Null => String::new(),
@@ -229,7 +219,6 @@ pub(crate) fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// A value as node:sqlite binds it: numbers are REAL, booleans 0/1, objects throw.
 fn bind(v: &Value) -> Result<Sql, HttpError> {
     Ok(match v {
         Value::Null => Sql::Null,
@@ -240,7 +229,6 @@ fn bind(v: &Value) -> Result<Sql, HttpError> {
     })
 }
 
-/// A request body read as JSON or as a form, by its content type.
 enum Fields {
     Json(Value),
     Form(Vec<(String, String)>),
@@ -265,7 +253,6 @@ impl Fields {
         }
     }
 
-    /// `fields[key]?.toString().trim().slice(0, max) || null`, as the JS string it is.
     fn note(&self, key: &str, max: usize) -> Result<Option<Vec<u16>>, HttpError> {
         Ok(match self.get(key)? {
             None | Some(Value::Null) => None,
@@ -290,7 +277,6 @@ fn spread(base: Obj, extra: &[(&str, Value)]) -> Value {
     Value::Obj(o)
 }
 
-/// `signOutCookies`: every one is cleared every time, with the attributes it was set with.
 fn sign_out_cookies(secure: bool) -> Vec<String> {
     let flag = if secure { " Secure;" } else { "" };
     vec![
@@ -304,17 +290,14 @@ fn clear_login() -> String {
     format!("{LOGIN_COOKIE}=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0")
 }
 
-/// `esc`: the five characters that matter in HTML.
 pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-/// What somebody sees when their account is not on the list.
 fn denied_page(name: &str) -> String {
     include_str!("denied.html").replace("${esc(name)}", &esc(name))
 }
 
-/// `handleAdmin`, for a path that starts with `/admin`.
 pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, q: &[(String, String)], body: Incoming) -> Result<Answer, Reset> {
     let cfg = &st.cfg;
     let oidc = cfg.oidc.as_ref();
@@ -369,14 +352,12 @@ pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, 
     Ok(get(st, path, pathname, q, &actor))
 }
 
-/// `sendToKeycloak`: Lax rather than Strict, because the cookie has to survive the trip back.
 async fn send_to_realm(st: &State, o: &oidc::OidcConfig) -> Answer {
     let start = st.oidc.start_login(o).await?;
     let cookie = format!("{LOGIN_COOKIE}={}; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=600", encode_uri_component(&format!("{}.{}", start.state, start.verifier)));
     Ok(Out::Redirect(302, start.url, vec![cookie]))
 }
 
-/// `returnFromKeycloak`.
 async fn return_from_realm(st: &State, o: &oidc::OidcConfig, h: &HeaderMap, q: &[(String, String)]) -> Answer {
     let bad = || err(400, "bad_login", "That sign-in did not come from here");
     let (code, state, pending) = (query(q, "code").filter(|v| !v.is_empty()), query(q, "state").filter(|v| !v.is_empty()), cookie(h, LOGIN_COOKIE)?.filter(|v| !v.is_empty()));
@@ -386,7 +367,6 @@ async fn return_from_realm(st: &State, o: &oidc::OidcConfig, h: &HeaderMap, q: &
     if expected != Some(state) {
         return Err(bad());
     }
-    // A cookie without a dot sends the verifier as "undefined", as TS does (GRYT-2420).
     let person = st.oidc.complete_login(o, code, parts.next().unwrap_or("undefined")).await?;
     let entry = admit(st, o, &person)?;
     let Some(entry) = entry else {
@@ -398,7 +378,6 @@ async fn return_from_realm(st: &State, o: &oidc::OidcConfig, h: &HeaderMap, q: &
     Ok(Out::Redirect(303, "/admin".into(), vec![clear_login(), session]))
 }
 
-/// `admit`: the list decides, with one exception while it is empty.
 fn admit(st: &State, o: &oidc::OidcConfig, person: &oidc::Person) -> Result<Option<String>, HttpError> {
     let db = lock(st);
     if let Some(id) = db::find_admin(&db, &person.subject, &person.name, person.email.as_deref()).map_err(internal)? {
@@ -421,7 +400,6 @@ fn plain_base(path: &str) -> &'static str {
     if path.starts_with("/admin/plain") { "/admin/plain" } else { "/admin" }
 }
 
-/// `sendHtml`.
 fn page(html: String) -> Out {
     page_csp(html, "default-src 'none'; style-src 'unsafe-inline'")
 }
@@ -458,13 +436,11 @@ fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &A
             let up = ((time::now_ms() - st.cfg.started_at) as f64 / 1000.0).round();
             Ok(Out::Json(200, spread(o, &[("service", json::s("gryt-reports")), ("version", json::s(&st.cfg.version)), ("uptimeSec", Value::Num(up))])))
         }
-        // What this week's digest would say, rendered rather than described.
         "/admin/digest/mark.png" => Ok(Out::Raw(200, vec![("content-type", "image/png".into()), ("cache-control", "no-store".into())], crate::mail::MARK.to_vec())),
         "/admin/digest/preview" => {
             let now = time::now_ms();
             let week = if q.iter().any(|(k, v)| k == "live" && v == "1") { crate::digest::week_for(&db, now).map_err(internal)? } else { crate::digest::sample_week(now) };
             let html = crate::digest_mail::render(&week, st.cfg.public_url.as_deref()).html;
-            // `cid:` resolves inside a mail client and nowhere else, so the mark goes in as a data URI.
             let inline = format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, crate::mail::MARK));
             let html = html.replacen(&format!("cid:{}", crate::digest_mail::MARK_CID), &inline, 1);
             Ok(page_csp(html, "default-src 'none'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com"))
@@ -534,7 +510,6 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
         return Ok(Ok(if api { Out::Json(200, obj(&[("id", json::s(id)), (k, v)])) } else { Out::Redirect(303, format!("/admin/reports/{id}"), vec![]) }));
     }
 
-    // Send this week's digest now, to everybody who would get it on the day.
     if path == "/admin/api/digest/send" {
         return Ok(match crate::digest::send_now(st, time::now_ms()).await {
             Ok((sent, skipped)) => Ok(Out::Json(200, obj(&[("sent", Value::Num(sent as f64)), ("skipped", Value::Num(skipped as f64))]))),
@@ -551,7 +526,6 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
         return Ok(crate::task::draft(st, &report).await.map(|v| Out::Json(200, v)));
     }
 
-    // The body is whatever the person edited it into, not the draft.
     if let Some((_, id, _)) = route(path, &["/api"], "/reports/", &["task"]) {
         let report = match db::get_report(&lock(st), id) {
             Ok(Some(r)) => r,
@@ -578,7 +552,6 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
             let Value::Num(n) = task_id else { return Err(HttpError::internal()) };
             let db = lock(st);
             db::set_task(&db, id, n, &url).map_err(internal)?;
-            // Filed is done: leaving it open means reading it again to find it was dealt with.
             db::set_status(&db, id, "resolved", Some(&format!("Filed as {url}")), &at).map_err(internal)?;
             Ok(Out::Json(201, obj(&[("id", task_id), ("url", json::s(&url))])))
         }.await);

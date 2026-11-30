@@ -1,7 +1,3 @@
-//! `@gryt/crypto`'s `dm-key-binding.ts`: a JWT, signed by the identity a member joined
-//! with, saying "this DM key is mine on this server". Checks run in the TS order, so a
-//! bad binding gives the same reason.
-
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::Value;

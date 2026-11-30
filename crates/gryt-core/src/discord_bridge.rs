@@ -1,6 +1,3 @@
-//! `ServerDiscordTab.tsx` and `discordBridgeApi.ts`: the owner's Discord bridge,
-//! as `GET /api/discord/bridge` describes it, and the words around it.
-
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -59,7 +56,6 @@ pub struct Stats {
     pub last_message_at: Option<String>,
 }
 
-/// `Bridge`. Everything past `configured` is absent until it is.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Bridge {
@@ -88,12 +84,10 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Polled every 3 seconds while this holds: not linked yet, or copying.
     pub fn waiting(&self) -> bool {
         self.configured && (self.status != "linked" || self.copy.status == "running")
     }
 
-    /// `StepBar`'s step.
     pub fn step(&self) -> usize {
         match (self.configured, self.status.as_str(), self.copy.status.as_str()) {
             (false, ..) => 0,
@@ -115,7 +109,6 @@ impl Bridge {
 
 pub const STEPS: [&str; 5] = ["Your Discord app", "Invite the bot", "Pick what to link", "Copy history", "Live"];
 
-/// `DIRECTIONS`: value, label, hint.
 pub const DIRECTIONS: [(&str, &str, &str); 3] = [
     ("to_gryt", "Discord \u{2192} Gryt", "Copy it all here and keep new messages coming. Discord stays the main place."),
     ("both", "Both ways", "Same channels and messages on both sides. Whatever happens on one shows up on the other."),
@@ -130,7 +123,6 @@ pub fn direction_label(d: &str) -> &'static str {
     }
 }
 
-/// `KINDS` in `SyncKinds`.
 pub const SYNC_KINDS: [(&str, &str); 9] = [
     ("messages", "Messages"),
     ("edits", "Edits"),
@@ -194,7 +186,6 @@ pub fn guild_line(g: Option<&Guild>) -> String {
     bits.join(" \u{b7} ")
 }
 
-/// `toLocaleString()` in en-US: `12,345`.
 pub fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -207,7 +198,6 @@ pub fn count(n: u64) -> String {
     out
 }
 
-/// `ago`: "last message 5 minutes ago", as `Intl.RelativeTimeFormat` with `numeric: "auto"` says it.
 pub fn ago(iso: Option<&str>, now_ms: i64) -> String {
     let Some(at) = iso.and_then(crate::protocol::iso_to_ms) else { return "no messages yet".into() };
     let s = ((now_ms - at) as f64 / 1000.0).round().max(0.0) as i64;
@@ -248,7 +238,6 @@ pub fn copy_totals(p: &Progress) -> String {
     )
 }
 
-/// The Live card's line. `linked` is the channel matches not skipped.
 pub fn live_line(b: &Bridge, linked: usize, now_ms: i64) -> String {
     let stats = b.stats.clone().unwrap_or_default();
     [
@@ -260,12 +249,10 @@ pub fn live_line(b: &Bridge, linked: usize, now_ms: i64) -> String {
     .join(" \u{b7} ")
 }
 
-/// `SyncKinds`' switch: the new `syncOff`.
 pub fn toggle_off(off: &[String], kind: &str, on: bool) -> Vec<String> {
     if on { off.iter().filter(|k| *k != kind).cloned().collect() } else { off.iter().cloned().chain([kind.to_string()]).collect() }
 }
 
-/// A failed call's toast: the server's message, or the fallback.
 pub fn refusal(body: &[u8]) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -273,7 +260,6 @@ pub fn refusal(body: &[u8]) -> String {
         .unwrap_or_else(|| FAILED.into())
 }
 
-/// A Discord channel and where it goes here: `new`, `skip`, or a channel id.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct DiscordChannel {
     pub id: String,
@@ -298,7 +284,6 @@ pub struct GrytChannel {
     pub kind: String,
 }
 
-/// `GET /bridge/channels`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Channels {
     #[serde(default)]
@@ -308,7 +293,6 @@ pub struct Channels {
 }
 
 impl Channels {
-    /// Suggested matches start picked.
     pub fn picks(&self) -> std::collections::BTreeMap<String, String> {
         self.discord
             .iter()
@@ -327,7 +311,6 @@ pub fn linked(channels: &[DiscordChannel], picks: &std::collections::BTreeMap<St
     channels.iter().filter(|d| picks.get(&d.id).map(String::as_str) != Some("skip")).count()
 }
 
-/// `PUT /bridge/channels`'s body.
 pub fn matches_body(channels: &[DiscordChannel], picks: &std::collections::BTreeMap<String, String>) -> serde_json::Value {
     let matches: Vec<_> = channels
         .iter()
@@ -340,7 +323,6 @@ pub fn sign(kind: &str) -> &'static str {
     if kind == "voice" { "\u{1f50a}" } else { "#" }
 }
 
-/// One row's choices: a new channel, skip, then this side's channels of the same kind nobody else took.
 pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections::BTreeMap<String, String>) -> Vec<(String, String)> {
     let taken: std::collections::BTreeMap<&str, &str> =
         picks.iter().filter(|(_, t)| *t != "new" && *t != "skip").map(|(d, t)| (t.as_str(), d.as_str())).collect();
@@ -355,7 +337,6 @@ pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections:
     out
 }
 
-/// "Only here, not on Discord", or nothing when every channel here is matched.
 pub fn only_here(c: &Channels, picks: &std::collections::BTreeMap<String, String>) -> Option<String> {
     let names: Vec<String> = c.gryt.iter().filter(|g| !picks.values().any(|t| *t == g.id)).map(|g| format!("{} {}", sign(&g.kind), g.name)).collect();
     (!names.is_empty()).then(|| format!("Only here, not on Discord: {}. They stay on this server.", names.join(", ")))
@@ -400,13 +381,11 @@ pub struct Preview {
 }
 
 impl Preview {
-    /// A server from before the preview route: ask everything, as for one with messages.
     pub fn fallback() -> Preview {
         Preview { has_messages: true, ..Default::default() }
     }
 }
 
-/// The setup's pages. An empty server skips matching channels.
 pub fn setup_pages(empty: bool) -> &'static [&'static str] {
     if empty { &["which", "members", "start"] } else { &["which", "channels", "members", "start"] }
 }
@@ -420,7 +399,6 @@ pub const LINK_TITLE: &str = "Link existing members";
 pub const LINK_BODY: &str = "Someone who\u{2019}s on both? Pick their member here and their Discord messages show under that member. Skip anyone you\u{2019}re not sure about: they can link themselves later with /link on the bot. Switch someone off and nothing of theirs is copied.";
 pub const NOBODY: &str = "Nobody from Discord yet.";
 pub const NOT_LINKED: &str = "Not linked \u{b7} pick a member";
-/// `Combobox.Empty` under the member picker.
 pub const NO_MEMBER: &str = "No member by that name, or they\u{2019}re linked already";
 pub const TO_DISCORD_TITLE: &str = "Members posted to Discord";
 pub const TO_DISCORD_BODY: &str = "Switch someone off and what they write here stays here.";
@@ -437,7 +415,6 @@ pub fn channels_summary(linked: usize, skipped: usize) -> String {
     format!(" \u{b7} {linked} linked, {skipped} skipped")
 }
 
-/// "What comes over" for an empty server, line by line.
 pub fn comes_over(p: &Preview, guild: Option<&str>, linked: usize) -> Vec<String> {
     let mut out = vec![
         format!("\u{2713} Name and picture: \u{201c}{}\u{201d} becomes {}", p.name.as_deref().unwrap_or("this server"), guild.unwrap_or("the Discord name")),
@@ -495,7 +472,6 @@ pub const OFFER_BODY: &str = "Bring it here: name, picture, channels, emoji and 
 pub const OFFER_GO: &str = "Bring a Discord server";
 pub const NOT_NOW: &str = "Not now";
 
-/// `DiscordOffer`'s "Not now", per server.
 pub fn offer_key(host: &str) -> String {
     format!("gryt:discord-offer-dismissed:{host}")
 }

@@ -1,6 +1,3 @@
-//! `hover:scale-[…] active:scale-[0.96]` with `transition-[scale] duration-(--gryt-dur-spring) ease-spring`,
-//! for a fixed-size tile. GPUI can't scale a div, so the tile is drawn bigger or smaller round its slot's centre.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -8,7 +5,6 @@ use gpui::{div, prelude::*, px, SharedString};
 
 use crate::theme as t;
 
-/// The scale at rest, under the pointer, and pressed.
 #[derive(Clone, Copy)]
 pub struct Scales {
     pub rest: f32,
@@ -16,7 +12,6 @@ pub struct Scales {
     pub press: f32,
 }
 
-/// The option tiles: 1.03 under the pointer, 1.04 and 1.06 when it's the one worn.
 pub fn tile(on: bool) -> Scales {
     if on {
         Scales { rest: 1.04, hover: 1.06, press: 0.96 }
@@ -45,7 +40,6 @@ thread_local! {
     static ALL: RefCell<HashMap<SharedString, Entry>> = RefCell::new(HashMap::new());
 }
 
-/// The scale to draw `id` at now, starting a transition from wherever it is when its target moved.
 fn scale(id: &SharedString, s: Scales, now: i64) -> f32 {
     ALL.with(|all| {
         let mut all = all.borrow_mut();
@@ -68,7 +62,6 @@ fn set(id: &SharedString, f: impl FnOnce(&mut Entry)) {
     crate::wake();
 }
 
-/// `face` in a `size` slot, scaled. `face` gets the pointer handlers and must not set its own size.
 pub fn wrap(id: SharedString, size: f32, s: Scales, face: gpui::Stateful<gpui::Div>) -> gpui::Div {
     let k = scale(&id, s, crate::now_ms());
     let drawn = size * k;

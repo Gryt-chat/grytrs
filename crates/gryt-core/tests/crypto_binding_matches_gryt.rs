@@ -1,6 +1,3 @@
-//! DM key bindings, comparison codes and peer pins against `@gryt/crypto`, from
-//! `scripts/crypto-fixtures.ts`.
-
 use gryt_core::comparison_code::{comparison_code, Side};
 use gryt_core::identity::b64url;
 use gryt_core::server_pins::base64url_decode;

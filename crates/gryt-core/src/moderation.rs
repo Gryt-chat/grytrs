@@ -1,12 +1,3 @@
-//! `ServerBansTab`, `ServerAuditTab` and `ServerJoinRequestsTab`: the three
-//! short tabs under Moderation and General.
-//!
-//! All three answer a list event and all three refuse the same two ways
-//! before emitting, so the guards and the copy live here once.
-
-/// What `fmt` falls back to. `toLocaleString` on an invalid date gives
-/// "Invalid Date", so the raw value is shown instead of a date that isn't
-/// one. An empty value stays empty.
 pub fn stamp(raw: &str, parsed: Option<String>) -> String {
     match parsed {
         Some(text) => text,
@@ -19,8 +10,6 @@ pub const JOIN_FIRST: &str = "Join the server first.";
 pub const LOADING: &str = "Loading\u{2026}";
 pub const REFRESH: &str = "Refresh";
 
-/// Why an emit was refused before it went out, which is the toast the tab
-/// shows. `None` means it may go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     NotConnected,
@@ -36,8 +25,6 @@ impl Refusal {
     }
 }
 
-/// The guard every refresh button runs. Connected first: a token is no use
-/// without a socket, and the socket is the thing somebody can see is down.
 pub fn refusal(connected: bool, access_token: Option<&str>) -> Option<Refusal> {
     if !connected {
         return Some(Refusal::NotConnected);
@@ -48,15 +35,10 @@ pub fn refusal(connected: bool, access_token: Option<&str>) -> Option<Refusal> {
     }
 }
 
-// ── Bans ────────────────────────────────────────────────────────────────
-
 pub const NO_BANS: &str = "Nobody is banned from this server.";
 pub const UNBAN: &str = "Unban";
 pub const PERMANENT: &str = "permanent";
 
-/// `${bans.length} ${bans.length === 1 ? "ban" : "bans"}`, and `Loading…`
-/// until the list has arrived. Zero is "0 bans" rather than the empty line,
-/// which is drawn under it.
 pub fn ban_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return LOADING.to_string();
@@ -64,8 +46,6 @@ pub fn ban_count(loaded: bool, count: usize) -> String {
     format!("{count} {}", if count == 1 { "ban" } else { "bans" })
 }
 
-/// A ban with no end is permanent, which is drawn in danger rather than
-/// warning: the two are not the same answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BanLength {
     Permanent,
@@ -79,20 +59,14 @@ pub fn ban_length(expires_at: Option<&str>) -> BanLength {
     }
 }
 
-/// The footer under a name: when it happened, and who did it.
 pub fn by_line(when: &str, actor: &str) -> String {
     format!("{when} \u{b7} by {actor}")
 }
 
-// ── Audit log ───────────────────────────────────────────────────────────
-
 pub const NO_AUDIT: &str = "No audit entries.";
 
-/// `server:audit:list` asks for this many. The tab has no paging, so the
-/// list is the last hundred rather than all of it.
 pub const AUDIT_LIMIT: i64 = 100;
 
-/// The action, and the thing it was done to when there was one.
 pub fn audit_title(action: &str, target: Option<&str>) -> String {
     match target {
         Some(target) if !target.is_empty() => format!("{action} \u{b7} {target}"),
@@ -100,9 +74,6 @@ pub fn audit_title(action: &str, target: Option<&str>) -> String {
     }
 }
 
-/// `meta` is a string on some rows and an object on others. A string is
-/// shown as it came; an object is pretty-printed at two spaces, and the
-/// element keeps its newlines.
 pub fn audit_meta(meta: Option<&serde_json::Value>) -> Option<String> {
     match meta? {
         serde_json::Value::Null => None,
@@ -111,14 +82,10 @@ pub fn audit_meta(meta: Option<&serde_json::Value>) -> Option<String> {
     }
 }
 
-// ── Join requests ───────────────────────────────────────────────────────
-
 pub const NOBODY_WAITING: &str = "Nobody is waiting.";
 pub const TURN_DOWN: &str = "Turn down";
 pub const LET_IN: &str = "Let in";
 
-/// Why the queue can be empty for a reason that isn't moderation, and what
-/// approving somebody does not do.
 pub const REQUESTS_NOTE_BEFORE: &str = "Only fills up while ";
 pub const REQUESTS_NOTE_BOLD: &str = "Who can join";
 pub const REQUESTS_NOTE_AFTER: &str =
@@ -128,8 +95,6 @@ pub fn requests_note() -> String {
     format!("{REQUESTS_NOTE_BEFORE}{REQUESTS_NOTE_BOLD}{REQUESTS_NOTE_AFTER}")
 }
 
-/// "1 person waiting", "2 people waiting", and `Loading…` until the list
-/// has arrived.
 pub fn waiting_count(loaded: bool, count: usize) -> String {
     if !loaded {
         return LOADING.to_string();
@@ -144,7 +109,6 @@ pub enum Decision {
 }
 
 impl Decision {
-    /// What the server calls it in `server:joinRequests:decide`.
     pub fn as_str(self) -> &'static str {
         match self {
             Decision::Approved => "approved",
@@ -153,8 +117,6 @@ impl Decision {
     }
 
     pub fn parse(raw: &str) -> Self {
-        // Anything that is not the word "approved" is a refusal, which is
-        // the safe way round for a toast about letting somebody in.
         if raw == "approved" { Decision::Approved } else { Decision::Denied }
     }
 
@@ -166,16 +128,10 @@ impl Decision {
     }
 }
 
-/// Both buttons on one row go dead while that row is being decided, and no
-/// other row is touched: two moderators can be in the same queue, and the
-/// one you are waiting on is not the one somebody else clicked.
 pub fn row_is_waiting(deciding: Option<&str>, gryt_user_id: &str) -> bool {
     deciding == Some(gryt_user_id)
 }
 
-/// A decision and an unban are both answered on their own event rather than
-/// with a fresh list, so the tab asks for one instead of dropping the row
-/// and hoping. Two people can be working the same queue.
 pub const ASK_AGAIN_AFTER: [&str; 2] = ["server:unban:success", "server:joinRequest:decided"];
 
 #[cfg(test)]
@@ -185,8 +141,6 @@ mod tests {
 
     #[test]
     fn the_socket_is_the_first_thing_refused() {
-        // A token is no use without a socket, and the socket is the thing
-        // somebody can see is down.
         assert_eq!(refusal(false, Some("t")), Some(Refusal::NotConnected));
         assert_eq!(refusal(false, None), Some(Refusal::NotConnected));
         assert_eq!(refusal(true, None), Some(Refusal::NotJoined));
@@ -250,7 +204,6 @@ mod tests {
     #[test]
     fn audit_meta_pretty_prints_an_object() {
         let out = audit_meta(Some(&json!({ "reason": "spam" }))).expect("some");
-        // Two spaces and a newline, which is why the element keeps them.
         assert!(out.contains('\n'), "{out}");
         assert!(out.contains("  \"reason\": \"spam\""), "{out}");
     }

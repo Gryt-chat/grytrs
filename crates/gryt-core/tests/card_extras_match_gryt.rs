@@ -1,7 +1,3 @@
-//! `card_extras_fixtures.jsonl` is what `@gryt/ui`'s own `builtinStyles` and
-//! `bannerColours` give, written by running them under bun. Randomness is
-//! mulberry32 on both sides, and the test banners come from one formula.
-
 use gryt_core::banner_colours::analyse_banner;
 use gryt_core::card_builtins::{builtins, random_card_style, style_swatch};
 use gryt_core::card_style::{encode, for_wire};

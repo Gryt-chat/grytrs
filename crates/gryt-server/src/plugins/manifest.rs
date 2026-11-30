@@ -1,5 +1,3 @@
-//! `manifest.ts` and `discoverPlugins`: what a plugin folder has to hold before anything is loaded.
-
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -8,7 +6,6 @@ use serde_json::{Map, Value, json};
 
 use crate::js;
 
-/// `PLUGIN_CAPABILITIES`, in catalogue order.
 pub const CAPABILITIES: [&str; 4] = ["messages:read", "members:read", "moderation", "messaging"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +21,6 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// What `announce` hands the join payload: no version, absent fields left out.
     pub fn announced(&self) -> Value {
         let mut o = Map::new();
         o.insert("id".into(), self.id.clone().into());
@@ -39,14 +35,12 @@ impl Manifest {
     }
 }
 
-/// `declaredCapabilities`: unknown names dropped, deduplicated, in catalogue order.
 fn declared(v: Option<&Value>) -> Vec<&'static str> {
     let Some(Value::Array(a)) = v else { return vec![] };
     CAPABILITIES.into_iter().filter(|c| a.iter().any(|e| e.as_str() == Some(*c))).collect()
 }
 
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9._-]{0,63}$").unwrap());
-// JS `\w` is ASCII.
 static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.+-]{1,32}$").unwrap());
 
 fn homepage(v: Option<&Value>) -> Option<String> {
@@ -66,7 +60,6 @@ fn quoted(s: &str) -> String {
     serde_json::to_string(s).unwrap()
 }
 
-/// `readManifest`, with the same reasons, since the operator reads them to know which field to fix.
 pub fn read(raw: &Value) -> Result<Manifest, String> {
     let Value::Object(o) = raw else { return Err("manifest.json is not an object".into()) };
     let id = str_field(o, "id").ok_or("id is missing")?;
@@ -99,7 +92,6 @@ pub struct Found {
     pub entry: PathBuf,
 }
 
-/// `discoverPlugins`: folders in name order, and why each one that isn't a plugin was skipped.
 pub fn discover(dir: &Path) -> (Vec<Found>, Vec<(String, String)>) {
     let (mut found, mut rejected) = (Vec::<Found>::new(), vec![]);
     let Ok(entries) = std::fs::read_dir(dir) else { return (found, rejected) };
@@ -141,7 +133,6 @@ pub fn discover(dir: &Path) -> (Vec<Found>, Vec<(String, String)>) {
 mod tests {
     use super::*;
 
-    /// `manifest_corpus.json` is `readManifest` run by the TS server on each input.
     #[test]
     fn manifests_read_as_ts_reads_them() {
         let corpus: Vec<Value> = serde_json::from_str(include_str!("manifest_corpus.json")).unwrap();

@@ -1,9 +1,3 @@
-//! The WebSocket underneath the session. Thin on purpose: it writes what the
-//! session says to write and hands back what it read.
-//!
-//! No heartbeat timer. In Engine.IO v4 the server pings and the client answers,
-//! so replying to a `2` is the whole of it.
-
 use std::collections::HashMap;
 
 use futures_util::{SinkExt, StreamExt};
@@ -16,8 +10,6 @@ use crate::session::{Action, Command, Event, Session};
 use crate::socketio;
 use crate::token_refresh::{refresh_delay_ms, token_expiry_ms, RETRY_DELAY_MS};
 
-/// When to refresh this server's token next, from its expiry. NaN, from a token
-/// with no `exp`, is now, as a browser timer reads it.
 fn refresh_at(host: &str, token: Option<&str>) -> tokio::time::Instant {
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64);
     let delay = refresh_delay_ms(host, token.and_then(token_expiry_ms), now_ms);
@@ -44,16 +36,13 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// One `mls:*` request. The access token is added on the way out, and `reply` gets the ack.
 pub struct Request {
     pub name: String,
     pub payload: Value,
-    /// What the payload's placeholders stand for, in order.
     pub attachments: Vec<Vec<u8>>,
     pub reply: oneshot::Sender<Reply>,
 }
 
-/// An ack, or an `mls:*` push. Placeholders in `data` name `binary`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reply {
     pub data: Vec<Value>,
@@ -67,7 +56,6 @@ pub struct Push {
     pub binary: Vec<Vec<u8>>,
 }
 
-/// The MLS driver's side of the connection: its requests in, the server's `mls:*` pushes out.
 pub struct MlsChannels<'a> {
     pub requests: &'a mut UnboundedReceiver<Request>,
     pub pushes: UnboundedSender<Push>,
@@ -77,7 +65,6 @@ fn offline() -> Reply {
     Reply { data: vec![json!({ "ok": false, "error": "offline", "message": "Not signed in to this server yet." })], binary: vec![] }
 }
 
-/// Between connections: every MLS request is answered `offline` at once, not left to time out.
 pub async fn refuse_while_down(requests: &mut UnboundedReceiver<Request>) {
     while let Some(r) = requests.recv().await {
         let _ = r.reply.send(offline());
@@ -85,8 +72,6 @@ pub async fn refuse_while_down(requests: &mut UnboundedReceiver<Request>) {
     std::future::pending::<()>().await;
 }
 
-/// Connects, runs the handshake, then carries frames both ways until the socket
-/// closes or `on_event` returns false. `commands` lets another thread drive it.
 pub async fn run(
     host: &str,
     secure: bool,
@@ -97,7 +82,6 @@ pub async fn run(
     run_with_mls(host, secure, session, commands, None, on_event).await
 }
 
-/// `run`, also carrying the MLS driver's requests and the server's `mls:*` pushes.
 pub async fn run_with_mls(
     host: &str,
     secure: bool,
@@ -112,15 +96,9 @@ pub async fn run_with_mls(
         .map_err(|e| Error::Connect(e.to_string()))?;
     let (mut write, mut read) = stream.split();
 
-    // Asking for a member-list broadcast is what keeps presence current, and
-    // the round trip gives the status line something true to say. The first
-    // tick fires immediately, which is harmless before the tokens arrive
-    // because `emit` answers None until then.
     let mut beat = tokio::time::interval(std::time::Duration::from_secs(25));
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-    // Planned from the token's expiry and planned again whenever it changes,
-    // as Gryt's `useSockets` does per server.
     let mut token_seen: Option<String> = session.access_token().map(String::from);
     let refresh = tokio::time::sleep_until(refresh_at(host, token_seen.as_deref()));
     tokio::pin!(refresh);
@@ -227,7 +205,6 @@ pub async fn run_with_mls(
                 continue;
             }
             command = commands.recv() => {
-                // The sender going away is not a reason to drop the connection.
                 if let Some(c) = command {
                     pending = session.apply(c).into_iter().collect();
                 }
@@ -240,7 +217,6 @@ pub async fn run_with_mls(
                 pending = later_frame.take().map(Action::Send).into_iter().collect();
             }
             _ = &mut refresh => {
-                // Answered or not, look again later. An answer re-plans before this is due.
                 refresh.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(RETRY_DELAY_MS as u64));
                 pending = session.apply(Command::RefreshToken).into_iter().collect();
             }

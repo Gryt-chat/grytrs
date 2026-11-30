@@ -1,11 +1,6 @@
-//! `utils/memberKeyWording.ts`: a key's history and a key's change in words,
-//! where "same key for 0 days" is wrong without looking wrong (GRYT-728).
-
 const DAY_MS: f64 = 86_400_000.0;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/// `describePin`. Past a month it's the date, in en-US short form, on the local day:
-/// `local_offset_ms` is the UTC offset where `first_seen_at` falls.
 pub fn describe_pin(first_seen_at: f64, now: f64, local_offset_ms: i64) -> String {
     let days = ((now - first_seen_at) / DAY_MS).floor();
     if days < 1.0 {
@@ -22,7 +17,6 @@ pub fn describe_pin(first_seen_at: f64, now: f64, local_offset_ms: i64) -> Strin
     format!("Same key since {} {d}, {y}", MONTHS[m - 1])
 }
 
-/// Days since 1970 to year, month and day. Howard Hinnant's algorithm.
 fn civil(days: i64) -> (i64, usize, i64) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -35,7 +29,6 @@ fn civil(days: i64) -> (i64, usize, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m as usize, d)
 }
 
-/// `describeChange`, without guessing why: a restored seed and a swapped key look the same.
 pub fn describe_change(changed_identity: bool, changed_key: bool) -> &'static str {
     match (changed_identity, changed_key) {
         (true, true) => "Both their identity key and their message key are different from the ones seen before.",

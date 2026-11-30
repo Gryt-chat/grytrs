@@ -1,6 +1,3 @@
-//! What `consola` prints for the admin commands with no TTY and no `CI`: the fancy reporter,
-//! without colours or columns. Objects print as `util.inspect` with `compact: true`.
-
 use std::io::Write as _;
 
 pub enum Val {
@@ -29,7 +26,6 @@ pub fn error(msg: &str) {
     let _ = writeln!(std::io::stderr(), "\n{}\n", line(" ERROR ", msg));
 }
 
-/// `formatLogObj` with `characterFormat`: without colour, `x` and _x_ just lose their marks.
 fn line(kind: &str, msg: &str) -> String {
     let format = |s: &str| {
         let ticked = regex::Regex::new("`([^`]+)`").unwrap().replace_all(s, "$1").into_owned();
@@ -44,7 +40,6 @@ fn line(kind: &str, msg: &str) -> String {
     s
 }
 
-/// `inspect` of a flat object: one line when it fits in 80 UTF-16 units, else one entry per line.
 pub fn object(fields: &[(&str, Val)]) -> String {
     let entries: Vec<String> = fields.iter().map(|(k, v)| format!("{k}: {}", value(v))).collect();
     let total = entries.len() * 2 + entries.iter().map(|e| crate::js::len(e)).sum::<usize>();
@@ -61,7 +56,6 @@ fn value(v: &Val) -> String {
     }
 }
 
-/// `strEscape`: single quotes unless the text has one, then double, then backticks.
 fn quote(s: &str) -> String {
     let q = if !s.contains('\'') {
         '\''

@@ -1,6 +1,3 @@
-//! A member's card style: `normaliseCardStyle` in `server/src/utils/memberCard.ts`.
-//! Every member reads it, so any value that fails is dropped rather than refused.
-
 use serde_json::{Map, Value, json};
 
 pub(crate) fn hex(v: Option<&Value>) -> Option<String> {
@@ -9,7 +6,6 @@ pub(crate) fn hex(v: Option<&Value>) -> Option<String> {
     (h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_lowercase()))
 }
 
-/// `Number.isInteger` in range. Written back as an integer, as `JSON.stringify` would.
 fn int(v: Option<&Value>, min: i64, max: i64) -> Option<i64> {
     let f = v?.as_f64()?;
     (f.fract() == 0.0 && f >= min as f64 && f <= max as f64).then_some(f as i64)
@@ -25,7 +21,6 @@ fn emoji(v: Option<&Value>) -> Option<&str> {
     ((1..=96).contains(&n) && s.chars().all(|c| c as u32 > 0x1f && (c as u32) < 0x7f || c as u32 > 0x9f)).then_some(s)
 }
 
-/// None is the default card. Keys go in the order the TS function sets them.
 pub fn normalise(value: &Value) -> Option<Value> {
     let raw = value.as_object()?;
     let get = |k: &str| raw.get(k);
@@ -86,13 +81,11 @@ pub fn normalise(value: &Value) -> Option<Value> {
     (!out.is_empty()).then_some(Value::Object(out))
 }
 
-/// `cardFields`: the card as a member list row carries it.
 pub fn fields(card_style: Option<&str>, bio: Option<&str>, pronouns: Option<&str>, status_line: Option<&str>) -> Value {
     let style = card_style.and_then(|s| serde_json::from_str(s).ok()).and_then(|v: Value| normalise(&v));
     json!({ "cardStyle": style, "bio": bio, "pronouns": pronouns, "statusLine": status_line })
 }
 
-/// `normaliseChannelPoster` in `utils/channelPoster.ts`: a layout, then the card fields it shares.
 pub fn poster(value: &Value) -> Option<Value> {
     let raw = value.as_object()?;
     let layout = raw.get("layout").and_then(Value::as_str).filter(|l| ["classic", "centred", "quiet"].contains(l))?;
@@ -105,7 +98,6 @@ pub fn poster(value: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-/// `readStoredChannelPoster`.
 pub fn stored_poster(stored: Option<&str>) -> Option<Value> {
     poster(&serde_json::from_str(stored.filter(|s| !s.is_empty())?).ok()?)
 }

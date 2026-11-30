@@ -103,7 +103,6 @@ impl Profile {
     }
 }
 
-/// strconv.Quote, which is also what %q prints.
 pub fn go_quote(value: &str) -> String {
     let mut out = String::from("\"");
     for c in value.chars() {
@@ -142,12 +141,10 @@ pub fn new_secret() -> String {
     base64::engine::general_purpose::STANDARD.encode(buf)
 }
 
-/// time.Now().UTC() as Go's JSON encoder writes it: RFC 3339 with trailing zeros cut.
 pub fn now_rfc3339() -> String {
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = d.as_secs() as i64;
     let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
-    // Howard Hinnant's civil_from_days.
     let z = days + 719468;
     let era = z.div_euclid(146097);
     let doe = z - era * 146097;
@@ -164,7 +161,6 @@ pub fn now_rfc3339() -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}{frac}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// MarshalIndent's output: two-space indent and Go's HTML-safe escapes.
 pub fn go_json<T: Serialize>(value: &T) -> String {
     let text = serde_json::to_string_pretty(value).unwrap_or_default();
     text.replace('<', "\\u003c")
@@ -225,7 +221,6 @@ impl Store {
             let data = fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
             let mut profile: Profile =
                 serde_json::from_slice(&data).map_err(|e| format!("decode {}: {e}", path.display()))?;
-            // Best effort, as Go: one profile that can't be migrated must not hide the rest.
             if profile.jwt_secret.is_empty() {
                 profile.jwt_secret = new_secret();
                 let _ = self.save(&mut profile.clone());
@@ -280,7 +275,6 @@ impl Store {
     }
 }
 
-/// Go's syscall error text: "permission denied" rather than "Permission denied (os error 13)".
 pub fn errno_text(e: &std::io::Error) -> String {
     let text = e.to_string();
     let text = text.split(" (os error").next().unwrap_or(&text);
@@ -296,7 +290,6 @@ pub fn mkdir_private(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-/// os.WriteFile(path, data, 0o600): the mode applies only when the file is new.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = fs::OpenOptions::new();

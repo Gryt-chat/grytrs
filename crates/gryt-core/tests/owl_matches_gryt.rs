@@ -1,6 +1,3 @@
-//! Every owl in `owl_fixtures.tsv` was drawn by the real `@gryt/owl`, and its
-//! SHA-256 written down by `scripts/owl-data.ts`. The Rust has to match each.
-
 use sha2::{Digest, Sha256};
 
 #[test]

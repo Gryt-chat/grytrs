@@ -1,6 +1,3 @@
-//! `server:info` and restoring a session from a saved access token, from
-//! `server/src/socket/index.ts` and `socket/utils/server.ts`.
-
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -10,7 +7,6 @@ use crate::http::{Client, State};
 use crate::socket::Conn;
 use crate::time::now_ms;
 
-/// Sent on connect, so it goes to people who haven't joined. The version doesn't.
 pub fn send_info(state: &State, conn: &Conn) {
     let (members, is_member) = {
         let clients = state.clients.lock().unwrap();
@@ -35,8 +31,6 @@ pub fn send_info(state: &State, conn: &Conn) {
     conn.emit("server:info", info);
 }
 
-/// A saved token, from `session:restore` or an older client's handshake `auth`.
-/// A token that doesn't verify for this host is ignored, as in TS.
 pub fn restore(state: &State, conn: &Conn, token: &str) {
     let now = now_ms();
     let Some(p) = tokens::verify_access_token(token, &state.cfg.jwt_secret, now / 1000, false) else { return };
@@ -66,7 +60,6 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
     }
     let user = match members::check_session(db, &p.gryt_user_id, &p.server_user_id, now)? {
         Ok(u) => u,
-        // Only a ban says `server:kicked`, which drops the server from the sidebar.
         Err(("banned", message)) => {
             conn.emit("server:kicked", json!({ "action": "ban", "reason": message }));
             conn.disconnect();
@@ -102,13 +95,10 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
     Ok(true)
 }
 
-/// The access token from an `auth` or `session:restore` payload, if it's a string.
 pub fn token_of(v: Option<&Value>) -> Option<&str> {
     v?.get("accessToken")?.as_str().filter(|t| !t.is_empty())
 }
 
-/// `session:revoke_others`: sign out of this server everywhere but here. The bump invalidates
-/// this socket's token too, so a new one goes out before the others are dropped.
 pub(crate) fn revoke_others(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {

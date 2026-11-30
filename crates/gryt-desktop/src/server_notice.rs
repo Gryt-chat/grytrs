@@ -1,6 +1,3 @@
-//! `ServerNoticePanel`: a notice from the server for the person it's about,
-//! under the channel header, since it's the server talking rather than Gryt.
-
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};

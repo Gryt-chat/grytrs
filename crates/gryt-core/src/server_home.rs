@@ -1,6 +1,3 @@
-//! `ServerHomeTab.tsx`: the first screen of server settings. What the server
-//! is, how full, and what needs the owner.
-
 pub const INVITE: &str = "Invite a friend";
 pub const MEMBERS: &str = "Members";
 pub const MESSAGES: &str = "Messages";
@@ -18,7 +15,6 @@ pub struct Need {
     pub action: &'static str,
 }
 
-/// People waiting to join, then open reports. Neither shows at zero.
 pub fn needs(waiting: usize, reports: usize) -> Vec<Need> {
     let mut out = Vec::new();
     if waiting > 0 {
@@ -31,7 +27,6 @@ pub fn needs(waiting: usize, reports: usize) -> Vec<Need> {
     out
 }
 
-/// `toLocaleString("en-GB")` with the commas as spaces: `12 345`.
 pub fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();

@@ -1,7 +1,3 @@
-//! The OS's reduce-motion setting, which Gryt reads as `prefers-reduced-motion`: macOS Reduce
-//! motion, or Windows' "Animation effects" off. While it's on, every spring lands at once.
-
-/// Reads it now and every 2s after, since neither OS tells a process without a run-loop observer.
 pub fn watch() {
     gryt_core::spring::set_reduced(read());
     std::thread::spawn(|| loop {
@@ -14,7 +10,6 @@ pub fn watch() {
     });
 }
 
-/// `GRYT_RS_REDUCE_MOTION=1` or `0` stands in for the OS, for checking either way here.
 fn read() -> bool {
     match std::env::var("GRYT_RS_REDUCE_MOTION").as_deref() {
         Ok("1") => true,

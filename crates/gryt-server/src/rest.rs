@@ -1,6 +1,3 @@
-//! The small REST routers: `routes/members.ts` and `routes/messages.ts`. Both mounts check the
-//! token before matching a route, so an unknown path under them is a 401 first and a 404 after.
-
 use hyper::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -11,7 +8,6 @@ fn failed(e: rusqlite::Error) -> Res {
     json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "ERR_SQLITE_ERROR", "message": e.to_string() }))
 }
 
-/// `Number(v)`, with the `Infinity` spellings `js_number` leaves out.
 fn number(s: &str) -> f64 {
     match crate::js::trim(s) {
         "Infinity" | "+Infinity" => f64::INFINITY,
@@ -20,7 +16,6 @@ fn number(s: &str) -> f64 {
     }
 }
 
-/// `GET /api/members`: every active member, in row order.
 pub(crate) fn members(state: &State, auth: Option<&str>, host: &str, method: &Method, rest: &str) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let db = db.lock().unwrap();
@@ -37,7 +32,6 @@ pub(crate) fn members(state: &State, auth: Option<&str>, host: &str, method: &Me
         Ok(r) => r,
         Err(e) => return failed(e),
     };
-    // `fromIso`: empty is the epoch, and text a Date can't read goes out as null.
     let seen = |s: Option<String>| match s.filter(|s| !s.is_empty()) {
         None => json!(crate::time::iso(0)),
         Some(s) => crate::time::parse_iso(&s).map_or(Value::Null, |ms| json!(crate::time::iso(ms))),
@@ -46,8 +40,6 @@ pub(crate) fn members(state: &State, auth: Option<&str>, host: &str, method: &Me
     json(StatusCode::OK, &json!({ "items": items }))
 }
 
-/// `GET /api/messages/:conversationId`: a page of the conversation's top level, after the same
-/// access check as the socket.
 pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &Method, rest: &str, query: Option<&str>) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let db = db.lock().unwrap();
@@ -61,7 +53,6 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
     let q = crate::uploads::query(query);
     let truthy = |k: &str| q.get(k).map(|v| v.as_deref().is_none_or(|v| !v.is_empty()));
     let limit = match truthy("limit") {
-        // `Math.min` keeps a NaN, where `f64::min` would drop it.
         Some(true) => {
             let n = q["limit"].as_deref().map_or(f64::NAN, number);
             if n.is_nan() { n } else { n.min(200.0) }
@@ -89,7 +80,6 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
         Some(Some(ms)) => Some(crate::time::iso(ms)),
         None => None,
     };
-    // SQLite refuses a LIMIT that isn't a whole number, as it does when TS binds one.
     if !limit.is_finite() || limit.fract() != 0.0 {
         return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "ERR_SQLITE_ERROR", "message": "datatype mismatch" }));
     }

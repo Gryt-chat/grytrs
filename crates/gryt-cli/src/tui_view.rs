@@ -1,5 +1,3 @@
-//! The manager's screens, rendered as internal/app's views render them.
-
 use crate::config::Profile;
 use crate::{updater, wizard};
 use crate::lip::{self, ACCENT, BOLD, BRAND, DANGER, MUTED, SUCCESS, Style, WARNING, pad, truncate};
@@ -104,7 +102,6 @@ impl App {
             };
         }
         let head = self.header(&summary);
-        // Wider than 100 columns with a server selected, so it wraps past the screen as Go's does (GRYT-2413).
         let footer = self.footer(&format!(" {}", self.dashboard_keys()));
         let body_h = 4.max(self.height as isize - 2) as usize;
         if self.profiles.is_empty() {
@@ -385,7 +382,6 @@ pub(crate) struct SettingRow {
     pub value: String,
 }
 
-/// wrapText: words broken onto lines of at most `w` cells, continued with the same indent.
 pub(crate) fn wrap_text(text: &str, w: usize) -> String {
     let mut words = text.split_whitespace();
     let Some(first) = words.next() else { return String::new() };
@@ -401,7 +397,6 @@ pub(crate) fn wrap_text(text: &str, w: usize) -> String {
     lines.join("\n  ")
 }
 
-/// A style with Width set: wrap the plain text, style each line, pad to the width.
 fn styled_block(style: Style, text: &str, w: usize) -> String {
     lip::block(&style.render(&lip::wrap(text, w)), w, 0)
 }
@@ -435,7 +430,6 @@ mod tests {
         }
     }
 
-    /// Writes the same screens as the Go harness in scripts/cli-parity/tui, for diffing.
     #[test]
     fn dump_views() {
         let Ok(out) = std::env::var("VIEW_DUMP") else { return };
@@ -443,7 +437,6 @@ mod tests {
         let mut emit = |name: &str, app: &App| {
             text += &format!("=== {name}\n{}\n", app.view());
         };
-        // Same-length roots on both sides, since a path on screen decides where a line wraps.
         let root = std::path::PathBuf::from(std::env::var("VIEW_ROOT").unwrap());
         let dirs: Vec<std::path::PathBuf> = (0..3).map(|i| root.join(format!("r{i}"))).collect();
         let base = |i: usize, beta: bool| {

@@ -1,7 +1,3 @@
-//! AMD's encoder through its own runtime, amfrt64.dll, which the driver installs. Media Foundation's wrapper
-//! around it hands back one frame before it takes the next; this queues several. Bindings are by vtable slot,
-//! from the AMF SDK's C headers (amf/public/include, MIT).
-
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -33,7 +29,6 @@ const RC_PEAK_CONSTRAINED_VBR: i64 = 2;
 const PICTURE_IDR: i64 = 2;
 const OUTPUT_IDR: i64 = 0;
 
-// Vtable slots, inherited ones counted.
 const RELEASE: usize = 1;
 const QUERY_INTERFACE: usize = 2;
 const SET_PROPERTY: usize = 3;
@@ -114,7 +109,6 @@ pub struct AmfEncoder {
     _lib: HMODULE,
     context: *mut c_void,
     encoder: *mut c_void,
-    /// Frames submitted and not yet back, oldest first, with whether each was asked to be a keyframe.
     pending: VecDeque<bool>,
     idr_name: Vec<u16>,
     sps_name: Vec<u16>,
@@ -123,11 +117,9 @@ pub struct AmfEncoder {
     _device: ID3D11Device,
 }
 
-// The device is multithread-protected and AMF's objects are used from the one thread that owns this.
 unsafe impl Send for AmfEncoder {}
 
 impl AmfEncoder {
-    /// None when the driver has no AMF runtime, so the caller falls back to Media Foundation.
     pub fn new(device: &ID3D11Device, width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<AmfEncoder>> {
         unsafe {
             let Ok(lib) = LoadLibraryW(w!("amfrt64.dll")) else { return Ok(None) };
@@ -170,7 +162,6 @@ impl AmfEncoder {
                 return Err(fail("CreateComponent", r));
             }
             me.encoder = encoder;
-            // Usage first: it resets the rest to its own defaults.
             let idr = (fps * 10) as i64;
             for (name, v) in [
                 ("Usage", int(USAGE_ULTRA_LOW_LATENCY)),
@@ -205,7 +196,6 @@ impl AmfEncoder {
         self.pending.len()
     }
 
-    /// Queues one NV12 texture. False when the encoder's queue is full and the frame wasn't taken.
     pub fn submit(&mut self, texture: &ID3D11Texture2D, keyframe: bool) -> Result<bool> {
         unsafe {
             let mut surface = null_mut();
@@ -236,7 +226,6 @@ impl AmfEncoder {
         }
     }
 
-    /// Whatever the encoder has finished, without waiting.
     pub fn poll(&mut self) -> Result<Vec<Encoded>> {
         let mut out = Vec::new();
         unsafe {

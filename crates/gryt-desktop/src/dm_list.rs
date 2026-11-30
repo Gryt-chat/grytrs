@@ -1,25 +1,3 @@
-//! `DmSpaceList.tsx`: one row per conversation.
-//!
-//! Never grouped by person — the client is not told whether the same nickname
-//! on another server is the same person (GRYT-1134), which is also why a name
-//! on two rows says which server each one is on.
-//!
-//! A row is `gap: 12, padding: "10px 12px"` at `--gryt-radius-lg`, on
-//! `--gryt-accent` with `--gryt-on-accent` text when it is the open one and
-//! transparent otherwise, hovering to `--gryt-neutral-3`. A hidden row is the
-//! same row at 55%, named rather than dimmed for a screen reader. The face is
-//! 40px with a presence dot cut out of its bottom-right corner by the row's
-//! own colour — absent rather than grey when there is no data (GRYT-1467).
-//!
-//! The name is 15px, weight 700 while unread and 500 otherwise, with the
-//! server after it when the name clashes, then the pin and the stamp on the
-//! right at 12px in tabular figures. Under it, the preview at 13px and the
-//! unread pill.
-//!
-//! Two things are not here. `GroupFace` is its own component and draws a grid
-//! of up to four faces; a group gets the same disc as a person for now. The
-//! pinned group is `Reorder.Group axis="y"` there and `drag_list` here.
-
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 
@@ -30,7 +8,6 @@ use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 const FACE: f32 = 40.0;
 
-/// `when`: a time today, a weekday, then a date.
 fn stamp(last_message_at: Option<&str>, now_ms: i64) -> String {
     let Some(at) = last_message_at else { return String::new() };
     let Some(ms) = gryt_core::protocol::iso_to_ms(at) else {
@@ -65,7 +42,6 @@ pub fn list(
         .into_any_element()
 }
 
-/// The pinned group, which a drag puts in another order.
 pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> AnyElement {
     let clashes = gryt_core::dm_rows::clashes(entries);
     let now = crate::now_ms();
@@ -108,7 +84,6 @@ fn row(
         .dm_pins
         .is_pinned(&dm_rows::pin_for(entry, &view.me));
 
-    // `unselectedMuted`: a row with something waiting reads a step brighter.
     let muted = if selected {
         rgba(0x0c0a20b3)
     } else if unread > 0 {
@@ -136,8 +111,6 @@ fn row(
     .px_3()
     .py(px(10.0))
     .rounded(px(t::radius_lg()))
-    // Named rather than dimmed for a screen reader, which has no opacity —
-    // there is no screen reader here, so this is the dim half only.
     .when(hidden && !selected, |d| d.opacity(0.55))
     .child(face(view, entry, selected, cx))
     .child(
@@ -172,7 +145,6 @@ fn row(
                             .text_color(rgb(ink))
                             .child(emoji::shortcodes(&title).into_owned()),
                     )
-                    // A 1:1 whose name is on another row names its server.
                     .children(clash.then(|| {
                         div()
                             .flex_none()
@@ -225,15 +197,12 @@ fn row(
     .into_any_element()
 }
 
-/// The 40px face, with the other party's presence cut out of its corner.
 fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) -> AnyElement {
     let _ = cx;
     let c = &entry.conversation;
     let who = c.other.clone().unwrap_or_default();
     let seed = &who.server_user_id;
 
-    // A group is `GroupFace`: rounded rather than round, so it never reads
-    // as a person.
     if c.is_group() {
         return crate::group_face::face(view, c, FACE);
     }
@@ -260,8 +229,6 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
             .into_any_element(),
     };
 
-    // `PresenceDot`, only for a 1:1 and only with data. Absent rather than
-    // grey when there is none (GRYT-1467).
     let presence = (!c.is_group())
         .then(|| {
             view.members
@@ -283,7 +250,6 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
                 .bottom(px(-1.0))
                 .p(px(3.0))
                 .rounded_full()
-                // Cut out of the face by the row's own colour.
                 .bg(rgb(if selected { t::ACCENT_9 } else { t::NEUTRAL_2 }))
                 .child(
                     div()

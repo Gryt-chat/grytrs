@@ -1,5 +1,3 @@
-//! One plugin module in wasmtime, and the two imports it may call. PLUGINS.md has the ABI and the limits.
-
 use serde_json::{Value, json};
 use wasmtime::{Caller, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, bail};
 
@@ -11,7 +9,6 @@ pub const TABLE_ELEMENTS: usize = 10_000;
 pub const MODULE_BYTES: u64 = 32 << 20;
 pub const REQUEST_BYTES: u32 = 1 << 20;
 
-/// `EVENT_CAPABILITY`: every event and the capability that hears it.
 pub const EVENTS: [(&str, &str); 3] = [("message:created", "messages:read"), ("member:joined", "members:read"), ("member:left", "members:read")];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,16 +19,13 @@ pub enum Sub {
 
 pub struct Ctx {
     pub manifest: Manifest,
-    /// Dangling until the server is up, and in tests, which is TS's "not accepting connections yet".
     pub state: std::sync::Weak<crate::http::State>,
-    /// In the order the plugin subscribed: a delivery names its handler by position here.
     pub subs: Vec<Sub>,
     limits: StoreLimits,
     answer: Vec<u8>,
     panic: Option<String>,
 }
 
-/// `CapabilityError`, word for word.
 fn capability_error(id: &str, what: &str, capability: &str) -> wasmtime::Error {
     let verb = if what == capability { "reached for" } else { "subscribed to" };
     wasmtime::format_err!("plugin {id} {verb} {what} without declaring {capability} in its manifest")
@@ -41,7 +35,6 @@ pub fn needs(m: &Manifest, what: &str, capability: &str) -> wasmtime::Result<()>
     if m.capabilities.contains(&capability) { Ok(()) } else { Err(capability_error(&m.id, what, capability)) }
 }
 
-/// One request from the plugin. An `Err` traps it, which is where TS throws.
 fn op(ctx: &mut Ctx, req: &Value) -> wasmtime::Result<Value> {
     let m = &ctx.manifest;
     let str_of = |k: &str| req.get(k).and_then(Value::as_str);
@@ -95,7 +88,6 @@ fn memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
     }
 }
 
-/// Shared by every plugin: the engine with fuel on, and the only two imports a module may have.
 pub fn engine() -> (Engine, Linker<Ctx>) {
     let mut config = wasmtime::Config::new();
     config.consume_fuel(true);
@@ -133,7 +125,6 @@ pub struct Plugin {
 }
 
 impl Plugin {
-    /// Compiled and instantiated with the limits on. Anything wrong is the reason it was skipped.
     pub fn load(engine: &Engine, linker: &Linker<Ctx>, found: &Found, state: std::sync::Weak<crate::http::State>) -> Result<Plugin, String> {
         let main = &found.manifest.main;
         let size = std::fs::metadata(&found.entry).map_err(|e| format!("{main} could not be read: {e}"))?.len();
@@ -151,7 +142,6 @@ impl Plugin {
         Ok(Plugin { store, instance })
     }
 
-    /// `activate`. Exporting none is allowed, as in TS.
     pub fn activate(&mut self) -> Result<(), String> {
         let Some(f) = self.instance.get_func(&mut self.store, "gryt_activate") else { return Ok(()) };
         let f = f.typed::<(), u64>(&self.store).map_err(|e| text(&e))?;
@@ -160,7 +150,6 @@ impl Plugin {
         self.finish(r)
     }
 
-    /// One delivery to handler `n`, written into memory the plugin allocates for it.
     pub fn deliver(&mut self, delivery: &Value) -> Result<(), String> {
         let bytes = serde_json::to_vec(delivery).map_err(|e| e.to_string())?;
         let alloc = self.instance.get_typed_func::<u32, u32>(&mut self.store, "gryt_alloc").map_err(|e| text(&e))?;
@@ -175,7 +164,6 @@ impl Plugin {
         self.finish(r)
     }
 
-    /// A packed `ptr << 32 | len` is the plugin's own error; a trap is a panic it reported, or the trap.
     fn finish(&mut self, r: wasmtime::Result<u64>) -> Result<(), String> {
         let panic = self.store.data_mut().panic.take();
         match r {
@@ -191,7 +179,6 @@ impl Plugin {
     }
 }
 
-/// The cause rather than wasmtime's wrapper around it, so the log names what went wrong.
 fn text(e: &wasmtime::Error) -> String {
     match e.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
@@ -209,7 +196,6 @@ mod tests {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gryt-plugin-host-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Text is fine: the `wat` feature is on for tests.
         std::fs::write(dir.join("p.wasm"), wat).unwrap();
         let manifest = Manifest { id: "p".into(), name: "P".into(), version: "1".into(), main: "p.wasm".into(), description: None, author: None, homepage: None, capabilities: capabilities.to_vec() };
         let (engine, linker) = engine();
@@ -218,7 +204,6 @@ mod tests {
         p
     }
 
-    /// A module whose `gryt_activate` sends each request in turn and traps on the first refusal.
     fn requests(reqs: &[&str]) -> String {
         let mut data = String::new();
         let mut body = String::new();
@@ -312,7 +297,6 @@ mod tests {
         assert_eq!(p.activate(), Err(r#"plugin p asked for "fs.read", which this server does not have"#.into()));
     }
 
-    /// The answer to one request, which the module hands back as its error so the test can read it.
     fn answer(capabilities: &[&'static str], req: &str) -> String {
         let wat = format!(r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (import "gryt" "take" (func $take (param i32)))
             (memory (export "memory") 1) (data (i32.const 0) {req:?})

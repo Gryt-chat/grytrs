@@ -1,6 +1,3 @@
-//! `db.ts`: one SQLite file, `reports.db` in DATA_DIR. The schema text is the TS service's
-//! byte for byte, so either can open a database the other made.
-
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub fn open(data_dir: &str) -> rusqlite::Result<Connection> {
@@ -84,7 +81,6 @@ pub fn insert_report(db: &Connection, r: &NewReport) -> rusqlite::Result<()> {
     .map(|_| ())
 }
 
-/// `findBan`: the id of a live ban on this target.
 pub fn find_ban(db: &Connection, kind: &str, value: &str, now_iso: &str) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT id FROM bans WHERE kind = ? AND value = ? AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
@@ -115,7 +111,6 @@ pub fn scrub_report_identifiers(db: &Connection, before: &str) -> rusqlite::Resu
     )
 }
 
-/// `claimAssertion`: a jti is good once.
 pub fn claim_assertion(db: &Connection, jti: &str, expires_at: f64, now_ms: i64) -> rusqlite::Result<bool> {
     db.execute("DELETE FROM seen_assertions WHERE expires_at < ?", [now_ms])?;
     let seen: Option<String> = db.query_row("SELECT jti FROM seen_assertions WHERE jti = ?", [jti], |r| r.get(0)).optional()?;
@@ -137,7 +132,6 @@ pub fn record_unknown_apps(db: &Connection, ids: &[String], now_iso: &str) -> ru
     Ok(())
 }
 
-/// Seen since `since_iso`, most seen first.
 pub fn list_unknown_apps(db: &Connection, since_iso: &str, limit: i64) -> rusqlite::Result<Vec<String>> {
     let mut stmt = db.prepare("SELECT app_id FROM unknown_apps WHERE last_seen >= ? ORDER BY sightings DESC, app_id LIMIT ?")?;
     stmt.query_map(params![since_iso, limit], |r| r.get(0))?.collect()
@@ -159,7 +153,6 @@ fn cell(v: ValueRef) -> Value {
     }
 }
 
-/// Rows as JS objects: column order as selected, values as node:sqlite hands them over.
 fn objects(db: &Connection, sql: &str, args: &[Sql]) -> rusqlite::Result<Vec<Obj>> {
     let mut stmt = db.prepare(sql)?;
     let names: Vec<String> = stmt.column_names().into_iter().map(|n| n.to_string()).collect();
@@ -230,7 +223,6 @@ const SUMMARY_COLUMNS: &str = "id, received_at, type, title, message, contact,
   triage_model, triage_at, triage_error,
   status, status_note, status_at, task_id, task_url, read_at, notified_at";
 
-/// `offset` is a JS number: a huge one is a REAL, which SQLite refuses.
 pub fn list_reports(db: &Connection, f: &ListFilter, limit: i64, offset: f64) -> rusqlite::Result<Vec<Obj>> {
     let (sql, mut args) = where_for(f);
     args.push(limit.into());
@@ -251,17 +243,14 @@ pub fn set_notified(db: &Connection, id: &str, at: &str) -> rusqlite::Result<()>
     db.execute("UPDATE reports SET notified_at = ? WHERE id = ?", params![at, id]).map(|_| ())
 }
 
-/// Reports waiting for the triage pass, oldest first.
 pub fn pending_triage(db: &Connection, limit: i64, max_attempts: i64) -> rusqlite::Result<Vec<Obj>> {
     objects(db, "SELECT * FROM reports WHERE triage_status = 'pending' AND triage_attempts < ? ORDER BY received_at ASC LIMIT ?", &[max_attempts.into(), limit.into()])
 }
 
-/// The last N triaged reports, for duplicate spotting.
 pub fn recent_summaries(db: &Connection, limit: i64) -> rusqlite::Result<Vec<Obj>> {
     objects(db, "SELECT * FROM reports WHERE triage_summary IS NOT NULL ORDER BY received_at DESC LIMIT ?", &[limit.into()])
 }
 
-/// verdict, priority, summary, area, duplicate_of, reasoning, model, at, id.
 pub fn save_triage(db: &Connection, args: &[Sql; 9]) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE reports SET
@@ -292,13 +281,11 @@ fn noise_column(kind: &str) -> &'static str {
     if kind == "subject" { "identity_subject" } else { "ip" }
 }
 
-/// How many reports from this submitter triage called `noise` lately.
 pub fn count_noise_from(db: &Connection, kind: &str, value: &str, since: &str) -> rusqlite::Result<i64> {
     let sql = format!("SELECT COUNT(*) AS n FROM reports WHERE {} = ? AND triage_verdict = 'noise' AND received_at >= ?", noise_column(kind));
     db.query_row(&sql, params![value, since], |r| r.get(0))
 }
 
-/// The report ids behind that count, for a ban reason somebody can check.
 pub fn noise_report_ids(db: &Connection, kind: &str, value: &str, since: &str, limit: i64) -> rusqlite::Result<Vec<String>> {
     let sql = format!("SELECT id FROM reports WHERE {} = ? AND triage_verdict = 'noise' AND received_at >= ? ORDER BY received_at DESC LIMIT ?", noise_column(kind));
     db.prepare(&sql)?.query_map(params![value, since, limit], |r| r.get(0))?.collect()
@@ -316,7 +303,6 @@ pub fn set_status(db: &Connection, id: &str, status: &str, note: Option<&str>, a
     db.execute("UPDATE reports SET status = ?, status_note = ?, status_at = ? WHERE id = ?", params![status, note, at, id]).map(|_| ())
 }
 
-/// `deleteReport`: the note's `deleted_at` and the task url the report had, or None if there was no such report.
 pub fn delete_report(db: &Connection, id: &str, by: &str, reason: Option<&str>, at: &str) -> rusqlite::Result<Option<(Value, Value)>> {
     let Some(report) = get_report(db, id)? else { return Ok(None) };
     let task_url = report.get("task_url").cloned().unwrap_or(Value::Null);
@@ -375,7 +361,6 @@ pub fn add_admin(db: &Connection, id: &str, identifier: &str, note: Option<&str>
     .map(|_| ())
 }
 
-/// `findAdmin`: the id of the entry admitting this person, matched on the user id first.
 pub fn find_admin(db: &Connection, subject: &str, username: &str, email: Option<&str>) -> rusqlite::Result<Option<String>> {
     let mut stmt = db.prepare(
         "SELECT id FROM admins
@@ -390,7 +375,6 @@ pub fn find_admin(db: &Connection, subject: &str, username: &str, email: Option<
     rows.next()?.map(|r| r.get(0)).transpose()
 }
 
-/// `touchAdmin`: pin the entry to the user id; a null email does not overwrite.
 pub fn touch_admin(db: &Connection, id: &str, subject: &str, name: &str, at: &str, email: Option<&str>) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE admins
@@ -406,7 +390,6 @@ pub fn remove_admin(db: &Connection, id: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM admins WHERE id = ?", [id]).map(|_| ())
 }
 
-/// `stats()`, in its key order.
 pub fn stats(db: &Connection) -> rusqlite::Result<Vec<(&'static str, Value)>> {
     let n = |sql: &str, args: &[Sql]| count(db, sql, args).map(|n| Value::Num(n as f64));
     let open: Vec<Sql> = OPEN.iter().map(|s| Sql::from(s.to_string())).collect();
@@ -429,7 +412,6 @@ pub fn stats(db: &Connection) -> rusqlite::Result<Vec<(&'static str, Value)>> {
     ])
 }
 
-/// How many of each type arrived in a window: two counts, so a week with no feedback reports zero.
 pub fn count_by_type_between(db: &Connection, from: &str, to: &str) -> rusqlite::Result<(i64, i64)> {
     let one = |ty: &str| count(db, "SELECT COUNT(*) AS n FROM reports WHERE type = ? AND received_at >= ? AND received_at < ?", &[ty.to_string().into(), from.to_string().into(), to.to_string().into()]);
     Ok((one("bug")?, one("feedback")?))
@@ -440,14 +422,12 @@ pub fn totals_by_type(db: &Connection) -> rusqlite::Result<(i64, i64)> {
     Ok((one("bug")?, one("feedback")?))
 }
 
-/// Which app they came from, most first.
 pub fn totals_by_app(db: &Connection) -> rusqlite::Result<Vec<(String, i64)>> {
     db.prepare("SELECT app_id AS app, COUNT(*) AS n FROM reports GROUP BY app_id ORDER BY n DESC")?
         .query_map([], |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or("unknown".into()), r.get(1)?)))?
         .collect()
 }
 
-/// Everyone on the allowlist who can actually be reached: the stored address, or what was typed to add them if that was one.
 pub fn admin_emails(db: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
     let mut seen: Vec<String> = Vec::new();
     let mut out = Vec::new();
@@ -472,7 +452,6 @@ pub fn record_digest(db: &Connection, sent_at: &str, covering: &str, sent_to: i6
     db.execute("INSERT INTO digest_runs (sent_at, covering, sent_to) VALUES (?, ?, ?)", params![sent_at, covering, sent_to]).map(|_| ())
 }
 
-/// When the last digest went out, so a restart does not send a second one.
 pub fn last_digest_at(db: &Connection) -> rusqlite::Result<Option<String>> {
     Ok(db.query_row("SELECT sent_at FROM digest_runs ORDER BY sent_at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?.filter(|s| !s.is_empty()))
 }

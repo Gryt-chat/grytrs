@@ -1,5 +1,3 @@
-//! `db.ts`: the server's SQLite file, which the worker reads its jobs from and writes results to.
-
 use std::path::Path;
 
 use rusqlite::types::Value;
@@ -16,7 +14,6 @@ pub struct Job {
 pub fn open(data_dir: &Path) -> rusqlite::Result<Connection> {
     let _ = std::fs::create_dir_all(data_dir);
     let db = Connection::open(data_dir.join("gryt.db"))?;
-    // WAL: the server holds this file open while the worker writes to it.
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     db.busy_timeout(std::time::Duration::from_millis(5000))?;
     Ok(db)
@@ -48,7 +45,6 @@ pub fn job(db: &Connection, job_id: &str) -> rusqlite::Result<Option<Job>> {
     .optional()
 }
 
-/// `error` None leaves the column as it was, as `updateImageJobStatus` does without one.
 pub fn set_job_status(db: &Connection, job_id: &str, status: &str, error: Option<Option<&str>>) -> rusqlite::Result<()> {
     match error {
         None => db.execute("UPDATE image_jobs SET status = ?, updated_at = ? WHERE job_id = ?", params![status, iso_now(), job_id]),
@@ -57,7 +53,6 @@ pub fn set_job_status(db: &Connection, job_id: &str, status: &str, error: Option
     .map(|_| ())
 }
 
-/// `updateFileRecord`: only the columns given, in its order.
 pub fn update_file(db: &Connection, file_id: &str, updates: &[(&str, Value)]) -> rusqlite::Result<()> {
     const COLUMNS: [&str; 8] = ["s3_key", "mime", "size", "thumbnail_key", "thumbnail_px", "dominant_color", "width", "height"];
     let set: Vec<&(&str, Value)> = COLUMNS.iter().filter_map(|c| updates.iter().find(|(k, _)| k == c)).collect();
@@ -70,20 +65,16 @@ pub fn update_file(db: &Connection, file_id: &str, updates: &[(&str, Value)]) ->
     db.execute(&sql, rusqlite::params_from_iter(vals)).map(|_| ())
 }
 
-/// Never a quarantined upload: one the jail refused would be decoded here, outside it. The TS
-/// query lacks this (GRYT-2360).
 pub fn files_missing_colour(db: &Connection, limit: usize) -> rusqlite::Result<Vec<(String, String, Option<String>)>> {
     let mut q = db.prepare("SELECT file_id, s3_key, mime FROM files WHERE dominant_color IS NULL AND mime LIKE 'image/%' AND s3_key NOT LIKE 'quarantine/%' ORDER BY created_at DESC LIMIT ?")?;
     q.query_map([limit.clamp(1, 200) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
 }
 
-/// Null means nothing to rebuild towards. Read from the server so the two can't disagree.
 pub fn avatar_thumb_px(db: &Connection) -> Option<u32> {
     let v: Option<f64> = db.query_row("SELECT avatar_thumb_px FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
     v.filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor().min(f64::from(u32::MAX)) as u32)
 }
 
-/// (file_id, s3_key, thumbnail_key, mime) of avatars whose thumbnail is under `px`, or predates the column.
 pub fn undersized_avatar_thumbs(db: &Connection, px: u32, limit: usize) -> rusqlite::Result<Vec<(String, String, String, Option<String>)>> {
     let mut q = db.prepare(
         "SELECT file_id, s3_key, thumbnail_key, mime FROM files WHERE thumbnail_key IS NOT NULL AND s3_key LIKE 'avatars/%' AND (thumbnail_px IS NULL OR thumbnail_px < ?) ORDER BY created_at DESC LIMIT ?",
@@ -91,13 +82,11 @@ pub fn undersized_avatar_thumbs(db: &Connection, px: u32, limit: usize) -> rusql
     q.query_map(params![px, limit.clamp(1, 500) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
 }
 
-/// `getChatVideoMode`: "original" when the column is missing, as on a server that predates it.
 pub fn chat_video_mode(db: &Connection) -> crate::video::ChatMode {
     let v: Option<String> = db.query_row("SELECT chat_video_mode FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
     crate::video::ChatMode::parse(v.as_deref())
 }
 
-/// `getUploadMaxBytes`. A missing table is an error, as it is there.
 pub fn upload_max_bytes(db: &Connection) -> rusqlite::Result<i64> {
     let v: Option<Option<i64>> = db.query_row("SELECT upload_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?;
     Ok(v.flatten().unwrap_or(20 * 1024 * 1024))

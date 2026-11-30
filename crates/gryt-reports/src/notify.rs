@@ -1,5 +1,3 @@
-//! `notify.ts`: a new report to Discord and to Gryt, so the inbox gets opened.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +7,6 @@ use crate::http::{State, obj};
 use crate::json::{self, JsStr, Obj, Value};
 use crate::{db, time};
 
-/// A column as JS prints it in a template literal: `null` is the caller's to handle.
 pub fn text(r: &Obj, key: &str) -> Option<JsStr> {
     match r.get(key)? {
         Value::Str(s) => Some(s.clone()),
@@ -80,7 +77,6 @@ fn blank(v: Option<&Value>) -> bool {
     }
 }
 
-/// Gryt refuses a null or blank value where Discord lets it through, so those are left out.
 fn gryt_message(c: &Obj) -> Value {
     let mut out = Obj::default();
     out.set(json::u("title"), c.get("title").cloned().unwrap_or(Value::Null));
@@ -116,7 +112,6 @@ async fn send(name: &str, url: &str, body: &Value, id: &str) -> bool {
     }
 }
 
-/// Post a new report to Discord and to Gryt. Both are optional.
 pub async fn notify(st: &Arc<State>, report: &Obj) {
     let cfg = &st.cfg;
     if cfg.discord_webhook_url.is_none() && cfg.gryt_webhook_url.is_none() || cfg.notify_on == "never" || truthy(report, "notified_at").is_some() {

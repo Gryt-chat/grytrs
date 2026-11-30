@@ -22,7 +22,6 @@ use crate::auth::server_key::ServerKey;
 use crate::db::{self, WriteProbe};
 use crate::{Config, cors, socket, time};
 
-/// A body that can be one buffer or a file streamed from disk.
 pub(crate) type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
 pub(crate) type Res = Response<Body>;
 
@@ -31,50 +30,32 @@ pub(crate) fn full(b: impl Into<Bytes>) -> Body {
     Full::new(b.into()).map_err(|never| match never {}).boxed()
 }
 
-/// /health is public and polled, so the write probe runs at most this often.
 const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) struct State {
     pub cfg: Config,
-    /// None when it failed to open: the TS server still listens then, and says so on /health.
     pub db: Option<Mutex<rusqlite::Connection>>,
     probed: Mutex<(Option<Instant>, bool)>,
     pub challenges: Challenges,
-    /// `clientsInfo`: who each socket has proved it is, by socket id.
     pub clients: Mutex<HashMap<String, Client>>,
-    /// Every open socket, for broadcasts. Lock order: db, then clients, then sockets.
     pub sockets: Mutex<HashMap<String, socket::Conn>>,
-    /// What each broadcast last sent, so an unchanged list isn't sent again.
     pub last_clients: Mutex<String>,
     pub last_members: Mutex<String>,
     pub limiter: Mutex<crate::rate::Limiter>,
     pub invite_cooldowns: Mutex<crate::cooldown::Cooldowns>,
-    /// When each phone last heard about each conversation, for the push quiet window.
     pub push_sent: Mutex<HashMap<String, i64>>,
-    /// Loaded on first use and kept; a failure isn't kept, so the next call tries again.
     server_key: Mutex<Option<Arc<ServerKey>>>,
     pub spam: Mutex<crate::spam::Filter>,
-    /// The stop each typing indicator sends after 8 s, by user, conversation and thread.
     pub typing: Mutex<HashMap<String, tokio::task::AbortHandle>>,
-    /// Device approvals still waiting, by account, then asking socket and its ticket.
-    /// Calls ringing now, by conversation. In memory: a restart shouldn't ring about a call that ended.
     pub rings: Mutex<HashMap<String, crate::calls::Ring>>,
-    /// The control connection to the SFU, when one is configured.
     pub sfu: OnceLock<Arc<crate::sfu::Sfu>>,
-    /// socket.io's rooms, by socket: the voice channel each one hears peer events for.
     pub rooms: Mutex<HashMap<String, std::collections::HashSet<String>>>,
-    /// Who was last said to be in each DM call, so only a change is sent.
     pub last_call_members: Mutex<HashMap<String, String>>,
-    /// Voice held for a member whose socket went while the call carried on. The SFU decides when it dies.
     pub stash: Mutex<HashMap<String, crate::voice::Stash>>,
-    /// Until when the sync waits for a member's media to come back, by member.
     pub grace: Mutex<HashMap<String, i64>>,
-    /// The capabilities the SFU was last told, by room and member.
     pub caps_sent: Mutex<HashMap<String, String>>,
-    /// MLS add requests waiting for a Welcome, by conversation: device, member, when.
     pub add_asks: Mutex<HashMap<String, Vec<(String, String, i64)>>>,
     pub approve_asks: Mutex<HashMap<String, Vec<(String, String)>>>,
-    /// For work that outlives a handler, like lifting a timed mute.
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
 }
 
@@ -95,24 +76,17 @@ pub(crate) struct Client {
     pub server_user_id: Option<String>,
     pub nickname: Option<String>,
     pub access_token: Option<String>,
-    /// Mute and deafen belong to the user, so join and restore copy them from the row.
     pub is_server_muted: bool,
     pub is_server_deafened: bool,
-    /// `refreshClientPermissions`: who may receive what. Delivery only; nothing authorises on it.
     pub permissions: Option<Vec<crate::permissions::Permission>>,
-    /// A random palette name per connection, as TS gives one.
     pub color: &'static str,
     pub voice: Voice,
-    /// `latencyStats`, from `voice:latency:report`.
     pub latency: Option<Value>,
-    /// `appInBackground`, from `push:presence`: a phone in a pocket gets pushed.
     pub app_in_background: bool,
-    /// Held on the connection, not stored: it stops being true when the app closes.
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
 }
 
-/// The connection's voice state, as `voice.rs` keeps it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Voice {
     pub is_muted: bool,
@@ -130,8 +104,6 @@ pub(crate) struct Voice {
     pub screen_shares: Vec<Value>,
 }
 
-/// Accepts until the listener fails for good. Bind it yourself, so an embedding
-/// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
     let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), add_asks: Mutex::default(), this: Default::default() });
     let _ = cfg.this.set(Arc::downgrade(&cfg));
@@ -162,7 +134,6 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
-            // Out of file descriptors and the like: wait rather than spin or exit.
             Err(_) => {
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
@@ -198,7 +169,6 @@ pub(crate) fn json(status: StatusCode, body: &Value) -> Res {
     res
 }
 
-/// Express's weak ETag on every `res.send`: the length in hex and a cut SHA-1.
 pub(crate) fn etag(body: &[u8]) -> String {
     use base64::Engine;
     use sha1::Digest;
@@ -206,14 +176,12 @@ pub(crate) fn etag(body: &[u8]) -> String {
     format!("W/\"{:x}-{}\"", body.len(), &hash[..27])
 }
 
-/// `req.fresh` for a GET or HEAD whose 2xx JSON matches the request's validators: a 304.
 fn conditional(method: &Method, none_match: Option<&str>, modified_since: bool, cache_control: Option<&str>, mut res: Res) -> Res {
     let tag = res.headers().get("etag").and_then(|v| v.to_str().ok()).filter(|t| t.starts_with("W/")).map(String::from);
     let (Some(tag), true) = (tag, matches!(*method, Method::GET | Method::HEAD) && res.status().is_success()) else { return res };
     if none_match.is_none() && !modified_since {
         return res;
     }
-    // `/(?:^|,)\s*?no-cache\s*?(?:,|$)/`
     if cache_control.is_some_and(|c| c.split(',').any(|part| crate::js::trim(part) == "no-cache")) {
         return res;
     }
@@ -223,7 +191,6 @@ fn conditional(method: &Method, none_match: Option<&str>, modified_since: bool, 
             return res;
         }
     }
-    // JSON carries no Last-Modified, so a date to compare with is always stale.
     if modified_since {
         return res;
     }
@@ -245,7 +212,6 @@ async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socke
     res
 }
 
-/// Express's freshness check around a handler: its 2xx JSON becomes a 304 when the tags match.
 pub(crate) async fn with_validators<F: std::future::Future<Output = Res>>(req: Request<Incoming>, handler: impl FnOnce(Request<Incoming>) -> F) -> Res {
     let method = req.method().clone();
     let none_match = header(&req, "if-none-match").map(String::from);
@@ -255,7 +221,6 @@ pub(crate) async fn with_validators<F: std::future::Future<Output = Res>>(req: R
     conditional(&method, none_match.as_deref().filter(|v| !v.is_empty()), modified_since, cache_control.as_deref(), res)
 }
 
-/// The routes that wait on something go here; the rest answer at once.
 async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
     if req.method() != Method::OPTIONS
         && let Some(mut res) = limit(&req, state, peer)
@@ -264,7 +229,6 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     let raw = req.uri().path().trim_end_matches('/').to_string();
-    // Express matches the route without case; the id keeps its own.
     let id = raw.get(..19).filter(|p| p.eq_ignore_ascii_case("/api/uploads/files/")).map(|_| &raw[19..]).filter(|id| !id.is_empty() && !id.contains('/'));
     if let Some(id) = id
         && matches!(req.method(), &Method::GET | &Method::HEAD)
@@ -415,18 +379,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
     handle(req, state, peer)
 }
 
-/// `requestIp`: through `GRYT_TRUSTED_PROXY_HOPS`, as the socket's address is.
 fn request_ip(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> String {
     let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
     crate::address::client_ip(&peer.ip().to_string(), &forwarded, state.cfg.trusted_proxy_hops)
 }
 
-/// Whether `path` is under Express's mount `at`: the prefix, without case, then `/` or the end.
 pub(crate) fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
     path.get(..at.len()).filter(|p| p.eq_ignore_ascii_case(at)).map(|_| &path[at.len()..]).filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// The limits Express puts in front of the routers, in its order.
 fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> Option<Res> {
     let path = req.uri().path();
     let mount = ["/api/uploads/files", "/api/uploads", "/api/messages", "/api/members", "/api/imports/discord", "/api/discord/bridge", "/api/discord/link", "/api/discord/people", "/api/discord/avatar", "/api/media/metadata", "/api/oembed", "/api/emojis", "/api/link-history", "/api/server"]
@@ -447,7 +408,6 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
     {
         return Some(res);
     }
-    // Reads and writes share a mount; Express skips the write budget on what starts `/files`.
     if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
         return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
     }
@@ -481,7 +441,6 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
     None
 }
 
-/// `%XX` decoding, as Express decodes a route parameter.
 pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -509,7 +468,6 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     }
     let origin = header(&req, "origin").map(String::from);
     let host = header(&req, "host").map(String::from);
-    // Express matches without case or a trailing slash.
     let path = req.uri().path().trim_end_matches('/').to_ascii_lowercase();
     let raw = req.uri().path();
     let auth = header(&req, "authorization");
@@ -549,7 +507,6 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
     }
 }
 
-/// Express's own 404, from `finalhandler`: "Cannot GET /path" as a small HTML page.
 pub(crate) fn cannot(method: &Method, path: &str) -> Res {
     let b = path.as_bytes();
     let mut url = String::new();
@@ -561,7 +518,6 @@ pub(crate) fn cannot(method: &Method, path: &str) -> Res {
     error_page(method, StatusCode::NOT_FOUND, &format!("Cannot {method} {url}"))
 }
 
-/// finalhandler's page: an unmatched route, or an error no handler took.
 pub(crate) fn error_page(method: &Method, status: StatusCode, msg: &str) -> Res {
     let escaped: String = msg.chars().map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), '"' => "&quot;".into(), '\'' => "&#39;".into(), c => c.to_string() }).collect();
     let body = format!("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{escaped}</pre>\n</body>\n</html>\n");
@@ -576,7 +532,6 @@ pub(crate) fn error_page(method: &Method, status: StatusCode, msg: &str) -> Res 
     res
 }
 
-/// Used by the Docker healthcheck, so a database we can't write answers 503.
 fn health(state: &State) -> Res {
     let mut body = json!({
         "status": "healthy",
@@ -602,7 +557,6 @@ fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
     }
     probed.0 = Some(Instant::now());
     let result = db::probe_write(&conn.lock().unwrap_or_else(|e| e.into_inner()));
-    // Busy means another process is writing, so the file works; keep the last answer.
     if result != WriteProbe::Busy {
         let now = result == WriteProbe::Ok;
         if probed.1 && !now {
@@ -615,8 +569,6 @@ fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
     probed.1
 }
 
-/// The TS server's answer when it can't read its config, which is all there is before slice 2.
-/// `^Bearer\s+(.+)$` without case, trimmed.
 pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
     let h = header?;
     let rest = h.get(..6).filter(|p| p.eq_ignore_ascii_case("bearer")).map(|_| &h[6..])?;
@@ -625,8 +577,6 @@ pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
         .then_some(token)
 }
 
-/// Open to anybody, for the add-server flow, so it falls back to the stricter
-/// answer when the config can't be read.
 fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let cfg = &state.cfg;
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -660,7 +610,6 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     json(StatusCode::OK, &body)
 }
 
-/// engine.io's own error answers: JSON for a plain request, a raw 400 for an upgrade.
 fn engine_error(upgrade: bool, code: u8, message: &str) -> Res {
     if upgrade {
         let mut res = Response::new(full(message.to_string()));
@@ -685,7 +634,6 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
         .collect();
     let param = |k: &str| query.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
 
-    // shortcut: no polling transport, since every Gryt client connects with websocket only.
     if param("transport") != Some("websocket") {
         return engine_error(upgrade, 0, "Transport unknown");
     }
@@ -701,7 +649,6 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
     if !upgrade {
         return engine_error(false, 3, "Bad request");
     }
-    // No origin at all is a non-browser client: a bot, curl, the SFU.
     if let Some(origin) = header(req, "origin")
         && !cors::origin_allowed(origin, &cfg.cors_origins, header(req, "host"))
     {

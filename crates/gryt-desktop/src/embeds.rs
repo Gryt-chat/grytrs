@@ -1,14 +1,3 @@
-//! `EmbedRenderers`, `EmbedConsent` and the gate in `LinkEmbed` that holds
-//! one back until the reader says yes.
-//!
-//! What is here: `ImageEmbed`, the consent card, and the per-site trust the
-//! card's second button writes down.
-//!
-//! What is not, and why: every other renderer is an `<iframe>`, and GPUI has
-//! no web view, so `player` draws its frame with a play button and opens the
-//! page in the browser. `VideoEmbed` and `AudioEmbed` need a decoder and an
-//! output device, which is the same block as `ChatMediaPlayer`.
-
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
@@ -21,12 +10,6 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, images, Client, Shared};
 
-/// `trustedEmbedHosts`: sites the reader chose to always load from, on this
-/// device. Asked per site, since trusting YouTube is not trusting whatever
-/// else gets linked.
-///
-/// The web client keeps it in the user's settings, which sync. Nothing here
-/// syncs yet, so this is the window's own memory and goes with it.
 fn trusted() -> &'static Mutex<HashSet<String>> {
     static TRUSTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     TRUSTED.get_or_init(|| Mutex::new(HashSet::new()))
@@ -36,14 +19,12 @@ pub fn trust(host: &str) {
     trusted().lock().expect("trusted hosts").insert(host.to_string());
 }
 
-/// `useTrustedEmbedHosts`, sorted so the list doesn't shuffle.
 pub fn trusted_list() -> Vec<String> {
     let mut list: Vec<String> = trusted().lock().expect("trusted hosts").iter().cloned().collect();
     list.sort();
     list
 }
 
-/// `forgetEmbedHost`.
 pub fn forget(host: &str) {
     trusted().lock().expect("trusted hosts").remove(host);
 }
@@ -52,17 +33,10 @@ pub fn is_trusted(host: &str) -> bool {
     trusted().lock().expect("trusted hosts").contains(host)
 }
 
-/// `AskFirst`: nothing to ask about, the reader has said yes to this one, the
-/// site is trusted, or the setting is off everywhere.
 pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
 }
 
-/// `DismissButton`: 24px at radius-md in the corner, black at 55%, and only
-/// while the container is hovered.
-///
-/// It is drawn at full opacity here. GPUI has no `:hover` on an ancestor, and
-/// a per-container hover state would be one entry per URL per message.
 pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
     let url = url.to_string();
     div()
@@ -90,11 +64,6 @@ pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// What stands where the iframe player is. GPUI has no web view, so this is the
-/// player's frame without the player: the page's picture, a play button and the
-/// name, and a click opens the page in the browser. Nothing is loaded from the
-/// provider unless the reader would have been asked and said yes, which is why the
-/// picture is the server's own copy.
 pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
     let picture = data
@@ -171,11 +140,6 @@ pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut 
         .into_any_element()
 }
 
-/// `.link-embed-container`: 420 wide at most, clipped, radius-md.
-///
-/// The dismiss button goes on last rather than first, even though the markup
-/// has it first: a later child paints over an earlier one in GPUI, and
-/// `z-index: 2` is what puts it on top there.
 fn container() -> gpui::Div {
     div()
         .relative()
@@ -184,9 +148,6 @@ fn container() -> gpui::Div {
         .rounded(px(t::radius_md()))
 }
 
-/// `ImageEmbed`: the picture itself, 350 tall at most, cropped to fill, on
-/// `--gryt-neutral-3` until it arrives. Clicking it opens the URL, which is
-/// `window.open(url, "_blank")` there.
 pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
     let picture = images::cache().get(url);
     let open = url.to_string();
@@ -195,9 +156,6 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
             div()
                 .id(("embed-image", n as u64))
                 .w_full()
-                // `max-height: 350px` with `height: auto`. Until the picture
-                // is here the box is the neutral-3 the CSS puts behind it, at
-                // a height picked so a row of them does not jump.
                 .max_h(px(350.0))
                 .when(picture.is_none(), |d| d.h(px(160.0)))
                 .bg(rgb(t::NEUTRAL_3))
@@ -219,8 +177,6 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `EmbedConsent`. A button rather than a sandbox, and its own comment says
-/// why: sandboxing costs full-track Spotify.
 pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client>) -> AnyElement {
     let load = url.to_string();
     let host = provider.host.clone();
@@ -303,8 +259,6 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
         .into_any_element()
 }
 
-/// The confirmation the dismiss button opens. `width="25rem"` there, which is
-/// the one place `ConfirmDialog` narrows from `AlertDialog`'s own 32rem.
 pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let url = view.dismissing_embed.clone()?;
     let weak = cx.entity().downgrade();

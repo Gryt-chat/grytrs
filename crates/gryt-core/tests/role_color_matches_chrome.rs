@@ -1,5 +1,3 @@
-//! `role_color` against what Chrome makes of `readableRoleColor`'s CSS.
-
 use gryt_core::role_color::{band, readable};
 
 #[test]

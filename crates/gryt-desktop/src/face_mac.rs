@@ -1,6 +1,3 @@
-//! `useVideoFraming` on macOS: Vision finds your face in the captured frames, and the call's
-//! server hears where it is so everyone else's crop of your camera follows you.
-
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,9 +15,7 @@ use crate::video_presenter::CGRect;
 #[link(name = "Vision", kind = "framework")]
 unsafe extern "C" {}
 
-/// `localFraming`: where your own face is, for your own tile.
 static LOCAL: Mutex<(f64, f64)> = Mutex::new(ff::CENTRED);
-/// Bumped by each `follow`, so the follower before it stops.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DETECTING: AtomicBool = AtomicBool::new(false);
 
@@ -32,15 +27,12 @@ pub fn detecting() -> bool {
     DETECTING.load(Ordering::Relaxed)
 }
 
-/// `faceFramingEnabled`, on by default.
 pub fn enabled() -> bool {
     crate::user_store_file::read().get("faceFramingEnabled", serde_json::json!(true)).as_bool().unwrap_or(true)
 }
 
-/// The largest face in one frame, as its middle in fractions from the top left.
 fn sample(frame: &CVPixelBuffer) -> Option<ff::Sample> {
-    // SAFETY: Vision's documented request and handler, on a live pixel buffer, with results read as
-    // the VNFaceObservation (VNDetectedObjectObservation) properties they are.
+    // SAFETY: Vision's documented request and handler on a live pixel buffer, results read as VNFaceObservation properties.
     unsafe {
         let request: Retained<AnyObject> = msg_send![AnyClass::get(c"VNDetectFaceRectanglesRequest")?, new];
         let options: Retained<AnyObject> = msg_send![AnyClass::get(c"NSDictionary")?, dictionary];
@@ -61,7 +53,6 @@ fn sample(frame: &CVPixelBuffer) -> Option<ff::Sample> {
             let score: f32 = msg_send![&*face, confidence];
             let area = box_.size.width * box_.size.height;
             if best.is_none_or(|(a, _)| area > a) {
-                // Vision's origin is the bottom left; `Framing` measures down from the top.
                 let x = box_.origin.x + box_.size.width / 2.0;
                 let y = 1.0 - (box_.origin.y + box_.size.height / 2.0);
                 best = Some((area, ff::Sample { x, y, score: f64::from(score) }));
@@ -71,7 +62,6 @@ fn sample(frame: &CVPixelBuffer) -> Option<ff::Sample> {
     }
 }
 
-/// `detectFraming`: a couple of seconds of frames, so one blink or turn doesn't decide it.
 fn look() -> Option<(f64, f64)> {
     std::thread::sleep(Duration::from_millis(ff::WARMUP_MS));
     let mut samples = Vec::new();
@@ -92,7 +82,6 @@ fn publish(commands: &UnboundedSender<Command>, framing: (f64, f64)) {
     let _ = commands.send(Command::Framing { x: framing.0, y: framing.1 });
 }
 
-/// `recentre`: look once, and tell everyone. No face leaves the framing where it was.
 fn recentre(commands: &UnboundedSender<Command>) {
     DETECTING.store(true, Ordering::Relaxed);
     if let Some(found) = look() {
@@ -101,15 +90,12 @@ fn recentre(commands: &UnboundedSender<Command>) {
     DETECTING.store(false, Ordering::Relaxed);
 }
 
-/// Center it now: one look, off the main thread.
 pub fn recentre_once(commands: UnboundedSender<Command>) {
     if !detecting() {
         std::thread::spawn(move || recentre(&commands));
     }
 }
 
-/// While the camera is live: a look at once, a follow-up every few seconds that only moves the
-/// crop on a real move, and the framing sent again now and then for whoever joins late.
 pub fn follow(commands: UnboundedSender<Command>) {
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
     let current = move || GENERATION.load(Ordering::Relaxed) == generation && crate::camera::running();
@@ -117,7 +103,6 @@ pub fn follow(commands: UnboundedSender<Command>) {
         let mut was_on = false;
         let (mut looked, mut sent) = (Instant::now(), Instant::now());
         while current() {
-            // Turned on, or just started: a look straight away, as the web client's effect does.
             let on = enabled();
             if on && !was_on {
                 recentre(&commands);
@@ -140,7 +125,6 @@ pub fn follow(commands: UnboundedSender<Command>) {
     });
 }
 
-/// The camera went off: back to the middle, so a stale crop isn't left on what's now an avatar.
 pub fn stop(commands: &UnboundedSender<Command>) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
     publish(commands, ff::CENTRED);

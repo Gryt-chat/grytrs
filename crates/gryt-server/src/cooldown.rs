@@ -1,7 +1,3 @@
-//! The wrong-invite cooldown from `socket/handlers/joinHelpers.ts`, per address and identity and per
-//! address alone, so cycling identities from one address is caught too. Not a rate limit: the
-//! flag that turns those off leaves this on, as in TS.
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -13,7 +9,6 @@ struct Settings {
     ip_max_retries: u32,
 }
 
-/// `parseInt(v, 10) || fallback`, clamped. Read once, as TS reads them when the module loads.
 fn settings() -> &'static Settings {
     static S: OnceLock<Settings> = OnceLock::new();
     S.get_or_init(|| {
@@ -44,7 +39,6 @@ pub(crate) struct Cooldowns {
     swept: i64,
 }
 
-/// `getState`: a window that has passed starts over, and a lockout long gone is forgotten.
 fn counter<'a>(map: &'a mut HashMap<String, Counter>, key: &str, now: i64, s: &Settings) -> &'a mut Counter {
     let fresh = Counter { count: 0, lockouts: 0, window_start: now, until: 0 };
     let c = map.entry(key.to_string()).or_insert(fresh);
@@ -58,7 +52,6 @@ fn counter<'a>(map: &'a mut HashMap<String, Counter>, key: &str, now: i64, s: &S
     c
 }
 
-/// `applyFailure`: one more miss, and a lockout of base × 2^(lockouts-1) at the limit.
 fn fail(map: &mut HashMap<String, Counter>, key: &str, max: u32, now: i64, s: &Settings) -> (bool, i64) {
     let c = counter(map, key, now, s);
     if c.until != 0 && now < c.until {
@@ -77,7 +70,6 @@ fn fail(map: &mut HashMap<String, Counter>, key: &str, max: u32, now: i64, s: &S
 }
 
 impl Cooldowns {
-    /// Every ten minutes TS drops what's stale. Only memory: what goes would read as new anyway.
     fn sweep(&mut self, now: i64, s: &Settings) {
         if now - self.swept < 600_000 {
             return;
@@ -89,7 +81,6 @@ impl Cooldowns {
         }
     }
 
-    /// How long until this address and identity may try an invite again, if either is locked out.
     pub fn locked(&mut self, key: &str, ip: &str, now: i64) -> Option<i64> {
         let s = settings();
         self.sweep(now, s);
@@ -101,7 +92,6 @@ impl Cooldowns {
         Some(a.unwrap_or(0).max(b.unwrap_or(0)).max(0))
     }
 
-    /// A wrong invite counts against both. Whether either is now locked, and for how long.
     pub fn failed(&mut self, key: &str, ip: &str, now: i64) -> (bool, i64) {
         let s = settings();
         let (a, wait_a) = fail(&mut self.by_key, key, s.max_retries, now, s);
@@ -136,7 +126,6 @@ mod tests {
         assert_eq!(c.failed("ip::a", "ip", t + 60_001), (true, 120_000));
         c.clear("ip::a", "ip");
         assert_eq!(c.locked("ip::a", "ip", t + 60_002), None);
-        // Twenty misses from one address lock it, whoever it claims to be.
         let mut c = Cooldowns::default();
         for i in 0..19 {
             assert!(!c.failed(&format!("ip::k{i}"), "ip", t).0);

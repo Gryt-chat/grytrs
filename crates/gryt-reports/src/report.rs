@@ -1,6 +1,3 @@
-//! `report.ts`: what a report is. Only `type` and `message` are required; a bad field is
-//! truncated or dropped rather than rejected.
-
 use crate::http::HttpError;
 use crate::json::{self, JsStr, Obj, Value};
 
@@ -11,7 +8,6 @@ pub struct Limits {
     pub max_extra_chars: usize,
 }
 
-/// The normalised report as `JSON.stringify` wrote it, and the parts that get a column.
 pub struct Report {
     pub payload: Value,
 }
@@ -66,7 +62,6 @@ fn num(v: Option<&Value>) -> Value {
     if !n.is_finite() {
         return Value::Null;
     }
-    // Math.round: halves go up, even below zero.
     let x = n * 100.0;
     let f = x.floor();
     Value::Num((if x - f >= 0.5 { f + 1.0 } else { f }) / 100.0)
@@ -81,7 +76,6 @@ fn bool(v: Option<&Value>) -> Value {
     }
 }
 
-/// Strips what a terminal or a log viewer would act on. Newlines and tabs stay.
 pub fn clean(s: &[u16]) -> JsStr {
     s.iter().copied().filter(|&u| !matches!(u, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f | 0x7f)).collect()
 }
@@ -95,7 +89,6 @@ fn permissions(raw: Option<&Value>) -> Value {
     let mut out = Obj::default();
     for (key, value) in raw.0.iter().take(12) {
         let (Some(name), Some(state)) = (str_of(Some(&Value::Str(key.clone())), 40), str_of(Some(value), 40)) else { continue };
-        // `out["__proto__"] = "x"` sets nothing on a plain object.
         if name != json::u("__proto__") {
             out.set(name, Value::Str(state));
         }
@@ -108,7 +101,6 @@ fn extras(raw: Option<&Value>, max: usize) -> Value {
     if max == 0 {
         return Value::Null;
     }
-    // shortcut: V8 throws past roughly 5000 levels here and the extras go; only reachable when REPORTS_MAX_EXTRA_CHARS is raised past 10000.
     let Some(text) = json::stringify_max(&Value::Obj(o.clone()), max) else { return Value::Null };
     json::parse(&text.encode_utf16().collect::<Vec<_>>()).unwrap_or(Value::Null)
 }
@@ -125,7 +117,6 @@ pub fn normalise(raw: &Value, app_id: &str, limits: &Limits) -> Result<Report, H
         Some(t @ ("bug" | "feedback")) => t.to_string(),
         _ => return Err(HttpError::new(400, "invalid_type", "type must be \"bug\" or \"feedback\"")),
     };
-    // Checked before cleaning, so only control characters store as "" (GRYT-2342).
     let Some(message) = str_of(raw.get("message"), limits.max_message_chars) else {
         return Err(HttpError::new(400, "empty_message", "message is required"));
     };
@@ -140,7 +131,6 @@ pub fn normalise(raw: &Value, app_id: &str, limits: &Limits) -> Result<Report, H
 
     let logs = match raw.get("logs") {
         Some(Value::Arr(lines)) => {
-            // `slice(-0)` is the whole array, so 0 keeps every line (GRYT-2340).
             let from = if limits.max_log_lines == 0 { 0 } else { lines.len().saturating_sub(limits.max_log_lines) };
             lines[from..].iter().filter_map(|l| str_of(Some(l), limits.max_log_line_chars)).map(|l| Value::Str(clean(&l))).collect()
         }
@@ -233,7 +223,6 @@ pub fn normalise(raw: &Value, app_id: &str, limits: &Limits) -> Result<Report, H
     Ok(Report { payload })
 }
 
-/// `newReportId`: sortable, and short enough to paste.
 pub fn new_id(now_ms: i64, random_hex: &str) -> String {
     let mut n = now_ms.max(0) as u64;
     let mut digits = Vec::new();

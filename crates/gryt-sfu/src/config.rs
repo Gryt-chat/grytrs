@@ -1,6 +1,3 @@
-//! `internal/config/config.go`: the environment, read as the Go SFU reads it. shortcut: no
-//! `config.env` or `.env` file is loaded; the environment is all there is.
-
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
@@ -11,7 +8,6 @@ use crate::token::go_atoi;
 pub struct Config {
     pub port: String,
     pub stun_servers: Vec<String>,
-    /// On when `ICE_ADVERTISE_IP` is set, unless `DISABLE_STUN` says otherwise.
     pub disable_stun: bool,
     pub debug: bool,
     pub ice_advertise_ips: Vec<String>,
@@ -31,7 +27,6 @@ pub struct Config {
     pub video_transport: bool,
 }
 
-/// `strconv.ParseBool`.
 fn go_bool(s: &str) -> Option<bool> {
     match s {
         "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),

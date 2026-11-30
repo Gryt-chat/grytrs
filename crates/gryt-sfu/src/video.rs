@@ -1,17 +1,11 @@
-//! `video.go` and the video half of `limits.go`: pieces of encoded frames, and a viewer's control
-//! datagrams for a keyframe, a resend, the temporal layers it takes, or what it draws and how it arrives.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::hub::Member;
 
-/// Version 2, flags, track, codec, frame u16, piece u16, pieces u16, temporal layer, a zero byte,
-/// a 90 kHz timestamp u32, then the piece. Only the version and piece numbers are read.
 pub const HEADER: usize = 16;
 pub const MAX_PIECE: usize = 1100;
-/// A frame of 4096 pieces is about 4.5 MB, room for a 4K keyframe.
 pub const MAX_PIECES: u16 = 4096;
 
 pub fn valid(b: &[u8]) -> bool {
@@ -22,8 +16,6 @@ pub fn valid(b: &[u8]) -> bool {
     pieces > 0 && pieces <= MAX_PIECES && piece < pieces
 }
 
-/// Version 3, type, track, count, the sender's video id u32, eight more bytes, then count pairs of
-/// frame u16 and piece u16 for a resend. A layers request reads byte 8, a demand all eight (SFU.md).
 pub const CONTROL_VERSION: u8 = 3;
 const KEYFRAME: u8 = 1;
 const RESEND: u8 = 2;
@@ -32,11 +24,8 @@ const DEMAND: u8 = 4;
 const MAX_RESEND: usize = 32;
 const LAYERS_ALL: u8 = 0xff;
 const LAYERS_NONE: u8 = 0xfe;
-/// One keyframe request per sender and track gets through in this long, however many viewers ask.
 const KEYFRAME_GAP: Duration = Duration::from_millis(300);
-/// Pieces kept per sender for resends, about a second of a busy screen share.
 const KEEP: usize = 4096;
-/// One demand per viewer and track counts in this long; honest viewers send one a second.
 const DEMAND_GAP: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,19 +39,16 @@ pub fn piece_of(b: &[u8]) -> PieceKey {
     PieceKey { track: b[2], frame: u16::from_be_bytes([b[4], b[5]]), piece: u16::from_be_bytes([b[6], b[7]]) }
 }
 
-/// One sender's recent pieces, sender id in front, and when a keyframe was last asked of it.
 #[derive(Default)]
 pub struct Kept {
     ring: Vec<Option<(PieceKey, Arc<[u8]>)>>,
     next: usize,
     index: HashMap<PieceKey, usize>,
     asked: HashMap<u8, Instant>,
-    /// Each viewer's latest demand, by viewer id and track, and when it came.
     demands: HashMap<(u32, u8), ([u8; 8], Instant)>,
 }
 
 impl Kept {
-    /// Overwrites the oldest.
     pub fn keep(&mut self, key: PieceKey, out: Arc<[u8]>) {
         if self.ring.is_empty() {
             self.ring.resize(KEEP, None);
@@ -94,7 +80,6 @@ fn valid_control(b: &[u8]) -> bool {
     }
 }
 
-/// Answers a viewer's request, with the hub's lock held; returns what to send once it's released.
 pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: &[u8], now: Instant) -> Vec<(Arc<Member>, Arc<[u8]>)> {
     if !valid_control(b) {
         return vec![];
@@ -129,7 +114,6 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
             return vec![];
         }
         kept.asked.insert(track, now);
-        // From the SFU, so sender id 0 in front.
         let mut out = vec![0u8; 4];
         out.extend_from_slice(b);
         drop(st);
@@ -144,8 +128,6 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
         .collect()
 }
 
-/// What the sender hears about a track: how many draw it (a demand that isn't all zero), the largest
-/// width, height and fps they draw, and the worst loss and delay.
 fn demand_sum(kept: &Kept, track: u8) -> Arc<[u8]> {
     let mut out = vec![0, 0, 0, 0, CONTROL_VERSION, DEMAND, track, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for ((_, t), (d, _)) in &kept.demands {
@@ -163,7 +145,6 @@ fn demand_sum(kept: &Kept, track: u8) -> Arc<[u8]> {
     out.into()
 }
 
-/// A viewer left the hub: each sender it had a demand with hears the new sum. Hub lock held.
 pub fn viewer_left(room: &HashMap<String, Arc<Member>>, viewer: u32) -> Vec<(Arc<Member>, Arc<[u8]>)> {
     let mut sends = vec![];
     for o in room.values() {
@@ -178,7 +159,6 @@ pub fn viewer_left(room: &HashMap<String, Arc<Member>>, viewer: u32) -> Vec<(Arc
     sends
 }
 
-/// Whether a viewer takes a piece from sender, by the piece's temporal layer. LAYERS_NONE is above any.
 pub fn wants_piece(viewer: &Member, sender: u32, b: &[u8]) -> bool {
     viewer.st.lock().unwrap().wants.get(&sender).and_then(|w| w.get(&b[2])).is_none_or(|top| *top != LAYERS_NONE && b[10] <= *top)
 }

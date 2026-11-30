@@ -1,11 +1,7 @@
-//! `OwlDesigner`, `owlWardrobe`, `owlSeen` and `owlExport`'s rules: the slots, the looks
-//! kept between openings, the cosmetics not tried on yet, and the words.
-
 use std::collections::BTreeSet;
 
 use crate::owl::{self, encode_worn, Accessory, Options, EAR_STYLES, PALETTE_NAMES, SCHEMES};
 
-/// The designer's panes, in the rail's order. Colour comes after them.
 pub const PANES: [(&str, &str); 5] =
     [("expression", "Expression"), ("eyewear", "Glasses"), ("head", "Head"), ("neck", "Neck"), ("body", "Clothes")];
 pub const COLOUR: &str = "colour";
@@ -33,10 +29,8 @@ pub const COPY_LINK: &str = "Copy link";
 pub const COPIED: &str = "Copied";
 pub const COULDNT_COPY: &str = "Couldn't copy";
 pub const SAVE_FAILED: &str = "Could not save the owl";
-/// `processAndUpload` with no server to send to, or none that takes a picture.
 pub const SAVED_FOR_LATER: &str = "Avatar saved. Your servers get it next time you connect.";
 
-/// "Upload a picture" when no server the tab covers takes one.
 pub fn upload_refused(hosts: usize) -> &'static str {
     if hosts == 1 {
         "This server does not let you upload a picture. Designing an owl still works."
@@ -45,7 +39,6 @@ pub fn upload_refused(hosts: usize) -> &'static str {
     }
 }
 
-/// `optionLabel`: a drawing's own name, without the type it already sits under.
 pub fn option_label(name: &str) -> String {
     let rest = match name.find('-') {
         Some(i) if i > 0 && name[..i].bytes().all(|b| b.is_ascii_lowercase()) => &name[i + 1..],
@@ -54,12 +47,10 @@ pub fn option_label(name: &str) -> String {
     rest.replace('-', " ")
 }
 
-/// A tile's tooltip, with " — new" on one not tried on yet.
 pub fn option_tip(name: &str, new: bool) -> String {
     if new { format!("{} \u{2014} new", option_label(name)) } else { option_label(name) }
 }
 
-/// The count beside the pane's heading.
 pub fn pane_count(pane: &str) -> String {
     if pane == COLOUR { format!("{} palettes", PALETTE_NAMES.len()) } else { format!("{} drawn", accessories_in(pane).len()) }
 }
@@ -68,7 +59,6 @@ pub fn pane_label(pane: &str) -> &'static str {
     PANES.iter().find(|(p, _)| *p == pane).map_or(COLOUR_LABEL, |(_, l)| l)
 }
 
-/// `accessoriesIn`, in the order the artwork lists them.
 pub fn accessories_in(slot: &str) -> Vec<&'static Accessory> {
     crate::owl_data::ACCESSORIES.iter().filter(|a| a.slot == slot).collect()
 }
@@ -81,12 +71,10 @@ fn bare(look: &mut Options) {
     }
 }
 
-/// What the look wears in a slot.
 pub fn worn_in<'a>(look: &'a Options, slot: &str) -> Option<&'a str> {
     look.wearing.iter().find(|(s, _)| *s == slot).and_then(|(_, n)| n.as_deref())
 }
 
-/// The look with one slot changed, or `None` for nothing there.
 pub fn wear(look: &Options, slot: &'static str, name: Option<&str>) -> Options {
     let mut next = look.clone();
     next.wearing.retain(|(s, _)| *s != slot);
@@ -95,7 +83,6 @@ pub fn wear(look: &Options, slot: &'static str, name: Option<&str>) -> Options {
     next
 }
 
-/// `lookFromSeed`: the owl a seed already draws, as a look to edit.
 pub fn look_from_seed(seed: &str) -> Options {
     let r = owl::resolve(seed);
     let mut look = Options {
@@ -109,14 +96,12 @@ pub fn look_from_seed(seed: &str) -> Options {
     look
 }
 
-/// A worn code as a look to edit, every pane's slot present.
 pub fn look_from_worn(worn: &str) -> Option<Options> {
     let mut look = owl::decode_worn(Some(worn))?;
     bare(&mut look);
     Some(look)
 }
 
-/// `startingLook` in the client: the last look worn, or violet by day with tufts.
 pub fn starting_look(wardrobe: &Wardrobe) -> Options {
     let last = wardrobe.entries.first().and_then(|e| owl::decode_worn(Some(&e.worn)));
     let mut look = last.unwrap_or_else(|| Options {
@@ -129,7 +114,6 @@ pub fn starting_look(wardrobe: &Wardrobe) -> Options {
     look
 }
 
-/// `randomLook`: about a third of the slots empty, so a roll is a look rather than a pile.
 pub fn random_look(mut random: impl FnMut() -> f64) -> Options {
     let mut pick = |n: usize| ((random() * n as f64) as usize).min(n - 1);
     let mut wearing = Vec::new();
@@ -147,11 +131,8 @@ pub fn random_look(mut random: impl FnMut() -> f64) -> Options {
     }
 }
 
-/// `owlWardrobe`'s storage key.
 pub const WARDROBE_KEY: &str = "gryt.owlWardrobe";
-/// `wornStore`: the look this account wears, for Sync and for a save with no server.
 pub const STORED_WORN_KEY: &str = "avatarWorn";
-/// Twenty, so the row stays something you read.
 pub const WARDROBE_LIMIT: usize = 20;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -160,14 +141,12 @@ pub struct Worn {
     pub at: f64,
 }
 
-/// Every look somebody has worn, newest first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wardrobe {
     pub entries: Vec<Worn>,
 }
 
 impl Wardrobe {
-    /// `readWardrobe`: anything unreadable is an empty wardrobe, and bad entries drop out.
     pub fn from_json(raw: Option<&str>) -> Wardrobe {
         let Some(list) = raw.and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok()) else { return Wardrobe::default() };
         let entries = list
@@ -186,7 +165,6 @@ impl Wardrobe {
             .to_string()
     }
 
-    /// `rememberLook`: wearing one again moves it to the front.
     pub fn remember(&mut self, worn: &str, now: f64) {
         self.entries.retain(|e| e.worn != worn);
         self.entries.insert(0, Worn { worn: worn.into(), at: now });
@@ -198,10 +176,8 @@ impl Wardrobe {
     }
 }
 
-/// `owlSeen`'s storage key.
 pub const SEEN_KEY: &str = "gryt.owlSeen";
 
-/// Every cosmetic this build knows, which "new" is measured against.
 pub fn all_cosmetics() -> Vec<&'static str> {
     crate::owl_data::ACCESSORIES.iter().map(|a| a.name).collect()
 }
@@ -215,8 +191,6 @@ fn seen_json(seen: &BTreeSet<String>) -> String {
     serde_json::Value::Array(seen.iter().map(|n| serde_json::Value::String(n.clone())).collect()).to_string()
 }
 
-/// `readNewCosmetics`: what's arrived since the last look, and what to store when nothing
-/// was stored, so a first run badges nothing.
 pub fn new_cosmetics(raw: Option<&str>) -> (BTreeSet<String>, Option<String>) {
     let all = all_cosmetics();
     match read_seen(raw) {
@@ -225,7 +199,6 @@ pub fn new_cosmetics(raw: Option<&str>) -> (BTreeSet<String>, Option<String>) {
     }
 }
 
-/// `markCosmeticSeen`: what to store, and what's still new.
 pub fn mark_seen(raw: Option<&str>, name: &str) -> (String, BTreeSet<String>) {
     let all = all_cosmetics();
     let mut seen = read_seen(raw).unwrap_or_else(|| all.iter().map(|n| n.to_string()).collect());
@@ -234,17 +207,13 @@ pub fn mark_seen(raw: Option<&str>, name: &str) -> (String, BTreeSet<String>) {
     (seen_json(&seen), fresh)
 }
 
-/// How many cosmetics in a slot are new.
 pub fn new_in(slot: &str, fresh: &BTreeSet<String>) -> usize {
     accessories_in(slot).iter().filter(|a| fresh.contains(a.name)).count()
 }
 
-/// `EXPORT_SIZE`: a raster is written at the generator's frame.
 pub const EXPORT_SIZE: u32 = 1024;
-/// The PNG "Use this owl" uploads.
 pub const AVATAR_SIZE: u32 = 512;
 
-/// `EXPORT_FORMATS`: id, label, hint, extension.
 pub const EXPORT_FORMATS: [(&str, &str, &str, &str); 4] = [
     ("svg", "SVG", "Any size, a few kB", "svg"),
     ("png", "PNG", "1024px, transparent", "png"),
@@ -252,7 +221,6 @@ pub const EXPORT_FORMATS: [(&str, &str, &str, &str); 4] = [
     ("jpeg", "JPEG", "1024px, no transparency", "jpg"),
 ];
 
-/// `exportFilename`: `sivert-owl.png`, and nothing a filesystem refuses.
 pub fn export_filename(nickname: &str, extension: &str) -> String {
     let mut stem = String::new();
     for c in nickname.to_lowercase().chars() {
@@ -266,7 +234,6 @@ pub fn export_filename(nickname: &str, extension: &str) -> String {
     format!("{}-owl.{extension}", if stem.is_empty() { "gryt" } else { &stem })
 }
 
-/// The address that shows this owl, from `profileSettings`.
 pub fn share_link(nickname: &str, look: &Options) -> String {
     let params = [("name".to_string(), nickname.to_string()), ("worn".to_string(), encode_worn(look))];
     format!("https://ui.gryt.chat/avatars?{}", crate::js::search_string(&params))

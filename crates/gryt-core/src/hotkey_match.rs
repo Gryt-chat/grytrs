@@ -1,8 +1,3 @@
-//! The background half of Gryt's hotkeys, from `electron/main.ts` and `parseCombo` in
-//! `lib/hotkeys.ts`: a combo read into a key or mouse button with its modifiers, and a
-//! keyboard and mouse hook's events matched against the bindings.
-
-/// `parseCombo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed {
     pub code: Option<String>,
@@ -31,16 +26,12 @@ pub fn parse_combo(combo: &str) -> Option<Parsed> {
     })
 }
 
-/// What a hook reports: a key by its set-1 scan code and extended flag, or a mouse button
-/// numbered physically, 3 for the middle and 4 and 5 for the side ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Input {
     Key { scan: u16, extended: bool },
     Mouse(u8),
 }
 
-/// A DOM `code` as the scan code Windows reports for that physical key, which is what
-/// uiohook's keycodes are too. None for a code with no key behind it.
 pub fn input_for_code(code: &str) -> Option<Input> {
     let key = |scan: u16| Some(Input::Key { scan, extended: false });
     let ext = |scan: u16| Some(Input::Key { scan, extended: true });
@@ -117,8 +108,6 @@ pub fn input_for_code(code: &str) -> Option<Input> {
     }
 }
 
-/// The DOM `code` Chromium gives a macOS virtual key code (`kVK_*`), so a Mac key lands
-/// on the same `Input` its combo was read into. Modifiers on their own aren't keys here.
 pub fn code_for_mac_keycode(kvk: u16) -> Option<&'static str> {
     const TABLE: [&str; 0x7f] = [
         "KeyA", "KeyS", "KeyD", "KeyF", "KeyH", "KeyG", "KeyZ", "KeyX", "KeyC", "KeyV", "", "KeyB", "KeyQ", "KeyW", "KeyE", "KeyR",
@@ -134,8 +123,6 @@ pub fn code_for_mac_keycode(kvk: u16) -> Option<&'static str> {
     TABLE.get(kvk as usize).copied().filter(|c| !c.is_empty())
 }
 
-/// A CGEventTap event as a hook's: key down and up (10, 11) by `kCGKeyboardEventKeycode`,
-/// other-mouse down and up (25, 26) by button number, which counts from 0 for the left one.
 pub fn mac_event(kind: u32, keycode: i64, button: i64) -> Option<(Input, bool)> {
     match kind {
         10 | 11 => Some((input_for_code(code_for_mac_keycode(u16::try_from(keycode).ok()?)?)?, kind == 10)),
@@ -144,12 +131,10 @@ pub fn mac_event(kind: u32, keycode: i64, button: i64) -> Option<(Input, bool)> 
     }
 }
 
-/// `CGEventFlags` as the modifiers, Command being Meta as uiohook reads it.
 pub fn mac_mods(flags: u64) -> Mods {
     Mods { shift: flags & 0x20000 != 0, ctrl: flags & 0x40000 != 0, alt: flags & 0x80000 != 0, meta: flags & 0x100000 != 0 }
 }
 
-/// The modifiers held when a hook's event came.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mods {
     pub ctrl: bool,
@@ -164,7 +149,6 @@ struct Binding {
     mods: Mods,
 }
 
-/// `hotkeyBindings` and `hotkeyHeld`: a binding per action index, and which are down.
 #[derive(Debug, Default)]
 pub struct Matcher {
     bindings: Vec<Option<Binding>>,
@@ -172,7 +156,6 @@ pub struct Matcher {
 }
 
 impl Matcher {
-    /// `registerHotkeys`: one combo per action, an empty or unreadable one left unbound.
     pub fn new(combos: &[String]) -> Matcher {
         let bindings = combos
             .iter()
@@ -189,8 +172,6 @@ impl Matcher {
         Matcher { bindings, held: Vec::new() }
     }
 
-    /// `onHotkeyPress`: the action whose input and modifiers match exactly, once per hold,
-    /// since a held key repeats.
     pub fn press(&mut self, input: Input, mods: Mods) -> Option<usize> {
         let action = self.bindings.iter().position(|b| b.is_some_and(|b| b.input == input && b.mods == mods))?;
         if self.held.contains(&action) {
@@ -200,7 +181,6 @@ impl Matcher {
         Some(action)
     }
 
-    /// `onHotkeyRelease`: modifiers ignored, since letting go of Shift first is normal.
     pub fn release(&mut self, input: Input) -> Option<usize> {
         let at = self.held.iter().position(|a| self.bindings[*a].is_some_and(|b| b.input == input))?;
         Some(self.held.remove(at))

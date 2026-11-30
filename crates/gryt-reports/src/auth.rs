@@ -1,6 +1,3 @@
-//! `auth.ts`: the app key, and the identity assertion checked the way jose's `jwtVerify` with
-//! `EmbeddedJWK` checks it under Node's WebCrypto.
-
 use std::collections::HashMap;
 
 use base64::Engine as _;
@@ -23,7 +20,6 @@ fn app_id_ok(id: &str) -> bool {
     !b.is_empty() && b.len() <= 31 && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit()) && b[1..].iter().all(tail)
 }
 
-/// Which app is submitting. One answer for "no such app" and "wrong key".
 pub fn check_app_key(app_id: Option<&str>, app_key: Option<&str>, keys: &HashMap<String, String>, allow_unkeyed: bool) -> Result<String, HttpError> {
     let Some(app_id) = app_id else {
         if allow_unkeyed {
@@ -47,7 +43,6 @@ pub fn check_app_key(app_id: Option<&str>, app_key: Option<&str>, keys: &HashMap
     Ok(app_id.into())
 }
 
-/// atob after jose's `-`/`_` swap: whitespace dropped, padding only where it completes a block.
 pub(crate) fn jose_b64(s: &str) -> Option<Vec<u8>> {
     if s.contains(['+', '/']) {
         return None;
@@ -64,8 +59,6 @@ pub(crate) fn jose_b64(s: &str) -> Option<Vec<u8>> {
     LOOSE.decode(t).ok()
 }
 
-/// Node's own base64 reader, which JWK import uses: other characters skipped, `=` ends it, and
-/// a UTF-16 unit is cut to its low byte first.
 fn node_b64(s: &[u16]) -> Vec<u8> {
     let sextet = |c: u8| match c {
         b'A'..=b'Z' => Some(c - b'A'),
@@ -99,7 +92,6 @@ fn node_b64(s: &[u16]) -> Vec<u8> {
     out
 }
 
-/// Any spelling Node reads as the same number is the same key, with its own thumbprint (GRYT-2343).
 fn coordinate(v: Option<&Value>) -> Option<[u8; 32]> {
     let Some(Value::Str(s)) = v else { return None };
     let bytes = node_b64(s);
@@ -127,7 +119,6 @@ fn is(v: Option<&Value>, text: &str) -> bool {
     matches!(v, Some(Value::Str(s)) if *s == json::u(text))
 }
 
-/// `EmbeddedJWK`, then `importKey` under WebCrypto: a public P-256 key usable for verify.
 fn embedded_key(header: &Obj) -> Option<VerifyingKey> {
     let Some(Value::Obj(jwk)) = header.get("jwk") else { return None };
     if jwk.get("ext").is_some_and(|e| !matches!(e, Value::Bool(_))) {
@@ -158,7 +149,6 @@ fn object(part: &str) -> Option<Obj> {
     json::into_obj(json::parse(&json::u(text))?)
 }
 
-/// `crit` as jose's `validateCrit` and `validateB64` read it; true when the payload is base64url.
 fn crit_ok(h: &Obj) -> Option<bool> {
     let Some(crit) = h.get("crit") else { return Some(true) };
     let Value::Arr(names) = crit else { return None };
@@ -179,7 +169,6 @@ fn crit_ok(h: &Obj) -> Option<bool> {
     }
 }
 
-/// jose's `jwtVerify` with every option `verifyIdentity` passes. `now_s` is unix seconds.
 fn jwt_verify(token: &str, now_s: f64) -> Option<(Obj, Obj)> {
     let parts: Vec<&str> = token.split('.').collect();
     let [h, p, sig] = parts[..] else { return None };
@@ -233,7 +222,6 @@ fn bad(message: &str) -> HttpError {
     HttpError::new(401, "bad_signature", message)
 }
 
-/// `verifyIdentity` up to the replay check, which the caller makes against the database.
 pub fn verify_identity(token: &str, body: &[u8], now_ms: i64) -> Result<Verified, HttpError> {
     let Some((header, claims)) = jwt_verify(token, (now_ms / 1000) as f64) else {
         return Err(bad("Identity assertion did not verify"));
@@ -243,7 +231,6 @@ pub fn verify_identity(token: &str, body: &[u8], now_ms: i64) -> Result<Verified
     for k in ["crv", "kty", "x", "y"] {
         match jwk.get(k) {
             Some(Value::Str(s)) if !s.is_empty() => parts.0.push((json::u(k), Value::Str(s.clone()))),
-            // jose throws JWKInvalid, a 500. Needs a signature by the key at x = 0, which nobody holds.
             _ => return Err(HttpError::internal()),
         }
     }
@@ -266,7 +253,6 @@ pub fn verify_identity(token: &str, body: &[u8], now_ms: i64) -> Result<Verified
     Ok(Verified { subject, jti, expires_at_ms: exp * 1000.0 })
 }
 
-/// `String(v)` for a JSON value.
 fn js_string(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
