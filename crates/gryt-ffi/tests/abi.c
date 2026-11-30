@@ -49,6 +49,9 @@ static int join_and_talk(const char *host) {
     CHECK((e = wait_for(s, said, 10)) != NULL);
     CHECK(strstr(e, "\"type\":\"message\"") != NULL && strstr(e, "\"type\":\"history\"") == NULL);
     gryt_string_free(e);
+    CHECK(gryt_session_send_json(s, "{\"type\":\"dms\"}") == 0);
+    CHECK((e = wait_for(s, "\"type\":\"dms\"", 10)) != NULL);
+    gryt_string_free(e);
     gryt_session_free(s);
     printf("joined %s and read back \"%s\" in %s\n", host, said, channel);
     return 0;

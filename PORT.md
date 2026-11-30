@@ -1226,7 +1226,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and New opens `NewMessageDialog`; the button says so rather than doing
       nothing. The search box draws its text but does not take the caret yet
       — a real field is a `composer::Composer` entity.
-- [x] `DmFeeds`, as `dm_feeds.rs`. Every server's conversations into one
+- [x] `DmFeeds`, as `dm_feeds.rs` in gryt-session. Every server's conversations into one
       store, which turned out to be a fix rather than a component: this port
       had a directory per connection, so the Messages column showed only the
       server being looked at and switching servers replaced the list.

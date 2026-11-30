@@ -94,4 +94,68 @@ impl Feeds {
     pub fn host_count(&self) -> usize {
         self.held.lock().expect("dm directory").host_count()
     }
+
+    pub fn apply_list(&self, host: &str, conversations: Vec<Conversation>, allow_dms: Option<bool>) {
+        self.set_host(host, conversations);
+        if let Some(allow) = allow_dms {
+            self.set_dms_off(host, !allow);
+        }
+    }
+
+    pub fn apply_opened(&self, host: &str, c: Conversation) {
+        let mut held = self.for_host(host);
+        match held
+            .iter()
+            .position(|h| h.conversation_id == c.conversation_id)
+        {
+            Some(at) => held[at] = c,
+            None => held.push(c),
+        }
+        self.set_host(host, held);
+    }
+
+    pub fn apply_left(&self, host: &str, id: &str) {
+        let held: Vec<Conversation> = self
+            .for_host(host)
+            .into_iter()
+            .filter(|c| c.conversation_id != id)
+            .collect();
+        self.set_host(host, held);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dm(id: &str, name: &str) -> Conversation {
+        serde_json::from_value(serde_json::json!({ "conversation_id": id, "kind": "direct", "name": name })).unwrap()
+    }
+
+    fn ids(host: &str) -> Vec<String> {
+        store().for_host(host).into_iter().map(|c| c.conversation_id).collect()
+    }
+
+    #[test]
+    fn opened_replaces_or_appends_and_left_removes() {
+        let host = "opened.test";
+        store().apply_list(host, vec![dm("a", "one")], None);
+        store().apply_opened(host, dm("a", "two"));
+        store().apply_opened(host, dm("b", "three"));
+        assert_eq!(ids(host), vec!["a", "b"]);
+        assert_eq!(store().for_host(host)[0].name.as_deref(), Some("two"));
+        store().apply_left(host, "a");
+        assert_eq!(ids(host), vec!["b"]);
+    }
+
+    #[test]
+    fn a_list_without_allow_dms_keeps_the_last_answer() {
+        let host = "allow.test";
+        store().apply_list(host, vec![], Some(false));
+        assert!(store().dms_off(host));
+        store().apply_list(host, vec![], None);
+        assert!(store().dms_off(host));
+        store().apply_list(host, vec![], Some(true));
+        assert!(!store().dms_off(host));
+    }
 }
