@@ -116,6 +116,7 @@ pub struct ServerState {
     pub replace_target: String,
     pub replace_new: String,
     pub replace_since: Option<i64>,
+    pub report_waiting: gryt_core::report_user::Waiting,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -1230,6 +1231,11 @@ impl ServerState {
         gryt_core::user_replace::success_toast(target, owner_updated)
     }
 
+    pub fn apply_user_report_answer(&mut self, id: &str, already: bool) -> Option<&'static str> {
+        use gryt_core::report_user::{ALREADY, SENT};
+        self.report_waiting.settle(id).then_some(if already { ALREADY } else { SENT })
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1550,6 +1556,15 @@ mod tests {
         let text = st.apply_user_replaced("old", true);
         assert_eq!(text, gryt_core::user_replace::success_toast("old", true));
         assert!(st.replace_target.is_empty() && st.replace_new.is_empty() && st.replace_since.is_none());
+    }
+
+    #[test]
+    fn a_report_answer_toasts_once_and_only_for_a_report_we_sent() {
+        let mut st = ServerState::default();
+        assert_eq!(st.apply_user_report_answer("u", false), None);
+        st.report_waiting.start("u", 1);
+        assert_eq!(st.apply_user_report_answer("u", true), Some(gryt_core::report_user::ALREADY));
+        assert_eq!(st.apply_user_report_answer("u", false), None);
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
