@@ -128,6 +128,7 @@ struct Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
+        let _ = self.commands.send(Command::Close);
         self.nudge.notify_one();
     }
 }
@@ -182,7 +183,7 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
-            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     l.state.lock().expect("state").open = Some(id.clone());
@@ -204,7 +205,8 @@ impl GrytSession {
             },
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
-            (Some("dm_send"), Some(_)) => Some(json!({ "type": "error", "message": "dm_send needs a session with storage" })),
+            (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
+            (Some("dm_send" | "dm_history"), Some(_)) => Some(json!({ "type": "error", "message": "DMs need a session with storage" })),
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);
@@ -278,7 +280,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     let state = Arc::new(Mutex::new(ServerState::default()));
     let (n, st, events, host, tx) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone(), commands.clone());
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
-    let mut mls = phone.seed.map(|seed| dm::spawn(&rt, seed, phone.nickname.clone(), commands.clone(), events.clone()));
+    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
     std::thread::spawn(move || {
@@ -288,6 +290,9 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
             None => (&mut idle, None),
         };
         rt.block_on(connection::run(&host, secure, &mut rx, requests, pushes, &n, &mut phone, |s, event, at| {
+            if matches!(event, Event::Closed) {
+                return false;
+            }
             if let (Event::PinsChanged(pins), Some(storage)) = (&event, storage.as_deref()) {
                 save_pins(storage, pins);
             }

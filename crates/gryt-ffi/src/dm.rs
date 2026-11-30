@@ -3,6 +3,8 @@ use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
 use gryt_session::mls_dm::{self, DmEvent, Input};
+use gryt_session::storage::Storage;
+use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -14,11 +16,11 @@ pub struct Mls {
     pub pushes: UnboundedSender<Push>,
 }
 
-pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, commands: UnboundedSender<Command>, events: Events) -> Mls {
+pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, events: Events) -> Mls {
     let (requests_tx, requests) = unbounded_channel();
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
-    rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), commands, inputs_rx, pushes_rx, move |e| push(&events, event_json(e))));
+    rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| push(&events, event_json(e))));
     Mls { inputs, requests, pushes }
 }
 
@@ -42,6 +44,14 @@ pub fn send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     None
 }
 
+pub fn history(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let Some(conversation_id) = command.get("conversation_id").and_then(Value::as_str) else {
+        return Some(json!({ "type": "error", "message": "dm_history needs a conversation_id" }));
+    };
+    let _ = inputs.send(Input::History { conversation_id: conversation_id.into() });
+    None
+}
+
 pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
     let rule = |key: &str| command.get(key).and_then(Value::as_str).and_then(Rule::parse);
     let (Some(messages), Some(calls)) = (rule("messages"), rule("calls")) else {
@@ -53,7 +63,12 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Op
 
 fn event_json(e: DmEvent) -> Value {
     match e {
-        DmEvent::Ready => json!({ "type": "mls_ready" }),
+        DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
+        DmEvent::Removed => json!({ "type": "mls_removed" }),
+        DmEvent::History { conversation_id, messages } => {
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at })).collect();
+            json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages })
+        }
         DmEvent::Message { conversation_id, seq, sender, id, text } => {
             json!({ "type": "dm_message", "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "id": id, "text": text })
         }
