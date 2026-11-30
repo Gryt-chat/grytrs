@@ -714,7 +714,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hook" => send(Request::Hook(rest.trim().into())),
         // invite max|hours|code|note|role <text> | invite infinite
         // | invite create | invite revoke <code> | invite copy <code>
-        // | invite open on|off: the invites tab, over the real socket
+        // | invite open on|off: the invites tab, over the real socket; open sends joinPolicy as the overview picker does
         "invite" => send(Request::Invite(rest.trim().into())),
         // replace focus 0|1 | replace pick 0|1 <id> | replace type 0|1 <text>
         // | replace confirm on|off | replace go | replace busy: the user

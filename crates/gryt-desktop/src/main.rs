@@ -2921,14 +2921,7 @@ impl Client {
                         ["infinite"] => self.toggle_infinite_uses(),
                         ["revoke", code] => self.revoke_invite(code),
                         ["copy", code] => self.copy_invite(code, cx),
-                        ["open", on] => {
-                            let mut st = self.shared.lock().expect("ui state");
-                            st.overview.join = if on == "on" {
-                                gryt_core::server_overview::JoinPolicy::Open
-                            } else {
-                                gryt_core::server_overview::JoinPolicy::Invite
-                            };
-                        }
+                        ["open", on] => self.pick_overview("join", if on == "on" { "open" } else { "invite" }),
                         [field, ref value @ ..] => {
                             let mut st = self.shared.lock().expect("ui state");
                             let d = &mut st.invite_draft;
