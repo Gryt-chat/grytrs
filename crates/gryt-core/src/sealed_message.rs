@@ -131,10 +131,16 @@ pub fn seal(
 }
 
 pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) -> Result<Option<Opened>, String> {
-    let value: Value = serde_json::from_str(sealed).map_err(|_| "That message is not a sealed envelope.".to_string())?;
-    if value.get("type").and_then(Value::as_str) != Some(SEALED_MESSAGE_TYPE) || value.get("version").and_then(Value::as_u64) != Some(1) {
+    let mut value: Value = serde_json::from_str(sealed).map_err(|_| "That message is not a sealed envelope.".to_string())?;
+    if value.get("type").and_then(Value::as_str) != Some(SEALED_MESSAGE_TYPE) || value.get("version").and_then(Value::as_f64) != Some(1.0) {
         return Err("That is not a sealed message this version can read.".into());
     }
+    match value.get("keys") {
+        None | Some(Value::Null) => return Err(NO_OPEN.into()),
+        Some(k) if !k.get(member).is_some_and(crate::js::truthy) => return Ok(None),
+        _ => {}
+    }
+    value["version"] = 1.into();
     let envelope: SealedMessage = serde_json::from_value(value).map_err(|_| NO_OPEN.to_string())?;
     let Some(mine) = envelope.keys.get(member) else { return Ok(None) };
     let sender: [u8; 32] = base64url_decode(&envelope.sender).and_then(|v| v.try_into().ok()).ok_or(NO_OPEN)?;

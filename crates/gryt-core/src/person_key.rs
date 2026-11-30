@@ -1,5 +1,3 @@
-use p256::ecdsa::signature::Verifier;
-use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::Value;
 
 use crate::identity::{b64url, Identity, PublicJwk};
@@ -32,8 +30,8 @@ pub struct Verified {
 
 pub fn sign_binding(identity: &Identity, person_public_key: &[u8; 32], scope: &str, now: i64) -> String {
     let header = format!(r#"{{"alg":"ES256","typ":"JWT","jwk":{}}}"#, identity.public_jwk().to_json());
-    let payload = serde_json::json!({ "iss": ISSUER, "scope": scope, "person": b64url(person_public_key), "iat": now });
-    let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.to_string().as_bytes()));
+    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"person":"{}","iat":{now}}}"#, serde_json::Value::from(scope), b64url(person_public_key));
+    let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.as_bytes()));
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
 
@@ -46,7 +44,7 @@ pub fn verify_binding(binding: &str, expected_scope: &str) -> Result<Verified, S
     if parts.len() != 3 {
         return Err("A person key binding is a compact JWT with three parts.".into());
     }
-    let json = |p: &str| base64url_decode(p).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let json = |p: &str| base64url_decode(p).and_then(|b| serde_json::from_str::<Value>(&crate::js::text_decode(&b)).ok());
     let (Some(header), Some(payload)) = (json(parts[0]), json(parts[1])) else {
         return Err("That person key binding is not readable.".into());
     };
@@ -78,10 +76,7 @@ pub fn verify_binding(binding: &str, expected_scope: &str) -> Result<Verified, S
         return Err("That person key binding's key or signature is the wrong length.".into());
     }
     let point: Vec<u8> = [&[0x04u8][..], &xb, &yb].concat();
-    let checks = VerifyingKey::from_sec1_bytes(&point).ok().zip(Signature::from_slice(&sig).ok()).is_some_and(|(key, sig)| {
-        key.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).is_ok()
-    });
-    if !checks {
+    if !crate::dm_binding::es256_valid(&point, format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig) {
         return Err("That person key binding's signature does not check out.".into());
     }
     let person_public_key: [u8; 32] = decode(person)?.try_into().map_err(|_| "A person key is 32 bytes.".to_string())?;

@@ -69,18 +69,19 @@ pub struct PublicJwk {
 
 impl PublicJwk {
     pub fn thumbprint(&self) -> String {
-        let canonical = format!(
-            r#"{{"crv":"{}","kty":"{}","x":"{}","y":"{}"}}"#,
-            self.crv, self.kty, self.x, self.y
-        );
-        b64url(&Sha256::digest(canonical.as_bytes()))
+        b64url(&Sha256::digest(self.to_json().as_bytes()))
     }
 
     pub(crate) fn to_json(&self) -> String {
-        format!(
-            r#"{{"crv":"{}","kty":"{}","x":"{}","y":"{}"}}"#,
-            self.crv, self.kty, self.x, self.y
-        )
+        serde_json::json!({ "crv": self.crv, "kty": self.kty, "x": self.x, "y": self.y }).to_string()
+    }
+}
+
+pub fn jwk_thumbprint(jwk: &serde_json::Value) -> Result<String, String> {
+    let text = |k: &str| jwk.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());
+    match (text("kty"), text("crv"), text("x"), text("y")) {
+        (Some("EC"), Some(crv), Some(x), Some(y)) => Ok(PublicJwk { crv: crv.into(), kty: "EC".into(), x: x.into(), y: y.into() }.thumbprint()),
+        _ => Err("Not an EC public JWK".into()),
     }
 }
 
@@ -237,6 +238,11 @@ mod tests {
             br#"{"crv":"P-256","kty":"EC","x":"aaa","y":"bbb"}"#,
         ));
         assert_eq!(jwk.thumbprint(), expected);
+        let value = serde_json::json!({ "kty": "EC", "crv": "P-256", "x": "aaa", "y": "bbb", "ext": true });
+        assert_eq!(jwk_thumbprint(&value).unwrap(), expected);
+        assert!(jwk_thumbprint(&serde_json::json!({ "kty": "RSA", "crv": "P-256", "x": "a", "y": "b" })).is_err());
+        let quoted = PublicJwk { crv: "P-256".into(), kty: "EC".into(), x: "a\"b".into(), y: "c".into() };
+        assert_eq!(quoted.thumbprint(), b64url(&Sha256::digest(br#"{"crv":"P-256","kty":"EC","x":"a\"b","y":"c"}"#)));
     }
 
     #[test]

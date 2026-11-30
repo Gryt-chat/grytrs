@@ -16,19 +16,23 @@ pub struct Verified {
 
 pub fn sign(identity: &Identity, dm_public_key: &[u8; 32], scope: &str, now: i64) -> String {
     let header = format!(r#"{{"alg":"ES256","typ":"JWT","jwk":{}}}"#, identity.public_jwk().to_json());
-    let payload = serde_json::json!({ "iss": ISSUER, "scope": scope, "dm": b64url(dm_public_key), "iat": now });
-    let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.to_string().as_bytes()));
+    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"dm":"{}","iat":{now}}}"#, serde_json::Value::from(scope), b64url(dm_public_key));
+    let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.as_bytes()));
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
 
 use crate::server_pins::base64url_decode as unb64;
+
+pub fn es256_valid(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    VerifyingKey::from_sec1_bytes(public_key).ok().zip(Signature::from_slice(signature).ok()).is_some_and(|(key, sig)| key.verify(message, &sig).is_ok())
+}
 
 pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
     let parts: Vec<&str> = binding.split('.').collect();
     if parts.len() != 3 {
         return Err("A DM key binding is a compact JWT with three parts.".into());
     }
-    let json = |p: &str| unb64(p).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let json = |p: &str| unb64(p).and_then(|b| serde_json::from_str::<Value>(&crate::js::text_decode(&b)).ok());
     let (Some(header), Some(payload)) = (json(parts[0]), json(parts[1])) else {
         return Err("That DM key binding is not readable.".into());
     };
@@ -68,10 +72,7 @@ pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
         return Err("A DM key binding's signature is 64 bytes.".into());
     }
     let point: Vec<u8> = [&[0x04u8][..], &xb, &yb].concat();
-    let checks = VerifyingKey::from_sec1_bytes(&point).ok().zip(Signature::from_slice(&signature).ok()).is_some_and(|(key, sig)| {
-        key.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).is_ok()
-    });
-    if !checks {
+    if !es256_valid(&point, format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature) {
         return Err("That DM key binding's signature does not check out.".into());
     }
     let dm = unb64(dm).ok_or_else(not_b64)?;
