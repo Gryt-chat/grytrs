@@ -82,17 +82,18 @@ Every module in `packages/core/src` on main, and where it lives here.
 
 Logic with no UI that both apps need, not moved yet:
 
-- **The rest of the event handler.** `spawn_session` in `main.rs` is about 750 lines. The server
-  info on `Ready`, forum topics, thread summaries, the open thread, the history window, pins and
-  polls, unread and mention counts, `ServerSettings`, roles and permission templates, the
-  moderation lists, server mutes and `ChatError`, and sign-in trouble (`Refused`, the token
-  events, `Kicked`, `SessionReplaced`) are `ServerState` methods now (GRYT-2495), and gryt-ffi's
-  event path calls them too. Still changing `Shared` directly: the scope picker (`Scope`),
-  `Sidebar`, picking a channel after `Channels`, `Message` and its notification, emoji jobs,
-  search results, the storage tab, friends, `UserReplaced`, the report-a-person answers, server
-  notices, `Reachable`, typing and the voice and call events. Webhooks change in
-  `apply_webhook_answer`, from HTTP answers rather than events. What stays in the desktop around
-  the moved methods is UI: toasts, timers, which panel or settings page is open, and the
+- **The rest of the event handler.** `spawn_session` in `main.rs` is about 650 lines. Nearly
+  every event now changes `ServerState` through a method (GRYT-2495), and gryt-ffi's event path
+  calls the same methods. That includes the sidebar and scope picker, picking a channel after
+  `Channels`, a message and whether it notifies, typing, emoji jobs, search answers,
+  `UserReplaced`, the report-a-person answers, server notices, `Reachable` and the voice and
+  call events. The friend store is `gryt-session`'s `friends.rs`. Still changing `Shared`
+  directly: the storage tab (`StorageOverview`, `StoragePurged`, `StorageFiles`,
+  `StorageDeleted`, `StorageError`), `Blocks`, `VersionStatus`, `ProfileError`, `Stale`,
+  `Undecodable`, `IdentityRefused` and what `Ready` sets outside `apply_ready_info`. The DM list
+  arms belong to GRYT-2490. Webhooks change in `apply_webhook_answer`, from HTTP answers rather
+  than events. What stays in the desktop around the moved methods is UI: toasts, timers, which
+  panel or dialog is open, sounds and OS notifications, the last channel per server, and the
   server-mute toast's time, which needs the locale callback below.
 - **Dates and times.** `message_time`, `day_label`, `mute_lifts_at`, `short_month_date` and
   `compact_clock` in `main.rs`. The wording belongs in core, but the date format comes from
