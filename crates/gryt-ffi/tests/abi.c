@@ -150,12 +150,14 @@ static int join_and_talk(const char *host, const GrytStorage *storage) {
     CHECK((e = wait_for("\"type\":\"sidebar\"", 10)) != NULL);
     free(e);
     CHECK((e = wait_for("\"type\":\"history\"", 10)) != NULL);
+    CHECK(strstr(e, channel) != NULL);
     free(e);
     snprintf(said, sizeof said, "abi %ld %d", (long)time(NULL), (int)getpid());
     snprintf(command, sizeof command, "{\"type\":\"send\",\"conversation_id\":\"%s\",\"text\":\"%s\"}", channel, said);
     CHECK(gryt_session_send_json(s, command) == 0);
     CHECK((e = wait_for(said, 10)) != NULL);
     CHECK(strstr(e, "\"type\":\"message\"") != NULL && strstr(e, "\"type\":\"history\"") == NULL);
+    CHECK(strstr(e, "\"created_at\":null") == NULL && strstr(e, "\"created_at\":") != NULL);
     char *mid = strstr(e, "\"message_id\":\"");
     CHECK(mid != NULL);
     mid += 14;

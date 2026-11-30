@@ -146,7 +146,7 @@ fn push(events: &Events, event: Value) {
 }
 
 fn message_json(m: &Message) -> Value {
-    json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body() })
+    json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at })
 }
 
 impl GrytSession {
@@ -481,7 +481,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
-        Event::History(ms, _) => Some(json!({ "type": "history", "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
+        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": st.open, "has_more": page.has_more, "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
