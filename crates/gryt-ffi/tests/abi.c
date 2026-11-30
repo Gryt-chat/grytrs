@@ -247,6 +247,28 @@ static int join_with_a_store(const char *host) {
     return 0;
 }
 
+static int two_servers_one_store(const char *one, const char *two) {
+    Store st = {0};
+    GrytStorage storage = { &st, store_get, store_put, store_delete, seed_get, seed_put };
+    char *e;
+    while ((e = take()) != NULL) free(e);
+    GrytSession *a = gryt_session_new("{}", &storage), *b = gryt_session_new("{}", &storage);
+    CHECK(a != NULL && b != NULL);
+    gryt_session_set_event_callback(a, on_event, NULL);
+    gryt_session_set_event_callback(b, on_event, NULL);
+    CHECK(connect_to(a, one, 1) == 0 && connect_to(b, two, 1) == 0);
+    for (int i = 0; i < 2; i++) {
+        CHECK((e = wait_for("\"type\":\"ready\"", 20)) != NULL);
+        free(e);
+    }
+    gryt_session_free(a);
+    gryt_session_free(b);
+    int pins = find(&st, "server-pins");
+    CHECK(pins >= 0 && strstr((char *)st.values[pins], one) != NULL && strstr((char *)st.values[pins], two) != NULL);
+    printf("kept both servers' pins in one store\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     main_thread = pthread_self();
     CHECK(gryt_session_new("nope", NULL) == NULL);
@@ -270,6 +292,8 @@ int main(int argc, char **argv) {
     gryt_string_free(e);
     gryt_session_free(s);
     if (argc > 1 && (join_and_talk(argv[1], NULL) != 0 || join_with_a_store(argv[1]) != 0)) return 1;
+    const char *second = getenv("GRYT_SECOND_SERVER");
+    if (argc > 1 && second != NULL && two_servers_one_store(argv[1], second) != 0) return 1;
     puts("abi ok");
     return 0;
 }

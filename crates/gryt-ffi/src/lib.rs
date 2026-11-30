@@ -11,7 +11,7 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::{dm_feeds, friends};
 use gryt_session::state::ServerState;
-use gryt_session::storage::{load_pins, nickname, save_pins, seed_or_create, set_nickname, Storage};
+use gryt_session::storage::{load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -336,6 +336,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
+    let shared_pins = phone.pins.clone();
+    let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     std::thread::spawn(move || {
         let (_idle_tx, mut idle) = unbounded_channel();
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
@@ -347,8 +349,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             if matches!(event, Event::Closed) {
                 return false;
             }
-            if let (Event::PinsChanged(pins), Some(storage)) = (&event, storage.as_deref()) {
-                save_pins(storage, pins);
+            if let (Event::PinsChanged(pins), Some(storage), Some(shared)) = (&event, storage.as_deref(), &shared_pins) {
+                known_pins = save_pin_changes(storage, &known_pins, pins);
+                *shared.lock().expect("pins") = known_pins.clone();
             }
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
