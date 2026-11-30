@@ -156,8 +156,14 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    the size limit, the plan and storage refusals, the image worker's capabilities
    and quarantine with its settle. The avatar, banner, group picture and webhook
    avatar POSTs are in too (`upload_media.rs`) through the worker, applied once it
-   has written them out. Not yet: an SVG, a picture the server would check or
-   resize itself with no worker, and reading a video's size from its headers.
+   has written them out. SVGs go through `svg_sanitize.rs`: DOMPurify's lists, the
+   same refusals, and the 500 with saxes' position where TS's second parse throws
+   (GRYT-2364). With no worker the server checks pictures itself (`image_check.rs`)
+   and cuts avatars, banners, group, webhook and server icons (`picture.rs`) with the
+   worker's resize and encoders, so the bytes differ from sharp's. A video's size
+   comes from its MP4 or WebM headers (`video_dims.rs`). `scripts/server-parity/run-uploads.sh`
+   holds all of it to the TS server. Rust still refuses SVGs that DOMPurify's HTML
+   parser would repair (GRYT-2535) and YCbCr TIFFs (GRYT-2536).
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
@@ -206,8 +212,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    check, permission check and per-address limits (`api.rs`), in front of the
    routes that are ported so far, and Express's HTML 404 for the rest.
    `GET /api/members` and `GET /api/messages/:id` are in (`rest.rs`).
-   `GET /icon` and `DELETE /api/server/icon` are in (`server_icon.rs`); uploading an
-   icon waits for the SVG sanitiser and the resize.
+   `GET /icon`, `POST` and `DELETE /api/server/icon` are in (`server_icon.rs`).
    Webhook management is in (`webhooks.rs`), on body-parser's JSON reader
    (`json_body.rs`). So is posting through a webhook, with zod's verdicts on the
    message schema (`webhook_schema.rs`, held to a corpus from the TS schema),
@@ -227,7 +232,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    body-parser's raw reader beside the JSON one. Custom emoji can be listed, read,
    renamed and deleted (`emojis.rs`), and uploaded one at a time, in batches or
    as a zip (`zip.rs`, fflate's reader), processed through the image worker.
-   Without a worker an upload is refused for now. Staging is in too, with its
+   Without a worker an upload is refused for now (GRYT-2537). Staging is in too, with its
    queue worker, `GET /api/emojis/queue` and `server:emojiQueue:get`
    (`emoji_queue.rs`). BetterTTV and emoji.gg browsing and the BetterTTV import are in
    (`emoji_imports.rs`). The Discord export import is in (`discord_import/`): a
