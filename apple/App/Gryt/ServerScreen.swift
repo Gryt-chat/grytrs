@@ -238,7 +238,7 @@ private struct ChannelRow: View {
 
     var body: some View {
         Button {
-            shell.show(voice ? "Voice isn’t in this build yet" : "Channels aren’t in this build yet")
+            if voice { shell.show("Voice isn’t in this build yet") } else { shell.open(channel) }
         } label: {
             HStack(spacing: 12) {
                 IconView(voice ? .speakerHighFill : .hashBold, size: 17, color: Theme.muted)
