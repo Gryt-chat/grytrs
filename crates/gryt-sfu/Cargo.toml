@@ -27,6 +27,7 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ring = "0.17"
+flate2 = "1"
 socket2 = "0.6.5"
 # WebTransport for browsers (GRYT-2325, approved 2026-11-27).
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }

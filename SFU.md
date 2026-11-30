@@ -44,8 +44,8 @@ and the relayed packets compared.
    video datagrams), and `promhttp_metric_handler_*`. **Done.** Not ported:
    `gryt_sfu_tracks_active` and `gryt_sfu_tracks_refused_total` count WebRTC tracks and arrive
    with WebRTC. Like `gryt-server`, Go's runtime and process collectors (`go_*`, `process_*`)
-   aren't written: they describe goroutines and the GC, and the Rust process has neither. No
-   gzip for scrapers that ask for it.
+   aren't written: they describe goroutines and the GC, and the Rust process has neither.
+   A scraper that sends `Accept-Encoding: gzip` gets a gzipped body, negotiated as promhttp does.
 
 6. WebTransport, decided 2026-11-27 (GRYT-2325): every client moves to Gryt's own transports
    over QUIC, and WebRTC goes away rather than being ported. Browsers can't send plain UDP, so
