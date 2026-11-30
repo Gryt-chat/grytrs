@@ -32,6 +32,15 @@ pub async fn probe(host: &str) -> Option<bool> {
     attempt("https").await.map(|_| true)
 }
 
+pub async fn pick(host: &str, read: impl Fn() -> Option<String>, save: impl FnOnce(String)) -> bool {
+    if let Some(secure) = remembered(read().as_deref(), host) {
+        return secure;
+    }
+    let Some(found) = probe(host).await else { return false };
+    save(remember(read().as_deref(), host, found));
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,5 +56,14 @@ mod tests {
         assert!(answer_over_plain(301, Some("https://gryt.chat/info")));
         assert!(!answer_over_plain(200, None));
         assert!(!answer_over_plain(302, Some("http://elsewhere/info")));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_remembered_scheme_is_used_without_asking_and_a_silent_host_is_plain() {
+        let stored = remember(None, "127.0.0.1:1", true);
+        assert!(pick("127.0.0.1:1", || Some(stored.clone()), |_| panic!("nothing new to save")).await);
+        let saved = std::cell::Cell::new(false);
+        assert!(!pick("127.0.0.1:1", || None, |_| saved.set(true)).await);
+        assert!(!saved.get());
     }
 }
