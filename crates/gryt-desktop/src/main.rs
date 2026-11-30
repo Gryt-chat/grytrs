@@ -588,12 +588,9 @@ pub struct Shared {
     pub loading_since: i64,
     pub failure: Option<String>,
     pub failure_message: Option<String>,
-    pub sfu_hosts: Vec<String>,
     pub doctor_open: bool,
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
-    pub server: String,
     pub state: gryt_session::state::ServerState,
-    pub version: Option<String>,
     pub dismissed_notices: Vec<String>,
     pub replying_to: Option<Message>,
     pub editing: Option<String>,
@@ -657,17 +654,9 @@ pub struct Shared {
     pub server_settings_open: bool,
     pub server_settings_tab: String,
     pub server_settings_page: String,
-    pub avatar_max_bytes: Option<f64>,
-    pub upload_max_bytes: Option<f64>,
     pub card_refusal: Option<String>,
-    pub takes_video: bool,
-    pub discord_bridge: bool,
-    pub discord_offer: bool,
-    pub discord_live: bool,
     pub discord_link_open: bool,
     pub discord_link_busy: bool,
-    pub plan_mode: Option<String>,
-    pub plan_dates: gryt_core::plan_mode::Dates,
     pub plan_why: bool,
     pub plan_usage: Option<gryt_core::cloud::Usage>,
     pub cloud_welcome_copied: bool,
@@ -11454,7 +11443,7 @@ fn spawn_session(
                             st.link = gryt_core::server_ring::Link::Up;
                             st.failed = false;
                             if let Some(info) = s.info() {
-                                st.server = info.name.clone();
+                                st.state.apply_ready_info(info, s.sfu_hosts());
                             }
                             guest_claim::joined(&mut st, s);
                             if std::mem::take(&mut st.awaiting_approval) {
@@ -11479,25 +11468,12 @@ fn spawn_session(
                                     st.overview.discoverable = true;
                                     st.overview.spam_filter = true;
                                 }
-                                st.avatar_max_bytes = info.avatar_max_bytes;
-                                st.upload_max_bytes = info.upload_max_bytes;
-                                st.takes_video = info.video_profiles;
-                                st.discord_bridge = info.discord_bridge;
-                                (st.discord_offer, st.discord_live) = (info.discord_offer, info.discord_live);
-                                st.plan_mode = info.plan_mode.clone();
                                 if st.plan_mode.is_some() && st.role == "owner" {
                                     cloud_usage::ask_plan_usage(&shared, &st.host);
                                 } else {
                                     st.plan_usage = None;
                                 }
-                                st.plan_dates = gryt_core::plan_mode::Dates {
-                                    read_only_at: info.plan_read_only_at.map(|v| v as i64),
-                                    paused_at: info.plan_paused_at.map(|v| v as i64),
-                                    deleted_at: info.plan_deleted_at.map(|v| v as i64),
-                                };
-                                st.version = info.version.clone();
                                 addons::announce(&st.host, &st.plugins);
-                                st.sfu_hosts = s.sfu_hosts().to_vec();
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
