@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PageOf, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
 use gryt_core::session::Command;
 use gryt_core::server_plugins::Announced;
 
@@ -60,6 +60,10 @@ pub struct ServerState {
     pub forum: Forum,
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
     pub thread: Option<OpenThread>,
+    pub loading_older: bool,
+    pub exhausted: bool,
+    pub loading_newer: bool,
+    pub opening_at: Option<(String, i64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -332,6 +336,76 @@ impl ServerState {
         }
     }
 
+    pub fn apply_history(&mut self, ms: Vec<Message>, of: &PageOf, page_size: usize) -> bool {
+        let open = self.open.clone();
+        let (page, elsewhere): (Vec<Message>, Vec<Message>) =
+            ms.into_iter().partition(|m| open.as_deref() == Some(m.conversation_id.as_str()));
+        let mut jump_gone = false;
+        if of.around.is_some() || of.after.is_some() {
+            jump_gone = self.window_page(&page, of);
+        } else if of.before.is_none() && self.present.is_some() {
+            let (run, _) = self.present.as_mut().expect("window open");
+            *run = merge_messages(run, &page, &self.deleted_ids, &|_| false);
+        } else {
+            if of.before.is_none() {
+                self.opening_at = None;
+            }
+            self.exhausted = !of.has_more.unwrap_or(page.len() >= page_size);
+            self.loading_older = false;
+            self.messages = merge_messages(&self.messages, &page, &self.deleted_ids, &|_| false);
+            if of.before.is_some() {
+                self.cap_older_page();
+            }
+        }
+        self.cache_pages(elsewhere);
+        jump_gone
+    }
+
+    pub fn window_page(&mut self, page: &[Message], of: &PageOf) -> bool {
+        let merge = |a: &[Message], b: &[Message], gone: &HashSet<String>| merge_messages(a, b, gone, &|_| false);
+        if let Some(around) = &of.around {
+            if self.opening_at.as_ref().is_none_or(|(id, _)| id != around) {
+                return false;
+            }
+            self.opening_at = None;
+            if !of.anchor_found {
+                return true;
+            }
+            let (run, exhausted) = self.present.take().unwrap_or_else(|| (std::mem::take(&mut self.messages), self.exhausted));
+            if of.has_newer {
+                self.present = Some((run, exhausted));
+                self.messages = merge(&[], page, &self.deleted_ids);
+                self.exhausted = !of.has_more.unwrap_or(true);
+            } else {
+                self.messages = merge(&run, page, &self.deleted_ids);
+                self.exhausted = exhausted;
+            }
+            self.loading_older = false;
+            self.loading_newer = false;
+            return false;
+        }
+        if self.present.is_none() {
+            return false;
+        }
+        self.loading_newer = false;
+        self.messages = merge(&self.messages, page, &self.deleted_ids);
+        if !of.has_newer {
+            let (run, _) = self.present.take().expect("window open");
+            self.messages = merge(&run, &self.messages, &self.deleted_ids);
+        } else if gryt_core::history_window::keep_newest(&mut self.messages) {
+            self.exhausted = false;
+        }
+        false
+    }
+
+    pub fn cap_older_page(&mut self) {
+        if self.present.is_some() {
+            gryt_core::history_window::keep_oldest(&mut self.messages);
+        } else if let Some(run) = gryt_core::history_window::detach(&mut self.messages) {
+            self.present = Some((run, false));
+        }
+    }
+
     pub fn apply_edited(&mut self, m: Message) {
         if let Some(slot) = self.lists_mut().flat_map(|l| l.iter_mut()).find(|old| old.message_id == m.message_id) {
             *slot = m;
@@ -471,6 +545,19 @@ mod tests {
         assert!(st.apply_thread_reply(msg("c", "4")).is_some());
         let ids: Vec<_> = st.thread.as_ref().unwrap().replies.iter().map(|m| m.message_id.as_str()).collect();
         assert_eq!(ids, ["1", "2", "3"]);
+    }
+
+    #[test]
+    fn a_short_older_page_ends_the_history_and_other_channels_go_to_the_cache() {
+        let mut st = ServerState { open: Some("a".into()), loading_older: true, ..Default::default() };
+        let of = PageOf { before: Some("x".into()), ..Default::default() };
+        assert!(!st.apply_history(vec![msg("a", "1"), msg("b", "2")], &of, 50));
+        assert!(st.exhausted && !st.loading_older);
+        assert_eq!((st.messages.len(), st.cache["b"].len()), (1, 1));
+        st.opening_at = Some(("9".into(), 0));
+        let gone = PageOf { around: Some("9".into()), ..Default::default() };
+        assert!(st.apply_history(vec![], &gone, 50));
+        assert!(st.opening_at.is_none());
     }
 
     #[test]

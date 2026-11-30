@@ -462,50 +462,9 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     fetch
 }
 
-fn window_page(st: &mut Shared, page: &[Message], of: &gryt_core::protocol::PageOf) {
-    let merge = |a: &[Message], b: &[Message], gone: &std::collections::HashSet<String>| gryt_core::message_merge::merge_messages(a, b, gone, &|_| false);
-    if let Some(around) = &of.around {
-        if st.opening_at.as_ref().is_none_or(|(id, _)| id != around) {
-            return;
-        }
-        st.opening_at = None;
-        if !of.anchor_found {
-            st.pending_jump = None;
-            toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
-            return;
-        }
-        let (run, exhausted) = st.present.take().unwrap_or_else(|| (std::mem::take(&mut st.messages), st.exhausted));
-        if of.has_newer {
-            st.present = Some((run, exhausted));
-            st.messages = merge(&[], page, &st.deleted_ids);
-            st.exhausted = !of.has_more.unwrap_or(true);
-        } else {
-            st.messages = merge(&run, page, &st.deleted_ids);
-            st.exhausted = exhausted;
-        }
-        st.loading_older = false;
-        st.loading_newer = false;
-        return;
-    }
-    if st.present.is_none() {
-        return;
-    }
-    st.loading_newer = false;
-    st.messages = merge(&st.messages, page, &st.deleted_ids);
-    if !of.has_newer {
-        let (run, _) = st.present.take().expect("window open");
-        st.messages = merge(&run, &st.messages, &st.deleted_ids);
-    } else if gryt_core::history_window::keep_newest(&mut st.messages) {
-        st.exhausted = false;
-    }
-}
-
-fn cap_older_page(st: &mut Shared) {
-    if st.present.is_some() {
-        gryt_core::history_window::keep_oldest(&mut st.messages);
-    } else if let Some(run) = gryt_core::history_window::detach(&mut st.messages) {
-        st.present = Some((run, false));
-    }
+fn jump_gone(st: &mut Shared) {
+    st.pending_jump = None;
+    toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
 }
 
 pub(crate) fn leave_window(st: &mut Shared) {
@@ -844,11 +803,7 @@ pub struct Shared {
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
     pub senders_seen: u64,
-    pub loading_older: bool,
-    pub exhausted: bool,
-    pub loading_newer: bool,
     pub to_present: bool,
-    pub opening_at: Option<(String, i64)>,
     pub latency_ms: Option<i64>,
     pub server_clock_us: Option<i64>,
     pub mentions: gryt_core::unread::Counts,
@@ -11626,27 +11581,9 @@ fn spawn_session(
                         }
                         Event::History(ms, of) => {
                             st.revision += 1;
-                            let open = st.open.clone();
-                            let (page, elsewhere): (Vec<Message>, Vec<Message>) =
-                                ms.into_iter().partition(|m| open.as_deref() == Some(m.conversation_id.as_str()));
-                            if of.around.is_some() || of.after.is_some() {
-                                window_page(&mut st, &page, &of);
-                            } else if of.before.is_none() && st.present.is_some() {
-                                let st = &mut st.state;
-                                let (run, _) = st.present.as_mut().expect("window open");
-                                *run = gryt_core::message_merge::merge_messages(run, &page, &st.deleted_ids, &|_| false);
-                            } else {
-                                if of.before.is_none() {
-                                    st.opening_at = None;
-                                }
-                                st.exhausted = !of.has_more.unwrap_or(page.len() >= PAGE as usize);
-                                st.loading_older = false;
-                                st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
-                                if of.before.is_some() {
-                                    cap_older_page(&mut st);
-                                }
+                            if st.state.apply_history(ms, &of, PAGE as usize) {
+                                jump_gone(&mut st);
                             }
-                            st.state.cache_pages(elsewhere);
                         }
                         Event::Message(m) => {
                             st.revision += 1;
@@ -13066,8 +13003,18 @@ mod message_time_tests {
 
 #[cfg(test)]
 mod history_window_tests {
-    use super::{cap_older_page, leave_window, switch_open, window_page, Message, Shared};
+    use super::{jump_gone, leave_window, switch_open, Message, Shared};
     use gryt_core::protocol::PageOf;
+
+    fn window_page(st: &mut Shared, page: &[Message], of: &PageOf) {
+        if st.state.window_page(page, of) {
+            jump_gone(st);
+        }
+    }
+
+    fn cap_older_page(st: &mut Shared) {
+        st.state.cap_older_page();
+    }
 
     fn run(from: u32, to: u32) -> Vec<Message> {
         (from..=to)

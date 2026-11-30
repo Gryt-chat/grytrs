@@ -82,9 +82,16 @@ Every module in `packages/core/src` on main, and where it lives here.
 
 Logic with no UI that both apps need, not moved yet:
 
-- **The rest of the event handler.** `spawn_session` in `main.rs` is about 1,200 lines, and most
-  arms still change `Shared` directly: the server info on `Ready`, forum topics, webhooks, the
-  history window. Each goes to a `ServerState` method in `gryt-session`, as #680 to #683 did.
+- **The rest of the event handler.** `spawn_session` in `main.rs` is about 1,000 lines. The server
+  info on `Ready`, forum topics, thread summaries, the open thread and the history window are
+  `ServerState` methods now (GRYT-2495). These arms still change `Shared` directly: pins and polls
+  (`Pins`, `Pinned`, `PollUpdated`), unread and mention counts (`ReadList`, `MentionCounts`,
+  `MentionNew`), `ServerSettings`, roles and permission templates (`RoleDefinitions`,
+  `PermissionTemplates`, `MemberRoleUpdated`), the moderation lists (invites, reports, bans, audit,
+  join requests, bots), mutes (`OwnClient`, `ServerMuted`, `ServerDeafened`, `ChatError`), and
+  sign-in trouble (`Refused`, the token events, `Kicked`, `SessionReplaced`). Webhooks change in
+  `apply_webhook_answer`, from HTTP answers rather than events. Each goes to a `ServerState`
+  method in `gryt-session`, as #680 to #683 did.
 - **Dates and times.** `message_time`, `day_label`, `mute_lifts_at`, `short_month_date` and
   `compact_clock` in `main.rs`. The wording belongs in core, but the date format comes from
   `locale_mac.rs`, so it needs a locale callback from the app first.
