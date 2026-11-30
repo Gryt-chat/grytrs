@@ -420,6 +420,8 @@ pub const LINK_TITLE: &str = "Link existing members";
 pub const LINK_BODY: &str = "Someone who\u{2019}s on both? Pick their member here and their Discord messages show under that member. Skip anyone you\u{2019}re not sure about: they can link themselves later with /link on the bot. Switch someone off and nothing of theirs is copied.";
 pub const NOBODY: &str = "Nobody from Discord yet.";
 pub const NOT_LINKED: &str = "Not linked \u{b7} pick a member";
+/// `Combobox.Empty` under the member picker.
+pub const NO_MEMBER: &str = "No member by that name, or they\u{2019}re linked already";
 pub const TO_DISCORD_TITLE: &str = "Members posted to Discord";
 pub const TO_DISCORD_BODY: &str = "Switch someone off and what they write here stays here.";
 pub const WAIT_BIG: &str = "Big servers take a while. It runs on the server, so you can close this while it copies.";
