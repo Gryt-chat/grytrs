@@ -155,6 +155,8 @@ pub struct Composer {
     /// Its own chrome, or none at all. A field inside a row that already
     /// draws a border draws no second one.
     bare: bool,
+    /// `type="password"`: drawn as `*`, one per byte so every index still lines up, and no copy or cut.
+    masked: bool,
     /// What Enter and Escape do in a `Role::Field` that wants them. The rename
     /// box in `EmojiList` binds both; the picker's search box binds neither,
     /// and a field with none falls back to doing nothing and to clearing.
@@ -227,6 +229,13 @@ impl Composer {
         let mut it = Self::field(cx, target, placeholder);
         it.icon = Some(crate::icons::MAGNIFYING_GLASS_FILL);
         it.roomy = true;
+        it
+    }
+
+    /// A field that hides what is typed, as `TextField type="password"` does.
+    pub fn masked(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>, placeholder: impl Into<SharedString>) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.masked = true;
         it
     }
 
@@ -360,6 +369,7 @@ impl Composer {
             suggestion: (String::new(), 0),
             icon: None,
             roomy: false,
+            masked: false,
             bare: false,
             dismissed: None,
             keys: None,
@@ -1115,14 +1125,14 @@ impl Composer {
     }
 
     fn copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.selected_range.is_empty() && !self.masked {
             let text = self.content[self.selected_range.clone()].to_string();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled {
+        if self.disabled || self.masked {
             return;
         }
         if !self.selected_range.is_empty() {
@@ -1624,8 +1634,11 @@ impl Element for Line {
         let wrap = composer.multiline().then_some(bounds.size.width);
         let style = window.text_style();
 
+        let real = content.clone();
         let (display, colour) = if content.is_empty() {
             (composer.placeholder.clone(), rgb(t::MUTED).into())
+        } else if composer.masked {
+            (content.chars().flat_map(|c| std::iter::repeat_n('*', c.len_utf8())).collect::<String>().into(), style.color)
         } else {
             (content, style.color)
         };
@@ -1667,7 +1680,10 @@ impl Element for Line {
 
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
-        let laid = shape(display, &runs, font_size, wrap, line_height, window);
+        let mut laid = shape(display, &runs, font_size, wrap, line_height, window);
+        if composer.masked && !real.is_empty() {
+            laid.text = real;
+        }
 
         // Scrolled just enough to keep the caret's row in the box.
         let caret = laid.point_for(cursor);
