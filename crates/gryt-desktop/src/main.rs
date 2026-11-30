@@ -544,10 +544,7 @@ pub struct Shared {
     pub link: gryt_core::server_ring::Link,
     pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
-    pub failed: bool,
     pub loading_since: i64,
-    pub failure: Option<String>,
-    pub failure_message: Option<String>,
     pub doctor_open: bool,
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub state: gryt_session::state::ServerState,
@@ -746,7 +743,6 @@ pub struct Shared {
     pub divider: Option<String>,
     pub host: String,
     pub secure: bool,
-    pub file_access: gryt_core::files::Access,
     pub revision: u64,
     pub peer_rtt: std::collections::HashMap<String, f32>,
     pub voice_senders: std::collections::HashMap<u64, String>,
@@ -11553,42 +11549,19 @@ fn spawn_session(
                         }
                         Event::Refused(why, refusal) => {
                             st.replace_since = None;
-                            if st.reports_loading {
-                                st.reports_loading = false;
-                                st.reports_error = Some(
-                                    refusal
-                                        .message
-                                        .clone()
-                                        .unwrap_or_else(|| gryt_core::reports::LOAD_FAILED.to_string()),
-                                );
-                            }
                             st.status = format!("refused: {why}");
-                            if st.overview.saves.refused(refusal.error.as_deref()) {
-                                st.overview.saving = false;
-                                let _ = auto_tx.send(Command::GetServerSettings);
+                            let fatal = s.state() == gryt_core::session::State::Failed;
+                            let awaiting = st.awaiting_approval;
+                            let shown = st.state.apply_refused(&why, &refusal, awaiting, fatal);
+                            if let Some(again) = shown.again {
+                                let _ = auto_tx.send(again);
                             }
-                            if st.awaiting_approval && refusal.error.as_deref() == Some("approval_pending") {
+                            if shown.approval_pending {
                                 st.link = gryt_core::server_ring::Link::Up;
                                 return true;
                             }
-                            let fatal = s.state() == gryt_core::session::State::Failed;
-                            if fatal {
-                                st.failed = true;
-                                st.failure = refusal.error.clone().or(refusal.code.clone());
-                                st.failure_message = refusal.message.clone();
-                            } else {
-                                toasts::push(
-                                    &mut st,
-                                    toasts::line(
-                                        "refused",
-                                        refusal
-                                            .message
-                                            .clone()
-                                            .unwrap_or_else(|| why.clone()),
-                                        toasts::Tone::Bad,
-                                        now_ms(),
-                                    ),
-                                );
+                            if let Some(text) = shown.toast {
+                                toasts::push(&mut st, toasts::line("refused", text, toasts::Tone::Bad, now_ms()));
                             }
                         }
                         Event::Edited(m) => {
@@ -11601,60 +11574,30 @@ fn spawn_session(
                         }
                         Event::TokenError { message, terminal } => {
                             let host = st.host.clone();
-                            let text = message.unwrap_or_else(|| {
-                                if terminal {
-                                    format!("Signed out of {host}.")
-                                } else {
-                                    format!("Couldn't sign you in to {host}. Try joining it again.")
-                                }
-                            });
+                            let text = st.state.apply_token_error(message, terminal, &host, s);
                             toasts::push(&mut st, toasts::line("token", text, toasts::Tone::Bad, now_ms()));
-                            st.token = s.access_token().unwrap_or_default().to_string();
                         }
                         Event::TokenRefreshed => {
                             println!("token    refreshed on {}", st.host);
-                            st.token = s.access_token().unwrap_or_default().to_string();
-                            st.file_access = s.file_access().clone();
+                            st.state.apply_token_refreshed(s);
                         }
                         Event::Revoked { message, outcome } => {
-                            use gryt_core::session::Revocation;
-                            st.token = s.access_token().unwrap_or_default().to_string();
                             let host = st.host.clone();
-                            match outcome {
-                                Revocation::Retrying { retry } => {
-                                    if let Some(m) = message.filter(|_| retry == 1) {
-                                        toasts::push(&mut st, toasts::line("revoked", m, toasts::Tone::Bad, now_ms()));
-                                    }
-                                }
-                                Revocation::Ended => {
-                                    let now = gryt_core::js::iso_string(now_ms());
-                                    signed_out_store(|stored| gryt_core::signed_out::mark_signed_out(stored, &host, &now));
-                                    let text = message.unwrap_or_else(|| format!("Your session on {host} was ended."));
-                                    toasts::push(&mut st, toasts::line("session-ended", text, toasts::Tone::Bad, now_ms()));
-                                    st.failed = true;
-                                    st.failure = Some("session_ended".into());
-                                    st.failure_message = Some("Sign in again to reconnect to this server.".into());
-                                }
-                                Revocation::GaveUp => {
-                                    let text = format!("Stopped reconnecting to {host}. It keeps ending your session.");
-                                    toasts::push(&mut st, toasts::line("session-ended", text.clone(), toasts::Tone::Bad, now_ms()));
-                                    st.failed = true;
-                                    st.failure = Some("revocation_loop".into());
-                                    st.failure_message = Some(text);
-                                }
+                            if outcome == gryt_core::session::Revocation::Ended {
+                                let now = gryt_core::js::iso_string(now_ms());
+                                signed_out_store(|stored| gryt_core::signed_out::mark_signed_out(stored, &host, &now));
+                            }
+                            if let Some((id, text)) = st.state.apply_revoked(message, outcome, &host, s) {
+                                toasts::push(&mut st, toasts::line(id, text, toasts::Tone::Bad, now_ms()));
                             }
                         }
                         Event::WrongHost { claimed } => {
                             println!("verify   refusing to sign for {}: challenge claims to be {:?}", st.host, claimed.as_deref().unwrap_or("undefined"));
                         }
-                        Event::SignedOutHere => {
-                            st.failed = true;
-                            st.failure = Some("session_ended".into());
-                            st.failure_message = Some("You signed this device out. Sign in again to use this server here.".into());
-                        }
+                        Event::SignedOutHere => st.state.apply_signed_out_here(),
                         Event::TokenInvalid => {
-                            st.token = s.access_token().unwrap_or_default().to_string();
-                            let text = format!("You were signed out of {}. Reloading to sign you back in\u{2026}", st.host);
+                            let host = st.host.clone();
+                            let text = st.state.apply_token_invalid(&host, s);
                             toasts::push(&mut st, toasts::line("token-invalid", text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::MergeUser { from, to } => {
@@ -11945,19 +11888,14 @@ fn spawn_session(
                             hang_up(&mut st, reason);
                         }
                         Event::Kicked { reason, ban } => {
-                            st.token = String::new();
-                            st.file_access = s.file_access().clone();
-                            let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
-                            let text = match reason {
-                                Some(reason) => format!("{name}: {reason}"),
-                                None => format!("You were removed from {name}."),
-                            };
+                            let host = st.host.clone();
+                            let (text, why) = st.state.apply_kicked(reason, ban, &host, s);
                             toasts::push(&mut st, toasts::line("server-kicked", &text, toasts::Tone::Bad, now_ms()));
-                            hang_up(&mut st, if ban { "banned_from_server" } else { "kicked_from_server" });
+                            hang_up(&mut st, why);
                             st.force_remove = true;
                         }
                         Event::SessionReplaced(text) => {
-                            st.token = String::new();
+                            st.state.apply_session_replaced();
                             let mut toast = toasts::line("session-replaced", &text, toasts::Tone::Plain, now_ms());
                             toast.until = now_ms() + 8_000;
                             toasts::push(&mut st, toast);
