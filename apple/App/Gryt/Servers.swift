@@ -35,7 +35,7 @@ final class ServerConnection {
     }
 
     func start() {
-        guard let session = try? GrytSession() else {
+        guard let session = try? GrytSession(storage: .app) else {
             status = .error(code: nil, message: "Gryt couldn’t start a connection.")
             return
         }

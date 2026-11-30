@@ -116,11 +116,18 @@ public final class GrytSession: @unchecked Sendable {
     private let lock = NSLock()
     private var handle: OpaquePointer?
     private let sink: Unmanaged<EventSink>
+    private let storage: DeviceStorage?
 
-    public init(config: [String: String] = [:]) throws {
+    public init(config: [String: String] = [:], storage: DeviceStorage? = nil) throws {
         let json = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
-        guard let handle = gryt_session_new(json, nil) else { throw GrytError.badConfig }
+        let made = if let storage {
+            withUnsafePointer(to: DeviceStorage.callbacks(storage)) { gryt_session_new(json, $0) }
+        } else {
+            gryt_session_new(json, nil)
+        }
+        guard let handle = made else { throw GrytError.badConfig }
         self.handle = handle
+        self.storage = storage
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
         sink = Unmanaged.passRetained(EventSink(continuation))
         gryt_session_set_event_callback(handle, { data, json in
