@@ -6,10 +6,13 @@ public enum Command: Encodable, Sendable {
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
     case send(conversationId: String, text: String)
+    case pin(conversationId: String, messageId: String, pinned: Bool)
+    case pins(conversationId: String)
 
     private enum Key: String, CodingKey {
-        case type, id, host, secure, nickname, secret, text
+        case type, id, host, secure, nickname, secret, text, pinned
         case conversationId = "conversation_id"
+        case messageId = "message_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -31,6 +34,14 @@ public enum Command: Encodable, Sendable {
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(text, forKey: .text)
+        case let .pin(conversationId, messageId, pinned):
+            try c.encode("pin", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
+            try c.encode(pinned, forKey: .pinned)
+        case let .pins(conversationId):
+            try c.encode("pins", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
         }
     }
 }
@@ -65,12 +76,15 @@ public enum Event: Decodable, Sendable, Equatable {
     case members([Member])
     case message(Message)
     case history([Message])
+    case pins(conversationId: String, messages: [Message])
+    case pinned(conversationId: String, messageId: String, pinned: Bool)
+    case chatError(String?)
     case refused(message: String, error: String?, fatal: Bool)
     case identityRefused(reason: String, message: String)
     case unknown(String)
 
     private enum Key: String, CodingKey {
-        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason
+        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned
     }
 
     public init(from decoder: Decoder) throws {
@@ -91,6 +105,14 @@ public enum Event: Decodable, Sendable, Equatable {
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
         case "history": self = .history(try c.decode([Message].self, forKey: .messages))
+        case "chat_error": self = .chatError(try c.decodeIfPresent(String.self, forKey: .message))
+        case "pins": self = .pins(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages))
+        case "pinned":
+            self = .pinned(
+                conversationId: try c.decode(String.self, forKey: .conversationId),
+                messageId: try c.decode(String.self, forKey: .messageId),
+                pinned: try c.decode(Bool.self, forKey: .pinned)
+            )
         case "refused":
             self = .refused(
                 message: try c.decode(String.self, forKey: .message),

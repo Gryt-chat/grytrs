@@ -1,20 +1,36 @@
 import Gryt
 import SwiftUI
+import UIKit
 
 struct ChannelScreen: View {
     @Environment(Shell.self) private var shell
     let server: JoinedServer
     let connection: ServerConnection
     let channel: Channel
+    @State private var pinsOpen = false
+    @State private var held: Message?
+    @State private var jump: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            ChannelHeader(server: server, channel: channel)
+            ChannelHeader(server: server, channel: channel) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             messages
             Composer(server: server, connection: connection, channel: channel)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
+        .overlay {
+            if let held {
+                MessageActions(message: held, pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true) {
+                    self.held = nil
+                } setPinned: { connection.setPinned(held, $0) }
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: held?.messageId)
+        .onChange(of: pinsOpen || held != nil) { _, covered in
+            if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        }
         .task(id: channel.id) { connection.open(channel.id) }
     }
 
@@ -32,6 +48,10 @@ struct ChannelScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
                             MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId)
+                                .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
+                                .contentShape(Rectangle())
+                                .onLongPressGesture { held = message }
+                                .accessibilityAction(named: "Actions") { held = message }
                                 .id(message.messageId)
                         }
                     }
@@ -41,6 +61,14 @@ struct ChannelScreen: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: list.last?.messageId) { _, last in
                     if let last { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                }
+                .onChange(of: jump) { _, id in
+                    guard let id else { return }
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                }
+                .task(id: jump) {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    jump = nil
                 }
             }
         }
@@ -52,6 +80,7 @@ private struct ChannelHeader: View {
     @Environment(\.twoPane) private var twoPane
     let server: JoinedServer
     let channel: Channel
+    let openPins: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -76,6 +105,11 @@ private struct ChannelHeader: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
+            Button(action: openPins) {
+                PinnedMessagesIcon(color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Pinned messages")
         }
         .padding(.top, 4)
         .padding(.bottom, 8)
@@ -131,7 +165,6 @@ private struct MessageRow: View {
                         Text(name).font(Theme.font(16, 700)).foregroundStyle(Theme.text).lineLimit(1)
                     }
                     Text(verbatim: message.text).font(Theme.font(16)).lineSpacing(6).foregroundStyle(Theme.text)
-                        .textSelection(.enabled)
                 }
                 Spacer(minLength: 0)
             }
