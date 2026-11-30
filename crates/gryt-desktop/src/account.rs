@@ -190,7 +190,7 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_secs());
-    let body = account_cert::request_body(key.public_jwk(), &proof, "Mac").to_string();
+    let body = account_cert::request_body(key.public_jwk(), &proof, &crate::account_key::sealed_name(seed), "Mac").to_string();
     let url = account_cert::certificate_url(&identity_service());
     let r = block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&gryt_core::http::Body::json(body.as_bytes())))).map_err(|e| e.0)?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
