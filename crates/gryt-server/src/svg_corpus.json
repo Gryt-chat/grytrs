@@ -54,16 +54,14 @@
 "input": "PCFET0NUWVBFIHN2ZyBbPCFFTlRJVFkgeCAiPHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PiI+XT48c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEwIDEwIj48dGV4dD4meDs8L3RleHQ+PC9zdmc+",
 "out": {
 "threw": "about:blank:1:10: text data outside of root node."
-},
-"rust": "That SVG could not be read."
+}
 },
 {
 "name": "billion-laughs",
 "input": "PCFET0NUWVBFIHN2ZyBbPCFFTlRJVFkgYSAiYWFhYWFhYWFhYSI+PCFFTlRJVFkgYiAiJmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7Ij48IUVOVElUWSBjICImYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsiPl0+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JmM7PC90ZXh0Pjwvc3ZnPg==",
 "out": {
 "threw": "about:blank:1:2: text data outside of root node."
-},
-"rust": "That SVG could not be read."
+}
 },
 {
 "name": "comment",
@@ -433,8 +431,7 @@
 "input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSZuYnNwO2I8L3RleHQ+PC9zdmc+",
 "out": {
 "threw": "about:blank:1:73: undefined entity."
-},
-"rust": "That SVG could not be read."
+}
 },
 {
 "name": "entity-copy",
@@ -2100,6 +2097,65 @@
 "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3\" height=\"4\"></svg>",
 "width": 3,
 "height": 4
+}
+},
+{
+"name": "charref-before-root-crlf",
+"input": "Cg0KJiM2NTs8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSZuYnNwO2I8L3RleHQ+PC9zdmc+JmFtcDs=",
+"out": {
+"threw": "about:blank:3:2: text data outside of root node."
+}
+},
+{
+"name": "doctype-param-entity",
+"input": "CTwhRE9DVFlQRSBzdmcgWzwhRU5USVRZICUgcCAieCI+XT4JCgogeno8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEwIDEwIj48dGV4dD4BPC90ZXh0PjxyZWN0IHhsaW5rOnRpdGxlPSJ0Ii8+PC9zdmc+JmFtcDs=",
+"out": {
+"threw": "about:blank:1:3: text data outside of root node."
+}
+},
+{
+"name": "doctype-tail-comment",
+"input": "PCFET0NUWVBFIHN2ZyBbPCFFTlRJVFkgYSAieCI+PCEtLSBjIC0tPl0+CWEKYiA8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEwIDEwIj48cmVjdCBjbGFzcz0iYSZsdDtiIi8+Cjx0ZXh0PsOm8J+micO4PC90ZXh0Pjwvc3ZnPjxzdmcgdmlld0JveD0iMCAwIDEgMSIvPg==",
+"out": {
+"threw": "about:blank:1:2: text data outside of root node."
+}
+},
+{
+"name": "doctype-tail-endtag",
+"input": "CjwhRE9DVFlQRSBzdmcgWzwhRU5USVRZIGEgIjwvdGl0bGU+eSI+XT4mYW1wOzxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjwvc3ZnPiBieWU=",
+"out": {
+"threw": "about:blank:2:3: text data outside of root node."
+}
+},
+{
+"name": "crlf-two-roots",
+"input": "DQoKPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+w6bwn6aJw7g8L3RleHQ+PC9zdmc+PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIi8+",
+"out": {
+"threw": "about:blank:3:87: documents may contain only one root."
+}
+},
+{
+"name": "xlink-line-two",
+"input": "DQo8IURPQ1RZUEUgc3ZnPjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0IHhsaW5rOnRpdGxlPSJ0Ii8+PC9zdmc+",
+"out": {
+"threw": "about:blank:2:82: unbound namespace prefix: \"xlink\"."
+}
+},
+{
+"name": "doctype-empty-subset",
+"input": "DQo8IURPQ1RZUEUgc3ZnIFsgXT4JPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+w6bwn6aJw7g8L3RleHQ+PGc+CjxyZWN0Lz4KPC9nPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "\r\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>æ🦉ø</text><g>\n<rect></rect>\n</g></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "doctype-tail-amp",
+"input": "CTwhRE9DVFlQRSBzdmcgWzwhRU5USVRZIGEgImEmYW1wO2IiPl0+ICAKICYjNjU7PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PC9zdmc+IGJ5ZQ==",
+"out": {
+"threw": "about:blank:1:3: text data outside of root node."
 }
 }
 ]

@@ -408,7 +408,7 @@ fn store_svg(state: &State, db: &Connection, path: &Path, name: Option<&str>, up
     let (svg, width, height) = match crate::svg_sanitize::sanitize(&bytes) {
         crate::svg_sanitize::Svg::Clean { svg, width, height } => (svg, width, height),
         crate::svg_sanitize::Svg::Refused(reason) => return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", reason))),
-        crate::svg_sanitize::Svg::Broken(m) => return internal(m.into()),
+        crate::svg_sanitize::Svg::Broken(m) => return internal(m),
     };
     let key = format!("uploads/{id}.svg");
     if let Err(e) = put_bytes(&state.cfg.data_dir, &key, svg.as_bytes(), "image/svg+xml") {

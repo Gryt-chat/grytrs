@@ -1,13 +1,22 @@
 use std::sync::Arc;
 
 use gryt_image_worker::{decode, pixels, reencode, webp_anim};
-use image::RgbaImage;
+use image::{ImageFormat, RgbaImage};
 use rusqlite::Connection;
 
 use crate::http::State;
 
+fn format(bytes: &[u8]) -> Result<ImageFormat, String> {
+    decode::format(bytes).or_else(|e| if image::guess_format(bytes).ok() == Some(ImageFormat::Tiff) { Ok(ImageFormat::Tiff) } else { Err(e) })
+}
+
+fn colour_of(bytes: &[u8]) -> Option<String> {
+    let fmt = format(bytes).ok()?;
+    std::panic::catch_unwind(|| decode::still(bytes, fmt, true).ok().and_then(|s| gryt_image_worker::colour::dominant(&s.img))).ok().flatten()
+}
+
 pub(crate) fn server_icon(bytes: &[u8], animated: bool) -> Result<Vec<u8>, String> {
-    let fmt = decode::format(bytes)?;
+    let fmt = format(bytes)?;
     let cut = |img| pixels::fit(img, 256, Some(256), true, false);
     let mut frames = Vec::new();
     if animated && let Some(it) = decode::frames(bytes, fmt)? {
@@ -49,7 +58,7 @@ impl PictureBox {
 }
 
 fn first_page(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let mut s = decode::still(bytes, decode::format(bytes)?, false)?;
+    let mut s = decode::still(bytes, format(bytes)?, false)?;
     decode::to_srgb(&mut s.img, s.icc.as_deref());
     Ok(s.img)
 }
@@ -72,7 +81,7 @@ pub(crate) fn cut_avatar(bytes: &[u8], mime: &str, bx: PictureBox, prefix: &str,
     let animated = mime == "image/gif" || mime == "image/webp";
     let checked = crate::image_check::validate(bytes, animated)?;
     let within = bytes.len() as i64 <= max_bytes && checked.width <= bx.width.into() && checked.height <= bx.height.into();
-    let colour = gryt_image_worker::legacy::colour_of(bytes);
+    let colour = colour_of(bytes);
     if animated && within {
         let thumb = first_page(bytes).and_then(|img| bx.thumb(img)).ok();
         let ext = if mime == "image/gif" { "gif" } else { "webp" };

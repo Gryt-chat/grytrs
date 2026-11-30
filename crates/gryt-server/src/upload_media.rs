@@ -134,7 +134,7 @@ fn store_svg(state: &State, db: &Connection, purpose: Purpose, sid: &str, path: 
     let (svg, width, height) = match crate::svg_sanitize::sanitize(&bytes) {
         crate::svg_sanitize::Svg::Clean { svg, width, height } => (svg, width, height),
         crate::svg_sanitize::Svg::Refused(reason) => return error(StatusCode::BAD_REQUEST, "invalid_file", &reason),
-        crate::svg_sanitize::Svg::Broken(m) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m),
+        crate::svg_sanitize::Svg::Broken(m) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &m),
     };
     let id = crate::db::members::random_uuid();
     let key = format!("avatars/{id}.svg");
