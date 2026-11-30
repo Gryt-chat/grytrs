@@ -136,7 +136,6 @@ mod invites;
 mod incoming_call;
 mod ui;
 mod voice_grip;
-mod voice_layout;
 mod voice_view;
 mod webhooks;
 mod user_replace;
