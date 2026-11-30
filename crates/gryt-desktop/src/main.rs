@@ -564,6 +564,7 @@ pub struct Shared {
     pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
     pub dm_device_removed: bool,
     pub dm_search: bool,
+    pub dm_info_shut: bool,
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
@@ -2725,6 +2726,7 @@ impl Client {
                             st.messages.push(m);
                         }
                     }
+                    Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
                     Some(("find", q)) => self.set_dm_query(q.trim()),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
@@ -9967,7 +9969,7 @@ fn members_pane_or_panel(
     match panel {
         Some(panel) => panel,
         None if view.panel == Panel::Messages => {
-            dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
+            dm_info::slot(view, cx)
         }
         None if view.member_faces => {
             let width = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;

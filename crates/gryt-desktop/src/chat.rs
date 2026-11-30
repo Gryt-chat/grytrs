@@ -3253,6 +3253,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
     let dm_parts = dm_header_parts(view, cx);
+    let dm_open = dm_parts.is_some();
     let channel = view
         .channels
         .iter()
@@ -3347,6 +3348,17 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     },
                     cx,
                 ))
+                .children(dm_open.then(|| {
+                    let on = !view.dm_info_shut && !view.dm_search;
+                    action(
+                        "dm-info-toggle",
+                        "Conversation info",
+                        icons::SIDEBAR_SIMPLE_FILL_MIRRORED,
+                        if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                        |this, _, _| crate::dm_info::toggle(&mut this.shared.lock().expect("ui state")),
+                        cx,
+                    )
+                }))
                 .child(
                     div()
                         .relative()

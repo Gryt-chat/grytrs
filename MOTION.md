@@ -92,7 +92,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 |---|---|---|---|
 | Channel/DM list and member list fold | `ServerSidebar`, `MemberSidebarPanel` | width spring 380/34 | yes, `PANEL`, keeps velocity now |
 | DM list width | `serverView` | width spring 380/34 | yes, the left `Fold` in `side_fold.rs` folds it as it does the channel list |
-| DM info panel | `serverView` | width + marginLeft spring 380/34 | no: the port has no `dm-info-toggle`, so it never opens or shuts |
+| DM info panel | `serverView` | width + marginLeft spring 380/34 | yes, `PANEL` (`dm_info::slot`) |
 | Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, `PANEL` (`panel_motion.rs`) |
 | Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | yes, 300/30 (`panel_motion.rs`), drawn at its full width in a clipped slot that also takes back the row's gaps |
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
