@@ -161,6 +161,66 @@ fn mux_path(raw: &str) -> (String, String) {
     (p, clean)
 }
 
+fn accepts_gzip<'a>(values: impl Iterator<Item = &'a str>) -> bool {
+    let (mut best, mut best_q) = ("identity", -1.0);
+    let specs: Vec<(&str, f64)> = values.flat_map(accept_specs).collect();
+    for offer in ["identity", "gzip"] {
+        for &(value, q) in &specs {
+            if q > best_q && (value == "*" || value == offer) {
+                (best, best_q) = (offer, q);
+            }
+        }
+    }
+    best == "gzip" && best_q != 0.0
+}
+
+fn accept_specs(line: &str) -> Vec<(&str, f64)> {
+    let is_token = |b: u8| b.is_ascii() && !b.is_ascii_control() && !b" \t\"(),/:;<=>?@[]\\{}".contains(&b);
+    fn skip(s: &str) -> &str {
+        s.trim_start_matches([' ', '\t', '\r', '\n'])
+    }
+    let mut out = Vec::new();
+    let mut s = line;
+    loop {
+        let end = s.bytes().position(|b| !(is_token(b) || b == b'/')).unwrap_or(s.len());
+        let (value, rest) = s.split_at(end);
+        if value.is_empty() {
+            return out;
+        }
+        let mut q = 1.0;
+        let mut rest = skip(rest);
+        if let Some(r) = rest.strip_prefix(';') {
+            let Some(r) = skip(r).strip_prefix("q=") else { return out };
+            let (parsed, r) = quality(r);
+            if parsed < 0.0 {
+                return out;
+            }
+            (q, rest) = (parsed, r);
+        }
+        out.push((value, q));
+        let Some(r) = skip(rest).strip_prefix(',') else { return out };
+        s = skip(r);
+    }
+}
+
+fn quality(s: &str) -> (f64, &str) {
+    let q = match s.as_bytes().first() {
+        Some(b'0') => 0.0,
+        Some(b'1') => 1.0,
+        _ => return (-1.0, ""),
+    };
+    let Some(frac) = s[1..].strip_prefix('.') else { return (q, &s[1..]) };
+    let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
+    let n = frac[..digits].bytes().fold(0.0, |n, b| n * 10.0 + f64::from(b - b'0'));
+    (q + n / 10f64.powi(digits as i32), &frac[digits..])
+}
+
+fn gzip(body: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(body).and_then(|()| enc.finish()).unwrap_or_default()
+}
+
 async fn metrics(req: Request<Incoming>) -> Res {
     let (decoded, path) = mux_path(req.uri().path());
     if path != decoded {
@@ -180,7 +240,12 @@ async fn metrics(req: Request<Incoming>) -> Res {
     }
     use std::sync::atomic::Ordering::Relaxed;
     crate::metrics::IN_FLIGHT.fetch_add(1, Relaxed);
-    let res = text(StatusCode::OK, "text/plain; version=0.0.4; charset=utf-8; escaping=underscores", crate::metrics::render());
+    let mut res = text(StatusCode::OK, "text/plain; version=0.0.4; charset=utf-8; escaping=underscores", crate::metrics::render());
+    if accepts_gzip(req.headers().get_all("accept-encoding").iter().filter_map(|v| v.to_str().ok())) {
+        let packed = gzip(&http_body_util::BodyExt::collect(std::mem::take(res.body_mut())).await.map(|b| b.to_bytes()).unwrap_or_default());
+        *res.body_mut() = Full::new(Bytes::from(packed));
+        res.headers_mut().insert("content-encoding", HeaderValue::from_static("gzip"));
+    }
     crate::metrics::IN_FLIGHT.fetch_sub(1, Relaxed);
     crate::metrics::SCRAPES.fetch_add(1, Relaxed);
     res
@@ -295,6 +360,15 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gzip_negotiation_follows_promhttp() {
+        let gz = |h: &[&str]| super::accepts_gzip(h.iter().copied());
+        assert_eq!(
+            [gz(&[]), gz(&["gzip"]), gz(&["gzip, deflate"]), gz(&["gzip;q=0"]), gz(&["gzip, identity"]), gz(&["identity;q=0.5, gzip"]), gz(&["*"]), gz(&["br;q=1.0", "gzip;q=0.8"]), gz(&["GZIP"]), gz(&["gzip;level=1"])],
+            [false, true, true, false, false, true, false, true, false, false]
+        );
+    }
+
     #[test]
     fn timestamps_are_rfc3339() {
         let t = super::rfc3339_now();
