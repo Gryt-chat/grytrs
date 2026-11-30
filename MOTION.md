@@ -131,7 +131,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Skeleton pulse | `animate-pulse` | 2s | yes, off the clock so every bar pulses together (`skeletons.rs`) |
 | Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | yes, retargets from where it's drawn (`tour.rs`) |
 | Guide owl | `GuideOwl` | its own tweens | no |
-| Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | no |
+| Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | part: the hop and the burst (`cheer.rs`); no wing swing, no spin |
 | Discord import shine | `.discord-import-bar` | 1.6s | no |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
 | Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | no |

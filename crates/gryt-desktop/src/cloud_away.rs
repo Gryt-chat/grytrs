@@ -175,8 +175,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .w_full()
             .max_w(px(480.0))
             .px_5()
-            // shortcut: the owl stands still and there's no confetti; Gryt's hop and burst aren't ported.
-            .child(div().flex().justify_center().child(gpui::img(cheer_owl()).size(px(132.0))))
+            .child(div().flex().justify_center().child(div().relative().flex().child(crate::cheer::confetti(132.0)).child(crate::cheer::owl(cheer_owl(), 132.0, false))))
             .child(
                 div()
                     .flex()
