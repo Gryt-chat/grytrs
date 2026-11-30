@@ -26,19 +26,21 @@ async fn connect(seed: [u8; 32], name: &str) -> Client {
     let (push_tx, pushes) = mpsc::unbounded_channel();
     let (event_tx, mut events) = mpsc::unbounded_channel();
     let (who_tx, mut who) = mpsc::unbounded_channel();
-    let name = name.to_string();
+    let nickname = name.to_string();
     tokio::spawn(async move {
-        let mut session = Session::new(Identity::generate(), name, host.clone()).with_seed(seed);
+        let mut session = Session::new(Identity::generate(), nickname, host.clone()).with_seed(seed).with_pins(Default::default());
         let _ = transport::run_with_mls(&host, false, &mut session, &mut commands_rx, Some(MlsChannels { requests: &mut requests_rx, pushes: push_tx }), |s, e| {
-            if e == Event::Ready {
-                let _ = who_tx.send((s.server_user_id().unwrap_or_default(), s.identity_scope()));
+            match &e {
+                Event::Ready => drop(who_tx.send(Ok((s.server_user_id().unwrap_or_default(), s.identity_scope())))),
+                Event::Refused(why, _) => drop(who_tx.send(Err(why.clone()))),
+                _ => {}
             }
             let _ = event_tx.send(e);
             true
         })
         .await;
     });
-    let (me, scope) = who.recv().await.unwrap();
+    let (me, scope) = who.recv().await.unwrap().unwrap_or_else(|why| panic!("{name} wasn't let in: {why}"));
     while events.try_recv().is_ok() {}
     Client { commands, wire: Wire::new(requests), pushes, events, me, scope }
 }
@@ -87,7 +89,7 @@ async fn feed(driver: &mut Driver, client: &mut Client) {
 }
 
 #[tokio::test]
-#[ignore = "needs a throwaway server in GRYT_TEST_SERVER"]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
 async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_restart() {
     let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
     let mut a = connect(seed_a, "Raw").await;
@@ -151,7 +153,7 @@ async fn dm(a: &mut Client, b: &Client) -> String {
 }
 
 #[tokio::test]
-#[ignore = "needs a throwaway server in GRYT_TEST_SERVER"]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
 async fn two_drivers_open_a_dm_and_talk_both_ways() {
     let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
     let mut a = connect(seed_a, "Ada").await;
@@ -161,12 +163,13 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
         let identity = gryt_core::seed::local_identity(seed, &c.scope).unwrap();
         gryt_core::member_keys::publish(&c.wire, &identity, seed, &c.scope, "Mac", 1_790_000_000).await.unwrap();
     }
-    for (seed, c) in [(&seed_a, &mut a), (&seed_b, &mut b)] {
+    let (a_me, b_me) = (a.me.clone(), b.me.clone());
+    for (seed, c, peer) in [(&seed_a, &mut a, &b_me), (&seed_b, &mut b, &a_me)] {
         let pins = Arc::new(Mutex::new(gryt_core::peer_pins::Pins::new()));
         let others_pinned = loop {
             if let Some(Event::Members(list)) = c.events.recv().await {
                 gryt_core::member_keys::evaluate(&mut pins.lock().unwrap(), &c.scope, None, None, &list, Some(&c.me), 1);
-                if list.iter().any(|m| m.server_user_id != c.me && m.person_key_binding.is_some()) && pins.lock().unwrap().values().any(|p| p.person_public_key.is_some()) {
+                if gryt_core::peer_pins::get(&pins.lock().unwrap(), &c.scope, peer).is_some_and(|p| p.person_public_key.is_some()) {
                     break pins;
                 }
             }
