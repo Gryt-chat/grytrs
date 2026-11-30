@@ -41,6 +41,9 @@ pub enum Job {
     HistoryPut { records: Vec<gryt_core::history_chunks::Record>, done: std::sync::mpsc::Sender<Result<(), String>> },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<gryt_core::mls_driver::GroupPosition>> },
+    SendHistory { conversation_id: String, content: Content, done: std::sync::mpsc::Sender<Result<(), String>> },
+    Keep { conversation_id: String, entries: Vec<dm_archive::HistoryEntry>, done: std::sync::mpsc::Sender<Result<(), String>> },
+    PeerSpoke { conversation_id: String, peer: String, done: std::sync::mpsc::Sender<bool> },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -844,6 +847,42 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
                     };
                     let _ = done.send(sent);
+                }
+                Job::SendHistory { conversation_id, content, done } => {
+                    let (Some(d), Some(p)) = (driver.as_mut(), &people) else {
+                        let _ = done.send(Err("not ready".into()));
+                        continue;
+                    };
+                    let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
+                        let _ = done.send(Err("no peer".into()));
+                        continue;
+                    };
+                    let _ = done.send(d.send(&conversation_id, &peer, &dm_archive::encode(&content), &[]).await.map(drop).map_err(|e| e.message));
+                }
+                Job::Keep { conversation_id, entries, done } => {
+                    let (Some(p), Some(s)) = (&people, &store) else {
+                        let _ = done.send(Err("not ready".into()));
+                        continue;
+                    };
+                    let mut s = s.lock().expect("archive");
+                    if s.failed {
+                        let _ = done.send(Err("archive unreadable".into()));
+                        continue;
+                    }
+                    for e in entries {
+                        let reactions = e.reactions.into_iter().map(|(src, users)| dm_archive::Reaction { src, amount: users.len(), users }).collect();
+                        let m = dm_archive::Archived { message_id: e.id, sent_at: e.sent_at, sender_id: p.me.clone(), sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: None, reactions, edited_at: None, shared_by: Some(p.me.clone()), imported_from: None };
+                        s.archive.adopt(&conversation_id, m);
+                    }
+                    s.save();
+                    s.show(&conversation_id);
+                    let _ = done.send(Ok(()));
+                }
+                Job::PeerSpoke { conversation_id, peer, done } => {
+                    let spoke = store.as_ref().is_some_and(|s| {
+                        s.lock().expect("archive").archive.messages(&conversation_id).iter().any(|m| m.sender_id == peer && m.shared_by.is_none() && m.imported_from.is_none())
+                    });
+                    let _ = done.send(spoke);
                 }
                 Job::Opened { conversation_id } => {
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());

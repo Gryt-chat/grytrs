@@ -57,7 +57,7 @@ Every module in `packages/core/src` on main, and where it lives here.
 | `mls/interfaces.ts` | `mls_driver.rs` |
 | `mls/pins.ts` | `member_keys.rs`, `peer_pins.rs` |
 | `mls/reactions.ts` | `dm_archive.rs` (`apply_reaction`) |
-| `mls/reencrypt.ts` | none yet. `dm_info.rs` has its wording only |
+| `mls/reencrypt.ts` | `reencrypt.rs`, its wording in `dm_info.rs` |
 | `pairing/approver.ts` | `pairing_approver.rs` |
 | `pairing/channel.ts` | `pairing_relay.rs` |
 | `pairing/historyReceiver.ts` | `pairing_history.rs` (`Receiver`) |
