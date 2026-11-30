@@ -54,6 +54,7 @@ pub mod embedded_config;
 pub mod embeds;
 pub mod emoji_files;
 pub mod emoji_query;
+pub mod emoji;
 pub mod emote_import;
 pub mod developer_settings;
 pub mod banner_colours;
