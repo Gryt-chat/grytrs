@@ -233,6 +233,7 @@ mod sidebar_drag;
 mod role_grid;
 mod server_roles;
 mod server_settings;
+mod settings_drawer;
 mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
@@ -959,7 +960,7 @@ pub struct Shared {
     /// The query that hit was picked from. Picking hides the results in a
     /// narrow window until the field changes.
     pub user_settings_picked_query: Option<String>,
-    pub user_settings_picker_open: bool,
+    pub settings_drawer_open: bool,
     pub save_words: Option<Option<String>>,
     /// `PluginPanels`, filled by addons and by the debug verb.
     pub panels: gryt_core::server_plugins::Panels,
@@ -2368,7 +2369,7 @@ impl Client {
                         Some(tab) => (tab.trim(), true),
                         None => (rest.trim(), false),
                     };
-                    st.user_settings_picker_open = open;
+                    st.settings_drawer_open = open;
                     st.user_settings = match tab {
                         "off" => None,
                         "" => Some(String::new()),
@@ -3069,6 +3070,7 @@ impl Client {
                     }
                     ["discord", ref rest @ ..] => self.discord_debug(rest, cx),
                     ["discordlink", ref rest @ ..] => self.discord_link_debug(rest, cx),
+                    ["drawer"] => self.shared.lock().expect("ui state").settings_drawer_open = true,
                     ["planwhy"] => self.shared.lock().expect("ui state").plan_why = true,
                     ["plan", mode] => self.shared.lock().expect("ui state").plan_mode = Some(mode.to_string()),
                     // The answer Gryt Cloud would give, since this machine can't ask it.
@@ -5864,6 +5866,7 @@ impl Client {
     pub fn close_server_settings(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = false;
+        st.settings_drawer_open = false;
         st.server_settings_tab = "overview".into();
         st.server_settings_page.clear();
         st.storage_ui.view.files = None;

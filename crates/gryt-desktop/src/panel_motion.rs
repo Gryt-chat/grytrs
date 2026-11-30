@@ -76,3 +76,18 @@ pub fn expand(expanded: bool) -> f32 {
         spring.value as f32
     })
 }
+
+thread_local! {
+    static DRAWER: RefCell<(Spring, i64)> = RefCell::new((Spring::new(0.0, PANEL), 0));
+}
+
+/// How far the settings drawer has slid in, 0 to 1.
+pub fn drawer(open: bool) -> f32 {
+    let now = crate::now_ms();
+    DRAWER.with(|e| {
+        let (spring, at) = &mut *e.borrow_mut();
+        spring.set_target(if open { 1.0 } else { 0.0 });
+        step(spring, at, now);
+        spring.value as f32
+    })
+}

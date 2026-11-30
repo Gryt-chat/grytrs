@@ -121,7 +121,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 |---|---|---|---|
 | Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
-| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | no: the port still has the older picker there, no drawer (GRYT-2468) |
+| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, `PANEL` (`panel_motion::drawer`) |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, `QUICK` (`reveal.rs`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | no |
 | Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks on `PANEL` (`reveal.rs`); not `createServer`'s steps or the glide |
