@@ -143,7 +143,7 @@ pub fn watch(user: &str, track: u8, on: bool) {
         if on {
             let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
         } else {
-            let none = gryt_core::video_wire::Demand { width: 0, height: 0, fps: 0, loss: 0, delay: 0 };
+            let none = gryt_core::video_wire::Demand { width: 0, height: 0, fps: 0, loss: 0, delay: 0, rate: 0 };
             let _ = tx.send(Out::Request(gryt_core::video_wire::demand_request(sender, track, &none)));
         }
     }
