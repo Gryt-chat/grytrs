@@ -2437,6 +2437,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the message menu does the same as the link. Channel sends have no queue
       here, so they have no failed state. `dm failed <text>` draws a row.
       Checked settled in the running app; Retry and Delete only in a test.
+- [x] The DM info panel's toggle (GRYT-2469): `dm-info-toggle` in the DM header,
+      after Search, open by default. Its slot folds on `PANEL` (`dm_info::slot`),
+      with the row's 16px gap taken back, as `dm-info-slot` does. Pressing it
+      with DM search open shows the panel and closes the search. Not here: the
+      panel stepping aside for a call, since the port has no DM calls yet.
+      `dm info x` presses it from the debug socket. Checked open and shut.
       `settingsComponents` moves to the account and profile row below,
       since nothing uses it until a page does.
 - [x] `yourDevicesSettings`, `serverIdentitySettings`, and the parts of

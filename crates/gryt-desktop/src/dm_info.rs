@@ -27,6 +27,28 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     })
 }
 
+pub fn toggle(st: &mut Shared) {
+    st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
+    st.dm_search = false;
+}
+
+pub fn slot(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let open = !view.dm_info_shut;
+    let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
+    match panel(view, cx) {
+        Some(panel) => div()
+            .flex()
+            .flex_none()
+            .h_full()
+            .overflow_hidden()
+            .w(px(PANEL_WIDTH * a))
+            .ml(px(-16.0 * (1.0 - a)))
+            .child(div().flex().flex_none().h_full().w(px(PANEL_WIDTH)).when(!open, |d| d.occlude()).child(panel))
+            .into_any_element(),
+        None => div().into_any_element(),
+    }
+}
+
 fn aside() -> gpui::Stateful<gpui::Div> {
     div()
         .id("dm-info")
@@ -629,4 +651,19 @@ fn member_row(view: &Shared, p: &Participant) -> AnyElement {
                 .child(t::presence_label(&s).to_string())
         }))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_button_shuts_the_panel_and_brings_it_back_and_search_gives_way_to_it() {
+        let mut st = crate::Shared::default();
+        super::toggle(&mut st);
+        assert!(st.dm_info_shut);
+        super::toggle(&mut st);
+        assert!(!st.dm_info_shut);
+        st.dm_search = true;
+        super::toggle(&mut st);
+        assert!((!st.dm_info_shut, st.dm_search) == (true, false), "with search open it shows the panel and closes the search");
+    }
 }
