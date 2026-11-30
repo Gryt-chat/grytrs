@@ -66,6 +66,30 @@ pub struct ServerState {
     pub exhausted: bool,
     pub loading_newer: bool,
     pub opening_at: Option<(String, i64)>,
+    pub role_defs: Vec<gryt_core::invites::Definition>,
+    pub role_catalogue: Vec<String>,
+    pub role_drafts: HashMap<String, Vec<String>>,
+    pub role_saves: u32,
+    pub grid_pair: Option<(String, String)>,
+    pub role_defaults: gryt_core::role_settings::Defaults,
+    pub identity_tiers: Option<Vec<String>>,
+    pub role_auto: HashMap<String, (String, String)>,
+    pub invite_roles: Vec<(String, String)>,
+    pub tpl_list: Vec<gryt_core::templates::Template>,
+    pub tpl_permissions: Vec<String>,
+    pub tpl_roles: Vec<TemplateRole>,
+    pub tpl_selected: Option<String>,
+    pub tpl_name: String,
+    pub tpl_rules: Vec<gryt_core::scope::Rule>,
+    pub tpl_saving: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateRole {
+    pub id: String,
+    pub name: String,
+    pub rank: i64,
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -605,6 +629,104 @@ impl ServerState {
         toast
     }
 
+    pub fn apply_member_role_updated(&mut self, one: &MemberRoles) -> Vec<String> {
+        let held = one.held();
+        let names: Vec<String> = held
+            .iter()
+            .map(|r| self.roles.iter().find(|d| &d.id == r).map(|d| d.name.clone()).unwrap_or_else(|| r.clone()))
+            .collect();
+        self.member_roles.insert(one.server_user_id.clone(), held);
+        names
+    }
+
+    pub fn apply_role_saved(&mut self) -> Option<Command> {
+        self.role_saves = self.role_saves.saturating_sub(1);
+        if self.role_saves == 0 {
+            return Some(Command::ListRoleDefinitions);
+        }
+        None
+    }
+
+    pub fn apply_role_definitions(
+        &mut self,
+        defs: Vec<gryt_core::invites::Definition>,
+        listed: Vec<Role>,
+        permissions: Vec<String>,
+        defaults: gryt_core::role_settings::Defaults,
+        identity_tiers: Option<Vec<String>>,
+    ) {
+        if !listed.is_empty() {
+            self.roles = listed;
+        }
+        self.role_defaults = defaults;
+        self.identity_tiers = identity_tiers;
+        self.role_auto = defs
+            .iter()
+            .map(|d| {
+                (
+                    d.id.clone(),
+                    (
+                        gryt_core::role_settings::count_text(d.auto_grant_after_days),
+                        gryt_core::role_settings::count_text(d.auto_grant_after_messages),
+                    ),
+                )
+            })
+            .collect();
+        if !permissions.is_empty() {
+            self.role_catalogue = permissions;
+        }
+        if self.role_saves == 0 {
+            self.role_drafts = defs
+                .iter()
+                .map(|d| (d.id.clone(), d.permissions.clone()))
+                .collect();
+        }
+        if self.grid_pair.is_none() {
+            let roles: Vec<gryt_core::role_grid::GridRole> = defs
+                .iter()
+                .map(|d| gryt_core::role_grid::GridRole {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    color: d.color.clone(),
+                    rank: d.rank,
+                    permissions: d.permissions.clone(),
+                })
+                .collect();
+            self.grid_pair = gryt_core::role_grid::default_pair(
+                &roles,
+                &[gryt_core::role_order::OWNER_ROLE],
+            );
+        }
+        self.role_defs = defs.clone();
+        self.invite_roles = gryt_core::invites::grantable(&defs);
+        self.tpl_roles = defs
+            .iter()
+            .map(|d| TemplateRole {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                rank: d.rank,
+                permissions: d.permissions.clone(),
+            })
+            .collect();
+    }
+
+    pub fn apply_permission_templates(&mut self, permissions: Vec<String>, templates: Vec<gryt_core::templates::Template>) {
+        use gryt_core::templates::{reconcile, Reconcile};
+        if !permissions.is_empty() {
+            self.tpl_permissions = permissions;
+        }
+        self.tpl_saving = false;
+        match reconcile(self.tpl_selected.as_deref(), &templates) {
+            Reconcile::Replace { name, rules } => {
+                self.tpl_name = name;
+                self.tpl_rules = rules;
+            }
+            Reconcile::Deselect => self.tpl_selected = None,
+            Reconcile::KeepNew | Reconcile::Nothing => {}
+        }
+        self.tpl_list = templates;
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -680,6 +802,27 @@ mod tests {
         assert_eq!(st.overview.message_count, Some(4));
         st.apply_server_settings(&gryt_core::server_overview::Settings::default());
         assert_eq!(st.overview.message_count, Some(4));
+    }
+
+    #[test]
+    fn role_definitions_fill_the_role_tabs_and_a_save_asks_for_them_again() {
+        let mut st = ServerState::default();
+        let def = |id: &str, rank: i64| gryt_core::invites::Definition { id: id.into(), name: id.into(), rank, permissions: vec!["p".into()], ..Default::default() };
+        st.apply_role_definitions(vec![def("owner", 100), def("member", 1)], vec![], vec!["p".into()], Default::default(), None);
+        assert_eq!(st.role_defs.len(), 2);
+        assert_eq!(st.role_catalogue, vec!["p".to_string()]);
+        assert_eq!(st.tpl_roles[1], TemplateRole { id: "member".into(), name: "member".into(), rank: 1, permissions: vec!["p".into()] });
+        assert_eq!(st.role_drafts.get("member"), Some(&vec!["p".to_string()]));
+        st.role_saves = 2;
+        assert!(st.apply_role_saved().is_none());
+        assert!(matches!(st.apply_role_saved(), Some(Command::ListRoleDefinitions)));
+        st.tpl_saving = true;
+        st.apply_permission_templates(vec![], vec![]);
+        assert!(!st.tpl_saving && st.tpl_list.is_empty());
+        st.roles = vec![serde_json::from_value(serde_json::json!({ "id": "r", "name": "Mods" })).unwrap()];
+        let one = MemberRoles { server_user_id: "u".into(), roles: Some(vec!["r".into(), "x".into()]), ..Default::default() };
+        assert_eq!(st.apply_member_role_updated(&one), vec!["Mods".to_string(), "x".to_string()]);
+        assert_eq!(st.member_roles["u"], vec!["r".to_string(), "x".to_string()]);
     }
 
     #[test]
