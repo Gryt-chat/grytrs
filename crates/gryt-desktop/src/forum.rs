@@ -8,17 +8,7 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct State {
-    pub topics: Vec<Topic>,
-    pub loading: bool,
-    pub filter: Filter,
-    pub picked: Vec<String>,
-    pub composing: bool,
-    pub creating: bool,
-    pub error: Option<String>,
-    pub new_tags: Vec<String>,
-}
+pub use gryt_session::state::Forum as State;
 
 fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Context<Client>) -> AnyElement {
     div()
