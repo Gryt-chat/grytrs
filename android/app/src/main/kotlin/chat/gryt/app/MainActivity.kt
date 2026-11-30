@@ -1,0 +1,213 @@
+package chat.gryt.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import kotlin.math.abs
+import kotlin.math.round
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val shell = Shell(applicationContext, intent, lifecycleScope)
+        setContent { GrytTheme { ShellView(shell) } }
+    }
+}
+
+object Bar {
+    val height = 60.dp
+    val inset = 21.dp
+    val gap = 12.dp
+
+    @Composable
+    fun bottom(): Dp = max(21.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
+
+    @Composable
+    fun space(): Dp = height + bottom() + gap
+}
+
+@Composable
+fun ShellView(shell: Shell) {
+    val pager = rememberPagerState(initialPage = shell.tab.ordinal) { Tab.entries.size }
+    LaunchedEffect(shell.tab) { if (pager.currentPage != shell.tab.ordinal) pager.animateScrollToPage(shell.tab.ordinal) }
+    LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
+    BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
+    BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
+    BackHandler(shell.sheet != null) { shell.sheet = null }
+
+    Box(Modifier.fillMaxSize().background(colors.bg)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            when (Tab.entries[page]) {
+                Tab.Server -> ServerScreen(shell)
+                Tab.Messages -> MessagesScreen(shell)
+                Tab.Search -> SearchScreen(shell)
+                Tab.You -> YouScreen(shell)
+            }
+        }
+        TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
+        ServerSwitcher(shell)
+        if (shell.addServerOpen) AddServerSheet(shell)
+        if (!shell.welcomeSeen) Welcome(shell)
+        shell.sheet?.let { ActionSheet(shell, it) }
+        ToastView(shell)
+    }
+}
+
+@Composable
+fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
+    val c = colors
+    val pill = RoundedCornerShape(30.dp)
+    BoxWithConstraints(
+        modifier.padding(start = Bar.inset, end = Bar.inset, bottom = Bar.bottom()).fillMaxWidth().height(Bar.height)
+            .clip(pill).background(c.barFill).border(1.dp, c.neutralAlpha3, pill),
+    ) {
+        val slot = maxWidth / Tab.entries.size
+        val at = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, Tab.entries.size - 1f)
+        val away = abs(at - round(at))
+        Box(
+            Modifier.offset(x = 6.dp + slot * at, y = 6.dp).width(slot - 12.dp).height(Bar.height - 12.dp)
+                .graphicsLayer { scaleX = 1 + away * 2 * 0.28f }.clip(RoundedCornerShape(24.dp)).background(c.capsule),
+        )
+        Row(Modifier.fillMaxSize()) {
+            for (tab in Tab.entries) {
+                val tint = if (shell.tab == tab) c.accent else c.text
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .semantics { contentDescription = tab.name; selected = shell.tab == tab }
+                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) {
+                            if (shell.tab != tab) shell.tab = tab else if (tab == Tab.Server) shell.switcherOpen = true
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (tab) {
+                        Tab.Server -> IconView(Icon.HouseLine, 21.33.dp, tint)
+                        Tab.Messages -> IconView(Icon.ChatTeardropText, 21.33.dp, tint)
+                        Tab.Search -> IconView(Icon.MagnifyingGlass, 21.33.dp, tint)
+                        Tab.You -> Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Avatar(size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover))
+}
+
+enum class Tone { Primary, Neutral, Ghost }
+
+enum class ButtonSize(val minHeight: Dp, val paddingH: Dp, val font: Int) { Small(36.dp, 16.dp, 14), Medium(40.dp, 20.dp, 14), Large(48.dp, 24.dp, 16) }
+
+@Composable
+fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Modifier, size: ButtonSize = ButtonSize.Large, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val c = colors
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
+    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost -> Color.Transparent }
+    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted }
+    Row(
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = size.minHeight)
+            .clip(RoundedCornerShape(Radius.full)).background(fill)
+            .clickable(source, null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = size.paddingH),
+        horizontalArrangement = Arrangement.spacedBy(space(2), Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.invoke()
+        Txt(label, ink, size.font.sp, weight = FontWeight.W600, oneLine = true)
+    }
+}
+
+@Composable
+fun Spinner(color: Color, size: Dp = 20.dp) {
+    val turn by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }) {
+        drawArc(color, 0f, 270f, false, style = Stroke(this.size.width / 9, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+fun ToastView(shell: Shell) {
+    val toast = shell.toast ?: return
+    val c = colors
+    LaunchedEffect(toast.id) {
+        delay(4000)
+        if (shell.toast?.id == toast.id) shell.toast = null
+    }
+    val shape = RoundedCornerShape(Radius.md)
+    Row(
+        Modifier.padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(2), start = space(4), end = space(4))
+            .fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)
+            .clickable { shell.toast = null },
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(c.accent))
+        Column(Modifier.padding(space(3)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(toast.title, c.text, 14.sp, weight = FontWeight.W600)
+            toast.detail?.let { Txt(it, c.muted, 13.sp, lineHeight = 18.sp) }
+        }
+    }
+}

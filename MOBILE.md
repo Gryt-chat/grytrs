@@ -358,6 +358,10 @@ emulator when it's given one of each.
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
   -destination 'platform=iOS Simulator,id=<udid>' build`. The seed comes from `GRYT_DEV_SEED` for now; without it each
   launch is a new identity.
+- `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
+  `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
+  chat.gryt.mobile.native/chat.gryt.app.MainActivity --es GRYT_DEV_SEED <base64url>`. The debug build's id has a
+  `.native` suffix so it can't replace the React Native app on a phone.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

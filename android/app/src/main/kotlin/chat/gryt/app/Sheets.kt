@@ -1,0 +1,289 @@
+package chat.gryt.app
+
+import android.content.ClipboardManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+val Scrim = Color(0, 0, 0, 153)
+
+@Composable
+fun ServerSwitcher(shell: Shell) {
+    val c = colors
+    val progress by animateFloatAsState(if (shell.switcherOpen) 1f else 0f, tween(250), label = "drawer")
+    if (progress == 0f) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth * 0.74f
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = progress }.background(Scrim)
+                .clickable(remember { MutableInteractionSource() }, null) { shell.switcherOpen = false },
+        )
+        Column(
+            Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = -(1 - progress) * width.toPx() }
+                .background(c.surface).drawBehind { drawLine(c.border, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .padding(WindowInsets.systemBars.asPaddingValues()),
+        ) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = space(3), end = space(3), top = space(4)),
+                verticalArrangement = Arrangement.spacedBy(space(1)),
+            ) {
+                Txt("Your servers", c.text, 22.sp, Modifier.padding(start = space(2), end = space(2), bottom = space(3)), weight = FontWeight.W800)
+                for (server in shell.servers) {
+                    ServerRow(shell, server, server.host == shell.activeHost)
+                }
+            }
+            Column(Modifier.padding(start = space(3), end = space(3), bottom = space(2))) {
+                Box(Modifier.padding(bottom = space(2)).fillMaxWidth().height(1.dp).background(c.border))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).clickable {
+                        shell.switcherOpen = false
+                        shell.addServerOpen = true
+                    }.padding(vertical = space(3), horizontal = space(2)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(space(3)),
+                ) {
+                    IconView(Icon.Plus, 22.dp, c.text)
+                    Txt("Add a server", c.text, 16.sp, weight = FontWeight.W500)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ServerRow(shell: Shell, server: JoinedServer, active: Boolean) {
+    val c = colors
+    val pick = {
+        shell.select(server.host)
+        shell.switcherOpen = false
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(if (active) c.surfaceHover else Color.Transparent)
+            .combinedClickable(onLongClick = { serverMenu(shell, server) }, onClick = pick).padding(space(2)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        ServerIcon(48.dp, if (active) Modifier.border(2.dp, c.text, RoundedCornerShape(Radius.md)) else Modifier)
+        Column(Modifier.weight(1f)) {
+            Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700)
+            Txt(server.host, c.muted, 14.sp, oneLine = true)
+        }
+        Box(Modifier.size(32.dp).clip(CircleShape).clickable { serverMenu(shell, server) }, contentAlignment = Alignment.Center) {
+            IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted)
+        }
+    }
+}
+
+fun serverMenu(shell: Shell, server: JoinedServer) {
+    val name = server.name.ifEmpty { server.host }
+    val switch = SheetOption("Switch to this server") {
+        shell.select(server.host)
+        shell.switcherOpen = false
+    }
+    val leave = SheetOption("Leave $name", destructive = true) {
+        shell.sheet = Sheet(
+            "Leave $name?",
+            "${server.host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.",
+            listOf(SheetOption("Leave", destructive = true) {
+                shell.leave(server.host)
+                shell.switcherOpen = false
+            }),
+        )
+    }
+    val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, copy, leave))
+}
+
+@Composable
+fun ActionSheet(shell: Shell, sheet: Sheet) {
+    val c = colors
+    val card = RoundedCornerShape(Radius.lg)
+    val dismiss = remember { MutableInteractionSource() }
+    Column(
+        Modifier.fillMaxSize().background(Scrim).clickable(dismiss, null) { shell.sheet = null }
+            .padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)),
+        verticalArrangement = Arrangement.spacedBy(space(2), Alignment.Bottom),
+    ) {
+        Column(Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable(remember { MutableInteractionSource() }, null) {}) {
+            Column(
+                Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+                    .padding(horizontal = space(4), vertical = space(3)),
+                verticalArrangement = Arrangement.spacedBy(space(1)),
+            ) {
+                Txt(sheet.title, c.text, 16.sp, weight = FontWeight.W700)
+                sheet.message?.let { Txt(it, c.muted, 13.5.sp, lineHeight = 19.sp) }
+            }
+            sheet.options.forEachIndexed { i, option ->
+                Box(
+                    Modifier.fillMaxWidth().drawBehind { if (i > 0) drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                        .clickable {
+                            shell.sheet = null
+                            option.run()
+                        }.padding(space(4)),
+                ) {
+                    Txt(option.label, if (option.destructive) c.danger else c.text, 16.sp, weight = if (option.destructive) FontWeight.W600 else FontWeight.W500)
+                }
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable { shell.sheet = null }.padding(vertical = space(4)),
+            contentAlignment = Alignment.Center,
+        ) { Txt("Cancel", c.text, 16.sp, weight = FontWeight.W600) }
+    }
+}
+
+@Composable
+fun AddServerSheet(shell: Shell) {
+    val c = colors
+    val context = LocalContext.current
+    var input by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val card = RoundedCornerShape(26.dp)
+    Column(
+        Modifier.fillMaxSize().background(Color(5, 6, 10, 158))
+            .clickable(remember { MutableInteractionSource() }, null) { shell.addServerOpen = false }
+            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues())
+            .padding(start = space(3.5f), end = space(3.5f), top = space(3), bottom = space(3.5f)),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
+                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
+            verticalArrangement = Arrangement.spacedBy(space(3.5f)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt("Add a server", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                Box(Modifier.size(34.dp).clickable { shell.addServerOpen = false }, contentAlignment = Alignment.Center) {
+                    IconView(Icon.XBold, 18.dp, c.muted)
+                }
+            }
+            val field = RoundedCornerShape(Radius.md)
+            BasicTextField(
+                input,
+                { input = it },
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                    .clip(field).background(c.surface).border(1.dp, if (focused) c.accent else c.border, field),
+                textStyle = TextStyle(color = c.text, fontSize = 14.sp, fontFamily = Atkinson),
+                singleLine = true,
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { shell.add(input) }),
+                decorationBox = { inner ->
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                        if (input.isEmpty()) Txt("Invite link or address", c.muted, 14.sp)
+                        inner()
+                    }
+                },
+            )
+            if (input.isBlank()) {
+                Row(
+                    Modifier.height(32.dp).clip(RoundedCornerShape(Radius.full)).border(1.dp, c.border, RoundedCornerShape(Radius.full))
+                        .clickable {
+                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                            if (!text.isNullOrBlank()) input = text.trim()
+                        }.padding(horizontal = space(3)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconView(Icon.ClipboardText, 15.dp, c.muted)
+                    Txt("Paste invite link", c.text, 13.5.sp)
+                }
+            } else {
+                GrytButton("Add this server", modifier = Modifier.fillMaxWidth()) { shell.add(input) }
+            }
+        }
+    }
+}
+
+@Composable
+fun Welcome(shell: Shell) {
+    val c = colors
+    Box(
+        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.completeWelcome() }.padding(space(5)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surfaceRaised)
+                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
+                Avatar(44.dp)
+                Column {
+                    Txt("Sivert", c.text, 14.sp, weight = FontWeight.W600)
+                    Txt("Maintains Gryt", c.muted, 12.sp)
+                }
+            }
+            Column(
+                Modifier.padding(top = space(4)).fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(space(4)),
+                verticalArrangement = Arrangement.spacedBy(space(3)),
+            ) {
+                Txt("Hey there! 👋 Welcome to Gryt!", c.text, 14.sp)
+                Txt("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴", c.text, 14.sp)
+                Txt("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings.", c.text, 14.sp)
+                Txt("Enjoy Gryt! 😊", c.text, 14.sp)
+            }
+            GrytButton("Get started", modifier = Modifier.padding(top = space(4)).fillMaxWidth(), size = ButtonSize.Medium) { shell.completeWelcome() }
+        }
+    }
+}

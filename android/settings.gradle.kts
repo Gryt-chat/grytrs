@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "gryt-android"
 include(":core")
+include(":app")
