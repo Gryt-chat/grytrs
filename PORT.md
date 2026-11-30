@@ -495,11 +495,7 @@ here, ahead of everything else, against the TSX.
       `gameList.ts` and `gameDetector.ts` on 120 random program lists and
       answer sets, 0 diffs, and with a program named like Factorio's app
       bundle on this Mac: it asked, Show it put Factorio on the member.
-      Still missing: the bigger list from the rich-presence repo (names and
-      program names for games the curated list lacks), so only the 105 are
-      spotted. Game icons are AVIF
-      from the rich-presence mirror, so they don't draw. That's the same
-      AVIF gap `MessageAttachment` has.
+      Still open: game icons, which are AVIF (the `MessageAttachment` gap).
 - [x] `ChatEditorBar` — the reply and editing banners over the composer.
       This port had invented them: the real ones are `6px 12px` on
       `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and
@@ -3186,9 +3182,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and apps switch with its answers, and Turn off. Not on Windows, where
       there is no socket yet. `profile presence log|how|edit <id>|type <text>|save`
       drives it on the debug socket.
-      Still open: Windows (the pipe, and finding who holds it), `unknownApps`,
-      and the game list for names and icons. Game detection is under
-      `gameDetectPrompt`.
+      Still open: the Windows pipe (GRYT-2497), the presence helper and game icons.
 - [ ] `presenceHelper`. Not ported. It registers `gryt-helper` as a login item
       so a game started before Gryt still finds the socket, which needs the
       helper binary and a startup entry written for real.
