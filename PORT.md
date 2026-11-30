@@ -981,9 +981,16 @@ here, ahead of everything else, against the TSX.
       what's already shared and says `Add a window`. The footer has
       `shareSoundHint`. Each picked card has Gryt's quality
       bar over its picture: a small select of the three screen presets,
-      starting at Sharp text · 30 as Gryt's settings do. Share sends that
-      preset's height and `estimateBitrate`, and native keeps the source's
-      height and the sender's floor. The quality is remembered per app in
+      starting at Sharp text · 30 as Gryt's settings do, and under a picked
+      card two sliders: height (144 up to the source's own, where the top is
+      native) and frame rate (up to the display's, 240 on a 240 Hz Mac). The
+      presets are shortcuts to them (Rust only, Gryt has the presets alone).
+      Share sends that height and `estimateBitrate`, interpolated between
+      the table's heights, and native keeps the source's
+      height and the sender's floor. 240 fps is no longer experimental in
+      Settings. `sharepicker fake` makes up two sources and prints what
+      `go` hands the encoder, `sharepicker custom <n> <height> <fps>`
+      stands in for the sliders. The quality is remembered per app in
       `gryt:shareQualityByApp`, by the window's name since sources here have
       no icon (Gryt's own macOS case), with Core's `share_app_key` matching
       Gryt's hash for icons. On macOS the Screen Recording banner shows

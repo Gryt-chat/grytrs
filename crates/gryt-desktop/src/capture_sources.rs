@@ -30,6 +30,26 @@ impl Source {
         }
     }
 
+    /// The tallest a share of this goes, and the display's refresh rate.
+    pub fn limits(&self) -> (u32, u32) {
+        use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromWindow};
+        let (monitor, height) = match self {
+            Source::Monitor { handle, height, .. } => (HMONITOR(*handle as _), *height as u32),
+            Source::Window { hwnd, .. } => {
+                let h = HWND(*hwnd as _);
+                let mut r = RECT::default();
+                let _ = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32) };
+                (unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }, (r.bottom - r.top).max(0) as u32)
+            }
+        };
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+        let known = unsafe { GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO) }.as_bool()
+            && unsafe { EnumDisplaySettingsW(windows::core::PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool();
+        (height, if known && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency } else { 60 })
+    }
+
     /// The same window or display, whatever its title is now.
     pub fn same(&self, other: &Source) -> bool {
         match (self, other) {

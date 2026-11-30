@@ -43,6 +43,28 @@ impl Source {
             Source::Window { width, height, .. } => (width * 2, height * 2),
         }
     }
+
+    /// The tallest a share of this goes, and the most frames a display here refreshes.
+    pub(crate) fn limits(&self) -> (u32, u32) {
+        (self.pixels().1, display_hz())
+    }
+}
+
+/// The fastest screen's rate, since a window can sit on any of them.
+fn display_hz() -> u32 {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    // SAFETY: plain NSScreen reads; `screens` is an NSArray, and the objects in it live as long as it does.
+    let fastest = unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        let n: usize = if screens.is_null() { 0 } else { msg_send![screens, count] };
+        (0..n)
+            .map(|i| {
+                let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+                msg_send![screen, maximumFramesPerSecond]
+            })
+            .max()
+    };
+    fastest.filter(|f: &isize| *f > 0).map_or(60, |f| f as u32)
 }
 
 /// Waits for a ScreenCaptureKit answer, which comes on its own queue. `poll` is a oneshot's
