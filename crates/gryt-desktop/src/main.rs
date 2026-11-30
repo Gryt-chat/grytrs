@@ -443,25 +443,10 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
 }
 
 fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
-    if let Some(old) = st.open.take() {
-        let shown = std::mem::take(&mut st.messages);
-        let list = st.present.take().map_or(shown, |(run, _)| run);
-        st.cache.insert(old, list);
+    if let Some(id) = &next {
+        last_channels::set(&st.host, id);
     }
-    st.loading_newer = false;
-    st.opening_at = None;
-    let cached = next.as_ref().and_then(|id| st.cache.remove(id));
-    let has_cache = cached.is_some();
-    st.messages = cached.unwrap_or_default();
-    st.open = next.clone();
-    let Some(id) = next else { return false };
-    last_channels::set(&st.host, &id);
-    let now = now_ms() as f64;
-    let fetch = gryt_core::message_cache::should_fetch_history(&id, true, has_cache, st.cache_meta.get(&id), now);
-    if fetch {
-        st.cache_meta.entry(id).or_default().last_fetched_at_ms = Some(now);
-    }
-    fetch
+    st.state.switch_open(next, now_ms() as f64)
 }
 
 fn jump_gone(st: &mut Shared) {
@@ -11384,24 +11369,14 @@ fn spawn_session(
                         Event::Sidebar(items) => st.state.apply_sidebar(items),
                         Event::Channels(cs) => {
                             st.state.apply_channels(cs);
-                            let next = {
-                                use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
-                                let current = ChannelSelection { host: Some(st.host.clone()), channel_id: st.open.clone() };
-                                let list: Vec<Selectable> = st.channels.iter().map(|c| Selectable { id: &c.id, kind: &c.kind }).collect();
-                                let saved = last_channels::get(&st.host);
-                                select_channel(&current, Some(&st.host), Some(&list), saved.as_deref()).channel_id
-                            };
-                            if next != st.open {
-                                let fetch = switch_open(&mut st, next.clone());
-                                st.typing.clear();
-                                st.loading_older = false;
-                                st.exhausted = false;
+                            let (host, saved) = (st.host.clone(), last_channels::get(&st.host));
+                            if let Some(fetches) = st.state.pick_channel(&host, saved.as_deref(), now_ms() as f64, PAGE) {
+                                if let Some(id) = st.open.clone() {
+                                    last_channels::set(&host, &id);
+                                }
                                 st.revision += 1;
-                                if let Some(id) = next {
-                                    if fetch {
-                                        let _ = auto_tx.send(Command::FetchHistory { conversation_id: id.clone(), limit: PAGE });
-                                    }
-                                    let _ = auto_tx.send(Command::FetchPins { conversation_id: id });
+                                for fetch in fetches {
+                                    let _ = auto_tx.send(fetch);
                                 }
                             }
                         }
