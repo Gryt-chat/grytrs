@@ -8,6 +8,16 @@ pub fn trim(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
+// TextDecoder drops one leading BOM.
+pub fn text_decode(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
+}
+
+pub fn text_decode_fatal(bytes: &[u8]) -> Option<String> {
+    std::str::from_utf8(bytes).ok().map(|t| t.strip_prefix('\u{feff}').unwrap_or(t).to_string())
+}
+
 pub fn string_to_number(s: &str) -> f64 {
     let t = trim(s);
     if t.is_empty() {

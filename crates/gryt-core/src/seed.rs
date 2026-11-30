@@ -50,8 +50,8 @@ pub fn seed_to_words(seed: &[u8]) -> Result<String, String> {
 }
 
 pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
-    let lower = phrase.trim().to_lowercase();
-    let words: Vec<&str> = lower.split_whitespace().collect();
+    let lower = crate::js::trim(phrase).to_lowercase();
+    let words: Vec<&str> = lower.split(crate::js::is_space).filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
         return Err("Enter your identity words.".into());
     }

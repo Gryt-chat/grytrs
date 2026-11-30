@@ -64,7 +64,7 @@ fn time(v: &Value) -> bool {
 
 fn bytes_of(v: &Value, len: Option<usize>, field: &str) -> Result<Vec<u8>, String> {
     let Some(s) = v.as_str() else { return refuse(field) };
-    let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')) else { return refuse(field) };
+    let Some(bytes) = crate::server_pins::base64url_decode(s) else { return refuse(field) };
     match len {
         Some(n) if bytes.len() != n => refuse(field),
         None if bytes.is_empty() => refuse(field),
@@ -185,7 +185,7 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, String> {
     if bytes.len() > MAX_BYTES {
         return refuse("size");
     }
-    let Ok(raw) = std::str::from_utf8(bytes).map_err(|_| ()).and_then(|t| serde_json::from_str::<Value>(t).map_err(|_| ())) else { return refuse("encoding") };
+    let Some(raw) = crate::js::text_decode_fatal(bytes).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return refuse("encoding") };
     if !raw.is_object() {
         return refuse("encoding");
     }
