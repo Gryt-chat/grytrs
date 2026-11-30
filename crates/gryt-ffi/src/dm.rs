@@ -1,4 +1,5 @@
 use gryt_core::contact_prefs::{Prefs, Rule};
+use gryt_core::dm_archive::{self, Content, Read};
 use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
@@ -36,12 +37,36 @@ pub fn forward(inputs: &UnboundedSender<Input>, s: &Session, event: &Event) {
 
 pub fn send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
-    let (Some(conversation_id), Some(body)) = (text("conversation_id"), text("text")) else {
-        return Some(json!({ "type": "error", "message": "dm_send needs a conversation_id and text" }));
+    let refuse = |message: &str| Some(json!({ "type": "error", "message": message }));
+    let Some(conversation_id) = text("conversation_id") else { return refuse("dm_send needs a conversation_id") };
+    let mut wire = match (command.get("content"), text("text")) {
+        (Some(Value::Object(c)), _) => Value::Object(c.clone()),
+        (None, Some(body)) => json!({ "type": "message", "text": body, "replyTo": command.get("reply_to") }),
+        _ => return refuse("dm_send needs text or a content object"),
     };
-    let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
-    let id = text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random));
-    let _ = inputs.send(Input::Send { conversation_id, id, text: body });
+    if wire.get("replyTo").is_some_and(Value::is_null) {
+        wire.as_object_mut().expect("an object").remove("replyTo");
+    }
+    if wire.get("id").is_none() {
+        let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
+        wire["id"] = json!(text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random)));
+    }
+    wire["v"] = json!(dm_archive::VERSION);
+    match dm_archive::read(wire.to_string().as_bytes()) {
+        Read::Content(content @ (Content::Message { .. } | Content::Edit { .. } | Content::Delete { .. } | Content::Reaction { .. })) => {
+            let _ = inputs.send(Input::Send { conversation_id, content });
+            None
+        }
+        _ => refuse("dm_send takes a message, edit, delete or reaction"),
+    }
+}
+
+pub fn mode(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+    let (Some(conversation_id), Some(peer)) = (text("conversation_id"), text("peer")) else {
+        return Some(json!({ "type": "error", "message": "dm_mode needs a conversation_id and peer" }));
+    };
+    let _ = inputs.send(Input::Mode { conversation_id, peer });
     None
 }
 
@@ -99,9 +124,17 @@ fn event_json(e: DmEvent) -> Value {
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
-        DmEvent::Message { conversation_id, seq, sender, id, text } => {
-            json!({ "type": "dm_message", "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "id": id, "text": text })
+        DmEvent::Message { conversation_id, seq, sender, device, at, content } => {
+            let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
+            let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
+            let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "id": content.id(), "content": wire });
+            if let Content::Message { text, reply_to, .. } = &content {
+                e["text"] = json!(text);
+                e["reply_to"] = json!(reply_to);
+            }
+            e
         }
+        DmEvent::Mode { conversation_id, peer, mode, reason } => json!({ "type": "dm_mode", "conversation_id": conversation_id, "peer": peer, "mode": mode, "reason": reason }),
         DmEvent::Sent { conversation_id, id, seq } => json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq }),
         DmEvent::Waiting { conversation_id, id } => json!({ "type": "dm_waiting", "conversation_id": conversation_id, "id": id }),
         DmEvent::Failed { conversation_id, id, error } => json!({ "type": "dm_failed", "conversation_id": conversation_id, "id": id, "error": error }),

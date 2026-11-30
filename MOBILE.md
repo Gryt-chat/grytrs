@@ -345,6 +345,11 @@ emulator when it's given one of each.
   It needs `-lm` on Android.
 - A session with storage (so a seed) also runs gryt-core's MLS driver (`gryt-session`'s `mls_dm`): `dm_open`, `dm_send` and
   `dm_history` in, `mls_ready` (with the device id), `dm_sent`, `dm_failed`, `dm_message`, `dm_history` and `mls_removed` out.
+  `dm_send` takes `text` (and `reply_to`) or a `content` object in the DM wire format: a message, an edit, a delete or a
+  reaction. Edits, deletes and reactions arrive as `dm_change`, and both events carry the `content`, its `device_id` and `at`.
+  `dm_mode` (a `conversation_id` and the `peer`) answers whether that DM goes over `mls`, `sealed_v1` or is `refused`, and why.
+  `connect` takes a `scope` for an app that derives its keys under a scope of its own: the React Native app uses the
+  address, where a session with storage would move to `srv:<lineage>` once the server is pinned and join as somebody else.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
