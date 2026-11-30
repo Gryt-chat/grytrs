@@ -145,7 +145,7 @@ fn read_attachments(v: &Value) -> Option<Map<String, Value>> {
     Some(out)
 }
 
-fn read_history_entry(v: &Value) -> Option<HistoryEntry> {
+pub fn read_history_entry(v: &Value) -> Option<HistoryEntry> {
     let mut e = HistoryEntry {
         id: is_id(&v["id"])?,
         sender_id: is_id(&v["senderId"])?,

@@ -116,6 +116,7 @@ mod camera_ui;
 #[cfg(target_os = "macos")]
 mod camera_settings;
 mod recovery_key;
+mod reencrypt_run;
 #[cfg(target_os = "macos")]
 mod updater;
 #[cfg(target_os = "macos")]
@@ -11285,6 +11286,7 @@ fn spawn_session(
             let mls = seed.map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
             if let Some((jobs, _)) = &mls {
                 shared.lock().expect("ui state").mls = Some(jobs.clone());
+                reencrypt_run::watch(shared.clone(), auto_tx.clone());
             }
             let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
             let pushes = mls.as_ref().map(|(_, pushes)| pushes.clone());
@@ -11482,6 +11484,7 @@ fn spawn_session(
                         }
                         Event::History(ms, of) => {
                             st.revision += 1;
+                            reencrypt_run::history(&st.host, &of);
                             if st.state.apply_history(ms, &of, PAGE as usize) {
                                 jump_gone(&mut st);
                             }

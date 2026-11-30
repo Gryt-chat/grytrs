@@ -843,6 +843,10 @@ pub struct PageOf {
     pub has_more: Option<bool>,
     #[serde(rename = "hasNewer", default)]
     pub has_newer: bool,
+    #[serde(default)]
+    pub conversation_id: serde_json::Value,
+    #[serde(default)]
+    pub items: serde_json::Value,
 }
 
 pub fn messages_from(payload: &serde_json::Value) -> Vec<Message> {
