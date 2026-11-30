@@ -1,6 +1,4 @@
 use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context, MouseButton};
-use serde_json::Value;
-
 use crate::{icons, images, skeletons, theme as t, Client, Shared};
 
 const AVATAR: f32 = 24.0;
@@ -57,40 +55,7 @@ fn card_open(client: &str) -> bool {
     open
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Seat {
-    pub client: String,
-    pub user: String,
-    pub name: String,
-    pub muted: bool,
-    pub deafened: bool,
-    pub afk: bool,
-    pub camera: bool,
-    pub shares: usize,
-    pub connecting: bool,
-}
-
-pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Seat> {
-    let flag = |c: &Value, k: &str| c.get(k).and_then(Value::as_bool).unwrap_or(false);
-    roster
-        .iter()
-        .filter(|(_, c)| c.get("voiceChannelId").and_then(Value::as_str) == Some(channel))
-        .map(|(client, c)| Seat {
-            client: client.clone(),
-            user: c.get("serverUserId").and_then(Value::as_str).unwrap_or_default().to_string(),
-            name: c.get("nickname").and_then(Value::as_str).unwrap_or_default().to_string(),
-            muted: flag(c, "isMuted"),
-            deafened: flag(c, "isDeafened"),
-            afk: flag(c, "isAFK"),
-            camera: flag(c, "cameraEnabled"),
-            shares: match c.get("screenShares").and_then(Value::as_array) {
-                Some(list) if !list.is_empty() => list.len(),
-                _ => usize::from(flag(c, "screenShareEnabled")),
-            },
-            connecting: c.get("isConnectedToVoice").and_then(Value::as_bool) == Some(false),
-        })
-        .collect()
-}
+pub use gryt_core::voice_seats::{seats, Seat};
 
 static LAST: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<Seat>>>> = std::sync::Mutex::new(None);
 static LEAVING: std::sync::Mutex<Vec<(String, usize, Seat, i64)>> = std::sync::Mutex::new(Vec::new());
@@ -418,8 +383,6 @@ fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::
 
 #[cfg(test)]
 mod tests {
-    use super::seats;
-
     #[test]
     fn the_card_opens_after_a_hover_and_outlasts_the_gap_to_it() {
         let mut q = super::Pointed { client: "c".into(), entered: 0, over: true, left: 0, open: false };
@@ -439,19 +402,5 @@ mod tests {
         assert_eq!(after, [("a".into(), false), ("b".into(), true), ("c".into(), false)]);
         let back = shown(super::with_leavers("leave-test", &[seat("a"), seat("b"), seat("c")]));
         assert!(back.iter().all(|(_, l)| !l), "coming back cancels the exit");
-    }
-    use serde_json::json;
-
-    #[test]
-    fn a_seat_per_client_in_the_channel_with_its_flags() {
-        let roster = vec![
-            ("c1".to_string(), json!({ "serverUserId": "a", "nickname": "Druid", "voiceChannelId": "voice", "isMuted": true })),
-            ("c2".to_string(), json!({ "serverUserId": "b", "nickname": "Sivert", "voiceChannelId": "other" })),
-            ("c3".to_string(), json!({ "serverUserId": "c", "nickname": "Echo", "voiceChannelId": "voice", "isAFK": true, "screenShares": [{}, {}], "isConnectedToVoice": false })),
-        ];
-        let here = seats(&roster, "voice");
-        assert_eq!(here.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Druid", "Echo"]);
-        assert!(here[0].muted && !here[0].afk && here[0].shares == 0 && !here[0].connecting);
-        assert!(here[1].afk && here[1].shares == 2 && here[1].connecting);
     }
 }

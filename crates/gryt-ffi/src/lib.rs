@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 mod art;
 mod dm;
 mod lookup;
+mod sidebar;
 
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
 
@@ -207,9 +208,13 @@ impl GrytSession {
             (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
-                    l.state.lock().expect("state").open = Some(id.clone());
+                    let mut st = l.state.lock().expect("state");
+                    st.open = Some(id.clone());
+                    for read in st.mark_opened_read(&id) {
+                        let _ = l.commands.send(read);
+                    }
                     let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: 50 });
-                    None
+                    Some(sidebar::json(&st))
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
@@ -330,8 +335,12 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
             }
-            let out = apply(&mut st.lock().expect("state"), &host, secure, s, event, at, &tx);
-            if let Some(out) = out {
+            let redraw = sidebar::changes(&event);
+            let mut state = st.lock().expect("state");
+            let out = apply(&mut state, &host, secure, s, event, at, &tx);
+            let side = redraw.then(|| sidebar::json(&state));
+            drop(state);
+            for out in out.into_iter().chain(side) {
                 push(&events, out);
             }
             true
@@ -356,6 +365,14 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::Channels(cs) => {
             st.apply_channels(cs);
             Some(json!({ "type": "channels", "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind })).collect::<Vec<_>>() }))
+        }
+        Event::Sidebar(items) => {
+            st.sidebar = items;
+            None
+        }
+        Event::Roster(roster) => {
+            st.apply_roster(&roster, &|_| false);
+            None
         }
         Event::Members(ms) => {
             st.apply_members(ms);

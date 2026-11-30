@@ -363,6 +363,11 @@ emulator when it's given one of each.
   `secure` picks it the way the desktop does (remembered per host under `serverSchemeOverrides`, else probed), and
   `ready` says which. `connect` also takes the `invite` code and a `note` for servers that ask. `reconnect` tries
   again now instead of waiting out the backoff.
+- A `sidebar` event follows every change to the channel list: the rows in drawn order with their `depth`, each
+  channel's `unread`, `mentions` and who's in it in `voice` (core's `voice_seats`, which the desktop's sidebar uses), and
+  each folder's rollup, plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
+  shut folder is the app's to hide. `join` marks the channel read the way the desktop does
+  (`ServerState::mark_opened_read`).
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
