@@ -19,8 +19,9 @@ pub struct MemberKeyState {
 }
 
 pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_person_key: Option<[u8; 32]>, members: &[Member], me: Option<&str>, now: i64) -> BTreeMap<String, MemberKeyState> {
-    let mine = own_key.filter(|_| me.is_some()).map(|k| b64url(&k));
-    let mine_person = own_person_key.filter(|_| me.is_some()).map(|k| b64url(&k));
+    let me_known = me.is_some_and(|m| !m.is_empty());
+    let mine = own_key.filter(|_| me_known).map(|k| b64url(&k));
+    let mine_person = own_person_key.filter(|_| me_known).map(|k| b64url(&k));
     let mut states = BTreeMap::new();
     for m in members {
         let is_self = Some(m.server_user_id.as_str()) == me;

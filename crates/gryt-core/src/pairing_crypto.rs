@@ -325,6 +325,12 @@ pub enum QrRefusal {
 }
 
 pub fn format_qr(qr: &Qr) -> Result<String, String> {
+    if qr.session_id.len() != SESSION_ID_BYTES {
+        return Err("A pairing session id is 16 bytes.".into());
+    }
+    if qr.public_key.len() != KEY_BYTES {
+        return Err("A pairing public key is 32 bytes.".into());
+    }
     let mut parts = vec![QR_PREFIX.to_string(), QR_VERSION.to_string(), crockford_encode(&qr.session_id), crockford_encode(&qr.public_key)];
     if let Some(origin) = &qr.relay_origin {
         parts.push(relay_origin(origin).ok_or("A relay origin is https://host, with an optional port.")?.to_uppercase());
