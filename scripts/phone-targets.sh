@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds gryt-core and gryt-session for the phones and runs their tests there (MOBILE.md, "Building for phones").
+# Builds gryt-core, gryt-session and the C ABI for the phones and runs their tests there (MOBILE.md, "Building for phones").
 # Usage: ANDROID_NDK_HOME=<ndk> scripts/phone-targets.sh [ios-sim-udid] [adb-serial]
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ tests() {
     sed -n 's/.*"profile":{[^}]*"test":true[^}]*}.*"executable":"\([^"]*\)".*/\1/p'
 }
 for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android; do
-  cargo build -q $crates --target "$t"
+  cargo build -q $crates -p gryt-ffi --target "$t"
   echo "built $t"
 done
 failed=0
