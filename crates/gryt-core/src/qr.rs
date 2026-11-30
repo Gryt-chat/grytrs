@@ -480,17 +480,78 @@ pub fn encode(text: &str, ecc: Ecc) -> Option<Qr> {
     Some(Qr { version, mask: best.1, size, modules: grid.modules })
 }
 
-pub fn svg(qr: &Qr) -> String {
-    let s = qr.size + 6;
-    let mut d = String::new();
-    for y in 0..qr.size {
-        for x in 0..qr.size {
-            if qr.dark(x, y) {
-                d.push_str(&format!("M{x} {y}h1v1h-1z"));
+pub fn svg(art: &Art, logo: &str) -> String {
+    let box_size = art.size + 6;
+    let mark = art.logo.map(|l| format!(r#"<g transform="translate({} {}) scale({})">{logo}</g>"#, l.x, l.y, l.size / 1024.0)).unwrap_or_default();
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 {box_size} {box_size}"><rect x="-3" y="-3" width="{box_size}" height="{box_size}" rx="3" fill="#fff"/><path d="{}{}" fill="#000"/>{mark}</svg>"##,
+        art.finders, art.dots
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Art {
+    pub size: usize,
+    pub dots: String,
+    pub finders: String,
+    pub logo: Option<ArtLogo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ArtLogo {
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
+}
+
+const DOT_RADIUS: f64 = 0.45;
+const LOGO_SHARE: f64 = 0.24;
+
+pub fn art(qr: &Qr, logo: bool) -> Art {
+    art_of(qr.size, |x, y| qr.dark(x, y), logo)
+}
+
+pub fn art_of(size: usize, dark: impl Fn(usize, usize) -> bool, logo: bool) -> Art {
+    let in_finder = |x: usize, y: usize| (x < 7 && y < 7) || (x + 7 >= size && y < 7) || (x < 7 && y + 7 >= size);
+
+    let mut hole = if logo { (size as f64 * LOGO_SHARE).round() as usize } else { 0 };
+    if hole > 0 && hole % 2 != size % 2 {
+        hole += 1;
+    }
+    let start = (size as f64 - hole as f64) / 2.0;
+    let in_hole = |x: usize, y: usize| hole > 0 && x as f64 >= start && (x as f64) < start + hole as f64 && y as f64 >= start && (y as f64) < start + hole as f64;
+
+    let mut dots = String::new();
+    for y in 0..size {
+        for x in 0..size {
+            if !dark(x, y) || in_finder(x, y) || in_hole(x, y) {
+                continue;
             }
+            let top = y as f64 + 0.5 - DOT_RADIUS;
+            let d = DOT_RADIUS * 2.0;
+            let r = DOT_RADIUS;
+            dots.push_str(&format!("M{} {top}a{r} {r} 0 1 1 0 {d}a{r} {r} 0 1 1 0 -{d}z", x as f64 + 0.5));
         }
     }
-    format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 {s} {s}" shape-rendering="crispEdges"><rect x="-3" y="-3" width="{s}" height="{s}" fill="#fff"/><path d="{d}" fill="#000"/></svg>"##
-    )
+
+    let mut finders = String::new();
+    if size >= 7 {
+        for (x, y) in [(0, 0), (size - 7, 0), (0, size - 7)] {
+            finders.push_str(&rounded_square(x, y, 7, 2.2, false));
+            finders.push_str(&rounded_square(x + 1, y + 1, 5, 1.4, true));
+            finders.push_str(&rounded_square(x + 2, y + 2, 3, 1.0, false));
+        }
+    }
+
+    Art { size, dots, finders, logo: (hole > 0).then_some(ArtLogo { x: start, y: start, size: hole as f64 }) }
+}
+
+fn rounded_square(x: usize, y: usize, side: usize, r: f64, hole: bool) -> String {
+    let s = side as f64 - 2.0 * r;
+    let (x, y) = (x as f64, y as f64);
+    if hole {
+        format!("M{} {y}a{r} {r} 0 0 0 -{r} {r}v{s}a{r} {r} 0 0 0 {r} {r}h{s}a{r} {r} 0 0 0 {r} -{r}v-{s}a{r} {r} 0 0 0 -{r} -{r}z", x + r)
+    } else {
+        format!("M{} {y}h{s}a{r} {r} 0 0 1 {r} {r}v{s}a{r} {r} 0 0 1 -{r} {r}h-{s}a{r} {r} 0 0 1 -{r} -{r}v-{s}a{r} {r} 0 0 1 {r} -{r}z", x + r)
+    }
 }

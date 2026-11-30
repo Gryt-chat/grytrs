@@ -71,7 +71,7 @@ Every module in `packages/core/src` on main, and where it lives here.
 | `permissions/channelRules.ts` | `scope.rs` |
 | `permissions/folderRules.ts` | `scope.rs` |
 | `profile/randomName.ts` | `random_name.rs` |
-| `qr/qrArt.ts` | none yet. `qr.rs` encodes and draws square modules, without the dots, round finders and logo hole |
+| `qr/qrArt.ts` | `qr.rs` (`art`, `art_of`, `svg`) |
 | `reports/report.ts` | `bug_report.rs` |
 | `servers/address.ts` | `add_server.rs`, `invites.rs` |
 | `servers/joinBinding.ts` | `challenge_host.rs` |
