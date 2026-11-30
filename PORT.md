@@ -280,7 +280,10 @@ here, ahead of everything else, against the TSX.
       page around it (`chat:fetch` with `around`), then pages down with
       `after` until it meets the present. The pill shows while a window is
       open, and sending leaves it. A server without `around` gets the older
-      paging. Not here: the 300-message cap and `detach` (GRYT-2286).
+      paging. A window holds 300 messages, dropping the end furthest from
+      the reader, and a channel list paged past 300 detaches into a window
+      with the newest 50 kept (`history_window.rs`, GRYT-2286). Checked on a
+      700-message channel: the 7th page up detached, `newer` held at 300.
 - [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
       `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
       `getBoundingClientRect` does. Two gaps: the fade over each end is a
