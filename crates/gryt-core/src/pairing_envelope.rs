@@ -98,7 +98,7 @@ fn jwk(v: &Value, private: bool) -> bool {
     v.is_object() && fields.iter().all(|f| text(&v[*f]).is_some())
 }
 
-fn read_key(v: &Value) -> Option<Value> {
+pub fn read_key(v: &Value) -> Option<Value> {
     let scope = text(&v["scope"])?;
     let host = match v.get("host") {
         None => None,

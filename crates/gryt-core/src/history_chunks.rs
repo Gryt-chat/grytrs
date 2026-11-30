@@ -176,7 +176,7 @@ pub fn open(history_key: &[u8], entry: &Entry, sealed: &[u8]) -> Result<Vec<Reco
     let didnt = || "That history chunk didn't open.".to_string();
     let (nonce, body) = sealed.split_at(NONCE_BYTES.min(sealed.len()));
     let nonce: [u8; NONCE_BYTES] = nonce.try_into().map_err(|_| didnt())?;
-    let compressed = chunk_cipher(history_key, &id)?.decrypt(&nonce.into(), Payload { msg: body, aad: &aad(&id, &entry.scope) }).map_err(|_| didnt())?;
+    let compressed = chunk_cipher(history_key, &id).map_err(|_| didnt())?.decrypt(&nonce.into(), Payload { msg: body, aad: &aad(&id, &entry.scope) }).map_err(|_| didnt())?;
     let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&compressed, MAX_RAW_BYTES + 1).map_err(|e| {
         if matches!(e.status, miniz_oxide::inflate::TINFLStatus::HasMoreOutput) { "That history chunk is too big.".to_string() } else { didnt() }
     })?;
