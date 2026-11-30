@@ -68,6 +68,27 @@ class GrytSessionTest {
         }
     }
 
+    @Test
+    fun aHeldSeedIsTheIdentityAndIsNeverReplaced(): Unit = runBlocking {
+        val host = InstrumentationRegistry.getArguments().getString("grytHost")
+        assumeTrue("pass -e grytHost <host:port> to join a server", host != null)
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, UUID.randomUUID().toString())
+        val seed = ByteArray(32) { (it * 7 + 1).toByte() }
+        suspend fun ready(storage: DeviceStorage): JSONObject = GrytSession(storage = storage).use { s ->
+            s.send(JSONObject(mapOf("type" to "connect", "host" to host, "nickname" to "kotlin")))
+            withTimeout(20_000) { s.events.first { it.getString("type") in setOf("ready", "error", "refused", "identity_refused") } }
+        }
+        try {
+            val first = ready(DeviceStorage(File(dir, "a"), seed))
+            val again = ready(DeviceStorage(File(dir, "b"), seed))
+            assertEquals(first.toString(), "ready", first.getString("type"))
+            assertEquals(first.getString("me"), again.getString("me"))
+            assertEquals(false, File(dir, "a/unused-seed").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private companion object {
         const val SECRET = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
     }

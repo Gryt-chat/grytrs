@@ -12,8 +12,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class DeviceStorage(private val directory: File, private val seedFile: File, private val keyAlias: String) {
+class DeviceStorage(private val directory: File, private val seedFile: File, private val keyAlias: String, private val held: ByteArray? = null) {
     constructor(context: Context) : this(File(context.filesDir, "gryt"), File(context.noBackupFilesDir, "gryt-seed"), "chat.gryt.seed")
+
+    constructor(directory: File, seed: ByteArray) : this(directory, File(directory, "unused-seed"), "", seed.copyOf())
 
     private fun file(key: ByteArray) = AtomicFile(File(directory, String(key)))
 
@@ -32,6 +34,7 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
 
     @Suppress("unused")
     private fun seed(): ByteArray? = synchronized(LOCK) {
+        if (held != null) return@synchronized held.copyOf()
         val sealed = AtomicFile(seedFile).readOrNull() ?: return@synchronized null
         val key = keyStore().getKey(keyAlias, null) as SecretKey? ?: error("the seed's key is gone from the Keystore")
         val cipher = Cipher.getInstance(AES_GCM)
@@ -41,6 +44,7 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
 
     @Suppress("unused")
     private fun putSeed(seed: ByteArray): Unit = synchronized(LOCK) {
+        check(held == null) { "this storage holds the app's own seed" }
         val file = AtomicFile(seedFile)
         check(file.readOrNull() == null) { "a seed is already saved" }
         val cipher = Cipher.getInstance(AES_GCM)
