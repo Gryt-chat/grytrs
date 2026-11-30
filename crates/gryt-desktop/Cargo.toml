@@ -11,6 +11,7 @@ publish = false
 # only exist in git. Pinned, because main takes commits daily.
 [dependencies]
 gryt-core = { path = "../gryt-core" }
+gryt-session = { path = "../gryt-session" }
 gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "cd23daaf1ad2dc4f93fe4ef9fc72f68ee87c65f1" }
 gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "cd23daaf1ad2dc4f93fe4ef9fc72f68ee87c65f1", features = ["font-kit"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }

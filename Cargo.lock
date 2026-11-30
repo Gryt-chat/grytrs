@@ -2673,6 +2673,7 @@ dependencies = [
  "gpui_platform",
  "gpui_windows",
  "gryt-core",
+ "gryt-session",
  "image",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2812,6 +2813,14 @@ dependencies = [
  "url",
  "wasmtime",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "gryt-session"
+version = "0.1.0"
+dependencies = [
+ "gryt-core",
+ "tokio",
 ]
 
 [[package]]

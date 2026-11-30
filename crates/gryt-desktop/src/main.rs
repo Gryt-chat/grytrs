@@ -261,7 +261,6 @@ use gpui_platform::application;
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
 use gryt_core::session::{Command, Event, Session};
-use gryt_core::transport;
 use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
@@ -12799,51 +12798,10 @@ fn spawn_session(
             if let Some((jobs, _)) = &mls {
                 shared.lock().expect("ui state").mls = Some(jobs.clone());
             }
-            // Tokens belong to one connection, so a reconnect is a fresh
-            // session on the same key. socket.io's numbers in `useSockets`:
-            // the wait doubles to 10s, and 15 misses in a row is giving up.
-            let mut backoff = 1u64;
-            let mut misses = 0u32;
-            loop {
-            if shared.lock().expect("ui state").closing {
-                return;
-            }
-            let came_up = std::cell::Cell::new(false);
-            let refused = std::cell::Cell::new(false);
-            let rejoin = std::cell::Cell::new(false);
-            let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
-            let mut session = Session::new(identity, &nickname, &host).with_pins(pins_store::shared());
-            if let Some(seed) = seed {
-                session = session.with_seed(seed);
-            }
-            if let Some((key, certificate, sub)) = account::for_session() {
-                session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(&host));
-            }
-            if let Some(code) = invite.clone() {
-                session = session.with_invite(code);
-            }
-            guest_claim::offer(&mut shared.lock().expect("ui state"));
-            let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), &host);
-            session = session.with_signed_out(signed_out);
-            // Every connection is a new session, and Gryt sends both again on each one.
-            let prefs = gryt_core::contact_prefs::resolve(&shared.lock().expect("ui state").contact_prefs, &host);
-            let _ = session.apply(Command::SetContactPrefs(prefs));
-            let _ = session.apply(Command::SetBackground(away::current()));
-            {
-                let mut st = shared.lock().expect("ui state");
-                st.failed = false;
-                st.failure = None;
-                st.failure_message = None;
-                st.latency_ms = None;
-            }
-            let shared = shared.clone();
-            let voice_grants = voice_grants.clone();
-            let auto_voice = auto_voice.clone();
-            let auto_tx = auto_tx.clone();
-            let channels = mls.as_ref().map(|(_, pushes)| transport::MlsChannels { requests: &mut mls_requests_rx, pushes: pushes.clone() });
             let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
-            let result =
-                transport::run_with_mls(&host, secure, &mut session, &mut commands, channels, |s, event| {
+            let pushes = mls.as_ref().map(|(_, pushes)| pushes.clone());
+            let mut app = Connection { shared: shared.clone(), host: host.clone(), secret, seed, nickname, invite };
+                gryt_session::connection::run(&host, secure, &mut commands, &mut mls_requests_rx, pushes, &nudge, &mut app, |s, event, at| {
                     if let Some(jobs) = &jobs {
                         mls_desktop::observe(jobs, s, &event);
                     }
@@ -12872,7 +12830,7 @@ fn spawn_session(
                             }
                         }
                         Event::Ready => {
-                            came_up.set(true);
+                            at.came_up = true;
                             avatar_change::joined(&st.host);
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
@@ -14030,7 +13988,7 @@ fn spawn_session(
                             if !again {
                                 addons::forget(&st.host);
                             }
-                            rejoin.set(again);
+                            at.rejoin = again;
                             return false;
                         }
                         Event::MediaRefused(text) => {
@@ -14099,7 +14057,7 @@ fn spawn_session(
                             st.failure_message = Some(message.clone());
                             st.status = format!("refused: {message}");
                             st.link = gryt_core::server_ring::Link::Down;
-                            refused.set(true);
+                            at.refused = true;
                             let text = match help_url {
                                 Some(url) => format!("{message} {url}"),
                                 None => message,
@@ -14113,74 +14071,85 @@ fn spawn_session(
                     true
                 })
                 .await;
-            match result {
-                // A refused identity waits for Retry, which asks again and is refused again
-                // until the block is lifted. Any other false is this client closing.
-                Ok(()) if refused.get() => {
-                    nudge.notified().await;
-                    shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
-                }
-                Ok(()) if rejoin.get() => {}
-                Ok(()) => return,
-                Err(e) => {
-                    if came_up.get() {
-                        misses = 0;
-                        backoff = 1;
-                    }
-                    misses += 1;
-                    let gave_up = misses >= RECONNECT_ATTEMPTS;
-                    println!("connect  {host} miss {misses}{}: {e}", if gave_up { ", gave up" } else { "" });
-                    {
-                        let mut st = shared.lock().expect("ui state");
-                        st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
-                        if gave_up {
-                            st.grace.disconnected(false, now_ms());
-                            show_down(&mut st, true);
-                        } else if came_up.get() {
-                            // A live session dropped: socket.io's quick retry gets the grace first.
-                            st.grace.disconnected(true, now_ms());
-                            let shared = shared.clone();
-                            tokio::spawn(async move {
-                                let wait = gryt_core::reconnect_grace::RECONNECT_GRACE_MS as u64;
-                                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-                                let mut st = shared.lock().expect("ui state");
-                                let active = !st.closing;
-                                if st.grace.tick(now_ms(), active) == Some(gryt_core::reconnect_grace::Shown::Reconnecting) {
-                                    show_down(&mut st, false);
-                                    wake();
-                                }
-                            });
-                        } else if st.grace.due().is_none() {
-                            show_down(&mut st, false);
-                        }
-                    }
-                    // Whichever comes first: the backoff running out, or
-                    // somebody pressing Try now. Having given up, only the latter.
-                    if gave_up {
-                        tokio::select! {
-                            _ = nudge.notified() => {}
-                            _ = transport::refuse_while_down(&mut mls_requests_rx) => {}
-                        }
-                        shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
-                        misses = 0;
-                        backoff = 1;
-                        continue;
-                    }
-                    tokio::select! {
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(backoff)) => {}
-                        _ = nudge.notified() => {}
-                        _ = transport::refuse_while_down(&mut mls_requests_rx) => {}
-                    }
-                    backoff = (backoff * 2).min(10);
-                }
-            }
-            }
         });
     });
 }
 
-/// `RECONNECT_ATTEMPTS` in `useSockets`.
-const RECONNECT_ATTEMPTS: u32 = 15;
+/// The desktop around `gryt_session::connection::run`: a session per connection, and the ring and toasts when it drops.
+struct Connection {
+    shared: Arc<Mutex<Shared>>,
+    host: String,
+    secret: [u8; 32],
+    seed: Option<[u8; gryt_core::seed::SEED_BYTES]>,
+    nickname: String,
+    invite: Option<String>,
+}
+
+impl gryt_session::connection::Host for Connection {
+    fn closing(&mut self) -> bool {
+        self.shared.lock().expect("ui state").closing
+    }
+
+    fn session(&mut self) -> Session {
+        let (shared, host) = (&self.shared, &self.host);
+        let identity = Identity::from_secret(&self.secret, SELF_ISSUER).expect("our own key");
+        let mut session = Session::new(identity, &self.nickname, host).with_pins(pins_store::shared());
+        if let Some(seed) = self.seed {
+            session = session.with_seed(seed);
+        }
+        if let Some((key, certificate, sub)) = account::for_session() {
+            session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host));
+        }
+        if let Some(code) = self.invite.clone() {
+            session = session.with_invite(code);
+        }
+        guest_claim::offer(&mut shared.lock().expect("ui state"));
+        let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), host);
+        session = session.with_signed_out(signed_out);
+        // Every connection is a new session, and Gryt sends both again on each one.
+        let prefs = gryt_core::contact_prefs::resolve(&shared.lock().expect("ui state").contact_prefs, host);
+        let _ = session.apply(Command::SetContactPrefs(prefs));
+        let _ = session.apply(Command::SetBackground(away::current()));
+        {
+            let mut st = shared.lock().expect("ui state");
+            st.failed = false;
+            st.failure = None;
+            st.failure_message = None;
+            st.latency_ms = None;
+        }
+        session
+    }
+
+    fn dropped(&mut self, d: gryt_session::connection::Dropped<'_>) {
+        let (e, backoff, gave_up) = (d.error, d.backoff, d.gave_up);
+        let mut st = self.shared.lock().expect("ui state");
+        st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
+        if gave_up {
+            st.grace.disconnected(false, now_ms());
+            show_down(&mut st, true);
+        } else if d.came_up {
+            // A live session dropped: socket.io's quick retry gets the grace first.
+            st.grace.disconnected(true, now_ms());
+            let shared = self.shared.clone();
+            tokio::spawn(async move {
+                let wait = gryt_core::reconnect_grace::RECONNECT_GRACE_MS as u64;
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                let mut st = shared.lock().expect("ui state");
+                let active = !st.closing;
+                if st.grace.tick(now_ms(), active) == Some(gryt_core::reconnect_grace::Shown::Reconnecting) {
+                    show_down(&mut st, false);
+                    wake();
+                }
+            });
+        } else if st.grace.due().is_none() {
+            show_down(&mut st, false);
+        }
+    }
+
+    fn connecting(&mut self) {
+        self.shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
+    }
+}
 
 fn main() {
     bug_report::mark_started();
