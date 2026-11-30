@@ -23,11 +23,17 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String)
 
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String)
+
 sealed interface ConnectionStatus {
     data object Connecting : ConnectionStatus
     data object Ready : ConnectionStatus
     data class Error(val code: String?, val message: String) : ConnectionStatus
 }
+
+const val TERMS_URL = "https://gryt.chat/terms"
+const val GUIDELINES_URL = "https://gryt.chat/community-guidelines"
+private const val TERMS_VERSION = "2026-09-03"
 
 private const val UNREACHABLE = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
 
@@ -39,8 +45,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var me by mutableStateOf<String?>(null)
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
+    val messages = mutableStateMapOf<String, List<ChatMessage>>()
     var onName: (String) -> Unit = {}
+    var onToast: (String) -> Unit = {}
     private var session: GrytSession? = null
+    private var joined: String? = null
     private var listener: Job? = null
 
     fun start() {
@@ -51,6 +60,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         dev.nickname?.let { connect.put("nickname", it) }
         dev.seed?.let { connect.put("secret", it) }
         session.send(connect)
+    }
+
+    fun open(conversation: String) {
+        joined = conversation
+        session?.send(JSONObject(mapOf("type" to "join", "conversation_id" to conversation)))
+    }
+
+    fun send(conversation: String, text: String) {
+        session?.send(JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text)))
     }
 
     fun reconnect() {
@@ -75,7 +93,17 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 me = event.text("me")
                 onName(event.optString("server"))
                 session?.send(JSONObject(mapOf("type" to "unread")))
+                joined?.let(::open)
             }
+            "history" -> {
+                val page = event.getJSONArray("messages").objects().map(::chatMessage)
+                (page.firstOrNull()?.conversation ?: joined)?.let { messages[it] = page }
+            }
+            "message" -> {
+                val m = chatMessage(event)
+                messages[m.conversation]?.let { list -> if (list.none { it.id == m.id }) messages[m.conversation] = list + m }
+            }
+            "chat_error" -> event.text("message")?.let(onToast)
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
@@ -94,6 +122,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 }
 
 private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+private fun chatMessage(m: JSONObject) =
+    ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"))
 
 fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
@@ -126,6 +157,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var switcherOpen by mutableStateOf(false)
     var addServerOpen by mutableStateOf(false)
     var membersOpen by mutableStateOf(false)
+    var channelId by mutableStateOf<String?>(null)
+    var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
+        private set
     var toast by mutableStateOf<Toast?>(null)
     var sheet by mutableStateOf<Sheet?>(null)
     val connections = mutableStateMapOf<String, ServerConnection>()
@@ -178,7 +212,24 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         tab = Tab.Server
     }
 
+    fun whenTermsAgreed(then: () -> Unit) {
+        val held = prefs.getString("gryt.terms", null)?.let { runCatching { JSONObject(it).optString("version") }.getOrNull() }
+        if (held != null && held >= TERMS_VERSION) then() else termsWaiting = then
+    }
+
+    fun agreeToTerms() {
+        val agreed = JSONObject(mapOf("version" to TERMS_VERSION, "agreedAt" to java.time.Instant.now().toString()))
+        prefs.edit().putString("gryt.terms", agreed.toString()).apply()
+        termsWaiting?.invoke()
+        termsWaiting = null
+    }
+
+    fun declineTerms() {
+        termsWaiting = null
+    }
+
     fun select(host: String) {
+        if (host != activeHost) channelId = null
         activeHost = host
         save()
     }
@@ -196,6 +247,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
+        connection.onToast = { show(it) }
         connection.onName = { name ->
             val i = servers.indexOfFirst { it.host == server.host }
             if (name.isNotEmpty() && i >= 0 && servers[i].name != name) {
