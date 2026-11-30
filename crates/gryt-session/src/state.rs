@@ -110,6 +110,7 @@ pub struct ServerState {
     pub failure: Option<String>,
     pub failure_message: Option<String>,
     pub scope: ScopePicker,
+    pub call_bubbles: gryt_core::call_bubbles::State,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -540,7 +541,14 @@ impl ServerState {
         self.pins.retain(|m| m.message_id != message_id);
     }
 
-    pub fn apply_typing(&mut self, who: Typing, typing: bool) {
+    pub fn apply_typing(&mut self, who: Typing, typing: bool, now: i64) {
+        if self.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
+            self.call_bubbles.set_typing(
+                &who.server_user_id,
+                typing,
+                now,
+            );
+        }
         if self.open.as_deref() == Some(who.conversation_id.as_str()) {
             self.typing.retain(|(id, _)| id != &who.server_user_id);
             if typing {
@@ -1342,6 +1350,16 @@ mod tests {
         st.messages = vec![msg("b", "m")];
         assert!(st.switch_open(Some("a".into()), 3.0));
         assert_eq!(st.cache.get("b").map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn typing_in_the_call_shows_on_the_call_and_in_the_open_channel_on_the_list() {
+        let mut st = ServerState { open: Some("c".into()), in_voice: Some("v".into()), ..Default::default() };
+        let who = |conversation: &str| Typing { conversation_id: conversation.into(), server_user_id: "u".into(), nickname: "Kari".into() };
+        st.apply_typing(who("v"), true, 1);
+        assert!(st.call_bubbles.typing.contains("u") && st.typing.is_empty());
+        st.apply_typing(who("c"), true, 2);
+        assert_eq!(st.typing, vec![("u".to_string(), "Kari".to_string())]);
     }
 
     fn msg(conversation: &str, id: &str) -> Message {

@@ -561,7 +561,6 @@ pub struct Shared {
     pub tile_order: Vec<String>,
     pub dragging: Option<String>,
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
-    pub call_bubbles: gryt_core::call_bubbles::State,
     pub bubble_hover: Option<String>,
     pub capsule_card: bool,
     pub device_switch: Option<device_switch::Switch>,
@@ -11872,16 +11871,7 @@ fn spawn_session(
                                 let _ = tx.send(g);
                             }
                         }
-                        Event::Typing(who, typing) => {
-                            if st.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
-                                st.call_bubbles.set_typing(
-                                    &who.server_user_id,
-                                    typing,
-                                    now_ms(),
-                                );
-                            }
-                            st.state.apply_typing(who, typing);
-                        }
+                        Event::Typing(who, typing) => st.state.apply_typing(who, typing, now_ms()),
                         Event::Latency(ms) => st.latency_ms = Some(ms),
                         Event::ServerClock(us) => {
                             st.server_clock_us = Some(us);
