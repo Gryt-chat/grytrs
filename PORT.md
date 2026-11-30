@@ -3147,6 +3147,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
       it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
       than the top of the rail.
+- [x] The rich-presence game list (GRYT-2503), as `game_list.rs` in Core and
+      the desktop crate. Core reads `games.json` the way `gameListCache.ts`
+      does and ships the same snapshot (about 24,700 names, 1.4 MB) for names
+      before the first fetch. The desktop fetches it from the repo once a day
+      while Rich Presence is on and keeps it as `rich-presence-games.json`
+      next to the other stores. A name comes from your own, the curated list,
+      the download and the snapshot, in that order, and the download's program
+      names go into the detection index, so a game outside the 105 is spotted.
+      Ids no list knows are sent to the reports service (`/v1/unknown-apps`)
+      every ten minutes, 20 at a time, once each per run. `presence flush`
+      sends now. This replaces the "still missing" notes under
+      `gameDetectPrompt` and `richPresence` below.
 - [x] `richPresence`, the socket half (GRYT-2446), as `discord_ipc.rs` and
       `rich_presence.rs` in Core and `rich_presence.rs` in the desktop crate.
       Core has the frames, one game's connection, the card a game's activity

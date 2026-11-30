@@ -80,7 +80,15 @@ pub fn log_and_seen() -> (Vec<rp::LogEntry>, Vec<rp::SeenApp>) {
 }
 
 pub fn name_for_app(app_id: &str) -> Option<String> {
-    local_name(app_id).or_else(|| crate::game_detect::curated_name(app_id))
+    local_name(app_id).or_else(|| crate::game_list::name(app_id, crate::game_detect::curated_name(app_id)))
+}
+
+fn board_name(app_id: &str) -> Option<String> {
+    let name = name_for_app(app_id);
+    if name.is_none() {
+        crate::game_list::note_unknown(app_id);
+    }
+    name
 }
 
 pub fn running() -> bool {
@@ -96,7 +104,7 @@ pub fn set_detected(apps: Vec<rp::DetectedApp>) {
 }
 
 fn new_board() -> Board {
-    let mut board = Board::new(name_for_app);
+    let mut board = Board::new(board_name);
     board.set_hidden(&hidden().into_iter().map(|a| a.id).collect::<Vec<_>>(), now_ms());
     board
 }
@@ -160,6 +168,7 @@ pub fn start() {
         return;
     }
     *BOARD.lock().expect("presence") = Some(new_board());
+    crate::game_list::refresh();
     crate::game_detect::start();
     let stop = Arc::new(AtomicBool::new(false));
     *STOP.lock().expect("presence") = Some(stop.clone());
@@ -230,6 +239,7 @@ pub fn verb(rest: &str) -> Value {
             set_hidden(&list);
         }
         ("name", Some(id)) => set_name(id, &rest.splitn(3, ' ').nth(2).unwrap_or_default()),
+        ("flush", _) => crate::game_list::flush(),
         ("unhide", Some(id)) => set_hidden(&hidden().into_iter().filter(|a| a.id != id).collect::<Vec<_>>()),
         _ => {}
     }
