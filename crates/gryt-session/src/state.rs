@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ScopeState, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
 use gryt_core::session::{Command, Revocation, Session};
 use gryt_core::server_plugins::Announced;
 
@@ -109,7 +109,20 @@ pub struct ServerState {
     pub failed: bool,
     pub failure: Option<String>,
     pub failure_message: Option<String>,
+    pub scope: ScopePicker,
     pub file_access: gryt_core::files::Access,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScopePicker {
+    pub choice: String,
+    pub rules: Vec<gryt_core::scope::Rule>,
+    pub permissions: Vec<String>,
+    pub roles: Vec<TemplateRole>,
+    pub templates: Vec<(String, Option<String>)>,
+    pub folder: Option<(String, Option<String>)>,
+    pub follows_folder: bool,
+    pub loading: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -997,6 +1010,35 @@ impl ServerState {
         self.token = String::new();
     }
 
+    pub fn apply_scope(&mut self, state: ScopeState, want: Option<String>) {
+        let about = state
+            .channel_id
+            .clone()
+            .or_else(|| state.folder_id.clone());
+        if about.is_some() && about == want {
+            self.scope.choice = gryt_core::scope::choice_value(
+                state.scope_id.as_deref(),
+                state.is_template,
+            );
+            self.scope.rules = state.rules;
+            self.scope.templates = state
+                .templates
+                .into_iter()
+                .map(|t| (t.id, t.name))
+                .collect();
+            if !state.permissions.is_empty() {
+                self.scope.permissions = state.permissions;
+            }
+            self.scope.folder = state.folder.map(|f| (f.id, f.name));
+            self.scope.follows_folder = state.follows_folder;
+            self.scope.loading = false;
+        }
+    }
+
+    pub fn apply_sidebar(&mut self, items: Vec<gryt_core::sidebar::Item>) {
+        self.sidebar = items;
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1231,6 +1273,17 @@ mod tests {
         assert_eq!(st.channels[0].id, "c");
         assert_eq!(st.channels[0].description, "");
         assert_eq!(st.channels[0].answers.can_send, Some(false));
+    }
+
+    #[test]
+    fn a_scope_answer_fills_the_picker_only_for_the_item_being_edited() {
+        let mut st = ServerState { scope: ScopePicker { loading: true, ..Default::default() }, ..Default::default() };
+        let answer = || ScopeState { channel_id: Some("c".into()), permissions: vec!["send_messages".into()], follows_folder: true, ..Default::default() };
+        st.apply_scope(answer(), Some("other".into()));
+        assert!(st.scope.loading);
+        st.apply_scope(answer(), Some("c".into()));
+        assert!(!st.scope.loading && st.scope.follows_folder);
+        assert_eq!(st.scope.permissions, vec!["send_messages".to_string()]);
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
