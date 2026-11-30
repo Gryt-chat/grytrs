@@ -6,7 +6,17 @@ publish = false
 
 # The client runtime with no UI: what keeps servers connected and applies their events.
 # The desktop and the phone apps both run it (MOBILE.md).
+[features]
+linked-voice = ["dep:gryt-voice-engine"]
+
 [dependencies]
 gryt-core = { path = "../gryt-core" }
+gryt-voice-engine = { path = "../gryt-voice-engine", optional = true }
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+gryt-voice-engine = { path = "../gryt-voice-engine", features = ["tone"] }
+gryt-sfu = { path = "../gryt-sfu" }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }

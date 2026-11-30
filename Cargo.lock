@@ -2829,9 +2829,13 @@ dependencies = [
 name = "gryt-session"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "gryt-core",
+ "gryt-sfu",
+ "gryt-voice-engine",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
