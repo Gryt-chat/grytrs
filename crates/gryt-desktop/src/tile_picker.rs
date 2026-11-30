@@ -2,7 +2,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::bento_layout as bento;
 
-use crate::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, PIP_WIDTH};
+use gryt_core::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, PIP_WIDTH};
 use crate::voice_view::{TileLayout, TwoPerson};
 use crate::{theme as t, Client, Shared};
 
