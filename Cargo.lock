@@ -2848,6 +2848,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "futures-util",
  "h3",
  "h3-datagram",
