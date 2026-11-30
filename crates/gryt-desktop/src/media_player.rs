@@ -24,6 +24,8 @@ struct Media {
     awake_until: i64,
     pinned: bool,
     scrubbing: bool,
+    hovered: bool,
+    cursor_hidden: bool,
     looping: bool,
     seen: u64,
     still: Option<std::sync::Arc<gpui::RenderImage>>,
@@ -162,12 +164,18 @@ fn look(id: &str) -> Seen {
         let ended = loaded && !playing && duration > 0.0 && time >= duration - 0.05;
         let state = vp::state(m.failed, loaded || m.opening, ended, m.opening || (loaded && status == Status::Loading), playing);
         let awake = now_ms() < m.awake_until;
+        let shown = vp::controls_shown(state, awake, m.pinned, m.scrubbing);
+        let hide = vp::cursor_hidden(state, shown, m.hovered);
+        if hide && !m.cursor_hidden {
+            crate::cursor_hide::until_moved();
+        }
+        m.cursor_hidden = hide;
         Seen {
             state,
             time,
             duration,
             buffered: m.player.as_ref().map_or(0.0, Player::buffered_end),
-            shown: vp::controls_shown(state, awake, m.pinned, m.scrubbing),
+            shown,
             silent: m.muted || level() == 0,
             frame: m.player.as_ref().and_then(Player::frame).map(gpui::SurfaceSource::Surface),
         }
@@ -395,6 +403,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
     let chrome = !matches!(s.state, State::Idle | State::Error);
     let thin = !s.shown;
     let (i1, i2, i3, i4, i5, i6) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let ih = id.clone();
     let (u1, u2, u3) = (url.clone(), url.clone(), url.clone());
     let pct = |a: f64| if s.duration > 0.0 { (a / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let focus = MEDIA.with_borrow_mut(|all| all.entry(id.clone()).or_default().focus.get_or_insert_with(|| cx.focus_handle()).clone());
@@ -442,6 +451,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
             move |_, _, window, cx| window.focus(&fk, cx)
         }))
         .child(picture)
+        .on_hover(move |over, _, _| with(&ih, |m| m.hovered = *over))
         .on_mouse_move(cx.listener(move |_, _: &gpui::MouseMoveEvent, _, cx| {
             with(&i1, wake);
             cx.notify();

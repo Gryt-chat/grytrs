@@ -45,7 +45,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false }
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2 = "0.6"
 # NSSound for the connect and disconnect sounds and NSStatusItem for the menu-bar icon, at the versions GPUI already pins.
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSSound", "NSApplication", "NSResponder", "NSDockTile", "NSColor", "NSColorSpace", "NSColorSampler", "block2", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSMenu", "NSMenuItem", "NSImage", "NSCell", "NSWindow", "objc2-core-foundation"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSSound", "NSApplication", "NSResponder", "NSDockTile", "NSColor", "NSColorSpace", "NSColorSampler", "block2", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSMenu", "NSMenuItem", "NSImage", "NSCell", "NSWindow", "NSCursor", "objc2-core-foundation"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSBundle", "NSError", "NSString", "NSGeometry"] }
 # The dock badge and system notifications. Both already in the tree through GPUI.
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger", "UNNotification", "UNNotificationResponse"] }
