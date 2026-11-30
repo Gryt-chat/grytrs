@@ -3961,7 +3961,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Files too: sealed per file as `@gryt/crypto` does (`sealed_attachment.rs`),
       uploaded as ciphertext, and opened by the image loader or into a temporary
       copy (`sealed_files.rs`). A send made offline waits for the reconnect.
-- [ ] MLS — the whole of `packages/crypto`
+- [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)
+      and `Flight::for_content` (client-rs#712): only a new message asks for the
+      "Update Gryt" line, and the notification line is sealed to each phone whose
+      preview key its own leaf signed. 88 rows from `@gryt/crypto` match byte for
+      byte. The phone side, registering a key and opening one, isn't wired (GRYT-2501).
+- [x] A device that reads a message for a group it isn't in asks to be added after
+      three seconds, as `notAddedLater` does (client-rs#713).
+- [ ] MLS — the whole of `packages/crypto`. Every file has a Rust side except
+      `identity-backup.ts` (GRYT-2502), and `openDeviceName`, which neither TS app
+      calls. `add_own_device` adds the device by a full
+      reconcile and reports the group's position, not where it joined (GRYT-2500).
+      `scripts/mls-interop.mjs` runs the web client's driver and crypto against
+      `--example mls_echo_bot` on a Rust server: both ways, a reaction, the
+      placeholder line and the sealed preview.
 
 ## Services
 
