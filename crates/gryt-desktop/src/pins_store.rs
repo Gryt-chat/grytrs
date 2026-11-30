@@ -1,34 +1,14 @@
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::server_pins::Pins;
+use gryt_session::storage::{load_pins, save_pins};
 
-fn path() -> Option<std::path::PathBuf> {
-    let base = crate::local_store::config_base()?;
-    Some(std::path::PathBuf::from(base).join("gryt-rs").join("server-pins.json"))
-}
-
-static PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| {
-    let mut pins: Pins = path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let before = pins.clone();
-    pins.clear_withdrawn_blocks_once();
-    if pins != before {
-        save(&pins);
-    }
-    Arc::new(Mutex::new(pins))
-});
+static PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| Arc::new(Mutex::new(load_pins(&crate::seed_store::Store))));
 
 pub fn shared() -> Arc<Mutex<Pins>> {
     PINS.clone()
 }
 
 pub fn save(pins: &Pins) {
-    if let (Some(p), Ok(text)) = (path(), serde_json::to_string(pins)) {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(p, text);
-    }
+    save_pins(&crate::seed_store::Store, pins);
 }

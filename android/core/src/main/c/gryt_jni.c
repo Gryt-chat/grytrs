@@ -74,7 +74,7 @@ JNIEXPORT void JNICALL Java_chat_gryt_core_GrytNative_receiverFree(JNIEnv *env, 
 
 JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, jobject self, jbyteArray config) {
     char *c = nul_terminated(env, config);
-    GrytSession *s = gryt_session_new(c);
+    GrytSession *s = gryt_session_new(c, NULL);
     free(c);
     return (jlong)(intptr_t)s;
 }

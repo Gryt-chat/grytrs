@@ -5,10 +5,13 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
+use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
+use gryt_core::server_pins::Pins;
 use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::dm_feeds;
 use gryt_session::state::ServerState;
+use gryt_session::storage::{load_pins, save_pins, seed_or_create, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -41,6 +44,69 @@ type Events = Arc<Mutex<Outbox>>;
 pub struct GrytSession {
     events: Events,
     link: Mutex<Option<Link>>,
+    storage: Option<Arc<HostStorage>>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GrytStorage {
+    ctx: *mut c_void,
+    get: Option<extern "C" fn(*mut c_void, *const c_char, *mut GrytValue) -> c_int>,
+    put: Option<extern "C" fn(*mut c_void, *const c_char, *const u8, usize) -> c_int>,
+    delete_key: Option<extern "C" fn(*mut c_void, *const c_char) -> c_int>,
+    get_seed: Option<extern "C" fn(*mut c_void, *mut GrytValue) -> c_int>,
+    put_seed: Option<extern "C" fn(*mut c_void, *const u8, usize) -> c_int>,
+}
+
+pub struct GrytValue(Option<Vec<u8>>);
+
+struct Callbacks {
+    ctx: *mut c_void,
+    get: extern "C" fn(*mut c_void, *const c_char, *mut GrytValue) -> c_int,
+    put: extern "C" fn(*mut c_void, *const c_char, *const u8, usize) -> c_int,
+    delete: extern "C" fn(*mut c_void, *const c_char) -> c_int,
+    get_seed: extern "C" fn(*mut c_void, *mut GrytValue) -> c_int,
+    put_seed: extern "C" fn(*mut c_void, *const u8, usize) -> c_int,
+}
+
+// SAFETY: the header asks for callbacks any thread may call; the Mutex keeps them to one at a time.
+unsafe impl Send for Callbacks {}
+
+struct HostStorage(Mutex<Callbacks>);
+
+fn done(what: &str, status: c_int) -> Result<(), String> {
+    if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
+}
+
+fn c_key(key: &str) -> CString {
+    CString::new(key).expect("keys have no NUL")
+}
+
+impl Storage for HostStorage {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+        let c = self.0.lock().expect("storage");
+        let mut out = GrytValue(None);
+        done("read", (c.get)(c.ctx, c_key(key).as_ptr(), &mut out))?;
+        Ok(out.0)
+    }
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+        let c = self.0.lock().expect("storage");
+        done("save", (c.put)(c.ctx, c_key(key).as_ptr(), value.as_ptr(), value.len()))
+    }
+    fn delete(&self, key: &str) -> Result<(), String> {
+        let c = self.0.lock().expect("storage");
+        done("delete", (c.delete)(c.ctx, c_key(key).as_ptr()))
+    }
+    fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+        let c = self.0.lock().expect("storage");
+        let mut out = GrytValue(None);
+        done("unlock your identity", (c.get_seed)(c.ctx, &mut out))?;
+        out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
+    }
+    fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+        let c = self.0.lock().expect("storage");
+        done("save your identity", (c.put_seed)(c.ctx, seed.as_ptr(), seed.len()))
+    }
 }
 
 impl Drop for GrytSession {
@@ -76,6 +142,20 @@ fn message_json(m: &Message) -> Value {
 }
 
 impl GrytSession {
+    fn identity(&self, host: &str, secret: Option<Vec<u8>>, pins: Option<&Arc<Mutex<Pins>>>) -> Result<(Vec<u8>, Option<[u8; SEED_BYTES]>), String> {
+        if let Some(secret) = secret {
+            return match Identity::from_secret(&secret, SELF_ISSUER) {
+                Ok(_) => Ok((secret, None)),
+                Err(_) => Err("secret isn't a P-256 key".into()),
+            };
+        }
+        let Some(storage) = self.storage.as_deref() else { return Ok((Identity::generate().secret_bytes().to_vec(), None)) };
+        let seed = seed_or_create(storage)?.bytes;
+        let origin = pins.and_then(|p| p.lock().expect("pins").origin_key_id(host));
+        let identity = local_identity(&seed, &identity_scope_for(host, origin.as_deref()))?;
+        Ok((identity.secret_bytes().to_vec(), Some(seed)))
+    }
+
     fn handle(&self, command: Value) {
         let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
         let mut link = self.link.lock().expect("link");
@@ -85,15 +165,16 @@ impl GrytSession {
                 (None, _) => Some(json!({ "type": "error", "message": "connect needs a host" })),
                 (_, Some(None)) => Some(json!({ "type": "error", "message": "secret isn't base64url" })),
                 (Some(host), secret) => {
-                    let secret = secret.flatten().unwrap_or_else(|| Identity::generate().secret_bytes().to_vec());
-                    match Identity::from_secret(&secret, SELF_ISSUER) {
-                        Ok(_) => {
+                    let pins = self.storage.as_deref().map(|s| Arc::new(Mutex::new(load_pins(s))));
+                    match self.identity(&host, secret.flatten(), pins.as_ref()) {
+                        Ok((secret, seed)) => {
                             let secure = command.get("secure").and_then(Value::as_bool).unwrap_or(false);
                             let nickname = text("nickname").unwrap_or_else(|| "Gryt".into());
-                            *link = Some(start(host, secure, nickname, secret, self.events.clone()));
+                            let phone = Phone { host, nickname, secret, seed, pins, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
+                            *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
-                        Err(_) => Some(json!({ "type": "error", "message": "secret isn't a P-256 key" })),
+                        Err(message) => Some(json!({ "type": "error", "message": message })),
                     }
                 }
             },
@@ -131,6 +212,8 @@ struct Phone {
     host: String,
     nickname: String,
     secret: Vec<u8>,
+    seed: Option<[u8; SEED_BYTES]>,
+    pins: Option<Arc<Mutex<Pins>>>,
     closing: Arc<AtomicBool>,
     events: Events,
 }
@@ -141,7 +224,11 @@ impl connection::Host for Phone {
     }
     fn session(&mut self) -> Session {
         let identity = Identity::from_secret(&self.secret, SELF_ISSUER).expect("checked at connect");
-        Session::new(identity, &self.nickname, &self.host).with_pins(Default::default())
+        let session = Session::new(identity, &self.nickname, &self.host).with_pins(self.pins.clone().unwrap_or_default());
+        match self.seed {
+            Some(seed) => session.with_seed(seed),
+            None => session,
+        }
     }
     fn dropped(&mut self, d: Dropped<'_>) {
         push(&self.events, json!({ "type": "dropped", "error": d.error.to_string(), "misses": d.misses, "gave_up": d.gave_up }));
@@ -151,17 +238,19 @@ impl connection::Host for Phone {
     }
 }
 
-fn start(host: String, secure: bool, nickname: String, secret: Vec<u8>, events: Events) -> Link {
+fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> Link {
     let (commands, mut rx) = unbounded_channel();
-    let closing = Arc::new(AtomicBool::new(false));
+    let closing = phone.closing.clone();
     let nudge = Arc::new(Notify::new());
     let state = Arc::new(Mutex::new(ServerState::default()));
-    let (n, st) = (nudge.clone(), state.clone());
-    let mut phone = Phone { host: host.clone(), nickname, secret, closing: closing.clone(), events: events.clone() };
+    let (n, st, events, host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone());
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
         let (_mls_tx, mut mls) = unbounded_channel();
         rt.block_on(connection::run(&host, secure, &mut rx, &mut mls, None, &n, &mut phone, |s, event, at| {
+            if let (Event::PinsChanged(pins), Some(storage)) = (&event, storage.as_deref()) {
+                save_pins(storage, pins);
+            }
             let out = apply(&mut st.lock().expect("state"), &host, s, event, at);
             if let Some(out) = out {
                 push(&events, out);
@@ -237,11 +326,26 @@ fn parse(s: *const c_char) -> Option<Value> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn gryt_session_new(config_json: *const c_char) -> *mut GrytSession {
+pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const GrytStorage) -> *mut GrytSession {
+    // SAFETY: NULL, or a GrytStorage the caller owns for the length of this call.
+    let storage = match unsafe { storage.as_ref() }.copied() {
+        None => None,
+        Some(GrytStorage { ctx, get: Some(get), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) }) => {
+            Some(Arc::new(HostStorage(Mutex::new(Callbacks { ctx, get, put, delete, get_seed, put_seed }))))
+        }
+        Some(_) => return std::ptr::null_mut(),
+    };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage })),
         _ => std::ptr::null_mut(),
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_value_set(out: *mut GrytValue, bytes: *const u8, len: usize) {
+    // SAFETY: out is the GrytValue a storage callback was handed; bytes is len readable bytes or NULL.
+    let Some(out) = (unsafe { out.as_mut() }) else { return };
+    out.0 = Some(if bytes.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec() });
 }
 
 #[unsafe(no_mangle)]
@@ -306,9 +410,9 @@ mod tests {
 
     #[test]
     fn a_ping_comes_back_as_a_pong_and_junk_is_refused() {
-        assert!(gryt_session_new(c"[]".as_ptr()).is_null());
-        assert!(gryt_session_new(std::ptr::null()).is_null());
-        let s = gryt_session_new(c"{}".as_ptr());
+        assert!(gryt_session_new(c"[]".as_ptr(), std::ptr::null()).is_null());
+        assert!(gryt_session_new(std::ptr::null(), std::ptr::null()).is_null());
+        let s = gryt_session_new(c"{}".as_ptr(), std::ptr::null());
         assert!(!s.is_null());
         assert_eq!(gryt_session_send_json(s, c"not json".as_ptr()), -1);
         assert_eq!(gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":7}".as_ptr()), 0);
@@ -333,7 +437,7 @@ mod tests {
     fn the_callback_takes_queued_events_then_new_ones_until_it_is_unset() {
         let seen = Mutex::new(Vec::<Value>::new());
         let data = &seen as *const _ as *mut c_void;
-        let s = gryt_session_new(c"{}".as_ptr());
+        let s = gryt_session_new(c"{}".as_ptr(), std::ptr::null());
         gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":1}".as_ptr());
         gryt_session_set_event_callback(s, Some(collect), data);
         gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":2}".as_ptr());
@@ -344,6 +448,46 @@ mod tests {
         assert_eq!(poll(s), Some(json!({ "type": "pong", "id": 3 })));
         assert_eq!(seen.lock().unwrap().len(), 2);
         gryt_session_set_event_callback(std::ptr::null_mut(), Some(collect), data);
+        gryt_session_free(s);
+    }
+
+    static SEED: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+    static SEED_PUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    extern "C" fn nothing(_: *mut c_void, _: *const c_char, _: *mut GrytValue) -> c_int {
+        0
+    }
+    extern "C" fn put(_: *mut c_void, _: *const c_char, _: *const u8, _: usize) -> c_int {
+        0
+    }
+    extern "C" fn delete(_: *mut c_void, _: *const c_char) -> c_int {
+        0
+    }
+    extern "C" fn get_seed(_: *mut c_void, out: *mut GrytValue) -> c_int {
+        if let Some(seed) = SEED.lock().unwrap().as_ref() {
+            gryt_value_set(out, seed.as_ptr(), seed.len());
+        }
+        0
+    }
+    extern "C" fn put_seed(_: *mut c_void, seed: *const u8, len: usize) -> c_int {
+        *SEED.lock().unwrap() = Some(unsafe { std::slice::from_raw_parts(seed, len) }.to_vec());
+        SEED_PUTS.fetch_add(1, Ordering::SeqCst);
+        0
+    }
+
+    #[test]
+    fn the_seed_comes_from_the_host_and_the_identity_is_per_server() {
+        let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) };
+        let s = gryt_session_new(c"{}".as_ptr(), &storage);
+        let session = unsafe { &*s };
+        let (one, seed) = session.identity("one.example", None, None).unwrap();
+        assert_eq!(session.identity("one.example", None, None).unwrap().0, one);
+        assert_ne!(session.identity("two.example", None, None).unwrap().0, one);
+        assert_eq!(SEED_PUTS.load(Ordering::SeqCst), 1);
+        assert_eq!(SEED.lock().unwrap().as_deref(), seed.as_ref().map(|s| &s[..]));
+        let mut missing = storage;
+        missing.put_seed = None;
+        assert!(gryt_session_new(c"{}".as_ptr(), &missing).is_null());
         gryt_session_free(s);
     }
 }
