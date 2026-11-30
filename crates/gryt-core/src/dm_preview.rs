@@ -56,17 +56,20 @@ fn aad(device_id: &str) -> Vec<u8> {
     format!("{INFO}|{device_id}").into_bytes()
 }
 
-pub fn seal_with(recipient_public_key: &[u8; 32], device_id: &str, preview: &DmPreview, ephemeral_private: [u8; 32], nonce: [u8; 12]) -> String {
+pub fn seal_with(recipient_public_key: &[u8; 32], device_id: &str, preview: &DmPreview, ephemeral_private: [u8; 32], nonce: [u8; 12]) -> Option<String> {
     let secret = StaticSecret::from(ephemeral_private);
     let ephemeral = PublicKey::from(&secret).to_bytes();
-    let shared = secret.diffie_hellman(&PublicKey::from(*recipient_public_key)).to_bytes();
-    let key = seal_key(&shared, &ephemeral, recipient_public_key);
+    let shared = secret.diffie_hellman(&PublicKey::from(*recipient_public_key));
+    if !shared.was_contributory() {
+        return None;
+    }
+    let key = seal_key(shared.as_bytes(), &ephemeral, recipient_public_key);
     let plain = serde_json::to_vec(preview).expect("a preview serializes");
     let sealed = Aes256Gcm::new(&key.into()).encrypt(&nonce.into(), Payload { msg: &plain, aad: &aad(device_id) }).expect("AES-GCM seal");
-    b64url(&[&[VERSION][..], &ephemeral, &nonce, &sealed].concat())
+    Some(b64url(&[&[VERSION][..], &ephemeral, &nonce, &sealed].concat()))
 }
 
-pub fn seal(recipient_public_key: &[u8; 32], device_id: &str, preview: &DmPreview) -> String {
+pub fn seal(recipient_public_key: &[u8; 32], device_id: &str, preview: &DmPreview) -> Option<String> {
     let (mut ephemeral, mut nonce) = ([0u8; 32], [0u8; 12]);
     OsRng.fill_bytes(&mut ephemeral);
     OsRng.fill_bytes(&mut nonce);

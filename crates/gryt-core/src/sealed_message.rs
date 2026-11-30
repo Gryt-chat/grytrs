@@ -105,12 +105,12 @@ pub fn seal(
     let keys = recipients
         .iter()
         .map(|r| {
-            let secret = dm_shared_secret(&sender_keys.private_key, &r.public_key, conversation);
+            let secret = dm_shared_secret(&sender_keys.private_key, &r.public_key, conversation)?;
             let wrap_iv: [u8; 12] = random();
             let wrapped = encrypt(&secret, &wrap_iv, &context(conversation, &sender, &format!("/{}", r.member_id)), &content_key);
-            (r.member_id.clone(), WrappedKey { iv: b64url(&wrap_iv), key: b64url(&wrapped) })
+            Ok((r.member_id.clone(), WrappedKey { iv: b64url(&wrap_iv), key: b64url(&wrapped) }))
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     let files: BTreeMap<String, SealedFileKey> = attachments
         .iter()
         .map(|(id, meta)| {
@@ -138,7 +138,7 @@ pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) ->
     let envelope: SealedMessage = serde_json::from_value(value).map_err(|_| NO_OPEN.to_string())?;
     let Some(mine) = envelope.keys.get(member) else { return Ok(None) };
     let sender: [u8; 32] = base64url_decode(&envelope.sender).and_then(|v| v.try_into().ok()).ok_or(NO_OPEN)?;
-    let secret = dm_shared_secret(&keys.private_key, &sender, conversation);
+    let secret = dm_shared_secret(&keys.private_key, &sender, conversation)?;
     let content_key = decrypt(&secret, &mine.iv, &context(conversation, &envelope.sender, &format!("/{member}")), &mine.key)?;
     let plain = decrypt(&content_key, &envelope.iv, &context(conversation, &envelope.sender, ""), &envelope.body)?;
     let mut attachments = BTreeMap::new();

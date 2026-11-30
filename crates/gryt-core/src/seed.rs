@@ -134,11 +134,14 @@ pub fn dm_key_pair(seed: &[u8], scope: &str) -> Result<DmKeyPair, String> {
     Ok(DmKeyPair { private_key, public_key })
 }
 
-pub fn dm_shared_secret(private_key: &[u8; 32], their_public: &[u8; 32], conversation_id: &str) -> [u8; 32] {
+pub fn dm_shared_secret(private_key: &[u8; 32], their_public: &[u8; 32], conversation_id: &str) -> Result<[u8; 32], String> {
     let shared = x25519_dalek::StaticSecret::from(*private_key).diffie_hellman(&x25519_dalek::PublicKey::from(*their_public));
+    if !shared.was_contributory() {
+        return Err("invalid private or public key received".into());
+    }
     let mut out = [0u8; 32];
     out.copy_from_slice(&hkdf_sha256(shared.as_bytes(), b"gryt-dm-v1-shared", conversation_id.as_bytes(), 32));
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -150,5 +153,14 @@ mod tests {
         assert_eq!(identity_scope_for("chat.example.com", Some("abc")), "srv:abc");
         assert_eq!(identity_scope_for("chat.example.com", None), "chat.example.com");
         assert_eq!(identity_scope_for("chat.example.com", Some("")), "chat.example.com");
+    }
+
+    #[test]
+    fn a_low_order_key_gives_no_shared_secret() {
+        let mine = dm_key_pair(&[7; 31].iter().chain(&[8]).copied().collect::<Vec<_>>(), "srv:a").unwrap();
+        assert!(dm_shared_secret(&mine.private_key, &[0; 32], "dm").is_err());
+        assert!(dm_shared_secret(&mine.private_key, &mine.public_key, "dm").is_ok());
+        let preview = crate::dm_preview::DmPreview { t: "a".into(), b: "b".into(), o: None, m: None };
+        assert_eq!(crate::dm_preview::seal(&[0; 32], "dev", &preview), None);
     }
 }
