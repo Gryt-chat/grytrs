@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +44,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,17 +72,21 @@ fun shortChannelName(name: String): String =
 fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) {
     val c = colors
     val beside = twoPane(shell)
-    LaunchedEffect(connection, channel.id) { connection.open(channel.id) }
+    LaunchedEffect(connection, channel.id) {
+        shell.held = null
+        shell.pinsOpen = false
+        connection.open(channel.id)
+    }
     BackHandler(!beside) { shell.channelId = null }
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
     Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
-        ChannelHeader(shell, channel, beside)
+        ChannelHeader(shell, connection, channel, beside)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val messages = connection.messages[channel.id]
             when {
                 messages == null -> {}
                 messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
-                else -> MessageList(messages)
+                else -> MessageList(shell, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
             }
         }
         Composer(shell, connection, channel, beside)
@@ -85,7 +94,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
 }
 
 @Composable
-private fun ChannelHeader(shell: Shell, channel: Channel, beside: Boolean) {
+private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -109,29 +118,47 @@ private fun ChannelHeader(shell: Shell, channel: Channel, beside: Boolean) {
                 shell.server?.let { Txt(it.name.ifEmpty { it.host }, c.muted, 12.sp, oneLine = true) }
             }
         }
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) {
+                connection.pins.remove(channel.id)
+                connection.fetchPins(channel.id)
+                shell.pinsOpen = true
+            },
+            contentAlignment = Alignment.Center,
+        ) { PinnedMessagesIcon(20.dp, c.muted) }
     }
 }
 
 @Composable
-private fun MessageList(messages: List<ChatMessage>) {
+private fun MessageList(shell: Shell, messages: List<ChatMessage>, pinned: Set<String>) {
     val newestFirst = messages.asReversed()
     val list = rememberLazyListState()
     LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
+    LaunchedEffect(shell.jumpTo) {
+        val at = newestFirst.indexOfFirst { it.id == shell.jumpTo }
+        if (at >= 0) list.animateScrollToItem(at)
+        shell.jumpTo = null
+    }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" })
+            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned) {
+                shell.held = Held(message, it)
+            }
         }
     }
 }
 
-private val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
+val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
 @Composable
-fun MessageRow(message: ChatMessage, showHeader: Boolean) {
+fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, onHold: (Float) -> Unit) {
     val c = colors
+    var top by remember { mutableFloatStateOf(0f) }
+    val hold = Modifier.onGloballyPositioned { top = it.positionInWindow().y }
+        .pointerInput(message.id) { detectTapGestures(onLongPress = { onHold(top + it.y) }) }
     if (message.sender == "system") {
         return Row(
-            Modifier.fillMaxWidth().padding(start = space(4) + 40.dp + space(3), end = space(4), top = space(1.5f), bottom = space(1.5f)),
+            Modifier.fillMaxWidth().then(hold).padding(start = space(4) + 40.dp + space(3), end = space(4), top = space(1.5f), bottom = space(1.5f)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
@@ -140,7 +167,7 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+        Modifier.fillMaxWidth().then(hold).semantics(mergeDescendants = true) {}
             .padding(start = space(4), end = space(4), top = if (showHeader) space(2) else 0.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
@@ -148,6 +175,7 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean) {
         Column(Modifier.weight(1f)) {
             if (showHeader) Txt(message.name, c.text, 16.sp, weight = FontWeight.W700, lineHeight = 21.sp, oneLine = true)
             Txt(message.text, c.text, 16.sp, lineHeight = 22.sp)
+            if (pinned) Txt("pinned", c.muted, 12.sp)
         }
     }
 }

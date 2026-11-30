@@ -1,0 +1,154 @@
+package chat.gryt.app
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val BUBBLE = PathParser().parsePathString(Icon.ChatTeardropText.path).toPath()
+private val PIN = PathParser().parsePathString(Icon.PushPinFill.path).toPath()
+
+@Composable
+fun PinnedMessagesIcon(size: Dp, color: Color) {
+    Canvas(Modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        scale(this.size.width / 256f, pivot = Offset.Zero) {
+            drawPath(BUBBLE, color)
+            drawCircle(Color.Black, 80f, Offset(200f, 58f), blendMode = BlendMode.Clear)
+            translate(140f, -2f) { scale(0.47f, pivot = Offset.Zero) { drawPath(PIN, color) } }
+        }
+    }
+}
+
+@Composable
+fun PinsDrawer(connection: ServerConnection, channel: Channel, onClose: () -> Unit, onPick: (String) -> Unit) {
+    val c = colors
+    val items = connection.pins[channel.id]
+    val names = connection.members.associate { it.id to it.name }
+    BackHandler(onBack = onClose)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
+        val top = RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * 0.6f).fillMaxHeight(0.6f).clip(top).background(c.surface)
+                .clickable(remember { MutableInteractionSource() }, null) {}.padding(WindowInsets.navigationBars.asPaddingValues()).padding(top = space(2)),
+        ) {
+            Txt("Pinned messages", c.text, 16.sp, Modifier.padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W700)
+            if (items.isNullOrEmpty()) {
+                Txt(
+                    if (items == null) "Loading…" else "Nothing pinned yet. Hold a message and pick Pin.", c.muted, 15.sp,
+                    Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center,
+                )
+            }
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = space(2)), contentPadding = PaddingValues(bottom = space(6))) {
+                items(items.orEmpty(), key = { it.id }) { item ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button) { onClose(); onPick(item.id) }
+                            .padding(space(2)),
+                    ) {
+                        Txt(names[item.sender] ?: item.name.ifEmpty { "Someone" }, c.text, 14.sp, weight = FontWeight.W600)
+                        Txt(item.text, c.text, 15.sp, maxLines = 3)
+                    }
+                }
+            }
+        }
+    }
+}
+
+class Held(val message: ChatMessage, val anchorY: Float)
+
+@Composable
+private fun HeldPreview(message: ChatMessage) {
+    val c = colors
+    val system = message.sender == "system"
+    Row(horizontalArrangement = Arrangement.spacedBy(space(3))) {
+        Avatar(36.dp)
+        Column(Modifier.weight(1f)) {
+            Txt(if (system) "System" else message.name, c.text, 15.sp, weight = FontWeight.W700)
+            if (message.text.isNotEmpty()) Txt(message.text.replace(MENTION, "$1"), c.text, 15.sp, lineHeight = 21.sp, maxLines = 4)
+        }
+    }
+}
+
+@Composable
+fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, onClose: () -> Unit) {
+    val c = colors
+    val context = LocalContext.current
+    val pinned = connection.pins[channel.id].orEmpty().any { it.id == held.message.id }
+    val actions = listOfNotNull(
+        Triple("Copy text", Icon.Copy) {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", held.message.text))
+        }.takeIf { held.message.text.isNotEmpty() },
+        Triple(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(channel.id, held.message.id, !pinned) },
+    )
+    BackHandler(onBack = onClose)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
+        val stack = 120.dp + 50.dp * actions.size + 20.dp
+        val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
+        val anchor = with(LocalDensity.current) { held.anchorY.toDp() }
+        val top = maxOf(48.dp, minOf(anchor - 90.dp, maxHeight - inset - stack))
+        Column(
+            Modifier.offset(y = top).padding(horizontal = space(4)).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {},
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(18.dp)).padding(space(3))) {
+                HeldPreview(held.message)
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surfaceRaised).border(1.dp, c.border, RoundedCornerShape(Radius.lg))) {
+                actions.forEachIndexed { i, (label, icon, run) ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().size(0.dp, 1.dp).background(c.border))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button) { onClose(); run() }.padding(horizontal = space(4)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(space(3)),
+                    ) {
+                        IconView(icon, 19.dp, c.muted)
+                        Txt(label, c.text, 16.sp)
+                    }
+                }
+            }
+        }
+    }
+}
