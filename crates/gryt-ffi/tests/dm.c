@@ -209,6 +209,81 @@ static int held_until_the_server_is_back(Store *a_store, GrytSession *a, GrytSes
     return 0;
 }
 
+static int me_on(Store *st, const char *host, const char *scope, char *me, size_t size) {
+    char command[256];
+    GrytStorage storage = { st, store_get, store_put, store_delete, seed_get, seed_put };
+    GrytSession *s = gryt_session_new("{}", &storage);
+    if (scope != NULL) snprintf(command, sizeof command, "{\"type\":\"connect\",\"host\":\"%s\",\"nickname\":\"Cy\",\"scope\":\"%s\"}", host, scope);
+    else snprintf(command, sizeof command, "{\"type\":\"connect\",\"host\":\"%s\",\"nickname\":\"Cy\"}", host);
+    if (s == NULL || gryt_session_send_json(s, command) != 0) return 0;
+    char *e = wait_for(s, "\"type\":\"ready\"", NULL, 20);
+    int ok = e != NULL && field(e, "me", me, size);
+    gryt_string_free(e);
+    gryt_session_free(s);
+    return ok;
+}
+
+static int a_given_scope_holds_after_the_pin(const char *host) {
+    static Store st = { PTHREAD_MUTEX_INITIALIZER };
+    for (int i = 0; i < 32; i++) st.seed[i] = (uint8_t)(i * 3 + getpid());
+    st.seed_len = 32;
+    char first[128], again[128], pinned[128];
+    CHECK(me_on(&st, host, host, first, sizeof first));
+    CHECK(slot(&st, "server-pins", 0) >= 0);
+    CHECK(me_on(&st, host, host, again, sizeof again));
+    CHECK(me_on(&st, host, NULL, pinned, sizeof pinned));
+    CHECK(strcmp(first, again) == 0 && strcmp(first, pinned) != 0);
+    printf("a connect with the app's scope joins as the same member once the server is pinned\n");
+    return 0;
+}
+
+static int sent_ok(GrytSession *s, const char *command) {
+    if (gryt_session_send_json(s, command) != 0) return 0;
+    char *e = wait_for(s, "\"type\":\"dm_", NULL, 30);
+    int sent = e != NULL && strstr(e, "\"type\":\"dm_sent\"") != NULL;
+    if (!sent) fprintf(stderr, "not sent: %s\n", e != NULL ? e : "nothing");
+    gryt_string_free(e);
+    return sent;
+}
+
+static int edits_replies_and_reactions(GrytSession *a, GrytSession *b, const char *b_id, const char *conversation) {
+    char command[512], id[64], edited[64], answer[64];
+    snprintf(command, sizeof command, "{\"type\":\"dm_mode\",\"conversation_id\":\"%s\",\"peer\":\"%s\"}", conversation, b_id);
+    CHECK(gryt_session_send_json(a, command) == 0);
+    char *e = wait_for(a, "\"type\":\"dm_mode\"", NULL, 10);
+    CHECK(e != NULL && strstr(e, "\"mode\":\"mls\"") != NULL);
+    gryt_string_free(e);
+    snprintf(id, sizeof id, "ada-%d", (int)getpid());
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"id\":\"%s\",\"text\":\"to be edited\"}", conversation, id);
+    CHECK(sent_ok(a, command));
+    CHECK((e = wait_for(b, "\"type\":\"dm_message\"", id, 30)) != NULL);
+    gryt_string_free(e);
+    snprintf(edited, sizeof edited, "edited by Ada %d", (int)getpid());
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"content\":{\"type\":\"edit\",\"id\":\"%s\",\"text\":\"%s\"}}", conversation, id, edited);
+    CHECK(sent_ok(a, command));
+    CHECK((e = wait_for(b, "\"type\":\"dm_change\"", edited, 30)) != NULL && strstr(e, "\"type\":\"edit\"") != NULL);
+    gryt_string_free(e);
+    CHECK(history_has(b, conversation, edited, id));
+    snprintf(answer, sizeof answer, "answer from Bo %d", (int)getpid());
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"text\":\"%s\",\"reply_to\":\"%s\"}", conversation, answer, id);
+    CHECK(sent_ok(b, command));
+    CHECK((e = wait_for(a, "\"type\":\"dm_message\"", answer, 30)) != NULL);
+    char replied[128];
+    snprintf(replied, sizeof replied, "\"reply_to\":\"%s\"", id);
+    CHECK(strstr(e, replied) != NULL);
+    gryt_string_free(e);
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"content\":{\"type\":\"reaction\",\"id\":\"%s\",\"emoji\":\":owl:\",\"action\":\"add\"}}", conversation, id);
+    CHECK(sent_ok(b, command));
+    CHECK((e = wait_for(a, "\"type\":\"dm_change\"", ":owl:", 30)) != NULL && strstr(e, b_id) != NULL);
+    gryt_string_free(e);
+    snprintf(command, sizeof command, "{\"type\":\"dm_send\",\"conversation_id\":\"%s\",\"content\":{\"type\":\"history\",\"id\":\"x\",\"entries\":[]}}", conversation);
+    CHECK(gryt_session_send_json(a, command) == 0);
+    CHECK((e = wait_for(a, "\"type\":\"error\"", "dm_send takes", 5)) != NULL);
+    gryt_string_free(e);
+    printf("an edit, a reply and a reaction went both ways, and dm_mode says mls\n");
+    return 0;
+}
+
 #define CAPABILITY "p_ccccccccccccccccccccccccccccccccccccccccccc"
 #define CAPABILITY_TAG "fb643c9bd9fe1937"
 
@@ -323,6 +398,8 @@ int main(int argc, char **argv) {
     CHECK(history_has(b, conversation, hello, reply));
     CHECK(exchange(a, b, a_id, b_id, conversation, "2", hello2, reply2, sizeof hello2));
     CHECK(history_has(b, conversation, hello, reply2));
+    CHECK(edits_replies_and_reactions(a, b, b_id, conversation) == 0);
+    CHECK(a_given_scope_holds_after_the_pin(argv[1]) == 0);
 
     printf("Ada and Bo read each other over MLS in %s, and again after starting over on the same stores\n", conversation);
     if (getenv("GRYT_STOP_SERVER") != NULL && getenv("GRYT_START_SERVER") != NULL) CHECK(held_until_the_server_is_back(&a_store, a, b, argv[1], conversation) == 0);
