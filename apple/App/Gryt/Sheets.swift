@@ -1,0 +1,214 @@
+import SwiftUI
+
+struct ServerSwitcher: View {
+    @Environment(Shell.self) private var shell
+    @State private var menuFor: JoinedServer?
+    @State private var leaving: JoinedServer?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                if shell.switcherOpen {
+                    Theme.scrim.ignoresSafeArea()
+                        .onTapGesture { shell.switcherOpen = false }
+                        .transition(.opacity)
+                        .accessibilityLabel("Close")
+                    panel
+                        .frame(width: geo.size.width * 0.74)
+                        .background(Theme.surface.ignoresSafeArea())
+                        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).ignoresSafeArea() }
+                        .transition(.move(edge: .leading))
+                        .gesture(DragGesture().onEnded { if $0.translation.width < -60 { shell.switcherOpen = false } })
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: shell.switcherOpen)
+        }
+        .confirmationDialog(menuFor?.name ?? "", isPresented: present($menuFor), titleVisibility: .visible, presenting: menuFor) { server in
+            if server.host != shell.activeHost {
+                Button("Switch to this server") { pick(server) }
+            }
+            Button("Copy address") { shell.copyAddress(server.host) }
+            Button("Leave \(server.name)", role: .destructive) { leaving = server }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.host) }
+        .confirmationDialog("Leave \(leaving?.name ?? "")?", isPresented: present($leaving), titleVisibility: .visible, presenting: leaving) { server in
+            Button("Leave", role: .destructive) {
+                shell.leave(server.host)
+                shell.switcherOpen = false
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\($0.host)\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.") }
+    }
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your servers").font(Theme.font(22, 800)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 8).padding(.bottom, 12)
+                    ForEach(shell.servers) { server in
+                        row(server)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 16)
+            }
+            VStack(spacing: 0) {
+                Rectangle().fill(Theme.border).frame(height: 1).padding(.bottom, 8)
+                Button {
+                    shell.switcherOpen = false
+                    shell.addServerOpen = true
+                } label: {
+                    HStack(spacing: 12) {
+                        IconView(.plus, size: 22)
+                        Text("Add a server").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                        Spacer()
+                    }
+                    .padding(.vertical, 12).padding(.horizontal, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPress())
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func row(_ server: JoinedServer) -> some View {
+        let active = server.host == shell.activeHost
+        return Button { pick(server) } label: {
+            HStack(spacing: 12) {
+                ServerIcon(server: server, size: 48)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.text, lineWidth: active ? 2 : 0))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(server.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                    Text(server.host).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Button { menuFor = server } label: {
+                    IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Options for \(server.name)")
+            }
+            .padding(8)
+            .background(active ? Theme.surfaceHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(LongPressGesture().onEnded { _ in menuFor = server })
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func pick(_ server: JoinedServer) {
+        shell.activeHost = server.host
+        shell.tab = .server
+        shell.switcherOpen = false
+    }
+
+    private func present(_ item: Binding<JoinedServer?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+}
+
+struct AddServerSheet: View {
+    @Environment(Shell.self) private var shell
+    @State private var input = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color(red: 5 / 255, green: 6 / 255, blue: 10 / 255).opacity(0.62).ignoresSafeArea()
+                .onTapGesture { shell.addServerOpen = false }
+                .accessibilityLabel("Close")
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Add a server").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button { shell.addServerOpen = false } label: {
+                        IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                TextField("", text: $input, prompt: Text("Invite link or address").foregroundStyle(Theme.muted))
+                    .font(Theme.font(14))
+                    .foregroundStyle(Theme.text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.join)
+                    .focused($focused)
+                    .onSubmit { shell.add(input) }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(focused ? Theme.accent : Theme.border))
+                    .accessibilityLabel("Invite link or server address")
+                if input.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button {
+                        if let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { input = text }
+                    } label: {
+                        HStack(spacing: 6) {
+                            IconView(.clipboardText, size: 15, color: Theme.muted)
+                            Text("Paste invite link").font(Theme.font(13.5)).foregroundStyle(Theme.text)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .overlay(Capsule().strokeBorder(Theme.border))
+                    }
+                    .buttonStyle(PressScale())
+                } else {
+                    GrytButton(title: "Add this server", size: .large, wide: true) { shell.add(input) }
+                }
+            }
+            .padding(20)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.border))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
+        }
+        .transition(.opacity)
+        .onAppear { focused = true }
+    }
+}
+
+struct Welcome: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        ZStack {
+            Theme.scrim.ignoresSafeArea().onTapGesture { shell.welcomeSeen = true }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Avatar(size: 44)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Sivert").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                        Text("Maintains Gryt").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Hey there! 👋 Welcome to Gryt!")
+                    Text("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴")
+                    Text("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings.")
+                    Text("Enjoy Gryt! 😊")
+                }
+                .font(Theme.font(14))
+                .foregroundStyle(Theme.text)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                .padding(.top, 16)
+                GrytButton(title: "Get started", wide: true) { shell.welcomeSeen = true }
+                    .padding(.top, 16)
+            }
+            .padding(20)
+            .frame(maxWidth: 480)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+            .padding(20)
+        }
+        .transition(.opacity)
+    }
+}
