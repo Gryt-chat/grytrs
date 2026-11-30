@@ -37,6 +37,14 @@ pub struct ServerState {
     pub dm_device_removed: bool,
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
     pub members: Vec<MemberRow>,
+    pub me: String,
+    pub subject: String,
+    pub token: String,
+    pub server_id: String,
+    pub in_voice: Option<String>,
+    pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
+    pub voice_state: gryt_core::voice_lifecycle::Connection,
+    pub voice_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
