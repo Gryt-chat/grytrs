@@ -158,6 +158,7 @@ pub fn card() -> Option<RichCard> {
 pub fn sync(c: &mut crate::Client) {
     crate::game_detect::sync(c);
     crate::rich_presence_page::sync(c);
+    crate::rich_presence_page::tick_log();
     if CHANGED.swap(false, Ordering::Relaxed) {
         crate::profile::push_activity(c);
     }
