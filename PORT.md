@@ -1701,8 +1701,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and start pages (an empty server skips channels and becomes a copy),
       the channel matches, the Discord people with their sync switch and
       member, and Members posted to Discord. Live has the last three too,
-      with Edit matches. The member picker is a `Select` rather than a
-      typeable `Combobox`.
+      with Edit matches. The member picker is `select::combobox_small`: the trigger
+      becomes a field you type in, over a filtered list, with "No member by
+      that name" when nothing matches (GRYT-2474).
 - [x] `DiscordLinkDialog` and `DiscordOffer` (GRYT-2442, part 7), as
       `discord_link.rs`. Link Discord sits in the server menu while
       `server_info.discord_live` is on and posts the `/link` code; the offer
