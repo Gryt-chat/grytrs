@@ -12,6 +12,9 @@ use crate::device_certificate::DeviceCertificate;
 use crate::mls::{Commit, Mls, MlsDevice, Processed};
 use crate::socketio::{bytes_of, placeholder};
 use crate::transport::Request;
+use crate::dm_archive::{self, Content};
+use crate::dm_preview::{self, DmPreview};
+use crate::server_pins::base64url_decode;
 use crate::{mls_store, person_key};
 
 pub const WIRE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -28,6 +31,7 @@ const ASK_AGAIN: Duration = Duration::from_secs(60);
 const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
 const RESEND_AFTER: Duration = Duration::from_secs(2);
 const SEND_GIVE_UP: Duration = Duration::from_secs(5 * 60);
+const MAX_PREVIEW_PHONES: usize = 20;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
@@ -705,7 +709,10 @@ pub struct Flight {
     peer: String,
     plaintext: Vec<u8>,
     attachment_ids: Vec<String>,
+    placeholder: bool,
+    preview: Option<DmPreview>,
     message: Option<Vec<u8>>,
+    previews: Option<Value>,
     pub give_up: std::time::Instant,
 }
 
@@ -716,9 +723,24 @@ impl Flight {
             peer: peer.into(),
             plaintext: plaintext.into(),
             attachment_ids: attachment_ids.into(),
+            placeholder: true,
+            preview: None,
             message: None,
+            previews: None,
             give_up: std::time::Instant::now() + SEND_GIVE_UP,
         }
+    }
+
+    pub fn for_content(conversation_id: &str, peer: &str, content: &Content, sender_name: Option<&str>, attachment_ids: &[String]) -> Self {
+        let mut f = Self::new(conversation_id, peer, &dm_archive::encode(content), attachment_ids);
+        f.placeholder = matches!(content, Content::Message { .. });
+        f.preview = dm_archive::notification_line(content).zip(sender_name.filter(|n| !n.is_empty())).map(|(b, t)| DmPreview {
+            t: t.into(),
+            b,
+            o: Some(conversation_id.into()),
+            m: Some(content.id().into()),
+        });
+        f
     }
 }
 
@@ -1062,8 +1084,7 @@ impl Driver {
             if std::time::Instant::now() >= f.give_up {
                 return Err(DriverError::new("gave_up", "The server didn't answer in time, so the message wasn't sent."));
             }
-            let Flight { conversation_id, peer, plaintext, attachment_ids, message, .. } = f;
-            match self.send_once(conversation_id, peer, plaintext, attachment_ids, message).await {
+            match self.send_once(f).await {
                 Ok(seq) => return Ok(seq),
                 Err(e) if e.code == "not_in_group" && !rejoined && !self.left.contains(f.conversation_id.as_str()) => rejoined = true,
                 Err(e) if e.code == "timeout" => tokio::time::sleep(RESEND_AFTER).await,
@@ -1072,7 +1093,9 @@ impl Driver {
         }
     }
 
-    async fn send_once(&mut self, conversation_id: &str, peer: &str, plaintext: &[u8], attachment_ids: &[String], message: &mut Option<Vec<u8>>) -> Result<u64, DriverError> {
+    async fn send_once(&mut self, f: &mut Flight) -> Result<u64, DriverError> {
+        let Flight { conversation_id, peer, plaintext, attachment_ids, message, .. } = f;
+        let (conversation_id, peer) = (conversation_id.as_str(), peer.as_str());
         if message.is_none() {
             self.ensure_open(conversation_id).await?;
         }
@@ -1104,13 +1127,37 @@ impl Driver {
             // The generation is used up whether or not the send arrives, so the state is saved first.
             self.persist();
             *message = Some(out);
+            if let Some(preview) = &f.preview {
+                f.previews = self.seal_previews(conversation_id, &group, preview).await;
+            }
         }
         let mut payload = json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "message": placeholder(0) });
         if !attachment_ids.is_empty() {
             payload["attachmentIds"] = json!(attachment_ids);
         }
-        let r = self.call("mls:send", payload, vec![message.clone().unwrap_or_default()]).await?;
+        if !f.placeholder {
+            payload["placeholder"] = false.into();
+        }
+        if let Some(previews) = &f.previews {
+            payload["previews"] = previews.clone();
+        }
+        let r = self.call("mls:send", payload, vec![f.message.clone().unwrap_or_default()]).await?;
         Ok(r.body["seq"].as_u64().unwrap_or(0))
+    }
+
+    async fn seal_previews(&mut self, conversation_id: &str, group: &MlsGroup, preview: &DmPreview) -> Option<Value> {
+        let listed = self.call("mls:devices", json!({ "conversationId": conversation_id }), vec![]).await.ok()?;
+        let leaves: HashMap<String, [u8; 32]> = self.mls.members(group).ok()?.into_iter().map(|(_, c)| (c.device_id, c.leaf_signature_key)).collect();
+        let mut out = Vec::new();
+        for d in listed.body["devices"].as_array().into_iter().flatten() {
+            let (Some(id), Some(key), Some(sig)) = (d["deviceId"].as_str(), d["dmPreviewKey"].as_str(), d["dmPreviewSig"].as_str()) else { continue };
+            let Some(leaf) = leaves.get(id).filter(|_| id != self.device_id() && out.len() < MAX_PREVIEW_PHONES) else { continue };
+            let Some(key) = base64url_decode(key) else { continue };
+            if let Ok(key) = <[u8; 32]>::try_from(key.as_slice()) && dm_preview::verify_key(leaf, id, &key, sig) {
+                out.push(json!({ "deviceId": id, "blob": dm_preview::seal(&key, id, preview) }));
+            }
+        }
+        (!out.is_empty()).then(|| Value::Array(out))
     }
 
     pub async fn mode_for(&mut self, conversation_id: &str, peer: &str, server_has_mls: bool) -> Result<SealingMode, DriverError> {
