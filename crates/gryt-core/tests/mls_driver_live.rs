@@ -203,3 +203,41 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
     assert_eq!(inbox_a.0.lock().unwrap().last().map(|m| (m.plaintext.clone(), m.sender_server_user_id.clone())), Some((b"hei Ada".to_vec(), b.me.clone())));
     assert_eq!(da.mode_for(&conversation, &b.me, true).await.unwrap(), gryt_core::mls_driver::SealingMode::Mls);
 }
+
+#[tokio::test]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
+async fn a_device_that_reads_a_message_for_a_group_it_isnt_in_asks_to_be_added() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let mut a = connect(seed_a, "Raw").await;
+    let mut b = connect(seed_b, "Late").await;
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+    let mut driver = Driver::open(None, seed_b, &b.scope, "Late", &b.me, b.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    driver.start().await.unwrap();
+
+    let raw = Mls::new(MlsDevice::create(&seed_a, &a.scope, "Raw", now()).unwrap(), &a.scope, |_| true);
+    let device = raw.device.device_id.clone();
+    let (kp, _) = raw.key_package(now()).unwrap();
+    a.wire.call("mls:keypackages:publish", json!({ "deviceId": device, "keyPackages": [placeholder(0)] }), vec![kp]).await.unwrap();
+    let conversation = dm(&mut a, &b).await;
+    let mut group = raw.create_group(None).unwrap();
+    a.wire.call("mls:group:create", json!({ "conversationId": conversation, "groupId": hex(group.group_id().as_slice()) }), vec![]).await.unwrap();
+    let m = raw.encrypt(&mut group, b"you're not in here yet").unwrap();
+    a.wire.call("mls:send", json!({ "conversationId": conversation, "deviceId": device, "message": placeholder(0) }), vec![m]).await.unwrap();
+
+    feed(&mut driver, &mut b).await;
+    assert!(driver.next_due().is_some());
+    tokio::time::sleep_until(driver.next_due().unwrap().into()).await;
+    driver.run_due().await;
+    let asked = loop {
+        let p = tokio::time::timeout(std::time::Duration::from_secs(5), a.pushes.recv()).await.expect("no add request").unwrap();
+        if p.name == "mls:add:requested" {
+            break p.data[0].clone();
+        }
+    };
+    assert_eq!(asked["conversationId"], conversation.as_str());
+    assert_eq!(asked["deviceId"], driver.device_id());
+    assert!(driver.next_due().is_none());
+}

@@ -525,14 +525,20 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
         loop {
-            let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
+            let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).min() {
                 None => rx.recv().await,
                 Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
                     Ok(job) => job,
                     Err(_) => {
+                        if let Some(d) = driver.as_mut() {
+                            d.run_due().await;
+                        }
                         let now = std::time::Instant::now();
                         let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut waiting).into_iter().partition(|(f, _)| f.give_up <= now);
                         waiting = kept;
+                        if gone.is_empty() {
+                            continue;
+                        }
                         if let Some(s) = &store {
                             for (f, content) in gone {
                                 s.lock().expect("archive").fail(&f.conversation_id, content);
