@@ -46,6 +46,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
+    val pins = mutableStateMapOf<String, List<ChatMessage>>()
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
     private var session: GrytSession? = null
@@ -65,6 +66,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun open(conversation: String) {
         joined = conversation
         session?.send(JSONObject(mapOf("type" to "join", "conversation_id" to conversation)))
+        fetchPins(conversation)
+    }
+
+    fun fetchPins(conversation: String) {
+        session?.send(JSONObject(mapOf("type" to "pins", "conversation_id" to conversation)))
+    }
+
+    fun pin(conversation: String, message: String, pinned: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "pin", "conversation_id" to conversation, "message_id" to message, "pinned" to pinned)))
     }
 
     fun send(conversation: String, text: String) {
@@ -103,6 +113,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val m = chatMessage(event)
                 messages[m.conversation]?.let { list -> if (list.none { it.id == m.id }) messages[m.conversation] = list + m }
             }
+            "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
+            "pinned" -> fetchPins(event.getString("conversation_id"))
             "chat_error" -> event.text("message")?.let(onToast)
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
@@ -158,6 +170,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var addServerOpen by mutableStateOf(false)
     var membersOpen by mutableStateOf(false)
     var channelId by mutableStateOf<String?>(null)
+    var held by mutableStateOf<Held?>(null)
+    var pinsOpen by mutableStateOf(false)
+    var jumpTo by mutableStateOf<String?>(null)
     var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
         private set
     var toast by mutableStateOf<Toast?>(null)

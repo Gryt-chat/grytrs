@@ -120,10 +120,15 @@ fun ShellView(shell: Shell) {
             }
         }
         val connection = shell.connection
-        val channel = connection?.channels?.firstOrNull { it.id == shell.channelId }
-        if (connection != null && channel != null && !twoPane(shell)) ChannelScreen(shell, connection, channel)
+        val beside = twoPane(shell)
+        val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId } }
+        if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
         else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
         MembersDrawer(shell)
+        if (connection != null && channel != null) {
+            shell.held?.let { MessageActions(connection, channel, it) { shell.held = null } }
+            if (shell.pinsOpen) PinsDrawer(connection, channel, { shell.pinsOpen = false }) { shell.jumpTo = it }
+        }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (!shell.welcomeSeen) Welcome(shell)
