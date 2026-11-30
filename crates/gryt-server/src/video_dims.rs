@@ -397,4 +397,50 @@ mod tests {
         }
         assert_eq!(from_bytes(b"not a video at all"), None);
     }
+
+    fn counted(buf: &[u8], size: u64) -> Option<Dims> {
+        let (mut calls, mut bytes) = (0i64, 0i64);
+        let found = read_dimensions(size, &mut |offset, length| {
+            calls += 1;
+            bytes += length as i64;
+            let end = offset.saturating_add(length).min(buf.len() as u64) as usize;
+            Ok(buf[(offset.min(buf.len() as u64) as usize).min(end)..end].to_vec())
+        });
+        assert!(calls <= MAX_ELEMENTS && bytes <= MAX_BYTES_READ, "{calls} reads, {bytes} bytes");
+        found
+    }
+
+    #[test]
+    fn hostile_input_stays_bounded() {
+        let mut seed = 2532u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed
+        };
+        let video = [&el(&[0x83], &[1])[..], &el(&[0xe0], &[uint(&[0xb0], 320), uint(&[0xba], 240)].concat())].concat();
+        let free = [&iso_box(b"ftyp", b"isom")[..], &iso_box(b"free", b"").repeat(5_000)].concat();
+        let bases = [mp4(&[trak(b"soun", 0, 0, false), trak(b"vide", 1920, 1080, true)]), webm(&video), free];
+        for base in &bases {
+            for cut in 0..base.len() {
+                counted(&base[..cut], cut as u64);
+            }
+            for _ in 0..20_000 {
+                let mut b = base.clone();
+                for _ in 0..1 + next() % 4 {
+                    let at = next() as usize % b.len();
+                    b[at] = [0, 1, 0x7f, 0x80, 0xff, next() as u8][next() as usize % 6];
+                }
+                counted(&b, b.len() as u64);
+                counted(&b, 1 << 52);
+            }
+        }
+        for len in [0, 1, 7, 8, 12, 16, 100, 5_000] {
+            let garbage: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+            counted(&garbage, garbage.len() as u64);
+        }
+        let unknown_sizes = [&[0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff][..], &[0xec, 0x81, 0x00].repeat(10_000)].concat();
+        assert_eq!(counted(&unknown_sizes, unknown_sizes.len() as u64), None);
+        let large = [&1u32.to_be_bytes()[..], b"ftyp", &0x001f_ffffu32.to_be_bytes(), &u32::MAX.to_be_bytes()].concat();
+        assert_eq!(counted(&large, 1 << 60), None);
+    }
 }

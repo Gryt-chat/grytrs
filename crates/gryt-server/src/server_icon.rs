@@ -82,7 +82,7 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
         let svg = match crate::svg_sanitize::sanitize(&bytes) {
             crate::svg_sanitize::Svg::Clean { svg, .. } => svg,
             crate::svg_sanitize::Svg::Refused(reason) => return refuse(StatusCode::BAD_REQUEST, "invalid_file", &reason),
-            crate::svg_sanitize::Svg::Broken(m) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m),
+            crate::svg_sanitize::Svg::Broken(m) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &m),
         };
         (format!("{folder}.svg"), svg.into_bytes(), "image/svg+xml".to_string())
     } else if crate::upload_post::worker_clears() {
