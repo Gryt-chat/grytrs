@@ -620,25 +620,10 @@ pub struct Shared {
     pub plan_why: bool,
     pub plan_usage: Option<gryt_core::cloud::Usage>,
     pub cloud_welcome_copied: bool,
-    pub member_invites: Option<std::collections::HashMap<String, gryt_core::gallery::MemberInvite>>,
     pub roles_query: String,
     pub role_editing: Option<String>,
     pub role_new: Option<gryt_core::invites::Definition>,
-    pub bans: Vec<gryt_core::protocol::Ban>,
-    pub bans_loaded: bool,
-    pub audit: Vec<gryt_core::protocol::AuditEntry>,
-    pub bots: Option<Vec<gryt_core::protocol::BotEntry>>,
-    pub bot_policy: gryt_core::bots::Policy,
-    pub bot_ticked:
-        std::collections::HashMap<String, std::collections::BTreeSet<String>>,
-    pub bots_busy: bool,
-    pub bot_token: Option<(String, String)>,
     pub bot_name: String,
-    pub reports: Vec<gryt_core::reports::MessageReport>,
-    pub user_reports: Vec<gryt_core::reports::UserReport>,
-    pub reports_loading: bool,
-    pub reports_error: Option<String>,
-    pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
     pub identity_confirm: Option<user_settings::IdentityConfirm>,
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
     pub report_user: Option<gryt_core::report_user::Draft>,
@@ -678,7 +663,6 @@ pub struct Shared {
     pub save_words: Option<Option<String>>,
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
-    pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     pub server_confirm: Option<server_confirm::Pending>,
     pub roles_menu: Option<String>,
     pub folder_move: Option<sidebar_drag::FolderMove>,
@@ -691,18 +675,14 @@ pub struct Shared {
     pub replace_confirm: bool,
     pub replace_since: Option<i64>,
     pub replace_dialog: Option<String>,
-    pub invites: Vec<gryt_core::invites::Invite>,
     pub invite_draft: gryt_core::invites::Draft,
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
     pub webhooks_loading: bool,
     pub webhook_names: std::collections::HashMap<String, String>,
-    pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
-    pub join_requests_loaded: bool,
     pub storage: Option<gryt_core::storage::Overview>,
     pub storage_ui: storage_tab::Ui,
     pub cloud_usage: Option<gryt_core::cloud::Usage>,
     pub discord: discord_bridge::State,
-    pub deciding: Option<String>,
     pub group_name: String,
     pub group_picked: Vec<String>,
     pub dm_seal: gryt_core::dm_privacy::Decision,
@@ -11818,11 +11798,9 @@ fn spawn_session(
                                 ),
                             );
                         }
-                        Event::Invites(list) => {
-                            st.invites = list;
-                        }
+                        Event::Invites(list) => st.state.apply_invites(list),
                         Event::InviteCreated(invite) => {
-                            gryt_core::invites::add_created(&mut st.invites, invite);
+                            st.state.apply_invite_created(invite);
                             toasts::push(
                                 &mut st,
                                 toasts::line(
@@ -11833,30 +11811,13 @@ fn spawn_session(
                                 ),
                             );
                         }
-                        Event::InviteRevoked { code, revoked } => {
-                            gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
-                            for invite in st.member_invites.iter_mut().flat_map(|m| m.values_mut()).filter(|i| i.code == code) {
-                                invite.revoked = Some(true);
-                            }
-                        }
-                        Event::MemberInvites(members) => st.member_invites = Some(members.into_iter().collect()),
-                        Event::Reports { reports, user_reports } => {
-                            st.reports = reports;
-                            st.user_reports = user_reports;
-                            st.reports_loading = false;
-                            st.reports_error = None;
-                        }
+                        Event::InviteRevoked { code, revoked } => st.state.apply_invite_revoked(&code, revoked),
+                        Event::MemberInvites(members) => st.state.apply_member_invites(members),
+                        Event::Reports { reports, user_reports } => st.state.apply_reports(reports, user_reports),
                         Event::ReportResolved { message_id, action, deleted_count } => {
-                            let unverified = st
-                                .reports
-                                .iter()
-                                .find(|r| r.message_id == message_id)
-                                .is_some_and(|r| r.unverified);
-                            gryt_core::reports::apply_resolved(&mut st.reports, &message_id, action);
-                            if let Some(text) = gryt_core::reports::resolved_toast(action, unverified, deleted_count) {
+                            if let Some(text) = st.state.apply_report_resolved(&message_id, action, deleted_count) {
                                 toasts::push(&mut st, toasts::line("reports", text, toasts::Tone::Good, now_ms()));
                             }
-                            st.report_confirm = None;
                         }
                         Event::Blocks(list) => st.blocked = list,
                         Event::VersionStatus(status) => st.version_status = Some(status),
@@ -11909,11 +11870,10 @@ fn spawn_session(
                             toasts::push(&mut st, line);
                         }
                         Event::UserReportResolved { reported, action } => {
-                            st.user_reports.retain(|r| r.reported_server_user_id != reported);
+                            st.state.apply_user_report_resolved(&reported);
                             if let Some(a) = action {
                                 toasts::push(&mut st, toasts::line("reports", a.toast(), toasts::Tone::Good, now_ms()));
                             }
-                            st.user_report_confirm = None;
                         }
                         Event::RoleSaved => {
                             if let Some(again) = st.state.apply_role_saved() {
@@ -11924,41 +11884,15 @@ fn spawn_session(
                             st.state.apply_role_definitions(defs, listed, permissions, defaults, identity_tiers);
                         }
                         Event::PermissionTemplates { permissions, templates } => st.state.apply_permission_templates(permissions, templates),
-                        Event::Bots { bots, policy } => {
-                            for bot in &bots {
-                                if let Some(seeded) = gryt_core::bots::seed(
-                                    st.bot_ticked.get(&bot.registration_id),
-                                    gryt_core::bots::Status::parse(&bot.status),
-                                    &bot.requested,
-                                    &bot.more,
-                                ) {
-                                    st.bot_ticked
-                                        .insert(bot.registration_id.clone(), seeded);
-                                }
-                            }
-                            st.bots = Some(bots);
-                            st.bot_policy = policy;
-                            st.bots_busy = false;
-                        }
-                        Event::BotRegistered { nickname, claim_token } => {
-                            st.bot_token = Some((nickname, claim_token));
-                        }
-                        Event::Bans(bans) => {
-                            st.bans = bans;
-                            st.bans_loaded = true;
-                        }
+                        Event::Bots { bots, policy } => st.state.apply_bots(bots, policy),
+                        Event::BotRegistered { nickname, claim_token } => st.state.apply_bot_registered(nickname, claim_token),
+                        Event::Bans(bans) => st.state.apply_bans(bans),
                         Event::Unbanned => {
                             toasts::push(&mut st, toasts::line("moderation", "Unbanned.", toasts::Tone::Good, now_ms()));
                             let _ = auto_tx.send(Command::ListBans);
                         }
-                        Event::Audit(items) => {
-                            st.audit = items;
-                        }
-                        Event::JoinRequests(requests) => {
-                            st.join_requests = requests;
-                            st.join_requests_loaded = true;
-                            st.deciding = None;
-                        }
+                        Event::Audit(items) => st.state.apply_audit(items),
+                        Event::JoinRequests(requests) => st.state.apply_join_requests(requests),
                         Event::JoinRequestDecided { decision, .. } => {
                             toasts::push(
                                 &mut st,
