@@ -338,7 +338,9 @@ emulator when it's given one of each.
   keyframe reach the receiver within about 3 ms over the `/video-ws` fallback, where the pacer should
   spread them over 45 ms. It passes on macOS and the simulator. GRYT-2487.
 - `x86_64-linux-android`, for an Intel emulator, isn't tried. The emulator here is arm64.
-- These are libraries only so far. The XCFramework and the `.so` per ABI come with the C ABI.
+- `gryt-ffi` is the C ABI, with its header in `include/gryt.h`. It builds `libgryt_ffi.a` and
+  `libgryt_ffi.so` for all three, and `tests/abi.c` passes linked against it on the simulator and
+  the emulator. The XCFramework comes with the Swift package (step 7).
 
 ## Questions for Sivert
 

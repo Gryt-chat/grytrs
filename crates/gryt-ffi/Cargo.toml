@@ -1,0 +1,12 @@
+[package]
+name = "gryt-ffi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The C ABI the phone apps call: JSON commands in, JSON events out (MOBILE.md). Header in include/gryt.h.
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+serde_json = "1"
