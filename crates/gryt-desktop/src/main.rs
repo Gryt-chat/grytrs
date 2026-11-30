@@ -494,6 +494,16 @@ fn window_page(st: &mut Shared, page: &[Message], of: &gryt_core::protocol::Page
     if !of.has_newer {
         let (run, _) = st.present.take().expect("window open");
         st.messages = merge(&run, &st.messages, &st.deleted_ids);
+    } else if gryt_core::history_window::keep_newest(&mut st.messages) {
+        st.exhausted = false;
+    }
+}
+
+fn cap_older_page(st: &mut Shared) {
+    if st.present.is_some() {
+        gryt_core::history_window::keep_oldest(&mut st.messages);
+    } else if let Some(run) = gryt_core::history_window::detach(&mut st.messages) {
+        st.present = Some((run, false));
     }
 }
 
@@ -11717,6 +11727,9 @@ fn spawn_session(
                                 st.exhausted = !of.has_more.unwrap_or(page.len() >= PAGE as usize);
                                 st.loading_older = false;
                                 st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
+                                if of.before.is_some() {
+                                    cap_older_page(&mut st);
+                                }
                             }
                             st.state.cache_pages(elsewhere);
                         }
@@ -13159,7 +13172,7 @@ mod message_time_tests {
 
 #[cfg(test)]
 mod history_window_tests {
-    use super::{leave_window, switch_open, window_page, Message, Shared};
+    use super::{cap_older_page, leave_window, switch_open, window_page, Message, Shared};
     use gryt_core::protocol::PageOf;
 
     fn run(from: u32, to: u32) -> Vec<Message> {
@@ -13197,6 +13210,26 @@ mod history_window_tests {
         window_page(&mut st, &run(96, 120), &after(false));
         assert!(st.present.is_none());
         assert_eq!(ends(&st.messages), (149, "m001".into(), "m149".into()));
+    }
+
+    #[test]
+    fn a_window_stays_at_300_and_a_long_list_detaches() {
+        let mut st = opened_at("m020");
+        let around = PageOf { around: Some("m020".into()), anchor_found: true, has_newer: true, has_more: Some(true), ..Default::default() };
+        window_page(&mut st, &run(100, 349), &around);
+        let after = PageOf { after: Some("x".into()), has_newer: true, ..Default::default() };
+        window_page(&mut st, &run(350, 409), &after);
+        assert_eq!(ends(&st.messages), (300, "m110".into(), "m409".into()));
+        assert!(!st.exhausted);
+        st.messages = run(1, 350);
+        cap_older_page(&mut st);
+        assert_eq!(ends(&st.messages), (300, "m001".into(), "m300".into()));
+
+        let mut st = opened_at("m020");
+        st.messages = run(1, 350);
+        cap_older_page(&mut st);
+        assert_eq!(ends(&st.messages), (300, "m001".into(), "m300".into()));
+        assert_eq!(st.present.as_ref().map(|(r, e)| (ends(r), *e)), Some(((50, "m301".into(), "m350".into()), false)));
     }
 
     #[test]
