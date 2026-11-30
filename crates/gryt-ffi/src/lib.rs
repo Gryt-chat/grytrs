@@ -182,7 +182,7 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
-            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "contact_prefs"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "send" | "dms" | "dm_open" | "dm_send" | "contact_prefs" | "pin" | "pins" | "unread"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     l.state.lock().expect("state").open = Some(id.clone());
@@ -205,6 +205,26 @@ impl GrytSession {
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
             (Some("dm_send"), Some(_)) => Some(json!({ "type": "error", "message": "dm_send needs a session with storage" })),
+            (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
+                (Some(conversation_id), Some(message_id)) => {
+                    let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+                    let _ = l.commands.send(Command::Pin { conversation_id, message_id, pinned });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
+            },
+            (Some("pins"), Some(l)) => match text("conversation_id") {
+                Some(conversation_id) => {
+                    let _ = l.commands.send(Command::FetchPins { conversation_id });
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": "pins needs a conversation_id" })),
+            },
+            (Some("unread"), Some(l)) => {
+                let _ = l.commands.send(Command::ListRead);
+                let _ = l.commands.send(Command::ListMentions);
+                None
+            }
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(text)) => {
                     let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
@@ -256,7 +276,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     let closing = phone.closing.clone();
     let nudge = Arc::new(Notify::new());
     let state = Arc::new(Mutex::new(ServerState::default()));
-    let (n, st, events, host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone());
+    let (n, st, events, host, tx) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone(), commands.clone());
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
     let mut mls = phone.seed.map(|seed| dm::spawn(&rt, seed, phone.nickname.clone(), commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
@@ -274,7 +294,7 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
             }
-            let out = apply(&mut st.lock().expect("state"), &host, s, event, at);
+            let out = apply(&mut st.lock().expect("state"), &host, s, event, at, &tx);
             if let Some(out) = out {
                 push(&events, out);
             }
@@ -284,7 +304,12 @@ fn start(mut phone: Phone, secure: bool, storage: Option<Arc<HostStorage>>) -> L
     Link { commands, closing, nudge, state, mls: mls_inputs }
 }
 
-fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut Attempt) -> Option<Value> {
+fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
+    let send = |c: Option<Command>| {
+        if let Some(c) = c {
+            let _ = tx.send(c);
+        }
+    };
     match event {
         Event::Ready => {
             at.came_up = true;
@@ -319,7 +344,145 @@ fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut A
         }
         Event::History(ms, _) => Some(json!({ "type": "history", "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
-            Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": s.state() == State::Failed }))
+            let fatal = s.state() == State::Failed;
+            let shown = st.apply_refused(&why, &refusal, false, fatal);
+            send(shown.again);
+            Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": fatal }))
+        }
+        Event::PollUpdated(u) => {
+            let (conversation_id, message_id) = (u.conversation_id.clone(), u.message_id.clone());
+            let options: Vec<Value> = u.poll.options.iter().map(|o| json!({ "text": o.text, "count": o.count })).collect();
+            let (voters, mine) = (u.poll.voter_count, u.poll.mine.clone());
+            st.apply_poll_updated(u);
+            Some(json!({ "type": "poll", "conversation_id": conversation_id, "message_id": message_id, "options": options, "voters": voters, "mine": mine }))
+        }
+        Event::Pins(ps) => {
+            let id = ps.conversation_id.clone();
+            let items = match st.apply_pins(ps) {
+                Some(other) => other.items,
+                None => st.pins.clone(),
+            };
+            Some(json!({ "type": "pins", "conversation_id": id, "messages": items.iter().map(message_json).collect::<Vec<_>>() }))
+        }
+        Event::Pinned(ps) => {
+            st.apply_pinned(&ps);
+            Some(json!({ "type": "pinned", "conversation_id": ps.conversation_id, "message_id": ps.message_id, "pinned": ps.pinned_at.is_some() }))
+        }
+        Event::ReadList { counts, marked } => {
+            st.apply_read_list(&counts, &marked);
+            Some(unread_json(st))
+        }
+        Event::MentionCounts(counts, rows) => {
+            send(st.apply_mention_counts(&counts, &rows, false));
+            Some(unread_json(st))
+        }
+        Event::MentionNew(id, kind) => {
+            send(st.apply_mention_new(&id, kind.as_deref(), false));
+            Some(unread_json(st))
+        }
+        Event::ServerSettings(settings) => {
+            let saved = st.apply_server_settings(&settings);
+            let o = &st.overview;
+            Some(json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel }))
+        }
+        Event::RoleSaved => {
+            send(st.apply_role_saved());
+            None
+        }
+        Event::RoleDefinitions { roles, listed, permissions, defaults, identity_tiers } => {
+            st.apply_role_definitions(roles, listed, permissions, defaults, identity_tiers);
+            let roles: Vec<Value> = st.tpl_roles.iter().map(|r| json!({ "id": r.id, "name": r.name, "rank": r.rank, "permissions": r.permissions })).collect();
+            Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue }))
+        }
+        Event::PermissionTemplates { permissions, templates } => {
+            st.apply_permission_templates(permissions, templates);
+            Some(json!({ "type": "templates", "templates": st.tpl_list.iter().map(|t| json!({ "id": t.id, "name": t.name })).collect::<Vec<_>>() }))
+        }
+        Event::MemberRoleUpdated(one) => {
+            let names = st.apply_member_role_updated(&one);
+            Some(json!({ "type": "member_roles", "id": one.server_user_id, "roles": names }))
+        }
+        Event::Invites(list) => {
+            st.apply_invites(list);
+            Some(invites_json(st))
+        }
+        Event::InviteCreated(invite) => {
+            st.apply_invite_created(invite);
+            Some(invites_json(st))
+        }
+        Event::InviteRevoked { code, revoked } => {
+            st.apply_invite_revoked(&code, revoked);
+            Some(invites_json(st))
+        }
+        Event::Reports { reports, user_reports } => {
+            st.apply_reports(reports, user_reports);
+            Some(reports_json(st, None))
+        }
+        Event::ReportResolved { message_id, action, deleted_count } => {
+            let toast = st.apply_report_resolved(&message_id, action, deleted_count);
+            Some(reports_json(st, toast))
+        }
+        Event::UserReportResolved { reported, action } => {
+            st.apply_user_report_resolved(&reported);
+            Some(reports_json(st, action.map(|a| a.toast().to_string())))
+        }
+        Event::Bans(bans) => {
+            st.apply_bans(bans);
+            Some(json!({ "type": "bans", "bans": st.bans.iter().map(|b| json!({ "id": b.gryt_user_id, "reason": b.reason })).collect::<Vec<_>>() }))
+        }
+        Event::Audit(items) => {
+            st.apply_audit(items);
+            Some(json!({ "type": "audit", "entries": st.audit.iter().map(|e| json!({ "id": e.event_id, "action": e.action, "actor": e.actor_server_user_id })).collect::<Vec<_>>() }))
+        }
+        Event::JoinRequests(requests) => {
+            st.apply_join_requests(requests);
+            Some(json!({ "type": "join_requests", "requests": st.join_requests.iter().map(|r| json!({ "id": r.gryt_user_id, "nickname": r.nickname, "note": r.note })).collect::<Vec<_>>() }))
+        }
+        Event::Bots { bots, policy } => {
+            st.apply_bots(bots, policy);
+            let bots: Vec<Value> = st.bots.iter().flatten().map(|b| json!({ "id": b.registration_id, "nickname": b.nickname, "status": b.status })).collect();
+            Some(json!({ "type": "bots", "bots": bots }))
+        }
+        Event::BotRegistered { nickname, claim_token } => {
+            st.apply_bot_registered(nickname.clone(), claim_token.clone());
+            Some(json!({ "type": "bot_registered", "nickname": nickname, "claim_token": claim_token }))
+        }
+        Event::OwnClient(me) => {
+            st.apply_own_client(&me, host);
+            Some(mute_json(st, None))
+        }
+        Event::ServerMuted { muted, until, reason } => {
+            st.apply_server_muted(host, muted, until);
+            Some(mute_json(st, reason))
+        }
+        Event::ServerDeafened(deafened) => {
+            let text = st.apply_server_deafened(deafened);
+            Some(mute_json(st, Some(text.to_string())))
+        }
+        Event::ChatError(error) => {
+            let shown = st.apply_chat_error(&error, host, now_ms());
+            Some(json!({ "type": "chat_error", "message": shown.toast.map(|t| t.1), "until": shown.countdown_until }))
+        }
+        Event::TokenError { message, terminal } => Some(trouble("token_error", st.apply_token_error(message, terminal, host, s), st)),
+        Event::TokenRefreshed => {
+            st.apply_token_refreshed(s);
+            None
+        }
+        Event::TokenInvalid => Some(trouble("token_invalid", st.apply_token_invalid(host, s), st)),
+        Event::Revoked { message, outcome } => st.apply_revoked(message, outcome, host, s).map(|(_, text)| trouble("revoked", text, st)),
+        Event::SignedOutHere => {
+            st.apply_signed_out_here();
+            Some(trouble("signed_out_here", st.failure_message.clone().unwrap_or_default(), st))
+        }
+        Event::Kicked { reason, ban } => {
+            let (text, why) = st.apply_kicked(reason, ban, host, s);
+            let mut out = trouble("kicked", text, st);
+            out["reason"] = why.into();
+            Some(out)
+        }
+        Event::SessionReplaced(text) => {
+            st.apply_session_replaced();
+            Some(trouble("session_replaced", text, st))
         }
         Event::IdentityRefused { reason, message, .. } => {
             at.refused = true;
@@ -327,6 +490,32 @@ fn apply(st: &mut ServerState, host: &str, s: &Session, event: Event, at: &mut A
         }
         _ => None,
     }
+}
+
+fn unread_json(st: &ServerState) -> Value {
+    json!({ "type": "unread", "unread": st.unread, "mentions": st.mentions })
+}
+
+fn invites_json(st: &ServerState) -> Value {
+    json!({ "type": "invites", "invites": st.invites.iter().map(|i| json!({ "code": i.code, "revoked": i.revoked, "uses_remaining": i.uses_remaining })).collect::<Vec<_>>() })
+}
+
+fn reports_json(st: &ServerState, toast: Option<String>) -> Value {
+    let messages: Vec<Value> = st.reports.iter().map(|r| json!({ "message_id": r.message_id, "unverified": r.unverified })).collect();
+    let users: Vec<Value> = st.user_reports.iter().map(|r| json!({ "id": r.reported_server_user_id })).collect();
+    json!({ "type": "reports", "messages": messages, "users": users, "toast": toast })
+}
+
+fn mute_json(st: &ServerState, message: Option<String>) -> Value {
+    json!({ "type": "server_mute", "muted": st.server_muted, "deafened": st.server_deafened, "message": message })
+}
+
+fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
+    json!({ "type": kind, "message": message, "failed": st.failed, "failure": st.failure })
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 fn dms_json(host: &str) -> Value {

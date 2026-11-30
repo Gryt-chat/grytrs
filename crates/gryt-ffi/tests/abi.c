@@ -116,7 +116,7 @@ static int connect_to(GrytSession *s, const char *host, int with_secret) {
 }
 
 static int join_and_talk(const char *host, const GrytStorage *storage) {
-    char command[512], said[64], channel[128];
+    char command[512], said[64], channel[128], message[128];
     GrytSession *s = gryt_session_new("{}", storage);
     CHECK(s != NULL);
     gryt_session_set_event_callback(s, on_event, NULL);
@@ -143,6 +143,26 @@ static int join_and_talk(const char *host, const GrytStorage *storage) {
     CHECK(gryt_session_send_json(s, command) == 0);
     CHECK((e = wait_for(said, 10)) != NULL);
     CHECK(strstr(e, "\"type\":\"message\"") != NULL && strstr(e, "\"type\":\"history\"") == NULL);
+    char *mid = strstr(e, "\"message_id\":\"");
+    CHECK(mid != NULL);
+    mid += 14;
+    end = strchr(mid, '"');
+    CHECK(end != NULL && end - mid < (long)sizeof message);
+    snprintf(message, sizeof message, "%.*s", (int)(end - mid), mid);
+    free(e);
+    snprintf(command, sizeof command, "{\"type\":\"pin\",\"conversation_id\":\"%s\",\"message_id\":\"%s\"}", channel, message);
+    CHECK(gryt_session_send_json(s, command) == 0);
+    CHECK((e = wait_for("\"type\":\"pinned\"", 10)) != NULL);
+    CHECK(strstr(e, message) != NULL && strstr(e, "\"pinned\":true") != NULL);
+    free(e);
+    snprintf(command, sizeof command, "{\"type\":\"pins\",\"conversation_id\":\"%s\"}", channel);
+    CHECK(gryt_session_send_json(s, command) == 0);
+    CHECK((e = wait_for("\"type\":\"pins\"", 10)) != NULL);
+    CHECK(strstr(e, message) != NULL);
+    free(e);
+    CHECK(gryt_session_send_json(s, "{\"type\":\"unread\"}") == 0);
+    CHECK((e = wait_for("\"type\":\"unread\"", 10)) != NULL);
+    CHECK(strstr(e, "\"mentions\"") != NULL);
     free(e);
     CHECK(gryt_session_send_json(s, "{\"type\":\"dms\"}") == 0);
     CHECK((e = wait_for("\"type\":\"dms\"", 10)) != NULL);
