@@ -1,0 +1,177 @@
+import Foundation
+import Gryt
+import Observation
+import UIKit
+
+struct JoinedServer: Codable, Equatable, Identifiable {
+    var host: String
+    var name: String
+    var secure: Bool
+    var id: String { host }
+}
+
+enum ConnectionStatus: Equatable {
+    case connecting
+    case ready
+    case error(code: String?, message: String)
+    case refused(String)
+}
+
+private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
+
+@MainActor @Observable
+final class ServerConnection {
+    let server: JoinedServer
+    var status = ConnectionStatus.connecting
+    var online = false
+    var channels: [Channel] = []
+    var members: [Member] = []
+    var onName: (String) -> Void = { _ in }
+    private var session: GrytSession?
+    private var listener: Task<Void, Never>?
+
+    init(server: JoinedServer) {
+        self.server = server
+    }
+
+    func start() {
+        guard let session = try? GrytSession() else {
+            status = .error(code: nil, message: "Gryt couldn’t start a connection.")
+            return
+        }
+        self.session = session
+        let env = ProcessInfo.processInfo.environment
+        try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
+        listener = Task { [weak self] in
+            for await event in session.events {
+                self?.apply(event)
+            }
+        }
+    }
+
+    func reconnect() {
+        stop()
+        status = .connecting
+        start()
+    }
+
+    func stop() {
+        listener?.cancel()
+        session?.stop()
+        session = nil
+        online = false
+    }
+
+    private func apply(_ event: Event) {
+        switch event {
+        case .connecting:
+            if status != .ready { status = .connecting }
+        case let .ready(name, _):
+            status = .ready
+            online = true
+            onName(name)
+        case let .channels(list):
+            channels = list
+        case let .members(list):
+            members = list
+        case let .dropped(_, _, gaveUp):
+            online = false
+            if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+        case let .refused(message, code, _):
+            status = .error(code: code ?? "refused", message: message)
+        case let .identityRefused(_, message):
+            status = .refused(message)
+        case let .error(message):
+            status = .error(code: nil, message: message)
+        default:
+            break
+        }
+    }
+}
+
+enum Tab: String, CaseIterable {
+    case server, messages, search, you
+}
+
+struct Toast: Equatable, Identifiable {
+    let id = UUID()
+    var title: String
+    var detail: String?
+}
+
+@MainActor @Observable
+final class Shell {
+    var servers: [JoinedServer] { didSet { save(servers, "gryt.servers") } }
+    var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
+    var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
+    var tab = Tab.server
+    var switcherOpen = false
+    var addServerOpen = false
+    var toast: Toast?
+    private(set) var connections: [String: ServerConnection] = [:]
+
+    init() {
+        let defaults = UserDefaults.standard
+        servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
+        activeHost = defaults.string(forKey: "gryt.activeServer")
+        welcomeSeen = defaults.bool(forKey: "gryt.welcome")
+        switch defaults.string(forKey: "devOpen") {
+        case "switcher": switcherOpen = true
+        case "add": addServerOpen = true
+        case let open?: tab = Tab(rawValue: open) ?? .server
+        case nil: break
+        }
+        if activeHost == nil || !servers.contains(where: { $0.host == activeHost }) { activeHost = servers.first?.host }
+        servers.forEach(connect)
+    }
+
+    var server: JoinedServer? { servers.first { $0.host == activeHost } }
+    var connection: ServerConnection? { activeHost.flatMap { connections[$0] } }
+
+    func show(_ title: String, _ detail: String? = nil) {
+        toast = Toast(title: title, detail: detail)
+    }
+
+    func add(_ input: String) {
+        var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var secure = !(host.hasPrefix("localhost") || host.hasPrefix("127.0.0.1"))
+        for (scheme, isSecure) in [("https://", true), ("http://", false)] where host.lowercased().hasPrefix(scheme) {
+            host = String(host.dropFirst(scheme.count))
+            secure = isSecure
+        }
+        while host.hasSuffix("/") { host.removeLast() }
+        guard !host.isEmpty else { return show("Type an address first") }
+        if !servers.contains(where: { $0.host == host }) {
+            let server = JoinedServer(host: host, name: host, secure: secure)
+            servers.append(server)
+            connect(server)
+        }
+        activeHost = host
+        addServerOpen = false
+        tab = .server
+    }
+
+    func leave(_ host: String) {
+        connections.removeValue(forKey: host)?.stop()
+        servers.removeAll { $0.host == host }
+        if activeHost == host { activeHost = servers.first?.host }
+    }
+
+    func copyAddress(_ host: String) {
+        UIPasteboard.general.string = host
+    }
+
+    private func connect(_ server: JoinedServer) {
+        let connection = ServerConnection(server: server)
+        connection.onName = { [weak self] name in
+            guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].name != name else { return }
+            servers[i].name = name
+        }
+        connections[server.host] = connection
+        connection.start()
+    }
+
+    private func save<T: Encodable>(_ value: T, _ key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+}
