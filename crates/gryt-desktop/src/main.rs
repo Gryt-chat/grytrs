@@ -692,11 +692,6 @@ pub struct Shared {
     pub pretend_width: Option<i64>,
     pub real_width: Option<i64>,
     pub real_height: f32,
-    pub server_muted: bool,
-    pub server_deafened: bool,
-    pub text_mutes: gryt_core::text_mute::TextMutes,
-    pub recent_toasts: gryt_core::chat_error::RecentToasts,
-    pub rate_limited_until: Option<i64>,
     pub voice_sheet: bool,
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
     pub voice_stop: gryt_core::voice_grip::Stop,
@@ -11734,41 +11729,27 @@ fn spawn_session(
                         Event::CallMembers { .. } => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
-                            st.server_muted = me.is_server_muted;
                             let host = st.host.clone();
-                            st.text_mutes.note_server_mute(&host, me.is_server_muted);
-                            st.server_deafened = me.is_server_deafened;
+                            st.state.apply_own_client(&me, &host);
                         }
                         Event::ServerMuted { muted, until, reason } => {
-                            st.server_muted = muted;
                             let host = st.host.clone();
-                            st.text_mutes.set(&host, muted.then_some(gryt_core::text_mute::TextMute { until }));
+                            st.state.apply_server_muted(&host, muted, until);
                             redraw_at(st.text_mutes.next_lift(now_ms() as f64));
                             let at = until.map(|u| mute_lifts_at(u as i64, now_ms()));
                             let text = gryt_core::text_mute::muted_toast(muted, reason.as_deref(), at.as_deref());
                             toasts::push(&mut st, toasts::line("server-muted", text, toasts::Tone::Plain, now_ms()));
                         }
                         Event::ServerDeafened(deafened) => {
-                            st.server_deafened = deafened;
-                            let text = gryt_core::text_mute::deafened_toast(deafened);
+                            let text = st.state.apply_server_deafened(deafened);
                             toasts::push(&mut st, toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()));
                         }
                         Event::ChatError(error) => {
                             let now = now_ms();
-                            let active = st.open.is_some();
-                            let out = gryt_core::chat_error::handle_chat_error(&error, active, &mut st.recent_toasts, now as f64);
-                            if let Some(until) = out.muted {
-                                let host = st.host.clone();
-                                let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
-                                st.text_mutes.set(&host, Some(gryt_core::text_mute::TextMute { until }));
-                                redraw_at(st.text_mutes.next_lift(now as f64));
-                            }
-                            if let (Some(until), Some(open)) = (out.rate_limited_until, st.open.clone()) {
-                                st.cache_meta.entry(open).or_default().rate_limited_until_ms = Some(until);
-                            }
-                            if let Some(seconds) = out.countdown {
-                                let until = now + (seconds * 1000.0) as i64;
-                                st.rate_limited_until = Some(until);
+                            let host = st.host.clone();
+                            let shown = st.state.apply_chat_error(&error, &host, now);
+                            redraw_at(shown.redraw_at);
+                            if let Some(until) = shown.countdown_until {
                                 std::thread::spawn(move || {
                                     while now_ms() < until {
                                         std::thread::sleep(std::time::Duration::from_millis(((until - now_ms()) % 1000).max(1) as u64));
@@ -11776,9 +11757,8 @@ fn spawn_session(
                                     }
                                 });
                             }
-                            if let Some(t) = out.toast {
-                                let id = t.id.unwrap_or_else(|| format!("rate-limit:{}", t.text));
-                                toasts::push(&mut st, toasts::line(&id, t.text, toasts::Tone::Bad, now));
+                            if let Some((id, text)) = shown.toast {
+                                toasts::push(&mut st, toasts::line(&id, text, toasts::Tone::Bad, now));
                             }
                         }
                         Event::ModerationDone(text) => {

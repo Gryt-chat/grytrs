@@ -101,6 +101,18 @@ pub struct ServerState {
     pub bot_ticked: HashMap<String, std::collections::BTreeSet<String>>,
     pub bots_busy: bool,
     pub bot_token: Option<(String, String)>,
+    pub server_muted: bool,
+    pub server_deafened: bool,
+    pub text_mutes: gryt_core::text_mute::TextMutes,
+    pub recent_toasts: gryt_core::chat_error::RecentToasts,
+    pub rate_limited_until: Option<i64>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct ChatErrorShown {
+    pub redraw_at: Option<f64>,
+    pub countdown_until: Option<i64>,
+    pub toast: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -824,6 +836,46 @@ impl ServerState {
         self.bot_token = Some((nickname, claim_token));
     }
 
+    pub fn apply_own_client(&mut self, me: &PublicClient, host: &str) {
+        self.server_muted = me.is_server_muted;
+        self.text_mutes.note_server_mute(host, me.is_server_muted);
+        self.server_deafened = me.is_server_deafened;
+    }
+
+    pub fn apply_server_muted(&mut self, host: &str, muted: bool, until: Option<f64>) {
+        self.server_muted = muted;
+        self.text_mutes.set(host, muted.then_some(gryt_core::text_mute::TextMute { until }));
+    }
+
+    pub fn apply_server_deafened(&mut self, deafened: bool) -> &'static str {
+        self.server_deafened = deafened;
+        gryt_core::text_mute::deafened_toast(deafened)
+    }
+
+    pub fn apply_chat_error(&mut self, error: &serde_json::Value, host: &str, now: i64) -> ChatErrorShown {
+        let mut shown = ChatErrorShown::default();
+        let active = self.open.is_some();
+        let out = gryt_core::chat_error::handle_chat_error(error, active, &mut self.recent_toasts, now as f64);
+        if let Some(until) = out.muted {
+            let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
+            self.text_mutes.set(host, Some(gryt_core::text_mute::TextMute { until }));
+            shown.redraw_at = self.text_mutes.next_lift(now as f64);
+        }
+        if let (Some(until), Some(open)) = (out.rate_limited_until, self.open.clone()) {
+            self.cache_meta.entry(open).or_default().rate_limited_until_ms = Some(until);
+        }
+        if let Some(seconds) = out.countdown {
+            let until = now + (seconds * 1000.0) as i64;
+            self.rate_limited_until = Some(until);
+            shown.countdown_until = Some(until);
+        }
+        if let Some(t) = out.toast {
+            let id = t.id.unwrap_or_else(|| format!("rate-limit:{}", t.text));
+            shown.toast = Some((id, t.text));
+        }
+        shown
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -940,6 +992,21 @@ mod tests {
         st.bots_busy = true;
         st.apply_bots(vec![], Default::default());
         assert!(!st.bots_busy && st.bots == Some(vec![]));
+    }
+
+    #[test]
+    fn server_mutes_and_a_muted_chat_error_set_the_text_mute() {
+        let mut st = ServerState::default();
+        st.apply_server_muted("h", true, Some(5_000.0));
+        assert!(st.server_muted && st.text_mutes.next_lift(0.0) == Some(5_000.0));
+        assert_eq!(st.apply_server_deafened(true), gryt_core::text_mute::deafened_toast(true));
+        assert!(st.server_deafened);
+        st.apply_own_client(&PublicClient::default(), "h");
+        assert!(!st.server_muted && !st.server_deafened);
+        st.open = Some("c".into());
+        let shown = st.apply_chat_error(&serde_json::json!({ "error": "rate_limited", "retryAfterMs": 3000 }), "h", 1_000);
+        assert_eq!((shown.countdown_until, st.rate_limited_until), (Some(4_000), Some(4_000)));
+        assert_eq!(st.cache_meta["c"].rate_limited_until_ms, Some(4_000.0));
     }
 
     #[test]
