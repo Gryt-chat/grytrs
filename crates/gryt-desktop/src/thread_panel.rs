@@ -10,17 +10,7 @@ use crate::{icons, Client, Shared};
 
 pub const WIDTH: f32 = 380.0;
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Open {
-    pub thread: Thread,
-    pub root: Option<Message>,
-    pub replies: Vec<Message>,
-    pub loading: bool,
-    pub loading_older: bool,
-    pub has_older: bool,
-    pub error: Option<String>,
-    pub expanded: bool,
-}
+pub use gryt_session::state::OpenThread as Open;
 
 pub fn takes_replies(thread: &Thread) -> bool {
     thread.status != "closed" && !thread.locked
