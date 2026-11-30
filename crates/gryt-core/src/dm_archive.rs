@@ -275,6 +275,14 @@ pub fn encode_import_bundle(entries: &[ImportEntry]) -> Vec<u8> {
     serde_json::to_vec(&json!({ "v": VERSION, "entries": entries.iter().map(import_body).collect::<Vec<_>>() })).expect("entries serialise")
 }
 
+fn history_body(e: &HistoryEntry) -> Value {
+    let mut b = json!({ "id": e.id, "senderId": e.sender_id, "sentAt": e.sent_at, "text": e.text });
+    if let Some(r) = &e.reply_to { b["replyTo"] = json!(r); }
+    if let Some(a) = &e.attachments { b["attachments"] = Value::Object(a.clone()); }
+    if !e.reactions.is_empty() { b["reactions"] = e.reactions.iter().map(|(emoji, users)| json!({ "emoji": emoji, "users": users })).collect(); }
+    b
+}
+
 pub fn encode(content: &Content) -> Vec<u8> {
     let body = match content {
         Content::Message { id, text, reply_to, attachments } => {
@@ -292,13 +300,7 @@ pub fn encode(content: &Content) -> Vec<u8> {
         Content::Reaction { id, emoji, add } => json!({ "v": VERSION, "type": "reaction", "id": id, "emoji": emoji, "action": if *add { "add" } else { "remove" } }),
         Content::Import { id, entries } => json!({ "v": VERSION, "type": "import", "id": id, "source": "discord", "entries": entries.iter().map(import_body).collect::<Vec<_>>() }),
         Content::ImportBundle { id, attachments } => json!({ "v": VERSION, "type": "import_bundle", "id": id, "source": "discord", "attachments": attachments }),
-        Content::History { id, entries } => json!({ "v": VERSION, "type": "history", "id": id, "entries": entries.iter().map(|e| {
-            let mut b = json!({ "id": e.id, "senderId": e.sender_id, "sentAt": e.sent_at, "text": e.text });
-            if let Some(r) = &e.reply_to { b["replyTo"] = json!(r); }
-            if let Some(a) = &e.attachments { b["attachments"] = Value::Object(a.clone()); }
-            if !e.reactions.is_empty() { b["reactions"] = e.reactions.iter().map(|(emoji, users)| json!({ "emoji": emoji, "users": users })).collect(); }
-            b
-        }).collect::<Vec<_>>() }),
+        Content::History { id, entries } => json!({ "v": VERSION, "type": "history", "id": id, "entries": entries.iter().map(history_body).collect::<Vec<_>>() }),
     };
     serde_json::to_vec(&body).expect("content serialises")
 }
@@ -374,7 +376,7 @@ pub fn history_batches(mut entries: Vec<HistoryEntry>, mut new_id: impl FnMut() 
     let mut out: Vec<Vec<HistoryEntry>> = Vec::new();
     let mut batch: Vec<HistoryEntry> = Vec::new();
     for e in entries {
-        if size(std::slice::from_ref(&e)) > MAX_HISTORY_BATCH_BYTES {
+        if read_history_entry(&history_body(&e)).is_none() || size(std::slice::from_ref(&e)) > MAX_HISTORY_BATCH_BYTES {
             continue;
         }
         batch.push(e);
