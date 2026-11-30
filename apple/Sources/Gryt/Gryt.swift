@@ -1,0 +1,167 @@
+import Foundation
+import GrytFFI
+
+public enum Command: Encodable, Sendable {
+    case ping(id: Int)
+    case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
+    case join(conversationId: String)
+    case send(conversationId: String, text: String)
+
+    private enum Key: String, CodingKey {
+        case type, id, host, secure, nickname, secret, text
+        case conversationId = "conversation_id"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        switch self {
+        case let .ping(id):
+            try c.encode("ping", forKey: .type)
+            try c.encode(id, forKey: .id)
+        case let .connect(host, secure, nickname, secret):
+            try c.encode("connect", forKey: .type)
+            try c.encode(host, forKey: .host)
+            try c.encode(secure, forKey: .secure)
+            try c.encodeIfPresent(nickname, forKey: .nickname)
+            try c.encodeIfPresent(secret, forKey: .secret)
+        case let .join(conversationId):
+            try c.encode("join", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+        case let .send(conversationId, text):
+            try c.encode("send", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(text, forKey: .text)
+        }
+    }
+}
+
+public struct Channel: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let kind: String
+}
+
+public struct Member: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let presence: String
+}
+
+public struct Message: Decodable, Sendable, Equatable {
+    public let conversationId: String
+    public let messageId: String
+    public let senderId: String?
+    public let nickname: String?
+    public let text: String
+}
+
+public enum Event: Decodable, Sendable, Equatable {
+    case pong(id: Int?)
+    case error(String)
+    case connecting
+    case dropped(error: String, misses: Int, gaveUp: Bool)
+    case ready(server: String, me: String?)
+    case channels([Channel])
+    case members([Member])
+    case message(Message)
+    case history([Message])
+    case refused(message: String, error: String?, fatal: Bool)
+    case identityRefused(reason: String, message: String)
+    case unknown(String)
+
+    private enum Key: String, CodingKey {
+        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        let type = try c.decode(String.self, forKey: .type)
+        switch type {
+        case "pong": self = .pong(id: try c.decodeIfPresent(Int.self, forKey: .id))
+        case "error": self = .error(try c.decode(String.self, forKey: .message))
+        case "connecting": self = .connecting
+        case "dropped":
+            self = .dropped(
+                error: try c.decode(String.self, forKey: .error),
+                misses: try c.decode(Int.self, forKey: .misses),
+                gaveUp: try c.decode(Bool.self, forKey: .gaveUp)
+            )
+        case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
+        case "channels": self = .channels(try c.decode([Channel].self, forKey: .channels))
+        case "members": self = .members(try c.decode([Member].self, forKey: .members))
+        case "message": self = .message(try Message(from: decoder))
+        case "history": self = .history(try c.decode([Message].self, forKey: .messages))
+        case "refused":
+            self = .refused(
+                message: try c.decode(String.self, forKey: .message),
+                error: try c.decodeIfPresent(String.self, forKey: .error),
+                fatal: try c.decode(Bool.self, forKey: .fatal)
+            )
+        case "identity_refused":
+            self = .identityRefused(reason: try c.decode(String.self, forKey: .reason), message: try c.decode(String.self, forKey: .message))
+        default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
+        }
+    }
+}
+
+public enum GrytError: Error {
+    case badConfig
+    case stopped
+    case refused
+}
+
+public final class GrytSession: @unchecked Sendable {
+    public let events: AsyncStream<Event>
+    private let continuation: AsyncStream<Event>.Continuation
+    private let lock = NSLock()
+    private var handle: OpaquePointer?
+    private var poller: Task<Void, Never>?
+
+    public init(config: [String: String] = [:]) throws {
+        let json = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
+        guard let handle = gryt_session_new(json) else { throw GrytError.badConfig }
+        self.handle = handle
+        (events, continuation) = AsyncStream.makeStream(of: Event.self)
+        poller = Task.detached { [weak self] in
+            while let self, self.drain() {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+
+    deinit {
+        stop()
+    }
+
+    public func send(_ command: Command) throws {
+        let json = String(decoding: try JSONEncoder().encode(command), as: UTF8.self)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle else { throw GrytError.stopped }
+        guard gryt_session_send_json(handle, json) == 0 else { throw GrytError.refused }
+    }
+
+    public func stop() {
+        lock.lock()
+        let handle = self.handle
+        self.handle = nil
+        lock.unlock()
+        poller?.cancel()
+        if let handle { gryt_session_free(handle) }
+        continuation.finish()
+    }
+
+    private func drain() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle, !Task.isCancelled else { return false }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        while let raw = gryt_session_poll_event_json(handle) {
+            defer { gryt_string_free(raw) }
+            let json = String(cString: raw)
+            continuation.yield((try? decoder.decode(Event.self, from: Data(json.utf8))) ?? .unknown(json))
+        }
+        return true
+    }
+}
