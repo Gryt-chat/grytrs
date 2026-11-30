@@ -118,6 +118,7 @@ pub struct ServerState {
     pub replace_since: Option<i64>,
     pub report_waiting: gryt_core::report_user::Waiting,
     pub server_notices: gryt_core::server_notice::Store,
+    pub reachable: Option<std::collections::BTreeSet<String>>,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -1241,6 +1242,12 @@ impl ServerState {
         self.server_notices.set(host, payload);
     }
 
+    pub fn apply_reachable(&mut self, ids: Vec<String>, asking: bool) {
+        if asking {
+            self.reachable = Some(ids.into_iter().collect());
+        }
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1577,6 +1584,15 @@ mod tests {
         let mut st = ServerState::default();
         st.apply_server_notice("h", &serde_json::json!({ "kind": "outdated_client", "version": "1.0.0" }));
         assert!(st.server_notices.get("h").is_some() && st.server_notices.get("other").is_none());
+    }
+
+    #[test]
+    fn reachable_people_land_only_while_someone_is_asking() {
+        let mut st = ServerState::default();
+        st.apply_reachable(vec!["a".into()], false);
+        assert!(st.reachable.is_none());
+        st.apply_reachable(vec!["b".into(), "a".into()], true);
+        assert_eq!(st.reachable.map(|r| r.into_iter().collect::<Vec<_>>()), Some(vec!["a".to_string(), "b".to_string()]));
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
