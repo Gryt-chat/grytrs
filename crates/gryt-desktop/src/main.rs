@@ -11411,9 +11411,7 @@ fn spawn_session(
                                 }
                             }
                         }
-                        Event::SearchResults(r) => {
-                            search_panel::results(&mut st, r);
-                        }
+                        Event::SearchResults(r) => st.state.apply_search_results(r),
                         Event::History(ms, of) => {
                             st.revision += 1;
                             reencrypt_run::history(&st.host, &of);

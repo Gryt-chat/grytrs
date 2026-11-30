@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
-use gryt_core::protocol::{AttachmentsSettled, Channel, ScopeState, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+use gryt_core::protocol::{AttachmentsSettled, Channel, ScopeState, SearchHit, SearchKind, SearchRequest, SearchResults, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
 use gryt_core::session::{Command, Revocation, Session};
 use gryt_core::server_plugins::Announced;
 
@@ -112,6 +112,7 @@ pub struct ServerState {
     pub scope: ScopePicker,
     pub call_bubbles: gryt_core::call_bubbles::State,
     pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
+    pub search_answers: SearchAnswers,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -133,6 +134,31 @@ pub struct MessageNotice {
     pub body: String,
     pub in_channel: bool,
 }
+
+#[derive(Clone, Debug, Default)]
+pub struct SearchTab {
+    pub items: Vec<SearchHit>,
+    pub total: usize,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SearchAnswers {
+    pub tabs: [SearchTab; 2],
+    pub latest: [Option<String>; 2],
+    pub append: [bool; 2],
+}
+
+pub fn search_slot(kind: SearchKind) -> usize {
+    match kind {
+        SearchKind::Messages => 0,
+        SearchKind::Files => 1,
+    }
+}
+
+static NEXT_SEARCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 #[derive(Debug, Default, PartialEq)]
 pub struct RefusedShown {
@@ -1162,6 +1188,38 @@ impl ServerState {
             .collect();
     }
 
+    pub fn ask_search(&mut self, req: SearchRequest, append: bool) -> Command {
+        let i = search_slot(req.kind);
+        let id = format!("{}-{}", req.kind.as_str(), NEXT_SEARCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        self.search_answers.latest[i] = Some(id.clone());
+        self.search_answers.append[i] = append;
+        self.search_answers.tabs[i].loading = true;
+        Command::Search(SearchRequest { request_id: Some(id), ..req })
+    }
+
+    pub fn apply_search_results(&mut self, r: SearchResults) {
+        let kind = if r.kind.as_deref() == Some("files") { SearchKind::Files } else { SearchKind::Messages };
+        let i = search_slot(kind);
+        if r.request_id.is_none() || r.request_id != self.search_answers.latest[i] {
+            return;
+        }
+        self.search_answers.latest[i] = None;
+        let append = self.search_answers.append[i];
+        let tab = &mut self.search_answers.tabs[i];
+        if append {
+            tab.items.extend(r.items);
+        } else {
+            tab.items = r.items;
+        }
+        (tab.total, tab.loading, tab.error, tab.has_more) = (r.total, false, r.error, r.has_more);
+    }
+
+    pub fn search_unanswered(&mut self, i: usize) {
+        self.search_answers.latest[i] = None;
+        let tab = &mut self.search_answers.tabs[i];
+        (tab.loading, tab.error) = (false, Some("unsupported".into()));
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1459,6 +1517,21 @@ mod tests {
         let mut st = ServerState::default();
         st.apply_emoji_queue(EmojiQueue { pending_count: 2, jobs: vec![job("queued"), job("done"), job("processing"), job("failed")] });
         assert_eq!(st.emoji_jobs.iter().map(|j| j.status.as_str()).collect::<Vec<_>>(), ["queued", "processing"]);
+    }
+
+    #[test]
+    fn a_search_answer_lands_only_for_the_latest_ask_and_a_next_page_appends() {
+        let mut st = ServerState::default();
+        let ask = st.ask_search(SearchRequest { query: "owl".into(), ..Default::default() }, false);
+        let Command::Search(SearchRequest { request_id: Some(id), .. }) = ask else { panic!("a search") };
+        let hit = |n: &str| SearchHit { message_id: n.into(), ..Default::default() };
+        st.apply_search_results(SearchResults { request_id: Some("stale".into()), items: vec![hit("x")], ..Default::default() });
+        assert!(st.search_answers.tabs[0].loading);
+        st.apply_search_results(SearchResults { request_id: Some(id), items: vec![hit("a")], total: 2, has_more: true, ..Default::default() });
+        let Command::Search(SearchRequest { request_id: Some(next), .. }) = st.ask_search(SearchRequest::default(), true) else { panic!("a search") };
+        st.apply_search_results(SearchResults { request_id: Some(next), items: vec![hit("b")], total: 2, ..Default::default() });
+        let tab = &st.search_answers.tabs[0];
+        assert_eq!((tab.items.len(), tab.loading, tab.has_more), (2, false, false));
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
