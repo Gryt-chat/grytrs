@@ -353,7 +353,9 @@ emulator when it's given one of each.
   shim in C. Gradle runs `build-native.sh`, which links the shim and `libgryt_ffi.a` into one `libgryt.so` per ABI.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
   runs the same join as `abi.c` on the emulator, against a gryt-server started with
-  `GRYT_IDENTITY_TIERS=local`. The ABI has no event callback yet, so the Flow polls every 20 ms.
+  `GRYT_IDENTITY_TIERS=local`.
+- Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
+  `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 
 ## Questions for Sivert
 

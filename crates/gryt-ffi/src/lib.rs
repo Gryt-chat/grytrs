@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -13,11 +13,40 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
-type Events = Arc<Mutex<VecDeque<Value>>>;
+type EventCallback = extern "C" fn(*mut c_void, *const c_char);
+
+struct Listener {
+    callback: EventCallback,
+    user_data: *mut c_void,
+}
+
+// SAFETY: gryt.h asks for a callback any thread may call; Outbox's Mutex keeps calls to one at a time.
+unsafe impl Send for Listener {}
+
+impl Listener {
+    fn deliver(&self, event: &Value) {
+        let json = CString::new(event.to_string()).expect("no NUL in JSON");
+        (self.callback)(self.user_data, json.as_ptr());
+    }
+}
+
+#[derive(Default)]
+struct Outbox {
+    queue: VecDeque<Value>,
+    listener: Option<Listener>,
+}
+
+type Events = Arc<Mutex<Outbox>>;
 
 pub struct GrytSession {
     events: Events,
     link: Mutex<Option<Link>>,
+}
+
+impl Drop for GrytSession {
+    fn drop(&mut self) {
+        self.events.lock().expect("event queue").listener = None;
+    }
 }
 
 struct Link {
@@ -35,7 +64,11 @@ impl Drop for Link {
 }
 
 fn push(events: &Events, event: Value) {
-    events.lock().expect("event queue").push_back(event);
+    let mut outbox = events.lock().expect("event queue");
+    match &outbox.listener {
+        Some(listener) => listener.deliver(&event),
+        None => outbox.queue.push_back(event),
+    }
 }
 
 fn message_json(m: &Message) -> Value {
@@ -87,6 +120,7 @@ impl GrytSession {
             },
             (other, _) => Some(json!({ "type": "error", "message": format!("unknown command {}", other.unwrap_or("without a type")) })),
         };
+        drop(link);
         if let Some(event) = event {
             push(&self.events, event);
         }
@@ -222,9 +256,21 @@ pub extern "C" fn gryt_session_send_json(session: *mut GrytSession, command_json
 pub extern "C" fn gryt_session_poll_event_json(session: *mut GrytSession) -> *mut c_char {
     // SAFETY: as in gryt_session_send_json.
     let Some(session) = (unsafe { session.as_ref() }) else { return std::ptr::null_mut() };
-    match session.events.lock().expect("event queue").pop_front() {
+    match session.events.lock().expect("event queue").queue.pop_front() {
         Some(event) => CString::new(event.to_string()).expect("no NUL in JSON").into_raw(),
         None => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_session_set_event_callback(session: *mut GrytSession, callback: Option<EventCallback>, user_data: *mut c_void) {
+    // SAFETY: as in gryt_session_send_json.
+    let Some(session) = (unsafe { session.as_ref() }) else { return };
+    let mut outbox = session.events.lock().expect("event queue");
+    let outbox = &mut *outbox;
+    outbox.listener = callback.map(|callback| Listener { callback, user_data });
+    if let Some(listener) = &outbox.listener {
+        outbox.queue.drain(..).for_each(|event| listener.deliver(&event));
     }
 }
 
@@ -275,6 +321,29 @@ mod tests {
         assert_eq!(poll(s).unwrap()["message"], "not connected");
         assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"h\",\"secret\":\"!\"}".as_ptr()), 0);
         assert_eq!(poll(s).unwrap()["message"], "secret isn't base64url");
+        gryt_session_free(s);
+    }
+
+    extern "C" fn collect(user_data: *mut c_void, event_json: *const c_char) {
+        let seen = unsafe { &*(user_data as *const Mutex<Vec<Value>>) };
+        seen.lock().unwrap().push(serde_json::from_str(unsafe { CStr::from_ptr(event_json) }.to_str().unwrap()).unwrap());
+    }
+
+    #[test]
+    fn the_callback_takes_queued_events_then_new_ones_until_it_is_unset() {
+        let seen = Mutex::new(Vec::<Value>::new());
+        let data = &seen as *const _ as *mut c_void;
+        let s = gryt_session_new(c"{}".as_ptr());
+        gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":1}".as_ptr());
+        gryt_session_set_event_callback(s, Some(collect), data);
+        gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":2}".as_ptr());
+        assert_eq!(*seen.lock().unwrap(), vec![json!({ "type": "pong", "id": 1 }), json!({ "type": "pong", "id": 2 })]);
+        assert_eq!(poll(s), None);
+        gryt_session_set_event_callback(s, None, std::ptr::null_mut());
+        gryt_session_send_json(s, c"{\"type\":\"ping\",\"id\":3}".as_ptr());
+        assert_eq!(poll(s), Some(json!({ "type": "pong", "id": 3 })));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        gryt_session_set_event_callback(std::ptr::null_mut(), Some(collect), data);
         gryt_session_free(s);
     }
 }
