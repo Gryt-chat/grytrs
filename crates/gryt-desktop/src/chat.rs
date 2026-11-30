@@ -3208,7 +3208,7 @@ fn server_chip(name: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn dm_peer(view: &Shared) -> Option<String> {
+pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
     let id = view.dm_open.as_deref()?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
     (!c.is_group()).then(|| c.other.map(|o| o.server_user_id)).flatten()
