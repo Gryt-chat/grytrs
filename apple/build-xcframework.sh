@@ -1,0 +1,19 @@
+#!/bin/sh
+# Builds gryt-ffi for iOS, the iOS simulator and macOS (arm64) and packs build/GrytFFI.xcframework for Package.swift.
+set -eu
+here="$(cd "$(dirname "$0")" && pwd)"
+cd "$here/.."
+target="${CARGO_TARGET_DIR:-$PWD/target}"
+headers="$here/build/headers"
+rm -rf "$here/build"
+mkdir -p "$headers"
+cp crates/gryt-ffi/include/gryt.h "$headers/"
+printf 'module GrytFFI {\n    header "gryt.h"\n    export *\n}\n' > "$headers/module.modulemap"
+export IPHONEOS_DEPLOYMENT_TARGET=16.0 MACOSX_DEPLOYMENT_TARGET=14.0
+set --
+for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
+  cargo build -q -p gryt-ffi --target "$t"
+  set -- "$@" -library "$target/$t/debug/libgryt_ffi.a" -headers "$headers"
+done
+xcodebuild -create-xcframework "$@" -output "$here/build/GrytFFI.xcframework" >/dev/null
+echo "built $here/build/GrytFFI.xcframework"
