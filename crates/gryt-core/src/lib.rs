@@ -92,6 +92,7 @@ pub mod forum_tags;
 pub mod game_detect;
 pub mod game_programs;
 pub mod rich_presence;
+pub mod rich_presence_page;
 pub mod sealed_attachment;
 pub mod sealed_message;
 pub mod seed;

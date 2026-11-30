@@ -424,6 +424,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
                         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::PLAYING_TEXT))),
                 )
+                .children(crate::rich_presence_page::section(c, cx))
                 .child(crate::watched_programs::section(c, cx)),
         )
         .child(

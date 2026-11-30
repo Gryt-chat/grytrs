@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gryt_core::discord_ipc::{ActivityEvent, Holder};
 use gryt_core::rich_presence::{self as rp, Board, Change, RichCard};
+use gryt_core::rich_presence_page as rp_page;
 use serde_json::{Value, json};
 
 use crate::global_store;
@@ -49,8 +50,33 @@ pub fn hidden() -> Vec<rp::SeenApp> {
     rp::read_hidden(global_store::get(rp::HIDDEN_KEY).as_ref())
 }
 
+pub fn names() -> std::collections::BTreeMap<String, String> {
+    rp_page::read_names(global_store::get(rp_page::NAMES_KEY).as_ref())
+}
+
+pub fn set_name(app_id: &str, name: &str) {
+    if let Some(next) = rp_page::with_name(names(), app_id, name) {
+        global_store::set(rp_page::NAMES_KEY, json!(next));
+        with_board(|b| b.set_hidden(&hidden().into_iter().map(|a| a.id).collect::<Vec<_>>(), now_ms()));
+    }
+}
+
 fn local_name(app_id: &str) -> Option<String> {
-    global_store::get("richPresenceNames")?.get(app_id)?.as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from)
+    names().remove(app_id)
+}
+
+pub fn socket() -> (rp_page::Socket, Option<Holder>) {
+    let s = STATUS.lock().expect("presence").clone();
+    let state = match s.0 {
+        HostState::Off => rp_page::Socket::Off,
+        HostState::Holding => rp_page::Socket::Holding,
+        HostState::Yielded => rp_page::Socket::Yielded,
+    };
+    (state, s.1)
+}
+
+pub fn log_and_seen() -> (Vec<rp::LogEntry>, Vec<rp::SeenApp>) {
+    BOARD.lock().expect("presence").as_ref().map_or((Vec::new(), Vec::new()), |b| (b.log().to_vec(), b.seen()))
 }
 
 pub fn name_for_app(app_id: &str) -> Option<String> {
@@ -123,6 +149,7 @@ pub fn card() -> Option<RichCard> {
 
 pub fn sync(c: &mut crate::Client) {
     crate::game_detect::sync(c);
+    crate::rich_presence_page::sync(c);
     if CHANGED.swap(false, Ordering::Relaxed) {
         crate::profile::push_activity(c);
     }
@@ -202,6 +229,7 @@ pub fn verb(rest: &str) -> Value {
             }
             set_hidden(&list);
         }
+        ("name", Some(id)) => set_name(id, &rest.splitn(3, ' ').nth(2).unwrap_or_default()),
         ("unhide", Some(id)) => set_hidden(&hidden().into_iter().filter(|a| a.id != id).collect::<Vec<_>>()),
         _ => {}
     }

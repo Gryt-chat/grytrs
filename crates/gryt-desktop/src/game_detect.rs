@@ -154,6 +154,10 @@ pub fn sync(c: &crate::Client) {
     }
 }
 
+pub fn answer_rows() -> Vec<(String, Option<String>, bool)> {
+    answers().into_iter().map(|(id, a)| (id.clone(), name_of(&id), a == Answer::Show)).collect()
+}
+
 pub fn status() -> Value {
     json!({
         "enabled": enabled(),
