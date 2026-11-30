@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::account_cert;
 use gryt_core::identity::Identity;
+use gryt_core::key_book;
 use gryt_core::oidc::{self, Tokens};
 use gryt_core::pairing as p;
 use serde_json::Value;
@@ -54,6 +55,29 @@ fn kept_key(shared: &Arc<Mutex<Shared>>) {
     crate::wake();
 }
 
+fn watch_key_book(shared: &Arc<Mutex<Shared>>, seed: &[u8; 32]) {
+    let mut sub = crate::account::stored().map(|s| s.certificate.sub);
+    for _ in 0..30 {
+        if sub.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        sub = crate::account::stored().map(|s| s.certificate.sub);
+    }
+    let Some(sub) = sub else { return };
+    let url = key_book::book_url(&crate::account::identity_service(), &sub);
+    let book = crate::account::block_on(gryt_core::http::get(&url, 256 * 1024)).ok().filter(|r| (200..300).contains(&r.status)).and_then(|r| key_book::read_book(&r.body));
+    let mine = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE).ok().map(|k| k.public_jwk().thumbprint());
+    let (Some(book), Some(mine)) = (book, mine) else { return };
+    let store = key_book::seen_key(&sub);
+    let Some(look) = key_book::look(&book, &mine, local_store::get_item(&store).as_deref()) else { return };
+    local_store::set_item(&store, look.store);
+    if let Some(day) = look.day.filter(|d| !d.is_empty()) {
+        shared.lock().expect("ui state").pairing.new_key = Some(day);
+        crate::wake();
+    }
+}
+
 pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
     let snoozed = local_store::get_item(REMIND_AFTER).and_then(|v| v.parse::<i64>().ok()).is_some_and(|t| t > crate::now_ms());
     if words_need_saving() && !snoozed {
@@ -61,6 +85,10 @@ pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
     }
     std::thread::spawn(move || {
         let Ok(seed) = crate::seed_store::seed() else { return };
+        std::thread::spawn({
+            let shared = shared.clone();
+            move || watch_key_book(&shared, &seed)
+        });
         let Some(s) = call("status", &tokens, &seed) else { return };
         if s["known"] == true && s["resetIsYours"] != true {
             if let Some(at) = s["resetAt"].as_i64() {

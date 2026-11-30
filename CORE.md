@@ -43,7 +43,7 @@ Every module in `packages/core/src` on main, and where it lives here.
 
 | `@gryt/core` | `gryt-core` |
 |---|---|
-| `account/keyBook.ts` | none yet |
+| `account/keyBook.ts` | `key_book.rs` |
 | `conversations/title.ts` | `dm.rs` (`conversation_title`) |
 | `import/discordImportJob.ts` | `discord_import_job.rs` |
 | `import/discordPackage.ts` | `discord_package.rs` |
