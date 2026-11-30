@@ -556,12 +556,8 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 #[derive(Default, Clone)]
 pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
-    pub dm_messages: std::collections::HashMap<String, Vec<Message>>,
-    pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
-    pub dm_device_removed: bool,
     pub dm_search: bool,
     pub dm_info_shut: bool,
-    pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,

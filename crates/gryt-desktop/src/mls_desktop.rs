@@ -356,12 +356,7 @@ impl Events {
 
     fn problem(&self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
         let shared = self.0.lock().expect("archive").shared.clone();
-        let mut st = shared.lock().expect("ui state");
-        match conversation_id {
-            Some(id) => change(st.dm_problems.entry(id.into()).or_default()),
-            None => st.dm_device_removed = true,
-        }
-        drop(st);
+        shared.lock().expect("ui state").state.apply_dm_problem(conversation_id, change);
         crate::wake();
     }
 }

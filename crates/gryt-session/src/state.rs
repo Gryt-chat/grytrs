@@ -32,6 +32,10 @@ pub struct ServerState {
     pub unread: HashMap<String, usize>,
     pub first_unread: HashMap<String, String>,
     pub pins: Vec<Message>,
+    pub dm_messages: HashMap<String, Vec<Message>>,
+    pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
+    pub dm_device_removed: bool,
+    pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
 }
 
 #[derive(Debug, Clone)]
@@ -171,6 +175,13 @@ impl ServerState {
         }
     }
 
+    pub fn apply_dm_problem(&mut self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
+        match conversation_id {
+            Some(id) => change(self.dm_problems.entry(id.into()).or_default()),
+            None => self.dm_device_removed = true,
+        }
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -234,6 +245,16 @@ mod tests {
         st.apply_deleted("2");
         st.cache_pages(vec![msg("b", "2")]);
         assert_eq!(st.cache["b"].len(), 1);
+    }
+
+    #[test]
+    fn a_dm_problem_lands_on_its_dm_and_none_removes_the_device() {
+        let mut st = ServerState::default();
+        st.apply_dm_problem(Some("d"), |p| p.undecryptable += 2);
+        assert_eq!(st.dm_problems["d"].undecryptable, 2);
+        assert!(!st.dm_device_removed);
+        st.apply_dm_problem(None, |_| unreachable!());
+        assert!(st.dm_device_removed);
     }
 
     #[test]
