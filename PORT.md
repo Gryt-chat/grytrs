@@ -1694,8 +1694,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a bad token, a missing intent, the invite link while the bot isn't in,
       the copy's progress with Pause and Try again, and Live with which way,
       what crosses and new channels. It asks again every 3 seconds while it
-      waits. The token shows as typed, since `Composer` has no masked mode
-      (GRYT-2466).
+      waits. The token field is `Composer::masked` (GRYT-2466): `*` per
+      byte so every index lines up, no copy or cut. Not `•`, which is three bytes.
 - [x] `ServerDiscordTab`'s `Setup` and `DiscordBridgeSections` (GRYT-2442,
       part 6), as `discord_setup.rs`: step 3's which way, channels, people
       and start pages (an empty server skips channels and becomes a copy),

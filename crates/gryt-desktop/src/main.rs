@@ -3079,6 +3079,10 @@ impl Client {
                     }
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
+                    ["at", tab, page] => {
+                        self.open_server_settings(tab);
+                        self.set_server_settings_tab(tab, page, cx);
+                    }
                     ["unknown"] => {
                         let mut st = self.shared.lock().expect("ui state");
                         st.permissions.clear();

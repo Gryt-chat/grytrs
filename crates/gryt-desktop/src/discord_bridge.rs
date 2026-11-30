@@ -455,8 +455,7 @@ impl Client {
     pub fn open_discord(&mut self, cx: &mut Context<Client>) {
         if fields().is_none() {
             let (a, b) = (self.target.clone(), self.target.clone());
-            // shortcut: the token shows as typed, since Composer has no masked mode yet (GRYT-2466).
-            let pair = (cx.new(move |cx| Composer::field(cx, a, db::APP_ID_PLACEHOLDER)), cx.new(move |cx| Composer::field(cx, b, "")));
+            let pair = (cx.new(move |cx| Composer::field(cx, a, db::APP_ID_PLACEHOLDER)), cx.new(move |cx| Composer::masked(cx, b, "")));
             FIELDS.with(|f| *f.borrow_mut() = Some(pair));
         }
         self.discord_call("GET", "", None, cx);
