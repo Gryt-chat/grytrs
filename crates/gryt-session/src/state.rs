@@ -82,6 +82,25 @@ pub struct ServerState {
     pub tpl_name: String,
     pub tpl_rules: Vec<gryt_core::scope::Rule>,
     pub tpl_saving: bool,
+    pub invites: Vec<gryt_core::invites::Invite>,
+    pub member_invites: Option<HashMap<String, gryt_core::gallery::MemberInvite>>,
+    pub reports: Vec<gryt_core::reports::MessageReport>,
+    pub user_reports: Vec<gryt_core::reports::UserReport>,
+    pub reports_loading: bool,
+    pub reports_error: Option<String>,
+    pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
+    pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
+    pub bans: Vec<gryt_core::protocol::Ban>,
+    pub bans_loaded: bool,
+    pub audit: Vec<gryt_core::protocol::AuditEntry>,
+    pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
+    pub join_requests_loaded: bool,
+    pub deciding: Option<String>,
+    pub bots: Option<Vec<gryt_core::protocol::BotEntry>>,
+    pub bot_policy: gryt_core::bots::Policy,
+    pub bot_ticked: HashMap<String, std::collections::BTreeSet<String>>,
+    pub bots_busy: bool,
+    pub bot_token: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -727,6 +746,84 @@ impl ServerState {
         self.tpl_list = templates;
     }
 
+    pub fn apply_invites(&mut self, list: Vec<gryt_core::invites::Invite>) {
+        self.invites = list;
+    }
+
+    pub fn apply_invite_created(&mut self, invite: gryt_core::invites::Invite) {
+        gryt_core::invites::add_created(&mut self.invites, invite);
+    }
+
+    pub fn apply_invite_revoked(&mut self, code: &str, revoked: bool) {
+        gryt_core::invites::mark_revoked(&mut self.invites, code, revoked);
+        for invite in self.member_invites.iter_mut().flat_map(|m| m.values_mut()).filter(|i| i.code == code) {
+            invite.revoked = Some(true);
+        }
+    }
+
+    pub fn apply_member_invites(&mut self, members: Vec<(String, gryt_core::gallery::MemberInvite)>) {
+        self.member_invites = Some(members.into_iter().collect());
+    }
+
+    pub fn apply_reports(&mut self, reports: Vec<gryt_core::reports::MessageReport>, user_reports: Vec<gryt_core::reports::UserReport>) {
+        self.reports = reports;
+        self.user_reports = user_reports;
+        self.reports_loading = false;
+        self.reports_error = None;
+    }
+
+    pub fn apply_report_resolved(&mut self, message_id: &str, action: Option<gryt_core::reports::MessageAction>, deleted_count: i64) -> Option<String> {
+        let unverified = self
+            .reports
+            .iter()
+            .find(|r| r.message_id == message_id)
+            .is_some_and(|r| r.unverified);
+        gryt_core::reports::apply_resolved(&mut self.reports, message_id, action);
+        self.report_confirm = None;
+        gryt_core::reports::resolved_toast(action, unverified, deleted_count)
+    }
+
+    pub fn apply_user_report_resolved(&mut self, reported: &str) {
+        self.user_reports.retain(|r| r.reported_server_user_id != reported);
+        self.user_report_confirm = None;
+    }
+
+    pub fn apply_bans(&mut self, bans: Vec<gryt_core::protocol::Ban>) {
+        self.bans = bans;
+        self.bans_loaded = true;
+    }
+
+    pub fn apply_audit(&mut self, items: Vec<gryt_core::protocol::AuditEntry>) {
+        self.audit = items;
+    }
+
+    pub fn apply_join_requests(&mut self, requests: Vec<gryt_core::protocol::JoinRequest>) {
+        self.join_requests = requests;
+        self.join_requests_loaded = true;
+        self.deciding = None;
+    }
+
+    pub fn apply_bots(&mut self, bots: Vec<gryt_core::protocol::BotEntry>, policy: gryt_core::bots::Policy) {
+        for bot in &bots {
+            if let Some(seeded) = gryt_core::bots::seed(
+                self.bot_ticked.get(&bot.registration_id),
+                gryt_core::bots::Status::parse(&bot.status),
+                &bot.requested,
+                &bot.more,
+            ) {
+                self.bot_ticked
+                    .insert(bot.registration_id.clone(), seeded);
+            }
+        }
+        self.bots = Some(bots);
+        self.bot_policy = policy;
+        self.bots_busy = false;
+    }
+
+    pub fn apply_bot_registered(&mut self, nickname: String, claim_token: String) {
+        self.bot_token = Some((nickname, claim_token));
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -823,6 +920,26 @@ mod tests {
         let one = MemberRoles { server_user_id: "u".into(), roles: Some(vec!["r".into(), "x".into()]), ..Default::default() };
         assert_eq!(st.apply_member_role_updated(&one), vec!["Mods".to_string(), "x".to_string()]);
         assert_eq!(st.member_roles["u"], vec!["r".to_string(), "x".to_string()]);
+    }
+
+    #[test]
+    fn moderation_lists_land_and_a_resolved_report_leaves_the_queue() {
+        let mut st = ServerState { reports_loading: true, reports_error: Some("x".into()), ..Default::default() };
+        let report = gryt_core::reports::MessageReport { message_id: "m".into(), ..Default::default() };
+        st.apply_reports(vec![report], vec![]);
+        assert!(!st.reports_loading && st.reports_error.is_none() && st.reports.len() == 1);
+        st.report_confirm = Some(("m".into(), gryt_core::reports::MessageAction::Approve));
+        st.apply_report_resolved("m", Some(gryt_core::reports::MessageAction::Approve), 0);
+        assert!(st.report_confirm.is_none());
+        st.apply_bans(vec![Default::default()]);
+        st.apply_join_requests(vec![]);
+        assert!(st.bans_loaded && st.join_requests_loaded);
+        st.apply_invites(vec![gryt_core::invites::Invite { code: "abc".into(), ..Default::default() }]);
+        st.apply_invite_revoked("abc", true);
+        assert!(st.invites[0].revoked);
+        st.bots_busy = true;
+        st.apply_bots(vec![], Default::default());
+        assert!(!st.bots_busy && st.bots == Some(vec![]));
     }
 
     #[test]
