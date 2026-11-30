@@ -40,13 +40,16 @@ pub async fn run(
     let mut backoff = 1u64;
     let mut misses = 0u32;
     loop {
-        if app.closing() {
+        if app.closing() || commands.is_closed() {
             return;
         }
         let mut at = Attempt::default();
         let mut session = app.session();
         let channels = mls_pushes.clone().map(|pushes| MlsChannels { requests: &mut *mls_requests, pushes });
         let result = transport::run_with_mls(host, secure, &mut session, commands, channels, |s, event| on_event(s, event, &mut at)).await;
+        if commands.is_closed() {
+            return;
+        }
         match result {
             Ok(()) if at.refused => {
                 nudge.notified().await;
@@ -126,5 +129,15 @@ mod tests {
         assert_eq!(app.drops[15], (1, 1, false));
         assert_eq!(app.drops[16], (2, 2, false));
         assert_eq!(app.connecting, 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_closed_command_channel_ends_it() {
+        let nudge = Arc::new(Notify::new());
+        let mut app = Counting { nudge: nudge.clone(), drops: vec![], connecting: 0 };
+        let mut commands = tokio::sync::mpsc::unbounded_channel::<Command>().1;
+        let (_mtx, mut mls) = tokio::sync::mpsc::unbounded_channel();
+        run("127.0.0.1:5769", false, &mut commands, &mut mls, None, &nudge, &mut app, |_, _, _| true).await;
+        assert!(app.drops.is_empty());
     }
 }
