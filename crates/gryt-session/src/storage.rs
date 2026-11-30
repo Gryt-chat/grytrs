@@ -5,6 +5,7 @@ use gryt_core::server_pins::Pins;
 pub const PINS_KEY: &str = "server-pins";
 pub const PUSH_KEY: &str = "push";
 pub const INSTALL_ID_KEY: &str = "push-install-id";
+pub const PROFILE_KEY: &str = "profile";
 
 pub trait Storage: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
@@ -64,6 +65,25 @@ pub fn install_id(store: &dyn Storage) -> Result<String, String> {
     let id = gryt_core::push_client::new_install_id(&mut rand_core::OsRng);
     store.put(INSTALL_ID_KEY, id.as_bytes())?;
     Ok(id)
+}
+
+fn profile(store: &dyn Storage) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    Ok(store.get(PROFILE_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
+}
+
+pub fn nickname(store: &dyn Storage) -> Result<String, String> {
+    if let Some(name) = profile(store)?.get("nickname").and_then(|n| n.as_str()).filter(|n| !n.trim().is_empty()) {
+        return Ok(name.to_string());
+    }
+    let name = gryt_core::random_name::pick();
+    let _ = set_nickname(store, name);
+    Ok(name.to_string())
+}
+
+pub fn set_nickname(store: &dyn Storage, nickname: &str) -> Result<(), String> {
+    let mut kept = profile(store)?;
+    kept.insert("nickname".into(), nickname.trim().into());
+    store.put(PROFILE_KEY, serde_json::Value::Object(kept).to_string().as_bytes())
 }
 
 #[cfg(test)]
@@ -148,6 +168,20 @@ mod tests {
         state.caps.insert("chat.example.com".into(), "p_cap".into());
         save_push(&store, &state).unwrap();
         assert_eq!(load_push(&store), state);
+    }
+
+    #[test]
+    fn a_nickname_is_picked_once_and_kept_beside_the_rest_of_the_profile() {
+        let store = Memory::default();
+        store.put(PROFILE_KEY, br#"{"avatarUri":"file:///a.jpg","nickname":"  "}"#).unwrap();
+        let picked = nickname(&store).unwrap();
+        assert!(gryt_core::random_name::NAME_POOL.contains(&picked.as_str()));
+        assert_eq!(nickname(&store).unwrap(), picked);
+        set_nickname(&store, " Kari ").unwrap();
+        assert_eq!(nickname(&store).unwrap(), "Kari");
+        let kept: serde_json::Value = serde_json::from_slice(&store.get(PROFILE_KEY).unwrap().unwrap()).unwrap();
+        assert_eq!(kept["avatarUri"], "file:///a.jpg");
+        assert!(nickname(&Locked).is_err());
     }
 
     #[test]

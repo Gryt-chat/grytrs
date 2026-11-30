@@ -9,8 +9,10 @@ publish = false
 crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
+base64 = "0.22"
 gryt-core = { path = "../gryt-core" }
 gryt-session = { path = "../gryt-session" }
+resvg = { version = "0.46", default-features = false }
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "sync", "time"] }
 

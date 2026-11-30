@@ -353,6 +353,10 @@ emulator when it's given one of each.
   `Storage`. `push_open` takes a push's `tag` and `blob` and needs no connection, so a notification extension can call it
   on a session made with the same store. Sent DMs seal their line to the other person's phones. With a relay port,
   `tests/dm.c` checks a line Ada seals opens on Bo's store.
+- `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the
+  desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
+  the phone's nickname, picked from core's name list the first time and kept under `profile` in `Storage`;
+  `set_nickname` changes it, and `connect` uses it when it isn't given one.
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`
