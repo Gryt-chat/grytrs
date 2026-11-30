@@ -44,7 +44,7 @@ impl Candidate {
             Kind::Channel => format!(
                 "[#{}]({}) ",
                 self.name,
-                gryt_core::mentions::channel_href(&self.id, None)
+                crate::mentions::channel_href(&self.id, None)
             ),
         }
     }

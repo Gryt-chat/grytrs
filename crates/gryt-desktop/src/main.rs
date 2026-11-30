@@ -167,7 +167,6 @@ mod filtered_contacts;
 mod device_switch;
 mod doctor;
 mod emoji;
-mod format_bar;
 mod forum;
 mod friend_button;
 mod dm_privacy;
@@ -233,7 +232,6 @@ mod messages_home;
 mod moderation;
 mod mobile_sheet;
 mod new_message;
-mod mention_bar;
 mod owls;
 mod panels;
 mod theme;
@@ -3168,7 +3166,7 @@ impl Client {
                 R::Doctor => self.run_doctor(),
                 R::PollPost => self.post_poll(window, cx),
                 R::Format(name) => {
-                    use crate::format_bar::Format;
+                    use gryt_core::format_bar::Format;
                     let format = match name.as_str() {
                         "bold" => Some(Format::Bold),
                         "italic" => Some(Format::Italic),

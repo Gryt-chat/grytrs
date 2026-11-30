@@ -223,7 +223,7 @@ impl Composer {
 
     pub fn format(
         &mut self,
-        format: crate::format_bar::Format,
+        format: gryt_core::format_bar::Format,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -231,7 +231,7 @@ impl Composer {
             return;
         }
         let old = self.selected_range.clone();
-        let (text, selection) = crate::format_bar::apply(&self.content, old.clone(), format);
+        let (text, selection) = gryt_core::format_bar::apply(&self.content, old.clone(), format);
         let lead = selection.start as isize - old.start as isize;
         let total = text.len() as isize - self.content.len() as isize;
         self.pills.retain_mut(|(r, _)| {
@@ -316,7 +316,7 @@ impl Composer {
         if self.role != Role::Composer {
             return None;
         }
-        let q = crate::mention_bar::query_at(&self.content, self.cursor())?;
+        let q = gryt_core::mention_bar::query_at(&self.content, self.cursor())?;
         if self.pills.iter().any(|(r, _)| r.start <= q.2 && q.2 < r.end) {
             return None;
         }
@@ -326,8 +326,8 @@ impl Composer {
         Some(q)
     }
 
-    fn candidates(&self, sigil: char) -> Vec<crate::mention_bar::Candidate> {
-        use crate::mention_bar::{Candidate, Kind};
+    fn candidates(&self, sigil: char) -> Vec<gryt_core::mention_bar::Candidate> {
+        use gryt_core::mention_bar::{Candidate, Kind};
         let target = self.target.lock().expect("active target");
         let st = target.shared.lock().expect("ui state");
         if sigil == '#' {
@@ -371,12 +371,12 @@ impl Composer {
         out
     }
 
-    pub fn mentions(&self) -> Vec<crate::mention_bar::Candidate> {
+    pub fn mentions(&self) -> Vec<gryt_core::mention_bar::Candidate> {
         let Some((sigil, query, _)) = self.mention_query() else {
             return Vec::new();
         };
         let all = self.candidates(sigil);
-        crate::mention_bar::filter(&all, &query)
+        gryt_core::mention_bar::filter(&all, &query)
             .into_iter()
             .cloned()
             .collect()
