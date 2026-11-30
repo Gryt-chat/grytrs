@@ -8,7 +8,7 @@ const UNREADABLE: &str = "That SVG could not be read.";
 pub(crate) enum Svg {
     Clean { svg: String, width: f64, height: f64 },
     Refused(String),
-    Broken(&'static str),
+    Broken(String),
 }
 
 const ALLOWED_TAGS: &[&str] = &[
@@ -67,6 +67,8 @@ struct Walk {
     body: bool,
     roots: usize,
     broken: Vec<(usize, &'static str)>,
+    outside: Vec<usize>,
+    unknown_ref: Option<usize>,
     root_attrs: Vec<(String, String)>,
 }
 
@@ -77,6 +79,7 @@ fn reference(name: &str) -> Option<char> {
         "gt" => return Some('>'),
         "quot" => return Some('"'),
         "apos" => return Some('\''),
+        "nbsp" => return Some('\u{A0}'),
         _ => match name.strip_prefix('#')? {
             hex if hex.starts_with(['x', 'X']) => u32::from_str_radix(&hex[1..], 16).ok()?,
             dec => dec.parse::<u32>().ok()?,
@@ -174,10 +177,6 @@ fn xml_char(c: char) -> bool {
 }
 
 impl Walk {
-    fn broken_at(&mut self, msg: &'static str) {
-        self.broken.push((self.out.len(), msg));
-    }
-
     fn text(&mut self, s: &str) {
         if self.frames.last().is_some_and(|f| f.skip) {
             return;
@@ -188,9 +187,46 @@ impl Walk {
         }
         self.body = true;
         if self.frames.iter().all(|f| f.dropped) && !s.trim_matches(['\t', '\n', '\x0C', '\r', ' ']).is_empty() {
-            self.broken_at("text data outside of root node.");
+            self.outside.push(self.out.len());
         }
         escape_text(s, &mut self.out);
+    }
+
+    fn doctype_tail(&mut self, doctype: &str) -> Result<(), ()> {
+        let Some(i) = doctype.find('>') else {
+            return Ok(());
+        };
+        let tail = format!("{}>", &doctype[i + 1..]);
+        let mut rest = tail.as_str();
+        let mut text = String::new();
+        while let Some(c) = rest.chars().next() {
+            if c == '&' {
+                return Err(());
+            }
+            if c != '<' {
+                text.push(c);
+                rest = &rest[c.len_utf8()..];
+                continue;
+            }
+            self.text(&std::mem::take(&mut text));
+            let name = rest.get(2..).unwrap_or("").split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("").to_ascii_lowercase();
+            let end = if rest.starts_with("<!--") {
+                rest.find("-->").map(|e| e + 3)
+            } else if rest.starts_with("<!") || rest.starts_with("<?") {
+                rest.find('>').map(|e| e + 1)
+            } else if rest.starts_with("</") && name.starts_with(|c: char| c.is_ascii_alphabetic()) && self.frames.is_empty() && !["br", "p", "html", "head", "body"].contains(&name.as_str()) {
+                rest.find('>').map(|e| e + 1)
+            } else {
+                None
+            };
+            let end = end.ok_or(())?;
+            if rest.starts_with("<!") || rest.starts_with("<?") {
+                self.comment();
+            }
+            rest = &rest[end..];
+        }
+        self.text(&text);
+        Ok(())
     }
 
     fn comment(&mut self) {
@@ -275,28 +311,17 @@ impl Walk {
 
         let mut xlink = parent.is_some_and(|p| p.xlink);
         if !removed {
+            let at = self.out.len();
             if self.frames.iter().all(|f| f.dropped) {
                 self.roots += 1;
                 if self.roots == 1 {
                     self.root_attrs = attrs.clone();
                 } else {
-                    self.broken_at("documents may contain only one root.");
+                    self.broken.push((at + name.len() + 2, "documents may contain only one root."));
                 }
             }
-            for (k, v) in &attrs {
-                if v.contains('<') {
-                    self.broken_at("disallowed character.");
-                }
-                if k == "xmlns:xlink" {
-                    if v.is_empty() {
-                        self.broken_at("invalid attempt to undefine prefix in XML 1.0");
-                    }
-                    xlink = true;
-                }
-            }
-            if !xlink && attrs.iter().any(|(k, _)| k.starts_with("xlink:")) {
-                self.broken_at("unbound namespace prefix: \"xlink\".");
-            }
+            xlink |= attrs.iter().any(|(k, _)| k == "xmlns:xlink");
+            let unbound = !xlink && attrs.iter().any(|(k, _)| k.starts_with("xlink:"));
             self.out.push('<');
             self.out.push_str(&name);
             for (k, v) in &attrs {
@@ -307,6 +332,15 @@ impl Walk {
                 self.out.push('"');
             }
             self.out.push('>');
+            if let Some(i) = self.out[at + 1..].find('<') {
+                self.broken.push((at + i + 2, "disallowed character."));
+            }
+            if let Some(i) = self.out[at..].find(" xmlns:xlink=\"\"") {
+                self.broken.push((at + i + 15, "invalid attempt to undefine prefix in XML 1.0"));
+            }
+            if unbound {
+                self.broken.push((self.out.len(), "unbound namespace prefix: \"xlink\"."));
+            }
         }
         let frame = Frame { integration: ns == Ns::Svg && matches!(lc_tag.as_str(), "desc" | "title" | "foreignobject"), skip: removed && FORBID_CONTENTS.contains(&lc_tag.as_str()), dropped: removed, xlink, name, ns };
         if empty {
@@ -351,7 +385,7 @@ fn walk(source: &str) -> Result<Svg, ()> {
         Some(rest) => (true, rest),
         None => (false, text.as_str()),
     };
-    let mut w = Walk { out: String::new(), removed: vec!["BODY".into()], foreign: false, frames: Vec::new(), body: false, roots: 0, broken: Vec::new(), root_attrs: Vec::new() };
+    let mut w = Walk { out: String::new(), removed: vec!["BODY".into()], foreign: false, frames: Vec::new(), body: false, roots: 0, broken: Vec::new(), outside: Vec::new(), unknown_ref: None, root_attrs: Vec::new() };
     if bom {
         w.out.push('\u{FEFF}');
         w.body = true;
@@ -369,8 +403,14 @@ fn walk(source: &str) -> Result<Svg, ()> {
             }
             Event::Text(t) => w.text(&t.decode().map_err(|_| ())?),
             Event::GeneralRef(r) => {
-                let c = reference(&r.decode().map_err(|_| ())?).ok_or(())?;
-                w.text(c.encode_utf8(&mut [0; 4]));
+                let name = r.decode().map_err(|_| ())?;
+                match reference(&name) {
+                    Some(c) => w.text(c.encode_utf8(&mut [0; 4])),
+                    None => {
+                        w.unknown_ref.get_or_insert(w.out.len());
+                        w.text(&format!("&{name};"));
+                    }
+                }
             }
             Event::CData(c) => {
                 let in_svg = w.frames.last().is_some_and(|f| f.ns == Ns::Svg && !f.integration);
@@ -381,8 +421,7 @@ fn walk(source: &str) -> Result<Svg, ()> {
                 }
             }
             Event::Comment(_) | Event::PI(_) | Event::Decl(_) => w.comment(),
-            Event::DocType(d) if !w.body && d.contains(&b'[') => w.broken.push((0, "text data outside of root node.")),
-            Event::DocType(_) => {}
+            Event::DocType(d) => w.doctype_tail(&d.decode().map_err(|_| ())?)?,
         }
     }
     if !w.frames.is_empty() {
@@ -409,23 +448,57 @@ fn walk(source: &str) -> Result<Svg, ()> {
     if crate::js::trim(&clean).is_empty() {
         return Ok(Svg::Refused("Nothing was left of that SVG after removing unsafe content.".into()));
     }
+    let outside: Vec<usize> = w.outside.iter().filter_map(|&start| outside_root_end(&w.out, start)).collect();
+    w.broken.extend(outside.into_iter().map(|end| (end, "text data outside of root node.")));
     if let Some(i) = w.out.find("&nbsp;") {
-        w.broken.push((i, "undefined entity."));
+        w.broken.push((i + 6, "undefined entity."));
     }
-    if let Some(i) = w.out.find(|c| !xml_char(c)) {
-        w.broken.push((i, "disallowed character."));
+    if let Some((i, c)) = w.out.char_indices().find(|&(_, c)| !xml_char(c)) {
+        w.broken.push((i + c.len_utf8(), "disallowed character."));
     }
     if w.roots == 0 {
-        w.broken.push((usize::MAX, "document must contain a root element."));
+        w.broken.push((w.out.len(), "document must contain a root element."));
     }
-    if let Some(&(_, msg)) = w.broken.iter().min_by_key(|(i, _)| *i) {
-        return Ok(Svg::Broken(msg));
+    if let Some(&(end, msg)) = w.broken.iter().min_by_key(|(i, _)| *i)
+        && w.unknown_ref.is_none_or(|u| end <= u)
+    {
+        return Ok(Svg::Broken(format!("about:blank:{}: {msg}", line_column(&clean[..leading.len() + end]))));
+    }
+    if w.unknown_ref.is_some() {
+        return Ok(Svg::Refused(UNREADABLE.into()));
     }
     let attr = |n: &str| w.root_attrs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
     let Some((width, height)) = dimensions(attr("viewBox"), attr("width"), attr("height")) else {
         return Ok(Svg::Refused("That SVG has no viewBox or size, so it cannot be displayed reliably.".into()));
     };
     Ok(Svg::Clean { svg: clean, width, height })
+}
+
+fn outside_root_end(out: &str, start: usize) -> Option<usize> {
+    let mut non_space = false;
+    for (i, c) in out[start..].char_indices() {
+        match c {
+            '&' => return Some(start + i + 1),
+            '<' if non_space => return Some(start + i + 1),
+            '<' => return None,
+            '\t' | '\n' | '\r' | ' ' => {}
+            _ => non_space = true,
+        }
+    }
+    non_space.then_some(out.len())
+}
+
+fn line_column(read: &str) -> String {
+    let (mut line, mut column, mut cr) = (1, 0, false);
+    for c in read.chars() {
+        match c {
+            '\n' if cr => {}
+            '\n' | '\r' => (line, column) = (line + 1, 0),
+            _ => column += 1,
+        }
+        cr = c == '\r';
+    }
+    format!("{line}:{column}")
 }
 
 fn split_runs(s: &str) -> Vec<&str> {
@@ -477,7 +550,7 @@ mod tests {
             };
             let want = &case["out"];
             let same = match (want.get("threw"), got.get("threw")) {
-                (Some(w), Some(g)) => w.as_str().unwrap().ends_with(g.as_str().unwrap()),
+                (Some(w), Some(g)) => w == g,
                 _ => want["valid"] == got["valid"] && want["reason"] == got["reason"] && want["svg"] == got["svg"] && want["width"].as_f64() == got["width"].as_f64() && want["height"].as_f64() == got["height"].as_f64(),
             };
             let known = case.get("rust").and_then(Value::as_str);
