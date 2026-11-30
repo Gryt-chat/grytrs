@@ -206,6 +206,10 @@ fn land_answers(c: &mut Client) {
         }
         drop(st);
         if result.is_ok() {
+            // The join just got in, so a listed entry refused for want of a code joins again on its open socket.
+            if let Some(x) = c.servers.iter().find(|x| x.host == host && refused_for_code(&x.shared)) {
+                let _ = x.commands.send(crate::Command::Rejoin);
+            }
             c.add_server(&host, code);
         }
     }
@@ -411,8 +415,18 @@ fn labelled(label: &'static str, field: &Field, gap: f32) -> gpui::Div {
         .child(field.clone())
 }
 
+fn refused_for_code(shared: &Arc<Mutex<Shared>>) -> bool {
+    let st = shared.lock().expect("ui state");
+    st.failed && matches!(st.failure.as_deref(), Some("invite_required" | "invalid_invite"))
+}
+
+/// In the rail and not turned away for want of a code. Gryt only lists a server once a join got in.
+pub fn joined(c: &Client, host: &str) -> bool {
+    c.servers.iter().any(|x| x.host == host && !refused_for_code(&x.shared))
+}
+
 fn action(s: &AddServer, c: &Client, cx: &App) -> (Join, Option<String>) {
-    let already_member = c.servers.iter().any(|x| x.host == s.host);
+    let already_member = joined(c, &s.host);
     let code = gryt_core::invites::normalize_code(c.invite_code.read(cx).text());
     let code = if code.is_empty() { s.code.clone() } else { code };
     (a::join_action(&s.host, s.lookup.as_ref(), already_member, s.invite_required, &code, Some(false)), (!code.is_empty()).then_some(code))
@@ -567,7 +581,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
 
 /// The join step: the address field, what it found, and Join.
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {
-    let already_member = c.servers.iter().any(|x| x.host == s.host);
+    let already_member = joined(c, &s.host);
     let (action, _) = action(s, c, cx);
     let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
 
