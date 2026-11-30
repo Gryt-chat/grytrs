@@ -77,7 +77,16 @@ struct Callbacks {
 // SAFETY: the header asks for callbacks any thread may call; the Mutex keeps them to one at a time.
 unsafe impl Send for Callbacks {}
 
-struct HostStorage(Mutex<Callbacks>);
+struct HostStorage(Mutex<Option<Callbacks>>);
+
+impl HostStorage {
+    fn with<T>(&self, call: impl FnOnce(&Callbacks) -> Result<T, String>) -> Result<T, String> {
+        match self.0.lock().expect("storage").as_ref() {
+            Some(c) => call(c),
+            None => Err("the session is closed".into()),
+        }
+    }
+}
 
 fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
@@ -89,34 +98,36 @@ fn c_key(key: &str) -> CString {
 
 impl Storage for HostStorage {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
-        let c = self.0.lock().expect("storage");
-        let mut out = GrytValue(None);
-        done("read", (c.get)(c.ctx, c_key(key).as_ptr(), &mut out))?;
-        Ok(out.0)
+        self.with(|c| {
+            let mut out = GrytValue(None);
+            done("read", (c.get)(c.ctx, c_key(key).as_ptr(), &mut out))?;
+            Ok(out.0)
+        })
     }
     fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
-        let c = self.0.lock().expect("storage");
-        done("save", (c.put)(c.ctx, c_key(key).as_ptr(), value.as_ptr(), value.len()))
+        self.with(|c| done("save", (c.put)(c.ctx, c_key(key).as_ptr(), value.as_ptr(), value.len())))
     }
     fn delete(&self, key: &str) -> Result<(), String> {
-        let c = self.0.lock().expect("storage");
-        done("delete", (c.delete)(c.ctx, c_key(key).as_ptr()))
+        self.with(|c| done("delete", (c.delete)(c.ctx, c_key(key).as_ptr())))
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
-        let c = self.0.lock().expect("storage");
-        let mut out = GrytValue(None);
-        done("unlock your identity", (c.get_seed)(c.ctx, &mut out))?;
-        out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
+        self.with(|c| {
+            let mut out = GrytValue(None);
+            done("unlock your identity", (c.get_seed)(c.ctx, &mut out))?;
+            out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
+        })
     }
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
-        let c = self.0.lock().expect("storage");
-        done("save your identity", (c.put_seed)(c.ctx, seed.as_ptr(), seed.len()))
+        self.with(|c| done("save your identity", (c.put_seed)(c.ctx, seed.as_ptr(), seed.len())))
     }
 }
 
 impl Drop for GrytSession {
     fn drop(&mut self) {
         self.events.lock().expect("event queue").listener = None;
+        if let Some(storage) = &self.storage {
+            *storage.0.lock().expect("storage") = None;
+        }
     }
 }
 
@@ -689,7 +700,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
     let storage = match unsafe { storage.as_ref() }.copied() {
         None => None,
         Some(GrytStorage { ctx, get: Some(get), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) }) => {
-            Some(Arc::new(HostStorage(Mutex::new(Callbacks { ctx, get, put, delete, get_seed, put_seed }))))
+            Some(Arc::new(HostStorage(Mutex::new(Some(Callbacks { ctx, get, put, delete, get_seed, put_seed })))))
         }
         Some(_) => return std::ptr::null_mut(),
     };
@@ -849,6 +860,25 @@ mod tests {
         missing.put_seed = None;
         assert!(gryt_session_new(c"{}".as_ptr(), &missing).is_null());
         gryt_session_free(s);
+    }
+
+    static GETS_AFTER_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    extern "C" fn counted(_: *mut c_void, _: *const c_char, _: *mut GrytValue) -> c_int {
+        GETS_AFTER_FREE.fetch_add(1, Ordering::SeqCst);
+        0
+    }
+
+    #[test]
+    fn a_freed_session_never_calls_the_storage_again() {
+        let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(counted), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) };
+        let s = gryt_session_new(c"{}".as_ptr(), &storage);
+        let kept = unsafe { &*s }.storage.clone().unwrap();
+        assert!(kept.get("profile").is_ok());
+        gryt_session_free(s);
+        assert!(kept.get("profile").is_err());
+        assert!(kept.put("profile", b"x").is_err());
+        assert_eq!(GETS_AFTER_FREE.load(Ordering::SeqCst), 1);
     }
 
     #[test]
