@@ -667,7 +667,7 @@ pub struct Shared {
     /// there doing nothing.
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub server: String,
-    /// Role, permissions, roles and plugins, which `Shared` derefs to.
+    /// Role, permissions, roles, plugins and presence, which `Shared` derefs to.
     pub state: gryt_session::state::ServerState,
     /// What this server is running. With `is_owner` it decides whether a
     /// security notice is ours to see.
@@ -818,14 +818,6 @@ pub struct Shared {
     /// When the wait gives up, in epoch milliseconds.
     pub new_message_deadline: Option<i64>,
     pub new_message_problem: Option<String>,
-    /// `server:clients`: which voice channel each connection is in. The
-    /// member list says somebody is in voice; only this says where.
-    pub clients: Vec<gryt_core::protocol::PublicClient>,
-    /// `server:clients` with voice presence held over a socket change, as the voice view draws it.
-    pub roster: gryt_core::held_presence::Roster,
-    /// `useVideoFraming`'s `framingByClient`, by server user id: where each camera's face sits.
-    pub framing: std::collections::HashMap<String, (f64, f64)>,
-    pub held_voice: gryt_core::held_presence::HeldPresence,
     /// A friend step waiting on its confirm dialog. Only outgoing's cancel
     /// has one today.
     pub friend_pending: Option<(String, String, gryt_core::friend_button::Step)>,
@@ -866,9 +858,6 @@ pub struct Shared {
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
     pub overview: Overview,
-    /// `server:roles`: every member's roles, which is a different answer
-    /// from the one role the member list carries.
-    pub member_roles: std::collections::HashMap<String, Vec<String>>,
     /// `server:members:invites`, by server user id. None until the server answers.
     pub member_invites: Option<std::collections::HashMap<String, gryt_core::gallery::MemberInvite>>,
     /// `ServerRolesTab`'s search.
@@ -13540,19 +13529,7 @@ fn spawn_session(
                             }
                             st.member_roles.insert(one.server_user_id.clone(), held);
                         }
-                        Event::MemberRoles(list) => {
-                            // A whole list replaces; one member patches.
-                            if list.len() == 1 {
-                                let one = &list[0];
-                                st.member_roles
-                                    .insert(one.server_user_id.clone(), one.held());
-                            } else {
-                                st.member_roles = list
-                                    .iter()
-                                    .map(|r| (r.server_user_id.clone(), r.held()))
-                                    .collect();
-                            }
-                        }
+                        Event::MemberRoles(list) => st.state.apply_member_roles(&list),
                         Event::Clients(clients) => {
                             st.clients = clients;
                         }
@@ -13561,18 +13538,11 @@ fn spawn_session(
                         Event::Roster(roster) => {
                             let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
                             let live = |c: &serde_json::Value| in_voice && c.get("serverUserId").and_then(serde_json::Value::as_str) == Some(me.as_str());
-                            let (shown, held) = gryt_core::held_presence::hold_voice_presence(&roster, &st.held_voice, &live);
-                            st.roster = shown;
-                            st.held_voice = held;
+                            st.state.apply_roster(&roster, &live);
                         }
                         // For `call_members`, which only a DM call uses, and the port has none.
                         Event::CallMembers { .. } => {}
-                        Event::Framing { client_id, x, y } => {
-                            let user = st.roster.iter().find(|(id, _)| *id == client_id).and_then(|(_, c)| c.get("serverUserId")?.as_str().map(str::to_string));
-                            if let Some(user) = user {
-                                st.framing.insert(user, (x, y));
-                            }
-                        }
+                        Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             st.server_muted = me.is_server_muted;
                             let host = st.host.clone();

@@ -2820,6 +2820,7 @@ name = "gryt-session"
 version = "0.1.0"
 dependencies = [
  "gryt-core",
+ "serde_json",
  "tokio",
 ]
 
