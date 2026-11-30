@@ -98,6 +98,13 @@ const HEAVY_LOSS: f64 = 0.1;
 /// How often the sender reads its own byte count and the viewers' worst, as `STATS_MS`.
 pub const STATS_EVERY: Duration = Duration::from_millis(250);
 pub const MIN_BITRATE: f64 = 300_000.0;
+/// A keyframe asked mid-stream goes at this share of the target: at the full rate it overflows the queue that lost a frame.
+const KEYFRAME_SHARE: f64 = 0.25;
+
+/// The bitrate for one keyframe asked mid-stream, `keyframeBitrate` in rateControl.ts. Bit/s.
+pub fn keyframe_bitrate(target: f64) -> f64 {
+    MIN_BITRATE.max(target * KEYFRAME_SHARE)
+}
 
 /// `RateControl`: backs off to below what went on loss or queueing, holds, then grows to the ceiling. Bit/s.
 pub struct RateControl {
@@ -221,6 +228,7 @@ mod tests {
             (3250.0, Some((0.0, 120.0)), 2_643_282.038880536, "didn't cut on a long queue"),
             (3500.0, Some((0.6, 0.0)), 2_246_789.7330484553, "didn't cut on a link going out"),
         ]);
+        assert_eq!((keyframe_bitrate(6e6), keyframe_bitrate(8e5)), (1.5e6, 3e5), "a keyframe's share, over the floor");
         run(&mut RateControl::new(4e5, 3e5, 8e6), &[(0.0, None, 4e5, "first reading"), (250.0, Some((0.9, 0.0)), 3e5, "went under the floor")]);
         run(&mut RateControl::new(5.5e6, 3e5, 8e6), &[
             (0.0, None, 5.5e6, "first reading"),
