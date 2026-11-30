@@ -25,6 +25,7 @@ const COMMIT_ATTEMPTS: usize = 5;
 const MAX_ATTACHMENT_IDS: usize = 10;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
+const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
 const RESEND_AFTER: Duration = Duration::from_secs(2);
 const SEND_GIVE_UP: Duration = Duration::from_secs(5 * 60);
 
@@ -222,6 +223,7 @@ pub struct Driver {
     removed: bool,
     unjoinable: HashSet<String>,
     left: HashSet<String>,
+    not_added: HashMap<String, std::time::Instant>,
     seen: HashSet<String>,
     reconciled: HashSet<String>,
     asked: HashMap<String, std::time::Instant>,
@@ -262,6 +264,7 @@ impl Driver {
             removed: false,
             unjoinable: HashSet::new(),
             left: HashSet::new(),
+            not_added: HashMap::new(),
             seen: HashSet::new(),
             reconciled: HashSet::new(),
             asked: HashMap::new(),
@@ -581,7 +584,12 @@ impl Driver {
 
     pub async fn handle_message(&mut self, entry: LogEntry) -> Result<(), Refusal> {
         let c = entry.conversation_id.clone();
-        let Some(mut group) = self.load(&c) else { return Ok(()) };
+        let Some(mut group) = self.load(&c) else {
+            if entry.kind == "application" && entry.sender_device_id != self.device_id() {
+                self.not_added.entry(c).or_insert_with(|| std::time::Instant::now() + NOT_ADDED_GRACE);
+            }
+            return Ok(());
+        };
         let rec = self.records.groups[&c].clone();
         if entry.seq <= rec.cursor {
             return Ok(());
@@ -592,6 +600,24 @@ impl Driver {
             self.catch_up(&c, &mut group).await?;
         }
         Ok(())
+    }
+
+    pub fn next_due(&self) -> Option<std::time::Instant> {
+        self.not_added.values().min().copied()
+    }
+
+    pub async fn run_due(&mut self) {
+        let now = std::time::Instant::now();
+        let due: Vec<String> = self.not_added.iter().filter(|(_, at)| **at <= now).map(|(c, _)| c.clone()).collect();
+        for c in due {
+            self.not_added.remove(&c);
+            if self.left.contains(&c) || self.unjoinable.contains(&c) || self.group_record(&c).is_some() {
+                continue;
+            }
+            if !self.join_by_itself(&c).await {
+                let _ = self.ask_to_be_added(&c, false).await;
+            }
+        }
     }
 
     pub async fn handle_welcome(&mut self, w: WelcomeDelivery) -> Result<(), Refusal> {
