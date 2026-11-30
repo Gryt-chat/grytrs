@@ -22,11 +22,16 @@ fn call(path: &str, tokens: &Tokens, seed: &[u8; 32]) -> Option<Value> {
     let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE).ok()?;
     let jwk = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, jwk.public_jwk(), crate::now_ms() / 1000);
-    let body = account_cert::account_key_body(jwk.public_jwk(), &proof).to_string();
+    let body = account_cert::account_key_body(jwk.public_jwk(), &proof, &sealed_name(seed)).to_string();
     let url = account_cert::account_key_url(&crate::account::identity_service(), path);
     let sent = gryt_core::http::Body::json(body.as_bytes());
     let r = crate::account::block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&sent))).ok()?;
     (200..300).contains(&r.status).then(|| serde_json::from_slice(&r.body).ok()).flatten()
+}
+
+/// `sealedName`: what this device is called, for your other devices' list of keys.
+pub fn sealed_name(seed: &[u8; 32]) -> String {
+    gryt_core::device_name::seal(seed, &crate::mls_desktop::device_name())
 }
 
 fn toast(shared: &Arc<Mutex<Shared>>, text: &str, tone: toasts::Tone) {
