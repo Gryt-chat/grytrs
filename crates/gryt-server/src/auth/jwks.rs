@@ -18,20 +18,24 @@ pub struct RemoteKey {
     pub jwk: Claims,
 }
 
-type Fetched = (Instant, Result<Vec<RemoteKey>, String>);
-
-fn cache() -> &'static Mutex<HashMap<String, Fetched>> {
-    static C: OnceLock<Mutex<HashMap<String, Fetched>>> = OnceLock::new();
-    C.get_or_init(Mutex::default)
+#[derive(Default)]
+struct Set {
+    keys: Option<(Instant, Vec<RemoteKey>)>,
+    reloads: u64,
+    last_error: Option<String>,
 }
 
-fn in_flight(issuer: &str) -> Arc<tokio::sync::Mutex<()>> {
-    static L: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
-    L.get_or_init(Mutex::default).lock().unwrap().entry(issuer.into()).or_default().clone()
+type Shared = Arc<(Mutex<Set>, tokio::sync::Mutex<()>)>;
+
+fn set_for(issuer: &str) -> Shared {
+    static S: OnceLock<Mutex<HashMap<String, Shared>>> = OnceLock::new();
+    S.get_or_init(Mutex::default).lock().unwrap().entry(issuer.into()).or_default().clone()
 }
 
 fn usable(body: &str) -> Result<Vec<RemoteKey>, String> {
-    let parsed: Value = serde_json::from_str(body).map_err(|_| "Failed to parse the JSON Web Key Set HTTP response as JSON")?;
+    // Node's fetch drops up to two leading BOMs: undici strips one, then TextDecoder another.
+    let body = (0..2).fold(body, |b, _| b.strip_prefix('\u{feff}').unwrap_or(b));
+    let parsed: Value = serde_json::from_str(body).or_else(|_| serde_json::from_str(&crate::discord::rest::lone_to_fffd(body))).map_err(|_| "Failed to parse the JSON Web Key Set HTTP response as JSON")?;
     let keys = parsed.get("keys").and_then(Value::as_array).filter(|k| parsed.is_object() && k.iter().all(Value::is_object));
     let Some(keys) = keys else { return Err("JSON Web Key Set malformed".into()) };
     let ok = |k: &Claims| {
@@ -61,13 +65,51 @@ pub fn matching<'a>(keys: &'a [RemoteKey], kid: Option<&Value>) -> Vec<&'a Remot
 
 async fn fetch(issuer: &str) -> Result<Vec<RemoteKey>, String> {
     let url = format!("{issuer}/.well-known/jwks.json");
-    let got = match crate::fetch::get_capped(&url, &[("accept", "application/json, application/jwk-set+json")], TIMEOUT, MAX_BODY).await {
+    match crate::fetch::get_capped(&url, &[("accept", "application/json, application/jwk-set+json")], TIMEOUT, MAX_BODY).await {
         Ok(r) if r.status == 200 => usable(&r.body),
         Ok(_) => Err("Expected 200 OK from the JSON Web Key Set HTTP response".into()),
         Err(e) => Err(e),
-    };
-    cache().lock().unwrap().insert(issuer.into(), (Instant::now(), got.clone()));
-    got
+    }
+}
+
+async fn reload(issuer: &str, set: &Shared, seen: u64) -> Result<(), String> {
+    let _fetching = set.1.lock().await;
+    {
+        let s = set.0.lock().unwrap();
+        if s.reloads != seen {
+            return s.last_error.clone().map_or(Ok(()), Err);
+        }
+    }
+    let got = fetch(issuer).await;
+    let mut s = set.0.lock().unwrap();
+    s.reloads += 1;
+    match got {
+        Ok(keys) => {
+            s.keys = Some((Instant::now(), keys));
+            s.last_error = None;
+            Ok(())
+        }
+        Err(e) => {
+            s.last_error = Some(e.clone());
+            Err(e)
+        }
+    }
+}
+
+fn snapshot(set: &Shared, max_age: Duration) -> (Option<Vec<RemoteKey>>, bool, u64) {
+    let s = set.0.lock().unwrap();
+    let fresh = s.keys.as_ref().is_some_and(|(at, _)| at.elapsed() < max_age);
+    (s.keys.as_ref().map(|(_, k)| k.clone()), fresh, s.reloads)
+}
+
+pub fn import(key: &RemoteKey) -> Result<p256::ecdsa::VerifyingKey, String> {
+    if key.jwk.contains_key("d") {
+        return Err("JSON Web Key Set members must be public keys".into());
+    }
+    if key.jwk.get("key_ops").and_then(Value::as_array).is_some_and(|ops| ops.len() > 1) {
+        return Err("Unsupported key usage for ECDSA key".into());
+    }
+    jws::import_p256(&key.jwk)
 }
 
 pub async fn prepare(trusted: &[String], cert: &str) -> Option<Result<Vec<RemoteKey>, String>> {
@@ -79,19 +121,22 @@ pub async fn prepare(trusted: &[String], cert: &str) -> Option<Result<Vec<Remote
     if bundled_ca_keys().iter().any(|k: &CaKey| k.issuer == issuer && kid.is_none_or(|v| v.as_str() == Some(&k.kid))) {
         return None;
     }
-    let lock = in_flight(&issuer);
-    let _held = lock.lock().await;
-    let last = cache().lock().unwrap().get(&issuer).cloned();
-    let keys = match last {
-        Some((at, Err(e))) if at.elapsed() < COOLDOWN => return Some(Err(e)),
-        Some((at, Ok(keys))) if at.elapsed() < MAX_AGE => {
-            if matching(&keys, kid).is_empty() && at.elapsed() >= COOLDOWN {
-                return Some(fetch(&issuer).await);
-            }
-            keys
+    let set = set_for(&issuer);
+    let (mut keys, fresh, seen) = snapshot(&set, MAX_AGE);
+    if !fresh {
+        if let Err(e) = reload(&issuer, &set, seen).await {
+            return Some(Err(e));
         }
-        _ => return Some(fetch(&issuer).await),
-    };
+        keys = snapshot(&set, MAX_AGE).0;
+    }
+    let mut keys = keys.unwrap_or_default();
+    let (_, cooling, seen) = snapshot(&set, COOLDOWN);
+    if matching(&keys, kid).is_empty() && !cooling {
+        if let Err(e) = reload(&issuer, &set, seen).await {
+            return Some(Err(e));
+        }
+        keys = snapshot(&set, MAX_AGE).0.unwrap_or_default();
+    }
     Some(Ok(keys))
 }
 
@@ -116,5 +161,62 @@ mod tests {
         assert!(matching(&keys, Some(&5.into())).is_empty());
         assert!(usable(r#"{"keys":[1]}"#).is_err());
         assert!(usable("[]").is_err());
+        assert!(usable("\u{feff}\u{feff}{\"keys\":[]}").is_ok());
+        assert!(usable("\u{feff}\u{feff}\u{feff}{\"keys\":[]}").is_err());
+        assert!(usable(r#"{"keys":[],"note":"\ud800"}"#).is_ok());
+        let key = |extra: Value| {
+            let mut jwk = serde_json::json!({"kty":"EC","crv":"P-256","x":"6Gr3PcpdiUbD0UQbB4xXlJ0DaKYUTelOs7tTEiDe0a8","y":"Jfh6Qe_aPLv0YozJgKfgeQ9NQw5UQ7sd9RdQ6fz3Uis"});
+            jwk.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            import(&RemoteKey { kid: None, jwk: jwk.as_object().unwrap().clone() })
+        };
+        assert!(key(serde_json::json!({"key_ops":["verify"]})).is_ok());
+        assert!(key(serde_json::json!({"key_ops":["verify","sign"]})).is_err());
+        assert!(key(serde_json::json!({"d":""})).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the fake CA from scripts/server-parity/jwks-parity.cjs"]
+    async fn jwks_steps() {
+        let steps: Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("GRYT_JWKS_STEPS").unwrap()).unwrap()).unwrap();
+        let control = steps["control"].as_str().unwrap().to_string();
+        let trusted: Vec<String> = serde_json::from_value(steps["trusted"].clone()).unwrap();
+        let call = |what: &str, issuer: &str, body: String| {
+            let url = format!("{control}/{what}?side=rust&issuer={issuer}");
+            async move {
+                let r = crate::fetch::post(&url, &[], &body, Duration::from_secs(5)).await.unwrap();
+                serde_json::from_str::<Value>(&r.body).unwrap()["hits"].clone()
+            }
+        };
+        let mut out = vec![];
+        for s in steps["steps"].as_array().unwrap() {
+            let issuer = s["issuer"].as_str().unwrap();
+            if !s["ca"].is_null() {
+                call("_mode", issuer, s["ca"].to_string()).await;
+            }
+            tokio::time::sleep(Duration::from_millis(s["wait"].as_u64().unwrap())).await;
+            let runs: Vec<_> = s["certs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let (trusted, cert) = (trusted.clone(), c.as_str().unwrap().to_string());
+                    tokio::spawn(async move {
+                        let remote = prepare(&trusted, &cert).await;
+                        let v = super::super::identity::Verifier { trusted_issuers: trusted, ca_keys: bundled_ca_keys(), remote };
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+                        match v.verify_certificate(&cert, now) {
+                            Ok(c) => format!("ok:{}", c.gryt_user_id),
+                            Err(e) => format!("refused: {}", e.message),
+                        }
+                    })
+                })
+                .collect();
+            let mut verdicts = vec![];
+            for r in runs {
+                verdicts.push(r.await.unwrap());
+            }
+            out.push(serde_json::json!({ "name": s["name"], "verdicts": verdicts, "hits": call("_hits", issuer, "null".into()).await }));
+        }
+        println!("{}", Value::from(out));
     }
 }
