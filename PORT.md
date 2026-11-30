@@ -1720,8 +1720,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       from `server_info.plan_mode` and its three dates. The banner sits over
       the channel like `SecurityNoticeBanner`; a paused server shows in place
       of its channels. The renew amount and the declined day come from Cloud
-      usage, which isn't asked for outside settings yet, so those lines take
-      their wording without them.
+      usage, asked for the owner (`plan_usage`) while the plan has a problem
+      (GRYT-2474). Renew shows its amount in the running app; the declined
+      day only in `what_happened`'s test.
 - [x] `ServerGone`, `ServerAway` and `CloudWelcome` (GRYT-2442, part 10),
       as `cloud_away.rs`. A server that doesn't answer is asked once for a
       410 from `/info`, and a `*.gryt.host` one also asks the Cloud console;
