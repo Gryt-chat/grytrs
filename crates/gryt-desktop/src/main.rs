@@ -65,6 +65,7 @@ mod global_hotkeys;
 mod global_store;
 mod game_detect;
 mod rich_presence;
+mod rich_presence_page;
 mod watched_programs;
 mod ptt_modal;
 
@@ -1101,6 +1102,7 @@ struct Client {
     profile_name: gpui::Entity<composer::Composer>,
     profile_activity: gpui::Entity<composer::Composer>,
     watch_label: gpui::Entity<composer::Composer>,
+    rp_name: gpui::Entity<composer::Composer>,
     _profile_blur: Vec<gpui::Subscription>,
     pub overview_fields: server_overview::Fields,
     _overview_blur: Vec<gpui::Subscription>,
@@ -1592,6 +1594,7 @@ impl Client {
                         Some(("avatar-crop", path)) => picture_crop::open_avatar(self, profile::current_tab(), path.trim().into()),
                         Some(("owl", verb)) => owl_designer::verb(self, verb.trim(), cx),
                         Some(("watch", verb)) => watched_programs::verb(self, verb.trim(), window, cx),
+                        Some(("presence", verb)) => rich_presence_page::verb(self, verb.trim(), window, cx),
                         Some(("pattern", id)) => {
                             self.card_edit.draft = card_page::draft_now(self, cx);
                             self.card_edit.draft.card_style.pattern = id.trim().to_string();
@@ -12802,6 +12805,11 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::watched_programs::LABEL_MAX);
                     f
                 });
+                let rp_name = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::rich_presence_page::NAME_PLACEHOLDER);
+                    f.max_utf16 = Some(gryt_core::rich_presence_page::NAME_MAX);
+                    f
+                });
                 let approve_code = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
@@ -13045,6 +13053,7 @@ fn main() {
                     profile_name,
                     profile_activity,
                     watch_label,
+                    rp_name,
                     _profile_blur,
                     overview_fields,
                     _overview_blur,

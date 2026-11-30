@@ -39,8 +39,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    typefaces, eyedropper, UI scale, video avatars and banners, the
    latency panel, and the voice settings kept across launches. Still
    open, each waiting on something else:
-   - Blocked: Rich Presence (What you're playing on the profile page too)
-     and the embedded server.
+   - Blocked: the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
 5. **Voice and video.** Done on macOS (2026-11-25). Four rows stay open
@@ -498,7 +497,7 @@ here, ahead of everything else, against the TSX.
       bundle on this Mac: it asked, Show it put Factorio on the member.
       Still missing: the bigger list from the rich-presence repo (names and
       program names for games the curated list lacks), so only the 105 are
-      spotted; a switch for `gameDetection` in settings. Game icons are AVIF
+      spotted. Game icons are AVIF
       from the rich-presence mirror, so they don't draw. That's the same
       AVIF gap `MessageAttachment` has.
 - [x] `ChatEditorBar` — the reply and editing banners over the composer.
@@ -3168,10 +3167,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       clears and one that listens: the replies are the same bytes, the cards
       are the same and arrive 15 and 3 seconds apart on both, the log and the
       seen list are the same, and the Rust server shows the card on the member.
-      Still open: Windows (the pipe, and finding who holds it), the switch and
-      "What Gryt receives" in settings, hiding apps from the UI, a name for a
-      game no list knows, `unknownApps`, and the game list for names and icons.
-      Game detection is under `gameDetectPrompt`.
+      The settings half is in (GRYT-2498), as `rich_presence_page.rs` in Core
+      (the copy, the socket line, the held notice, local names) and the desktop
+      crate: Turn on with its how-it-works note, the socket line, Showing now,
+      the apps seen with Hide and Name it, What Gryt receives, the Spot games
+      and apps switch with its answers, and Turn off. Not on Windows, where
+      there is no socket yet. `profile presence log|how|edit <id>|type <text>|save`
+      drives it on the debug socket.
+      Still open: Windows (the pipe, and finding who holds it), `unknownApps`,
+      and the game list for names and icons. Game detection is under
+      `gameDetectPrompt`.
 - [ ] `presenceHelper`. Not ported. It registers `gryt-helper` as a login item
       so a game started before Gryt still finds the socket, which needs the
       helper binary and a startup entry written for real.
