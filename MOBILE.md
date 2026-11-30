@@ -370,7 +370,9 @@ emulator when it's given one of each.
 - `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
   -destination 'platform=iOS Simulator,id=<udid>' build`. The first connect makes the seed and keeps it in the Keychain;
-  `GRYT_DEV_SEED` overrides it for tests.
+  `GRYT_DEV_SEED` overrides it for tests. `GrytAppUITests` drives it with real taps (add a server, members, the rail),
+  given `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port>` for a gryt-server with `GRYT_IDENTITY_TIERS=local` and `lan_open` set,
+  and saves screenshots to `TEST_RUNNER_GRYT_SHOT_DIR` when that's set.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

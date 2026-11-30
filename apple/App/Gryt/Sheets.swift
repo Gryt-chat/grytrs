@@ -2,8 +2,6 @@ import SwiftUI
 
 struct ServerSwitcher: View {
     @Environment(Shell.self) private var shell
-    @State private var menuFor: JoinedServer?
-    @State private var leaving: JoinedServer?
 
     var body: some View {
         GeometryReader { geo in
@@ -23,21 +21,6 @@ struct ServerSwitcher: View {
             }
             .animation(.easeOut(duration: 0.25), value: shell.switcherOpen)
         }
-        .confirmationDialog(menuFor?.name ?? "", isPresented: present($menuFor), titleVisibility: .visible, presenting: menuFor) { server in
-            if server.host != shell.activeHost {
-                Button("Switch to this server") { pick(server) }
-            }
-            Button("Copy address") { shell.copyAddress(server.host) }
-            Button("Leave \(server.name)", role: .destructive) { leaving = server }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text($0.host) }
-        .confirmationDialog("Leave \(leaving?.name ?? "")?", isPresented: present($leaving), titleVisibility: .visible, presenting: leaving) { server in
-            Button("Leave", role: .destructive) {
-                shell.leave(server.host)
-                shell.switcherOpen = false
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("\($0.host)\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.") }
     }
 
     private var panel: some View {
@@ -77,7 +60,7 @@ struct ServerSwitcher: View {
 
     private func row(_ server: JoinedServer) -> some View {
         let active = server.host == shell.activeHost
-        return Button { pick(server) } label: {
+        return Button { shell.pick(server) } label: {
             HStack(spacing: 12) {
                 ServerIcon(server: server, size: 48)
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.text, lineWidth: active ? 2 : 0))
@@ -86,7 +69,7 @@ struct ServerSwitcher: View {
                     Text(server.host).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Button { menuFor = server } label: {
+                Button { shell.menuFor = server } label: {
                     IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
@@ -97,14 +80,33 @@ struct ServerSwitcher: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(LongPressGesture().onEnded { _ in menuFor = server })
+        .simultaneousGesture(LongPressGesture().onEnded { _ in shell.menuFor = server })
         .accessibilityAddTraits(active ? .isSelected : [])
     }
+}
 
-    private func pick(_ server: JoinedServer) {
-        shell.activeHost = server.host
-        shell.tab = .server
-        shell.switcherOpen = false
+struct ServerMenu: ViewModifier {
+    @Environment(Shell.self) private var shell
+    @State private var leaving: JoinedServer?
+
+    func body(content: Content) -> some View {
+        @Bindable var shell = shell
+        content
+            .confirmationDialog(shell.menuFor?.name ?? "", isPresented: present($shell.menuFor), titleVisibility: .visible, presenting: shell.menuFor) { server in
+                if server.host != shell.activeHost {
+                    Button("Switch to this server") { shell.pick(server) }
+                }
+                Button("Copy address") { shell.copyAddress(server.host) }
+                Button("Leave \(server.name)", role: .destructive) { leaving = server }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text($0.host) }
+            .confirmationDialog("Leave \(leaving?.name ?? "")?", isPresented: present($leaving), titleVisibility: .visible, presenting: leaving) { server in
+                Button("Leave", role: .destructive) {
+                    shell.leave(server.host)
+                    shell.switcherOpen = false
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("\($0.host)\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.") }
     }
 
     private func present(_ item: Binding<JoinedServer?>) -> Binding<Bool> {
