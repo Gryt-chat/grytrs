@@ -120,6 +120,28 @@ pub(crate) fn animate(bytes: &[u8], gif: bool, bx: PictureBox) -> Result<(Vec<u8
     Ok((body, thumb))
 }
 
+pub(crate) fn cut_emoji(bytes: &[u8], mime: &str) -> Result<(Vec<u8>, String, String), String> {
+    let animated = matches!(mime, "image/gif" | "image/webp" | "image/avif");
+    crate::image_check::validate(bytes, animated)?;
+    let fit = |img: RgbaImage| {
+        let (h, w) = pixels::fit_dims(img.height(), img.width(), 128, None, false, true);
+        pixels::resize(img, w, h)
+    };
+    if !animated {
+        return Ok((reencode::avif(&fit(first_page(bytes)?), 50, 4)?, "image/avif".into(), "avif".into()));
+    }
+    let mut frames = Vec::new();
+    // frames() only reads GIF and WebP, so a guess that fails can be anything else.
+    for f in decode::frames(bytes, image::guess_format(bytes).unwrap_or(image::ImageFormat::Png))?.into_iter().flatten() {
+        let f = f?;
+        frames.push((fit(f.img), f.delay_ms));
+    }
+    if frames.is_empty() {
+        frames.push((fit(first_page(bytes)?), 0));
+    }
+    Ok((webp_anim::encode(&frames)?, "image/webp".into(), "webp".into()))
+}
+
 fn storage_error(raw: &str, what: &str) -> String {
     let lower = raw.to_lowercase();
     if ["invalidbucketname", "nosuchbucket", "bucket"].iter().any(|w| lower.contains(w)) {
@@ -208,5 +230,23 @@ mod tests {
         assert_eq!((big.mime.as_str(), big.width, big.processing), ("image/avif", 256, Some("gif")));
         let (body, thumb) = animate(&gif, true, AVATAR_BOX).unwrap();
         assert_eq!((image::guess_format(&body).unwrap(), thumb.is_some()), (image::ImageFormat::Gif, true));
+    }
+
+    #[test]
+    fn emoji_is_cut_to_128_high_by_its_claimed_type() {
+        let mut png = Vec::new();
+        image::RgbImage::new(1000, 200).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let (body, mime, ext) = cut_emoji(&png, "image/png").unwrap();
+        let out = image::load_from_memory(&body).unwrap();
+        assert_eq!((mime.as_str(), ext.as_str(), out.width(), out.height()), ("image/avif", "avif", 640, 128));
+        let (body, mime, _) = cut_emoji(&png, "image/gif").unwrap();
+        assert_eq!((mime.as_str(), image::guess_format(&body).unwrap()), ("image/webp", image::ImageFormat::WebP));
+        let mut gif = Vec::new();
+        let frames = (0..3).map(|i| image::Frame::new(image::RgbaImage::from_pixel(40, 20, image::Rgba([i * 80, 0, 0, 255]))));
+        image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
+        let (body, _, _) = cut_emoji(&gif, "image/gif").unwrap();
+        let d = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(&body)).unwrap();
+        assert_eq!((image::ImageDecoder::dimensions(&d), image::AnimationDecoder::into_frames(d).count()), ((40, 20), 3));
+        assert_eq!(cut_emoji(b"nope", "image/png").unwrap_err(), crate::image_check::UNREADABLE);
     }
 }
