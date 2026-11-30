@@ -651,11 +651,8 @@ pub struct Shared {
     pub folder_move_action: Option<&'static str>,
     pub grid_query: String,
     pub grid_compare: bool,
-    pub replace_target: String,
-    pub replace_new: String,
     pub replace_open: Option<u8>,
     pub replace_confirm: bool,
-    pub replace_since: Option<i64>,
     pub replace_dialog: Option<String>,
     pub invite_draft: gryt_core::invites::Draft,
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
@@ -11602,18 +11599,8 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line("moderation", text, toasts::Tone::Good, now_ms()));
                         }
                         Event::UserReplaced { target, owner_updated } => {
-                            st.replace_since = None;
-                            st.replace_target.clear();
-                            st.replace_new.clear();
-                            toasts::push(
-                                &mut st,
-                                toasts::line(
-                                    "replace",
-                                    gryt_core::user_replace::success_toast(&target, owner_updated),
-                                    toasts::Tone::Good,
-                                    now_ms(),
-                                ),
-                            );
+                            let text = st.state.apply_user_replaced(&target, owner_updated);
+                            toasts::push(&mut st, toasts::line("replace", text, toasts::Tone::Good, now_ms()));
                         }
                         Event::Invites(list) => st.state.apply_invites(list),
                         Event::InviteCreated(invite) => {

@@ -113,6 +113,9 @@ pub struct ServerState {
     pub call_bubbles: gryt_core::call_bubbles::State,
     pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
     pub search_answers: SearchAnswers,
+    pub replace_target: String,
+    pub replace_new: String,
+    pub replace_since: Option<i64>,
     pub file_access: gryt_core::files::Access,
 }
 
@@ -1220,6 +1223,13 @@ impl ServerState {
         (tab.loading, tab.error) = (false, Some("unsupported".into()));
     }
 
+    pub fn apply_user_replaced(&mut self, target: &str, owner_updated: bool) -> String {
+        self.replace_since = None;
+        self.replace_target.clear();
+        self.replace_new.clear();
+        gryt_core::user_replace::success_toast(target, owner_updated)
+    }
+
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
@@ -1532,6 +1542,14 @@ mod tests {
         st.apply_search_results(SearchResults { request_id: Some(next), items: vec![hit("b")], total: 2, ..Default::default() });
         let tab = &st.search_answers.tabs[0];
         assert_eq!((tab.items.len(), tab.loading, tab.has_more), (2, false, false));
+    }
+
+    #[test]
+    fn a_replaced_user_clears_the_form_and_says_who() {
+        let mut st = ServerState { replace_target: "old".into(), replace_new: "new".into(), replace_since: Some(1), ..Default::default() };
+        let text = st.apply_user_replaced("old", true);
+        assert_eq!(text, gryt_core::user_replace::success_toast("old", true));
+        assert!(st.replace_target.is_empty() && st.replace_new.is_empty() && st.replace_since.is_none());
     }
 
     fn msg(conversation: &str, id: &str) -> Message {
