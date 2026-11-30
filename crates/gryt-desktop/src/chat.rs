@@ -1979,6 +1979,20 @@ fn card_detail(text: String) -> gpui::Div {
         .child(text)
 }
 
+fn provider_logo(url: &str, colour: u32) -> Option<std::sync::Arc<gpui::Image>> {
+    static CACHE: std::sync::Mutex<Vec<(&'static str, u32, std::sync::Arc<gpui::Image>)>> = std::sync::Mutex::new(Vec::new());
+    let id = gryt_core::links::provider_for(url)?.id;
+    let path = gryt_core::link_logos::provider_logo(id)?;
+    let mut held = CACHE.lock().expect("logo cache");
+    if let Some((_, _, image)) = held.iter().find(|(i, c, _)| *i == id && *c == colour) {
+        return Some(image.clone());
+    }
+    let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}" fill="#{colour:06x}"><path d="{path}"/></svg>"##, gryt_core::link_logos::VIEW_BOX);
+    let image = std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
+    held.push((id, colour, image.clone()));
+    Some(image)
+}
+
 fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
     let label = gryt_core::links::provider_for(url)
         .map(|p| p.label.to_string())
@@ -1988,7 +2002,10 @@ fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
         .flex()
         .items_center()
         .gap(px(6.0))
-        .child(icons::icon(icons::LINK_SIMPLE_BOLD, 15.0, accent))
+        .child(match provider_logo(url, accent) {
+            Some(logo) => gpui::img(logo).size(px(15.0)).into_any_element(),
+            None => icons::icon(icons::LINK_SIMPLE_BOLD, 15.0, accent).into_any_element(),
+        })
         .child(
             div()
                 .text_size(px(12.0))

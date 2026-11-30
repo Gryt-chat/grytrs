@@ -48,7 +48,7 @@ Every module in `packages/core/src` on main, and where it lives here.
 | `import/discordImportJob.ts` | `discord_import_job.rs` |
 | `import/discordPackage.ts` | `discord_package.rs` |
 | `import/unzip.ts` | `zip.rs` |
-| `links/logos.ts` | none yet. `link_providers.rs` has the brand colours, not the logos |
+| `links/logos.ts` | `link_logos.rs` |
 | `links/preview.ts` | `links.rs` |
 | `links/providers.ts` | `links.rs`, `link_providers.rs` |
 | `members/groups.ts` | `member_groups.rs` |
