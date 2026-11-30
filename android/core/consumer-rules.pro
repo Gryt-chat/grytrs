@@ -1,2 +1,3 @@
 -keep class chat.gryt.core.GrytNative { native <methods>; }
 -keepclassmembers class chat.gryt.core.GrytSession { private void onEvent(byte[]); }
+-keepclassmembers class chat.gryt.core.DeviceStorage { private <methods>; }

@@ -33,13 +33,19 @@ typedef struct {
     jmethodID on_event;
 } Receiver;
 
-static void deliver(void *user_data, const char *event_json) {
-    Receiver *r = user_data;
+static JNIEnv *attach(void) {
     JNIEnv *env;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
-        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return;
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return NULL;
         pthread_setspecific(attached, env);
     }
+    return env;
+}
+
+static void deliver(void *user_data, const char *event_json) {
+    Receiver *r = user_data;
+    JNIEnv *env = attach();
+    if (env == NULL) return;
     jsize n = (jsize)strlen(event_json);
     jbyteArray bytes = (*env)->NewByteArray(env, n);
     if (bytes == NULL) return;
@@ -72,9 +78,104 @@ JNIEXPORT void JNICALL Java_chat_gryt_core_GrytNative_receiverFree(JNIEnv *env, 
     free(r);
 }
 
-JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, jobject self, jbyteArray config) {
+typedef struct {
+    jobject store;
+    jmethodID get, put, delete_key, get_seed, put_seed;
+} Store;
+
+static jbyteArray byte_array(JNIEnv *env, const void *bytes, size_t len) {
+    jbyteArray a = (*env)->NewByteArray(env, (jsize)len);
+    if (a != NULL) (*env)->SetByteArrayRegion(env, a, 0, (jsize)len, bytes);
+    return a;
+}
+
+static int failed(JNIEnv *env) {
+    if (!(*env)->ExceptionCheck(env)) return 0;
+    (*env)->ExceptionDescribe(env);
+    return 1;
+}
+
+/* Runs on the session's own threads too, which never return to Java, so every local ref goes in a frame. */
+static int call(Store *s, jmethodID method, const char *key, const uint8_t *bytes, size_t len, GrytValue *out) {
+    JNIEnv *env = attach();
+    if (env == NULL || (*env)->PushLocalFrame(env, 4) != JNI_OK) return -1;
+    jbyteArray k = key == NULL ? NULL : byte_array(env, key, strlen(key));
+    jbyteArray v = bytes == NULL ? NULL : byte_array(env, bytes, len);
+    int status = -1;
+    if (!failed(env)) {
+        if (out == NULL) {
+            if (key == NULL) (*env)->CallVoidMethod(env, s->store, method, v);
+            else if (bytes == NULL) (*env)->CallVoidMethod(env, s->store, method, k);
+            else (*env)->CallVoidMethod(env, s->store, method, k, v);
+            status = failed(env) ? -1 : 0;
+        } else {
+            jbyteArray got = key == NULL ? (*env)->CallObjectMethod(env, s->store, method) : (*env)->CallObjectMethod(env, s->store, method, k);
+            if (!failed(env)) {
+                status = 0;
+                if (got != NULL) {
+                    jbyte *b = (*env)->GetByteArrayElements(env, got, NULL);
+                    if (b == NULL) status = -1;
+                    else {
+                        gryt_value_set(out, (const uint8_t *)b, (size_t)(*env)->GetArrayLength(env, got));
+                        (*env)->ReleaseByteArrayElements(env, got, b, JNI_ABORT);
+                    }
+                }
+            }
+        }
+    }
+    (*env)->PopLocalFrame(env, NULL);
+    return status;
+}
+
+static int store_get(void *ctx, const char *key, GrytValue *out) {
+    return call(ctx, ((Store *)ctx)->get, key, NULL, 0, out);
+}
+
+static int store_put(void *ctx, const char *key, const uint8_t *bytes, size_t len) {
+    return call(ctx, ((Store *)ctx)->put, key, bytes, len, NULL);
+}
+
+static int store_delete(void *ctx, const char *key) {
+    return call(ctx, ((Store *)ctx)->delete_key, key, NULL, 0, NULL);
+}
+
+static int store_get_seed(void *ctx, GrytValue *out) {
+    return call(ctx, ((Store *)ctx)->get_seed, NULL, NULL, 0, out);
+}
+
+static int store_put_seed(void *ctx, const uint8_t *seed, size_t len) {
+    return call(ctx, ((Store *)ctx)->put_seed, NULL, seed, len, NULL);
+}
+
+JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_storeNew(JNIEnv *env, jobject self, jobject store) {
+    Store *s = malloc(sizeof *s);
+    if (s == NULL) return 0;
+    jclass cls = (*env)->GetObjectClass(env, store);
+    s->get = (*env)->GetMethodID(env, cls, "get", "([B)[B");
+    s->put = s->get ? (*env)->GetMethodID(env, cls, "put", "([B[B)V") : NULL;
+    s->delete_key = s->put ? (*env)->GetMethodID(env, cls, "delete", "([B)V") : NULL;
+    s->get_seed = s->delete_key ? (*env)->GetMethodID(env, cls, "seed", "()[B") : NULL;
+    s->put_seed = s->get_seed ? (*env)->GetMethodID(env, cls, "putSeed", "([B)V") : NULL;
+    (*env)->DeleteLocalRef(env, cls);
+    if (s->put_seed == NULL) {
+        free(s);
+        return 0;
+    }
+    s->store = (*env)->NewGlobalRef(env, store);
+    return (jlong)(intptr_t)s;
+}
+
+JNIEXPORT void JNICALL Java_chat_gryt_core_GrytNative_storeFree(JNIEnv *env, jobject self, jlong store) {
+    Store *s = (Store *)(intptr_t)store;
+    if (s == NULL) return;
+    (*env)->DeleteGlobalRef(env, s->store);
+    free(s);
+}
+
+JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, jobject self, jbyteArray config, jlong store) {
     char *c = nul_terminated(env, config);
-    GrytSession *s = gryt_session_new(c, NULL);
+    GrytStorage storage = {(void *)(intptr_t)store, store_get, store_put, store_delete, store_get_seed, store_put_seed};
+    GrytSession *s = gryt_session_new(c, store == 0 ? NULL : &storage);
     free(c);
     return (jlong)(intptr_t)s;
 }
