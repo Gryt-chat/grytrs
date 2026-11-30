@@ -1,5 +1,6 @@
 import Foundation
 import Gryt
+import Security
 import XCTest
 
 final class JoinTests: XCTestCase {
@@ -52,5 +53,49 @@ final class JoinTests: XCTestCase {
         let echo = try await next { if case let .message(m) = $0, m.text == said { m } else { nil } }
         XCTAssertEqual(echo.conversationId, channel.id)
         print("joined \(host) and read back \"\(said)\" in \(channel.name)")
+    }
+
+    func testASessionWithStorageKeepsItsIdentityAcrossARestart() async throws {
+        guard let host = ProcessInfo.processInfo.environment["GRYT_TEST_HOST"] else {
+            throw XCTSkip("set GRYT_TEST_HOST to a gryt-server's host:port")
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let service = "chat.gryt.test.\(UUID().uuidString)"
+        let seedItem = [kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            SecItemDelete(seedItem)
+        }
+        if SecItemCopyMatching(seedItem, nil) == errSecMissingEntitlement {
+            throw XCTSkip("the Keychain needs an app here: run GrytApp's tests")
+        }
+
+        func me(_ storage: DeviceStorage?) async throws -> String {
+            let session = try GrytSession(storage: storage)
+            let watchdog = Task {
+                try await Task.sleep(for: .seconds(30))
+                session.stop()
+            }
+            defer {
+                watchdog.cancel()
+                session.stop()
+            }
+            try session.send(.connect(host: host, nickname: "swift"))
+            for await event in session.events {
+                switch event {
+                case .error, .refused, .identityRefused: XCTFail("\(event)")
+                case let .ready(_, me?): return me
+                default: break
+                }
+            }
+            throw GrytError.stopped
+        }
+
+        let first = try await me(DeviceStorage(directory: directory, keychainService: service))
+        XCTAssertEqual(SecItemCopyMatching(seedItem, nil), errSecSuccess)
+        let again = try await me(DeviceStorage(directory: directory, keychainService: service))
+        let stranger = try await me(nil)
+        XCTAssertEqual(again, first)
+        XCTAssertNotEqual(stranger, first)
     }
 }
