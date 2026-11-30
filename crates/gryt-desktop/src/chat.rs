@@ -3491,7 +3491,7 @@ fn mention_suggestions(
             }))
             .children(hits.iter().enumerate().map(|(ix, hit)| {
                 let composer = composer.clone();
-                let picture = (hit.kind == crate::mention_bar::Kind::Member)
+                let picture = (hit.kind == gryt_core::mention_bar::Kind::Member)
                     .then(|| view.avatar_url(&hit.id))
                     .flatten()
                     .and_then(|url| images::cache().get(&url));
@@ -3788,11 +3788,29 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
+fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
+    use crate::icons;
+    use gryt_core::format_bar::Format;
+    match format {
+        Format::Bold => icons::TEXT_B_BOLD,
+        Format::Italic => icons::TEXT_ITALIC_BOLD,
+        Format::Strike => icons::TEXT_STRIKETHROUGH_BOLD,
+        Format::Code => icons::CODE_REGULAR,
+        Format::Link => icons::LINK_SIMPLE_BOLD,
+        Format::H1 => icons::TEXT_HONE_BOLD,
+        Format::H2 => icons::TEXT_HTWO_BOLD,
+        Format::H3 => icons::TEXT_HTHREE_BOLD,
+        Format::List => icons::LIST_BULLETS_BOLD,
+        Format::Olist => icons::LIST_NUMBERS_BOLD,
+        Format::Quote => icons::QUOTES_BOLD,
+    }
+}
+
 fn format_bar(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
-    use crate::format_bar::{self, Format};
+    use gryt_core::format_bar::{self, Format};
     let (text, selection) = {
         let c = composer.read(cx);
         (c.text().to_string(), c.selection())
@@ -3840,7 +3858,7 @@ fn format_bar(
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
                     .child(icons::icon(
-                        format.icon(),
+                        format_icon(format),
                         16.0,
                         if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     ))
