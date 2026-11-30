@@ -125,6 +125,7 @@ pub mod js;
 pub mod key_wording;
 pub mod last_view;
 pub mod lightbox_track;
+pub mod link_logos;
 pub mod links;
 pub mod mark_read;
 pub mod member_facts;
