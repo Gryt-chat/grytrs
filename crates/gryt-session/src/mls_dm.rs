@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gryt_core::dm_archive::{self, Archive, Archived, Content};
+use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
 use gryt_core::push_client::{self, Registration, Relay};
@@ -36,10 +36,11 @@ pub struct PushRequest {
 pub enum DmEvent {
     Ready { device_id: String },
     Removed,
-    History { conversation_id: String, messages: Vec<Archived> },
+    History { conversation_id: String, messages: Vec<Archived>, pending: Vec<Outboxed> },
     PushRegistered { dm_preview: bool },
     Message { conversation_id: String, seq: u64, sender: String, id: String, text: String },
     Sent { conversation_id: String, id: String, seq: u64 },
+    Waiting { conversation_id: String, id: String },
     Failed { conversation_id: String, id: String, error: String },
     Error(String),
 }
@@ -67,6 +68,13 @@ struct Running {
     archive: Archive,
     archive_damaged: bool,
     removed: Arc<AtomicBool>,
+    started: bool,
+    waiting: Vec<(Flight, Outboxed)>,
+    resume: Vec<Outboxed>,
+}
+
+fn message(o: &Outboxed) -> Content {
+    Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }
 }
 
 fn key(scope: &str, kind: &str) -> String {
@@ -77,9 +85,67 @@ fn key(scope: &str, kind: &str) -> String {
 impl Running {
     fn apply(&mut self, store: &dyn Storage, seed: &[u8; 32], conversation_id: &str, sender: &str, device: &str, content: Content, at: i64) {
         self.archive.apply(conversation_id, sender, Some(device), content, at);
+        self.save(store, seed);
+    }
+
+    fn save(&self, store: &dyn Storage, seed: &[u8; 32]) {
         if !self.archive_damaged && !self.removed.load(Ordering::SeqCst) {
             let _ = store.put(&key(&self.people.scope, "archive"), &self.archive.seal(seed, &self.people.scope));
         }
+    }
+
+    fn sync_outbox(&mut self, store: &dyn Storage, seed: &[u8; 32]) {
+        let outbox: Vec<Outboxed> = self.waiting.iter().map(|(_, o)| o.clone()).chain(self.resume.iter().cloned()).collect();
+        if self.archive.outbox != outbox {
+            self.archive.outbox = outbox;
+            self.save(store, seed);
+        }
+    }
+
+    async fn deliver(&mut self, store: &dyn Storage, seed: &[u8; 32], mut flight: Flight, o: Outboxed, out: &mut impl FnMut(DmEvent)) {
+        match self.driver.fly(&mut flight).await {
+            Ok(seq) => {
+                let (me, device) = (self.people.me.clone(), self.driver.device_id().to_string());
+                self.apply(store, seed, &o.conversation_id, &me, &device, message(&o), now_ms());
+                out(DmEvent::Sent { conversation_id: o.conversation_id, id: o.id, seq });
+            }
+            Err(e) if e.code == "offline" => {
+                out(DmEvent::Waiting { conversation_id: o.conversation_id.clone(), id: o.id.clone() });
+                self.waiting.push((flight, o));
+            }
+            Err(e) => out(DmEvent::Failed { conversation_id: o.conversation_id, id: o.id, error: e.code.into() }),
+        }
+    }
+
+    async fn flush(&mut self, store: &dyn Storage, seed: &[u8; 32], sender_name: &str, out: &mut impl FnMut(DmEvent)) {
+        if !self.started {
+            return;
+        }
+        for (flight, o) in std::mem::take(&mut self.waiting) {
+            self.deliver(store, seed, flight, o, out).await;
+        }
+        let members = self.people.members.lock().unwrap().clone();
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.resume).into_iter().partition(|o| members.contains_key(&o.conversation_id));
+        self.resume = rest;
+        for o in due {
+            let sent = self.archive.messages(&o.conversation_id).iter().any(|m| m.message_id == o.id);
+            let Some(peer) = members[&o.conversation_id].iter().find(|m| **m != self.people.me).cloned() else { continue };
+            if !sent {
+                let flight = Flight::for_content(&o.conversation_id, &peer, &message(&o), Some(sender_name), &[]);
+                self.deliver(store, seed, flight, o, out).await;
+            }
+        }
+        self.sync_outbox(store, seed);
+    }
+
+    fn give_up(&mut self, store: &dyn Storage, seed: &[u8; 32], out: &mut impl FnMut(DmEvent)) {
+        let now = std::time::Instant::now();
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting).into_iter().partition(|(f, _)| f.give_up <= now);
+        self.waiting = kept;
+        for (_, o) in gone {
+            out(DmEvent::Failed { conversation_id: o.conversation_id, id: o.id, error: "gave_up".into() });
+        }
+        self.sync_outbox(store, seed);
     }
 
     fn wipe(&mut self, store: &dyn Storage) {
@@ -98,7 +164,13 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
     let (inbox_tx, mut inbox) = unbounded_channel();
     let mut running: Option<Running> = None;
     loop {
+        let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _)| f.give_up).min());
         tokio::select! {
+            _ = tokio::time::sleep_until(give_up.unwrap_or_else(std::time::Instant::now).into()), if give_up.is_some() => {
+                if let Some(r) = running.as_mut() {
+                    r.give_up(&*store, &seed, &mut out);
+                }
+            }
             input = inputs.recv() => match input {
                 None => return,
                 Some(Input::Ready { scope, me }) => {
@@ -124,11 +196,21 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let r = running.as_mut().expect("opened above");
                     let _ = commands.send(Command::ListDirectMessages);
                     match r.driver.start().await {
-                        Ok(()) => out(DmEvent::Ready { device_id: r.driver.device_id().into() }),
+                        Ok(()) => {
+                            r.started = true;
+                            out(DmEvent::Ready { device_id: r.driver.device_id().into() });
+                            r.flush(&*store, &seed, &device_name, &mut out).await;
+                        }
                         Err(e) => out(DmEvent::Error(e.to_string())),
                     }
                 }
-                Some(Input::Session(e)) => if let Some(r) = running.as_mut() { session_event(r, &*store, e).await },
+                Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
+                    let listed = matches!(e, Event::DirectMessages { .. } | Event::DirectOpened(_));
+                    session_event(r, &*store, e).await;
+                    if listed {
+                        r.flush(&*store, &seed, &device_name, &mut out).await;
+                    }
+                },
                 Some(Input::PushRegister(p)) => {
                     let device = running.as_ref().filter(|_| p.dm_text).map(|r| (r.driver.device_id().to_string(), r.driver.sign_key()));
                     match push_register(&*store, &p, device.as_ref().map(|(id, key)| (id.as_str(), key))).await {
@@ -141,23 +223,21 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     }
                 }
                 Some(Input::History { conversation_id }) => {
-                    let messages = running.as_ref().map(|r| r.archive.messages(&conversation_id).to_vec()).unwrap_or_default();
-                    out(DmEvent::History { conversation_id, messages });
+                    let (messages, pending) = running.as_ref().map_or_else(Default::default, |r| {
+                        let pending = r.archive.outbox.iter().filter(|o| o.conversation_id == conversation_id).cloned().collect();
+                        (r.archive.messages(&conversation_id).to_vec(), pending)
+                    });
+                    out(DmEvent::History { conversation_id, messages, pending });
                 }
                 Some(Input::Send { conversation_id, id, text }) => {
                     let failed = |error: &str| DmEvent::Failed { conversation_id: conversation_id.clone(), id: id.clone(), error: error.into() };
                     let Some(r) = running.as_mut() else { out(failed("not_ready")); continue };
                     let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
                     let Some(peer) = peer else { out(failed("unknown_conversation")); continue };
-                    let content = Content::Message { id: id.clone(), text, reply_to: None, attachments: None };
-                    match r.driver.fly(&mut Flight::for_content(&conversation_id, &peer, &content, Some(&device_name), &[])).await {
-                        Ok(seq) => {
-                            let (me, device) = (r.people.me.clone(), r.driver.device_id().to_string());
-                            r.apply(&*store, &seed, &conversation_id, &me, &device, content, now_ms());
-                            out(DmEvent::Sent { conversation_id, id, seq })
-                        }
-                        Err(e) => out(failed(e.code)),
-                    }
+                    let o = Outboxed { conversation_id, id, text, reply_to: None, at: now_ms() };
+                    let flight = Flight::for_content(&o.conversation_id, &peer, &message(&o), Some(&device_name), &[]);
+                    r.deliver(&*store, &seed, flight, o, &mut out).await;
+                    r.sync_outbox(&*store, &seed);
                 }
             },
             Some(p) = pushes.recv() => if let Some(r) = running.as_mut() && let Err(e) = push(r, p, &commands).await { out(DmEvent::Error(e)) },
@@ -226,7 +306,8 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
         }
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed })
+    let resume = archive.outbox.clone();
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {

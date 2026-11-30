@@ -94,14 +94,16 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
-        DmEvent::History { conversation_id, messages } => {
+        DmEvent::History { conversation_id, messages, pending } => {
             let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at })).collect();
-            json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages })
+            let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at })).collect();
+            json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
         DmEvent::Message { conversation_id, seq, sender, id, text } => {
             json!({ "type": "dm_message", "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "id": id, "text": text })
         }
         DmEvent::Sent { conversation_id, id, seq } => json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq }),
+        DmEvent::Waiting { conversation_id, id } => json!({ "type": "dm_waiting", "conversation_id": conversation_id, "id": id }),
         DmEvent::Failed { conversation_id, id, error } => json!({ "type": "dm_failed", "conversation_id": conversation_id, "id": id, "error": error }),
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
     }
