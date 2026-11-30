@@ -53,8 +53,24 @@ fn local_name(app_id: &str) -> Option<String> {
     global_store::get("richPresenceNames")?.get(app_id)?.as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from)
 }
 
+pub fn name_for_app(app_id: &str) -> Option<String> {
+    local_name(app_id).or_else(|| crate::game_detect::curated_name(app_id))
+}
+
+pub fn running() -> bool {
+    BOARD.lock().expect("presence").is_some()
+}
+
+pub fn live_app_ids() -> std::collections::HashSet<String> {
+    BOARD.lock().expect("presence").as_ref().map(Board::live_app_ids).unwrap_or_default()
+}
+
+pub fn set_detected(apps: Vec<rp::DetectedApp>) {
+    with_board(|b| b.set_detected(apps, now_ms()));
+}
+
 fn new_board() -> Board {
-    let mut board = Board::new(|id| local_name(id));
+    let mut board = Board::new(name_for_app);
     board.set_hidden(&hidden().into_iter().map(|a| a.id).collect::<Vec<_>>(), now_ms());
     board
 }
@@ -106,6 +122,7 @@ pub fn card() -> Option<RichCard> {
 }
 
 pub fn sync(c: &mut crate::Client) {
+    crate::game_detect::sync(c);
     if CHANGED.swap(false, Ordering::Relaxed) {
         crate::profile::push_activity(c);
     }
@@ -116,6 +133,7 @@ pub fn start() {
         return;
     }
     *BOARD.lock().expect("presence") = Some(new_board());
+    crate::game_detect::start();
     let stop = Arc::new(AtomicBool::new(false));
     *STOP.lock().expect("presence") = Some(stop.clone());
     std::thread::spawn({
@@ -133,6 +151,7 @@ pub fn stop_and_release() {
 }
 
 pub fn stop() {
+    crate::game_detect::stop();
     let Some(stop) = STOP.lock().expect("presence").take() else { return };
     stop.store(true, Ordering::Relaxed);
     with_board(|b| b.reset(now_ms()));
@@ -173,6 +192,9 @@ pub fn verb(rest: &str) -> Value {
     match (parts.next().unwrap_or("status"), parts.next()) {
         ("consent", Some("on")) => set_consent(true),
         ("consent", Some("off")) => set_consent(false),
+        ("detect", Some("on")) => crate::game_detect::set_enabled(true),
+        ("detect", Some("off")) => crate::game_detect::set_enabled(false),
+        ("answer", Some(id)) => crate::game_detect::answer(id, parts.next()),
         ("hide", Some(id)) => {
             let mut list = hidden();
             if !list.iter().any(|a| a.id == id) {
@@ -192,6 +214,7 @@ pub fn verb(rest: &str) -> Value {
         "state": status.0.word(),
         "holder": status.1.map(|h| json!({ "name": h.name, "isDiscord": h.is_discord })),
         "current": card(),
+        "detect": crate::game_detect::status(),
         "hidden": hidden().iter().map(|a| json!({ "id": a.id, "name": a.name })).collect::<Vec<_>>(),
         "seen": seen.iter().map(|s| json!({ "id": s.id, "name": s.name })).collect::<Vec<_>>(),
         "log": log.iter().map(|e| json!({ "appId": e.app_id, "name": e.name, "text": e.text })).collect::<Vec<_>>(),

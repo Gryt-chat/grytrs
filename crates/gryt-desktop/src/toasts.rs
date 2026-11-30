@@ -210,7 +210,7 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                 .child(button("wrong", ui::Tone::Ghost, gd::WRONG).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
-                        this.answer_game(&wrong_id);
+                        this.answer_game(&wrong_id, "hide");
                         let draft = gd::wrong_draft(&wrong_name, &wrong_id);
                         this.open_bug_report(gryt_core::bug_report::Kind::Feedback, &draft, window, cx);
                         cx.notify();
@@ -219,14 +219,14 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                 .child(button("hide", ui::Tone::Ghost, gd::NOT_THIS).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.answer_game(&hide_id);
+                        this.answer_game(&hide_id, "hide");
                         cx.notify();
                     }),
                 ))
                 .child(button("show", ui::Tone::Primary, gd::SHOW).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.answer_game(&show_id);
+                        this.answer_game(&show_id, "show");
                         cx.notify();
                     }),
                 )),
