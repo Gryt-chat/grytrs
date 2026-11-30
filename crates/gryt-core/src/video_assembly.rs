@@ -77,7 +77,7 @@ impl Assembler {
     pub fn push(&mut self, sender: u32, piece: &[u8], now: Instant) -> Vec<Frame> {
         let Some(h) = Header::parse(piece) else { return Vec::new() };
         let s = self.streams.entry((sender, h.track)).or_default();
-        s.tally.received();
+        s.tally.received(piece.len());
         if let Some(last) = s.last.filter(|last| !after(h.frame, *last)) {
             if last.wrapping_sub(h.frame) < RESTART_GAP {
                 return Vec::new();
@@ -86,7 +86,7 @@ impl Assembler {
         }
         if s.newest.is_none_or(|n| after(h.frame, n) || n.wrapping_sub(h.frame) >= RESTART_GAP) {
             s.newest = Some(h.frame);
-            s.tally.arrived(h.timestamp, now);
+            s.tally.arrived(h.timestamp, piece.len(), now);
         }
         if s.top == LAYERS_ALL && !s.broken {
             if let Some(last) = s.last.or(s.pending.last().map(|p| p.frame)) {
@@ -149,8 +149,8 @@ impl Assembler {
                 out.push(video_wire::keyframe_request(sender, track));
                 s.keyframe_asked = Some(now);
             }
-            if let Some((loss, delay)) = s.tally.tick(now) {
-                let all = Demand { width: 0xffff, height: 0xffff, fps: 0xffff, loss, delay };
+            if let Some((loss, delay, rate)) = s.tally.tick(now) {
+                let all = Demand { width: 0xffff, height: 0xffff, fps: 0xffff, loss, delay, rate };
                 out.push(video_wire::demand_request(sender, track, &all));
             }
         }

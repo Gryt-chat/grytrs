@@ -45,7 +45,7 @@ pub struct Kept {
     next: usize,
     index: HashMap<PieceKey, usize>,
     asked: HashMap<u8, Instant>,
-    demands: HashMap<(u32, u8), ([u8; 8], Instant)>,
+    demands: HashMap<(u32, u8), ([u8; 12], Instant)>,
 }
 
 impl Kept {
@@ -74,7 +74,8 @@ fn valid_control(b: &[u8]) -> bool {
     }
     let count = b[3] as usize;
     match b[1] {
-        KEYFRAME | LAYERS | DEMAND => count == 0 && b.len() == HEADER,
+        KEYFRAME | LAYERS => count == 0 && b.len() == HEADER,
+        DEMAND => count == 0 && (b.len() == HEADER || b.len() == HEADER + 4),
         RESEND => count > 0 && count <= MAX_RESEND && b.len() == HEADER + 4 * count,
         _ => false,
     }
@@ -104,7 +105,9 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
         if kept.demands.get(&(m.id, track)).is_some_and(|(_, at)| now.saturating_duration_since(*at) < DEMAND_GAP) {
             return vec![];
         }
-        kept.demands.insert((m.id, track), (b[8..16].try_into().unwrap(), now));
+        let mut d = [0; 12];
+        d[..b.len() - 8].copy_from_slice(&b[8..]);
+        kept.demands.insert((m.id, track), (d, now));
         let out = demand_sum(kept, track);
         drop(st);
         return vec![(sender, out)];
@@ -141,6 +144,10 @@ fn demand_sum(kept: &Kept, track: u8) -> Arc<[u8]> {
         }
         out[18] = out[18].max(d[6]);
         out[19] = out[19].max(d[7]);
+        let (rate, low) = (u32::from_be_bytes([d[8], d[9], d[10], d[11]]), u32::from_be_bytes([out[8], out[9], out[10], out[11]]));
+        if rate > 0 && (low == 0 || rate < low) {
+            out[8..12].copy_from_slice(&rate.to_be_bytes());
+        }
     }
     out.into()
 }
@@ -245,13 +252,21 @@ mod tests {
         hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 99, 99), now + Duration::from_millis(50));
         hub.forward(&vc, &demand(sa.id, 640, 1080, 60, 40, 1), now + Duration::from_millis(60));
         hub.forward(&vc, &demand(sa.id, 0, 0, 0, 200, 200), now + Duration::from_millis(200));
+        let rated = |rate: u32| [demand(sa.id, 1280, 720, 30, 10, 3), rate.to_be_bytes().to_vec()].concat();
+        hub.forward(&vc, &rated(3000)[..19], now + Duration::from_millis(400));
+        hub.forward(&vc, &rated(3000), now + Duration::from_millis(400));
+        hub.forward(&vb, &rated(1950), now + Duration::from_millis(500));
         let got = a.lock().unwrap().clone();
-        assert_eq!(got.len(), 3, "b's second inside 100 ms doesn't count");
+        assert_eq!(got.len(), 5, "b's second inside 100 ms doesn't count, nor a demand of 19 bytes");
         assert_eq!(got[0], [0, 0, 0, 0, 3, 4, 1, 1, 0, 0, 0, 0, 5, 0, 2, 208, 0, 30, 10, 3]);
         assert_eq!(got[1], [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 0, 0, 5, 0, 4, 56, 0, 60, 40, 3]);
         assert_eq!(got[2][7..], [1, 0, 0, 0, 0, 5, 0, 2, 208, 0, 30, 10, 3], "c stopped drawing");
+        assert_eq!(got[3][7..12], [2, 0, 0, 11, 184], "c's rate, b's old demand has none");
+        assert_eq!(got[4][7..12], [2, 0, 0, 7, 158], "the lowest rate");
         hub.leave(&vb);
-        assert_eq!(a.lock().unwrap()[3][7..], [0; 13], "nobody draws it now");
+        assert_eq!(a.lock().unwrap()[5][7..12], [1, 0, 0, 11, 184], "b left");
+        hub.leave(&vc);
+        assert_eq!(a.lock().unwrap()[6][7..], [0; 13], "nobody draws it now");
         assert!(b.lock().unwrap().is_empty() && c.lock().unwrap().is_empty());
     }
 }

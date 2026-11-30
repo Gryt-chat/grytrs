@@ -154,6 +154,7 @@ pub struct Demand {
     pub fps: u16,
     pub loss: u8,
     pub delay: u8,
+    pub rate: u32,
 }
 
 pub fn demand_request(sender: u32, track: u8, d: &Demand) -> Vec<u8> {
@@ -162,6 +163,9 @@ pub fn demand_request(sender: u32, track: u8, d: &Demand) -> Vec<u8> {
     b[10..12].copy_from_slice(&d.height.to_be_bytes());
     b[12..14].copy_from_slice(&d.fps.to_be_bytes());
     b[14..16].copy_from_slice(&[d.loss, d.delay]);
+    if d.rate > 0 {
+        b.extend_from_slice(&d.rate.to_be_bytes());
+    }
     b
 }
 
@@ -171,7 +175,7 @@ pub fn demanded(forwarded: &[u8]) -> Option<(u8, u8, Demand)> {
         return None;
     }
     let u = |at: usize| u16::from_be_bytes([b[at], b[at + 1]]);
-    Some((b[2], b[3], Demand { width: u(8), height: u(10), fps: u(12), loss: b[14], delay: b[15] }))
+    Some((b[2], b[3], Demand { width: u(8), height: u(10), fps: u(12), loss: b[14], delay: b[15], rate: u32::from_be_bytes([b[4], b[5], b[6], b[7]]) }))
 }
 
 pub fn asked_for_keyframe(forwarded: &[u8]) -> Option<u8> {
@@ -262,10 +266,11 @@ mod tests {
 
     #[test]
     fn demands_match_the_sfu() {
-        let d = Demand { width: 1280, height: 720, fps: 30, loss: 10, delay: 3 };
+        let d = Demand { width: 1280, height: 720, fps: 30, loss: 10, delay: 3, rate: 0 };
         assert_eq!(demand_request(5, 1, &d), vec![3, 4, 1, 0, 0, 0, 0, 5, 5, 0, 2, 208, 0, 30, 10, 3]);
-        let sum = [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 0, 0, 5, 0, 4, 56, 0, 60, 40, 3];
-        assert_eq!(demanded(&sum), Some((1, 2, Demand { width: 1280, height: 1080, fps: 60, loss: 40, delay: 3 })));
+        assert_eq!(demand_request(5, 1, &Demand { rate: 1950, ..d })[HEADER..], [0, 0, 7, 158]);
+        let sum = [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 7, 158, 5, 0, 4, 56, 0, 60, 40, 3];
+        assert_eq!(demanded(&sum), Some((1, 2, Demand { width: 1280, height: 1080, fps: 60, loss: 40, delay: 3, rate: 1950 })));
         assert_eq!(demanded(&sum[..19]), None);
         let mut keyframe = vec![0; SENDER_BYTES];
         keyframe.extend(keyframe_request(5, 1));

@@ -93,7 +93,7 @@ sender's id.
 | 1 KEYFRAME | count 0 | Passed to the sender as it came, one per sender and track in 300 ms |
 | 2 RESEND | count pairs of frame u16, piece u16 after the header, at most 32 | The kept pieces go back to the viewer |
 | 3 LAYERS | byte 8 the top temporal layer, `0xff` all, `0xfe` none | Pieces above it aren't forwarded to this viewer |
-| 4 DEMAND | count 0; bytes 8 to 15 below | Summed with the sender's other viewers and passed to the sender |
+| 4 DEMAND | count 0; bytes 8 to 15 below, and maybe 16 to 19 | Summed with the sender's other viewers and passed to the sender |
 
 A demand says what one viewer draws and how the stream reaches it (GRYT-2388, GRYT-2414). The
 browser engine in `@gryt/voice` and the Rust client send and read the same bytes.
@@ -103,10 +103,13 @@ browser engine in `@gryt/voice` and the Rust client send and read the same bytes
 | 8–9, 10–11, 12–13 | Width, height and fps drawn, u16 each. All three 0: not drawn. `0xffff`: no limit |
 | 14 | Share of pieces asked for again over the last second, out of 255 |
 | 15 | Queueing delay in 4 ms steps: how far frames arrive behind the quickest one seen lately. 0 if unknown |
+| 16–19 | Optional, u32: kbit/s of this stream received over the last 100 ms or more. Left off when unknown |
 
 A viewer sends one when what it draws changes, and once a second while it draws. The SFU keeps each
 viewer's latest per sender and track, and takes at most one per viewer and track in 100 ms. Each
 time it takes one, and each time a viewer leaves the hub, the sender gets
-`[0, 0, 0, 0, 3, 4, track, watchers, 0 u32, width, height, fps, loss, delay]`. That's 20 bytes: how
-many viewers draw it, the largest width, height and fps among them, and the worst loss and delay.
+`[0, 0, 0, 0, 3, 4, track, watchers, rate u32, width, height, fps, loss, delay]`. That's 20 bytes: how
+many viewers draw it, the largest width, height and fps among them, the worst loss and delay, and
+the lowest rate among those that sent one (0 if none did). A demand of 16 bytes, from a viewer older
+than the rate, counts as one without it. A sender older than it reads that u32 as the zero it was.
 With 0 watchers the rest is 0, and the sender can pause. The Go SFU drops type 4 as malformed.
