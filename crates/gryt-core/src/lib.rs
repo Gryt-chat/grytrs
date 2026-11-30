@@ -103,6 +103,7 @@ pub mod hidden;
 pub mod hosted_servers;
 pub mod http;
 pub mod identity;
+pub mod identity_backup;
 pub mod hotkeys;
 pub mod identity_prompts;
 pub mod add_server;
