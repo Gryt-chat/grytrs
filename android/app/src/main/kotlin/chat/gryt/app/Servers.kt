@@ -36,6 +36,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var online by mutableStateOf(false)
     var channels by mutableStateOf(emptyList<Channel>())
     var members by mutableStateOf(emptyList<Member>())
+    var me by mutableStateOf<String?>(null)
+    var unread by mutableStateOf(emptyMap<String, Int>())
+    var mentions by mutableStateOf(emptyMap<String, Int>())
     var onName: (String) -> Unit = {}
     private var session: GrytSession? = null
     private var listener: Job? = null
@@ -69,7 +72,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "ready" -> {
                 status = ConnectionStatus.Ready
                 online = true
+                me = event.text("me")
                 onName(event.optString("server"))
+                session?.send(JSONObject(mapOf("type" to "unread")))
+            }
+            "unread" -> {
+                unread = event.optJSONObject("unread").counts()
+                mentions = event.optJSONObject("mentions").counts()
             }
             "channels" -> channels = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind")) }
             "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence")) }
@@ -85,6 +94,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 }
 
 private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+
+private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?.associateWith { optInt(it) }.orEmpty()
 
 enum class Tab { Server, Messages, Search, You }
 
@@ -112,6 +125,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var tab by mutableStateOf(Tab.Server)
     var switcherOpen by mutableStateOf(false)
     var addServerOpen by mutableStateOf(false)
+    var membersOpen by mutableStateOf(false)
     var toast by mutableStateOf<Toast?>(null)
     var sheet by mutableStateOf<Sheet?>(null)
     val connections = mutableStateMapOf<String, ServerConnection>()

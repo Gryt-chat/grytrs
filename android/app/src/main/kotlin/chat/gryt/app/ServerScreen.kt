@@ -28,6 +28,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -95,11 +98,16 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
                 }
             }
         }
-        Box(
-            Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f).size(42.dp).clip(CircleShape).background(c.surface)
-                .border(1.dp, c.border, CircleShape).clickable { shell.show(LATER) },
-            contentAlignment = Alignment.Center,
-        ) { IconView(Icon.UsersThreeBold, 20.dp, c.text) }
+        if (!membersColumn(shell)) {
+            Box(
+                Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f).size(42.dp).clip(CircleShape).background(c.surface)
+                    .border(1.dp, c.border, CircleShape).semantics { contentDescription = "Who’s about" }
+                    .clickable(role = Role.Button) {
+                        if (status == ConnectionStatus.Ready) shell.membersOpen = true else shell.show("Not in yet", "The member list shows up once you’ve joined.")
+                    },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.UsersThreeBold, 20.dp, c.text) }
+        }
     }
 }
 
