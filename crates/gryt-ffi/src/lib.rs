@@ -18,6 +18,7 @@ use tokio::sync::Notify;
 
 mod art;
 mod dm;
+mod lan;
 mod lookup;
 mod sidebar;
 mod voice;
@@ -51,6 +52,7 @@ pub struct GrytSession {
     events: Events,
     link: Mutex<Option<Link>>,
     storage: Option<Arc<HostStorage>>,
+    scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
 }
 
 #[repr(C)]
@@ -213,6 +215,7 @@ impl GrytSession {
                 (Some(store), Some(name)) => set_nickname(store, &name).map_or_else(|message| json!({ "type": "error", "message": message }), |()| profile(store)),
                 (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
             }),
+            (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();
@@ -722,7 +725,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default() })),
         _ => std::ptr::null_mut(),
     }
 }

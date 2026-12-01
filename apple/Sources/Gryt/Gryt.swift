@@ -8,9 +8,10 @@ public enum Command: Encodable, Sendable {
     case send(conversationId: String, text: String)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
+    case lanScan(start: Bool)
 
     private enum Key: String, CodingKey {
-        case type, id, host, secure, nickname, secret, text, pinned
+        case type, id, host, secure, nickname, secret, text, pinned, action
         case conversationId = "conversation_id"
         case messageId = "message_id"
     }
@@ -42,8 +43,21 @@ public enum Command: Encodable, Sendable {
         case let .pins(conversationId):
             try c.encode("pins", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .lanScan(start):
+            try c.encode("lan_scan", forKey: .type)
+            try c.encode(start ? "start" : "stop", forKey: .action)
         }
     }
+}
+
+public struct LanServer: Decodable, Sendable, Equatable, Identifiable {
+    public let name: String
+    public let host: String
+    public let port: Int
+    public let addr: String
+    public let version: String?
+    public let serverId: String?
+    public var id: String { addr }
 }
 
 public struct Channel: Decodable, Sendable, Equatable {
@@ -78,13 +92,16 @@ public enum Event: Decodable, Sendable, Equatable {
     case history([Message])
     case pins(conversationId: String, messages: [Message])
     case pinned(conversationId: String, messageId: String, pinned: Bool)
+    case lanScan(state: String)
+    case lanServer(LanServer)
+    case lanServerGone(host: String, port: Int)
     case chatError(String?)
     case refused(message: String, error: String?, fatal: Bool)
     case identityRefused(reason: String, message: String)
     case unknown(String)
 
     private enum Key: String, CodingKey {
-        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned
+        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
     }
 
     public init(from decoder: Decoder) throws {
@@ -113,6 +130,9 @@ public enum Event: Decodable, Sendable, Equatable {
                 messageId: try c.decode(String.self, forKey: .messageId),
                 pinned: try c.decode(Bool.self, forKey: .pinned)
             )
+        case "lan_scan": self = .lanScan(state: try c.decode(String.self, forKey: .state))
+        case "lan_server": self = .lanServer(try LanServer(from: decoder))
+        case "lan_server_gone": self = .lanServerGone(host: try c.decode(String.self, forKey: .host), port: try c.decode(Int.self, forKey: .port))
         case "refused":
             self = .refused(
                 message: try c.decode(String.self, forKey: .message),
