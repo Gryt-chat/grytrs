@@ -163,6 +163,16 @@ pub fn needs_refresh(tokens: &Tokens, now_ms: i64) -> bool {
     tokens.expires_at_ms - now_ms < 30_000
 }
 
+pub fn refresh_wait_secs(tokens: &Tokens, now_ms: i64) -> f64 {
+    let ttl = (tokens.expires_at_ms - now_ms) as f64 / 1000.0;
+    if ttl <= 0.0 { 0.0 } else { refresh_in_secs(ttl) }
+}
+
+pub fn retry_secs(failures: u32) -> f64 {
+    let jitter = OsRng.next_u32() as f64 / u32::MAX as f64;
+    (30.0 * 2f64.powi(failures.clamp(1, 9) as i32 - 1)).min(300.0) * (0.75 + jitter * 0.5)
+}
+
 pub fn claims(token: &str) -> Option<Value> {
     use base64::Engine as _;
     let payload = token.split('.').nth(1)?;
@@ -216,6 +226,11 @@ mod tests {
         assert_eq!(refresh_in_secs(300.0), 225.0);
         assert_eq!(refresh_in_secs(20.0), 10.0);
         assert!(needs_refresh(&t, 280_000) && !needs_refresh(&t, 200_000));
+        assert_eq!(refresh_wait_secs(&t, 1_000), 225.0);
+        assert_eq!(refresh_wait_secs(&t, 400_000), 0.0);
+        assert!((22.5..=37.5).contains(&retry_secs(1)));
+        assert!((45.0..=75.0).contains(&retry_secs(2)));
+        assert!((225.0..=375.0).contains(&retry_secs(40)));
         assert_eq!(refresh_failure(400, &json!({"error": "invalid_grant"})), RefreshFailure::Rejected);
         assert_eq!(refresh_failure(401, &json!({})), RefreshFailure::Rejected);
         assert_eq!(refresh_failure(503, &json!({})), RefreshFailure::Unavailable);
