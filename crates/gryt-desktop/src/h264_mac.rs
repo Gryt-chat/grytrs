@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::{Condvar, Mutex};
@@ -253,9 +254,15 @@ pub struct Encoded {
 
 const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
 
-type Slot = (Mutex<Option<Result<Option<Encoded>>>>, Condvar);
+pub struct Done {
+    pub stamp: u32,
+    pub asked_key: bool,
+    pub out: Result<Option<Encoded>>,
+}
 
-extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: u32, sample: CFRef) {
+type Slot = (Mutex<VecDeque<Done>>, Condvar);
+
+extern "C" fn on_encoded(slot: *mut c_void, tag: *mut c_void, status: OSStatus, _: u32, sample: CFRef) {
     if slot.is_null() {
         return;
     }
@@ -267,7 +274,8 @@ extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _:
             (0, false) => annex_b(sample).map(Some),
             _ => Err(format!("encode: OSStatus {status}")),
         };
-        *out.lock().unwrap() = Some(got);
+        let tag = tag as usize as u64;
+        out.lock().unwrap().push_back(Done { stamp: tag as u32, asked_key: tag >> 32 != 0, out: got });
         ready.notify_one();
     }
 }
@@ -310,6 +318,7 @@ pub struct Encoder {
     frame: i64,
     fps: i32,
     kbps: u32,
+    in_flight: usize,
     slot: Box<Slot>,
 }
 
@@ -318,16 +327,18 @@ unsafe impl Send for Encoder {}
 
 impl Encoder {
     pub fn new(width: u32, height: u32, fps: u32, kbps: u32) -> Result<Encoder> {
-        // SAFETY: VideoToolbox and CoreFoundation calls on objects made and released here.
+        let slot: Box<Slot> = Box::new((Mutex::new(VecDeque::new()), Condvar::new()));
+        // SAFETY: VideoToolbox and CoreFoundation calls on objects made and released here; the boxed slot outlives the session.
         unsafe {
             let spec_keys = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl];
             let spec_values = [kCFBooleanTrue];
             let spec = CFDictionaryCreate(ptr::null(), spec_keys.as_ptr(), spec_values.as_ptr(), 1, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
             let mut session = ptr::null();
-            let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, ptr::null_mut(), &mut session);
+            let refcon = (&raw const *slot).cast_mut().cast();
+            let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, refcon, &mut session);
             CFRelease(spec);
             check("encoder", made)?;
-            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, kbps, slot: Box::new((Mutex::new(None), Condvar::new())) };
+            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, kbps, in_flight: 0, slot };
             let number = |v: i32| CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
             let set = |key: CFRef, value: CFRef| check("encoder property", VTSessionSetProperty(session, key, value));
             set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)?;
@@ -350,19 +361,46 @@ impl Encoder {
     }
 
     pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
+        self.submit(image, keyframe, 0)?;
+        let mut got = self.take(Some(std::time::Duration::from_millis(100)));
+        if got.is_empty() {
+            // SAFETY: the session is this encoder's; CompleteFrames runs the callback before returning.
+            check("complete", unsafe { VTCompressionSessionCompleteFrames(self.session, INVALID_TIME) })?;
+            got = self.take(None);
+        }
+        got.pop().map_or_else(|| Err("the encoder gave nothing back".into()), |d| d.out)
+    }
+
+    pub fn in_flight(&self) -> usize {
+        self.in_flight
+    }
+
+    pub fn submit(&mut self, image: &CVPixelBuffer, keyframe: bool, stamp: u32) -> Result<()> {
         let small = keyframe && self.frame > 0;
         if small {
             self.set_rate((gryt_core::video_rate::keyframe_bitrate(self.kbps as f64 * 1000.0) / 1000.0) as u32)?;
         }
-        let out = self.encode_frame(image, keyframe);
+        let out = self.submit_frame(image, keyframe, stamp);
         if small {
+            let (done, ready) = &*self.slot;
+            drop(ready.wait_timeout_while(done.lock().unwrap(), std::time::Duration::from_millis(100), |d| d.len() < self.in_flight).unwrap());
             self.set_rate(self.kbps)?;
         }
         out
     }
 
-    fn encode_frame(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
-        *self.slot.0.lock().unwrap() = None;
+    pub fn take(&mut self, wait: Option<std::time::Duration>) -> Vec<Done> {
+        let (out, ready) = &*self.slot;
+        let mut done = out.lock().unwrap();
+        if let Some(wait) = wait.filter(|_| done.is_empty() && self.in_flight > 0) {
+            done = ready.wait_timeout_while(done, wait, |d| d.is_empty()).unwrap().0;
+        }
+        let got: Vec<Done> = done.drain(..).collect();
+        self.in_flight = self.in_flight.saturating_sub(got.len());
+        got
+    }
+
+    fn submit_frame(&mut self, image: &CVPixelBuffer, keyframe: bool, stamp: u32) -> Result<()> {
         // SAFETY: the frame options live until EncodeFrame returns; the slot lives as long as the session.
         unsafe {
             let props = if keyframe {
@@ -375,22 +413,15 @@ impl Encoder {
             let pts = CMTime { value: self.frame, timescale: self.fps, flags: 1, epoch: 0 };
             self.frame += 1;
             let image = (image as *const CVPixelBuffer).cast::<c_void>();
-            let slot = (&raw const *self.slot).cast_mut().cast();
-            let status = VTCompressionSessionEncodeFrame(self.session, image, pts, INVALID_TIME, props, slot, ptr::null_mut());
+            let tag = (u64::from(keyframe) << 32 | u64::from(stamp)) as usize as *mut c_void;
+            let status = VTCompressionSessionEncodeFrame(self.session, image, pts, INVALID_TIME, props, tag, ptr::null_mut());
             if !props.is_null() {
                 CFRelease(props);
             }
             check("encode frame", status)?;
         }
-        let (out, ready) = &*self.slot;
-        let (mut got, _) = ready.wait_timeout_while(out.lock().unwrap(), std::time::Duration::from_millis(100), |g| g.is_none()).unwrap();
-        if got.is_none() {
-            drop(got);
-            // SAFETY: the session is this encoder's; CompleteFrames runs the callback before returning.
-            check("complete", unsafe { VTCompressionSessionCompleteFrames(self.session, INVALID_TIME) })?;
-            got = out.lock().unwrap();
-        }
-        got.take().unwrap_or_else(|| Err("the encoder gave nothing back".into()))
+        self.in_flight += 1;
+        Ok(())
     }
 
     pub fn set_kbps(&mut self, kbps: u32) -> Result<()> {
@@ -413,8 +444,9 @@ impl Encoder {
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        // SAFETY: the session was made by this encoder and is released once.
+        // SAFETY: the session was made by this encoder and is released once; frames still in it call back into the slot first.
         unsafe {
+            VTCompressionSessionCompleteFrames(self.session, INVALID_TIME);
             VTCompressionSessionInvalidate(self.session);
             CFRelease(self.session);
         }
@@ -461,5 +493,25 @@ mod tests {
         let next = encoder.encode(&image, false).unwrap().unwrap();
         assert!(!next.keyframe);
         assert_eq!(decoder.decode(&next.data).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn frames_in_flight_come_back_in_order_with_their_stamps() {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: a fresh pixel buffer, owned by the CFRetained below.
+        let image = unsafe {
+            assert_eq!(CVPixelBufferCreate(std::ptr::null(), 320, 180, u32::from_be_bytes(*b"420f"), std::ptr::null(), &mut raw), 0);
+            objc2_core_foundation::CFRetained::from_raw(std::ptr::NonNull::new(raw.cast()).unwrap())
+        };
+        let mut encoder = super::Encoder::new(320, 180, 60, 2000).unwrap();
+        for stamp in [7, 8, 9] {
+            encoder.submit(&image, stamp == 7, stamp).unwrap();
+        }
+        let mut done = Vec::new();
+        while encoder.in_flight() > 0 {
+            done.extend(encoder.take(Some(std::time::Duration::from_secs(1))));
+        }
+        assert_eq!(done.iter().map(|d| (d.stamp, d.asked_key)).collect::<Vec<_>>(), [(7, true), (8, false), (9, false)]);
+        assert!(done[0].out.as_ref().unwrap().as_ref().unwrap().keyframe);
     }
 }
