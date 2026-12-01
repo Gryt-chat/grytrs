@@ -28,6 +28,9 @@ static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static VIEWER_RATE: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 pub static UNWATCHED: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+static HEVC_OK: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+static CODEC: [AtomicU8; 64] = [const { AtomicU8::new(Codec::H264 as u8) }; 64];
+const HEVC_AFTER: Duration = Duration::from_secs(2);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -118,11 +121,16 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
     let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
     let (mut read, mut paused) = (epoch, false);
     let mut submitted = std::collections::VecDeque::new();
+    let (mut codec, mut hevc_failed, mut hevc_since) = (Codec::H264, false, None::<Instant>);
+    CODEC[track as usize].store(codec as u8, Ordering::Relaxed);
     loop {
         if stop_rx.try_recv().is_ok() {
             return;
         }
-        let full = encoder.in_flight() >= IN_FLIGHT;
+        hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
+        let settled = hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
+        let want = if settled && !hevc_failed { Codec::Hevc } else { Codec::H264 };
+        let full = encoder.in_flight() >= IN_FLIGHT || (want != codec && encoder.in_flight() > 0);
         for done in encoder.take(full.then_some(Duration::from_millis(100))) {
             if let Some(at) = submitted.pop_front() {
                 ENCODE_US.fetch_add(Instant::elapsed(&at).as_micros() as u64, Ordering::Relaxed);
@@ -138,7 +146,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
                     let head = Header {
                         keyframe: e.keyframe,
                         track,
-                        codec: Codec::H264 as u8,
+                        codec: codec as u8,
                         frame: FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16,
                         piece: 0,
                         pieces: 1,
@@ -151,6 +159,27 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
                     crate::video_receive::send(head, e.data);
                 }
                 Err(e) => eprintln!("video    share: {e}"),
+            }
+        }
+        if want != codec {
+            if encoder.in_flight() > 0 {
+                continue;
+            }
+            let made = if want == Codec::Hevc { Encoder::hevc(width, height, fps, set_kbps) } else { Encoder::new(width, height, fps, set_kbps) };
+            match made {
+                Ok(e) => {
+                    (encoder, codec) = (e, want);
+                    CODEC[track as usize].store(codec as u8, Ordering::Relaxed);
+                    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+                }
+                Err(e) if want == Codec::Hevc => {
+                    eprintln!("video    share: HEVC: {e}");
+                    hevc_failed = true;
+                }
+                Err(e) => {
+                    eprintln!("video    share: {e}");
+                    return stop_track(track);
+                }
             }
         }
         let wait = Duration::from_millis(if encoder.in_flight() > 0 { 2 } else { 200 });
@@ -191,15 +220,21 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
 }
 
 pub fn stop() {
-    for (_, running) in RUNNING.lock().unwrap().drain(..) {
+    for (track, running) in RUNNING.lock().unwrap().drain(..) {
+        HEVC_OK[track as usize].store(false, Ordering::Relaxed);
         let _ = running.stop.try_send(());
     }
     crate::voice::command("share off".into());
 }
 
+pub(crate) fn codec_of(track: u8) -> &'static str {
+    if CODEC[track as usize].load(Ordering::Relaxed) == Codec::Hevc as u8 { "hevc" } else { "h264" }
+}
+
 pub fn stop_track(track: u8) {
     let mut running = RUNNING.lock().unwrap();
     if let Some(at) = running.iter().position(|(t, _)| *t == track) {
+        HEVC_OK[track as usize].store(false, Ordering::Relaxed);
         let _ = running.remove(at).1.stop.try_send(());
         if SOUND_TRACK.load(Ordering::Relaxed) == track {
             crate::voice::command("share off".into());
@@ -282,6 +317,12 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
     crate::video_receive::send(head, opus.to_vec());
 }
 
+pub fn codecs(track: u8, decodes: u8) {
+    if let Some(ok) = HEVC_OK.get(track as usize) {
+        ok.store(decodes & gryt_core::video_wire::DECODES_HEVC != 0, Ordering::Relaxed);
+    }
+}
+
 pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand) {
     if let (Some(loss), Some(delay), Some(heard)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize), VIEWER_HEARD.get(track as usize)) {
         loss.fetch_max(demand.loss, Ordering::Relaxed);
@@ -328,6 +369,7 @@ pub fn verb(line: &str) -> serde_json::Value {
                 "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
                 "dropped": DROPPED.load(Ordering::Relaxed),
                 "targetKbps": *TARGET_KBPS.lock().unwrap(),
+                "codecs": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(codec_of(t)))).collect()),
                 "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / (sent + DROPPED.load(Ordering::Relaxed)).max(1) as f64 / 1000.0,
             })
         }
