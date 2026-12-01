@@ -117,6 +117,7 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Op
 fn event_json(e: DmEvent) -> Value {
     match e {
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
+        DmEvent::OtherIdentity { registered } => json!({ "type": "mls_other_identity", "registered": registered }),
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {

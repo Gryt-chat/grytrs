@@ -53,9 +53,23 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
 }
 
 pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
+    publish_with(wire, identity, seed, scope, device_name, now, None).await
+}
+
+pub async fn publish_as_account(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
+    let account = seed::local_identity(seed, crate::account_cert::PROOF_SCOPE).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
+    publish_with(wire, identity, seed, scope, device_name, now, Some(&account)).await
+}
+
+async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, device_name: &str, now: i64, account: Option<&Identity>) -> Result<(), Refusal> {
     let dm = seed::dm_key_pair(seed, scope).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
     let binding = dm_binding::sign(identity, &dm.public_key, scope, now);
-    wire.call("dm:key:publish", json!({ "binding": binding, "deviceName": device_name }), vec![]).await?;
+    let mut payload = json!({ "binding": binding, "deviceName": device_name });
+    if let Some(account) = account {
+        payload["replace"] = json!(true);
+        payload["account"] = json!(crate::account_cert::account_key_proof(account, &binding, now));
+    }
+    wire.call("dm:key:publish", payload, vec![]).await?;
     let person = person_key::derive(seed, scope).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
     let binding = person_key::sign_binding(identity, &person.public_key, scope, now);
     match wire.call("mls:person:publish", json!({ "binding": binding }), vec![]).await {

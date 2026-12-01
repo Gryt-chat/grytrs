@@ -36,6 +36,7 @@ pub struct PushRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DmEvent {
     Ready { device_id: String },
+    OtherIdentity { registered: bool },
     Removed,
     History { conversation_id: String, messages: Vec<Archived>, pending: Vec<Outboxed> },
     PushRegistered { dm_preview: bool },
@@ -73,6 +74,8 @@ struct Running {
     started: bool,
     waiting: Vec<(Flight, Outboxed, Content)>,
     resume: Vec<Outboxed>,
+    // Some when the account's key here isn't this seed's; true if this device registered before that rule.
+    other_identity: Option<bool>,
 }
 
 fn message(o: &Outboxed) -> Content {
@@ -199,6 +202,12 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     }
                     let r = running.as_mut().expect("opened above");
                     let _ = commands.send(Command::ListDirectMessages);
+                    if let Some(registered) = r.other_identity {
+                        out(DmEvent::OtherIdentity { registered });
+                        if !registered {
+                            continue;
+                        }
+                    }
                     match r.driver.start().await {
                         Ok(()) => {
                             r.started = true;
@@ -238,6 +247,10 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let Some(r) = running.as_mut() else { out(failed("not_ready")); continue };
                     let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
                     let Some(peer) = peer else { out(failed("unknown_conversation")); continue };
+                    if r.other_identity == Some(false) {
+                        out(failed("other_identity"));
+                        continue;
+                    }
                     let (text, reply_to) = match &content {
                         Content::Message { text, reply_to, .. } => (text.clone(), reply_to.clone()),
                         _ => (String::new(), None),
@@ -253,7 +266,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 }
                 Some(Input::Mode { conversation_id, peer }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Mode { conversation_id, peer, mode: "refused", reason: Some("not_ready") }); continue };
-                    let started = r.started;
+                    let started = r.started || r.other_identity.is_some();
                     let (mode, reason) = match r.driver.mode_for(&conversation_id, &peer, started).await {
                         Ok(SealingMode::Mls) => ("mls", None),
                         Ok(SealingMode::SealedV1(why)) => ("sealed_v1", Some(why)),
@@ -303,7 +316,11 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     };
     let identity = gryt_core::seed::local_identity(seed, scope).map_err(|e| e.to_string())?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    member_keys::publish(wire, &identity, seed, scope, device_name, now).await.map_err(|e| e.to_string())?;
+    // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
+    let other_identity = match member_keys::publish(wire, &identity, seed, scope, device_name, now).await {
+        Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, device_name, now).await.err().map(|_| sealed.is_some()),
+        r => r.map(|()| None).map_err(|e| e.to_string())?,
+    };
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
     let people = Arc::new(PinnedPeople {
@@ -328,7 +345,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
