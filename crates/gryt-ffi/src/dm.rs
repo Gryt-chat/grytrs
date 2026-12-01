@@ -135,7 +135,10 @@ fn event_json(e: DmEvent) -> Value {
             e
         }
         DmEvent::Mode { conversation_id, peer, mode, reason } => json!({ "type": "dm_mode", "conversation_id": conversation_id, "peer": peer, "mode": mode, "reason": reason }),
-        DmEvent::Sent { conversation_id, id, seq } => json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq }),
+        DmEvent::Sent { conversation_id, id, seq, at, content } => {
+            let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
+            json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq, "at": at, "content": wire })
+        }
         DmEvent::Waiting { conversation_id, id } => json!({ "type": "dm_waiting", "conversation_id": conversation_id, "id": id }),
         DmEvent::Failed { conversation_id, id, error } => json!({ "type": "dm_failed", "conversation_id": conversation_id, "id": id, "error": error }),
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
