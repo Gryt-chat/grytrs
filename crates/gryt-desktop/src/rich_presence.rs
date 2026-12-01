@@ -172,7 +172,7 @@ pub fn helper_enabled_at() -> Option<String> {
 }
 
 #[cfg(unix)]
-pub use unix::{helper_error, helper_needs_approval, helper_offered, turn_helper};
+pub use source::{helper_error, helper_needs_approval, helper_offered, turn_helper};
 
 #[cfg(not(unix))]
 pub fn helper_offered() -> bool {
@@ -194,7 +194,7 @@ pub fn turn_helper(_: bool) {}
 
 pub fn start() {
     #[cfg(unix)]
-    unix::sync_helper_at_launch();
+    source::sync_helper_at_launch();
     if consent().is_none() || STOP.lock().expect("presence").is_some() {
         return;
     }
@@ -208,13 +208,13 @@ pub fn start() {
         move || loop_ticks(&stop)
     });
     #[cfg(unix)]
-    std::thread::spawn(move || unix::run_source(&stop));
+    std::thread::spawn(move || source::run_source(&stop));
 }
 
 pub fn stop_and_release() {
     stop();
     #[cfg(unix)]
-    unix::wait_released();
+    host::wait_released();
 }
 
 pub fn stop() {
@@ -245,7 +245,7 @@ pub fn set_consent(allow: bool) {
         global_store::set(rp::CONSENT_KEY, Value::Null);
         stop();
         #[cfg(unix)]
-        unix::quit_helper();
+        source::quit_helper();
     }
 }
 
@@ -297,18 +297,15 @@ pub fn verb(rest: &str) -> Value {
 }
 
 #[cfg(unix)]
-mod unix {
+mod host {
     use std::io::{Read, Write};
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::process::Command;
 
-    use gryt_helper::channel::{self, Link, Message, Status};
-    use gryt_helper::startup;
-
     use super::*;
 
-    fn holder_of(path: &str) -> Option<Holder> {
+    pub(super) fn holder_of(path: &str) -> Option<Holder> {
         let own = std::process::id();
         #[cfg(target_os = "linux")]
         {
@@ -336,6 +333,129 @@ mod unix {
             gryt_core::discord_ipc::parse_lsof(&String::from_utf8_lossy(&out.stdout), path, own)
         }
     }
+
+    fn alive(pid: u32) -> bool {
+        Command::new("kill").args(["-0", &pid.to_string()]).output().is_ok_and(|o| o.status.success())
+    }
+
+    fn serve(mut stream: UnixStream, id: u64, stop: &AtomicBool) {
+        let mut conn = gryt_core::discord_ipc::Connection::new(id);
+        let mut buf = [0u8; 4096];
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+        'read: while !stop.load(Ordering::Relaxed) {
+            let n = match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                Err(_) => break,
+            };
+            let step = conn.feed(&buf[..n]);
+            for w in &step.writes {
+                if stream.write_all(w).is_err() {
+                    break 'read;
+                }
+            }
+            step.events.iter().for_each(on_event);
+            if step.end {
+                break;
+            }
+        }
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        if let Some(event) = conn.finish() {
+            on_event(&event);
+        }
+        CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    fn claim(slot: &str) -> Option<(UnixListener, u64)> {
+        if std::path::Path::new(slot).exists() {
+            let _ = std::fs::remove_file(slot);
+        }
+        let temp = format!("{slot}.gryt-{}", std::process::id());
+        let _ = std::fs::remove_file(&temp);
+        let listener = UnixListener::bind(&temp).ok()?;
+        let linked = std::fs::hard_link(&temp, slot);
+        let _ = std::fs::remove_file(&temp);
+        linked.ok()?;
+        let inode = std::fs::metadata(slot).ok()?.ino();
+        Some((listener, inode))
+    }
+
+    pub(super) fn wait_released() {
+        for _ in 0..40 {
+            if RELEASED.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn release(slot: &str, inode: u64) {
+        if std::fs::metadata(slot).is_ok_and(|m| m.ino() == inode) {
+            let _ = std::fs::remove_file(slot);
+        }
+    }
+
+    pub(super) fn run(stop: &Arc<AtomicBool>) {
+        let slot = slot_path();
+        let mut yielded_to: Option<Holder> = None;
+        while !stop.load(Ordering::Relaxed) {
+            let found = holder_of(&slot);
+            let claimed = if found.is_none() { claim(&slot) } else { None };
+            if let Some((listener, inode)) = claimed {
+                RELEASED.store(false, Ordering::Relaxed);
+                if !stop.load(Ordering::Relaxed) {
+                    set_status(HostState::Holding, None);
+                    hold(&listener, stop);
+                }
+                release(&slot, inode);
+                RELEASED.store(true, Ordering::Relaxed);
+                return;
+            }
+            set_status(HostState::Yielded, found.clone());
+            yielded_to = found.or(yielded_to);
+            loop {
+                for _ in 0..(RETRY_MS / 100) {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if yielded_to.as_ref().and_then(|h| h.pid).is_none_or(|pid| !alive(pid)) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn hold(listener: &UnixListener, stop: &Arc<AtomicBool>) {
+        let _ = listener.set_nonblocking(true);
+        let mut next = 0u64;
+        while !stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if CONNECTIONS.load(Ordering::Relaxed) as usize >= MAX_CONNECTIONS {
+                        continue;
+                    }
+                    let _ = stream.set_nonblocking(false);
+                    CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+                    next += 1;
+                    let stopped = stop.clone();
+                    std::thread::spawn(move || serve(stream, next, &stopped));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+mod source {
+    use gryt_helper::channel::{self, Link, Message, Status};
+    use gryt_helper::startup;
+
+    use super::host::{holder_of, run};
+    use super::*;
 
     static HELPER_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
@@ -464,119 +584,5 @@ mod unix {
         }
         end_host(&mut host);
         set_via("");
-    }
-
-    fn alive(pid: u32) -> bool {
-        Command::new("kill").args(["-0", &pid.to_string()]).output().is_ok_and(|o| o.status.success())
-    }
-
-    fn serve(mut stream: UnixStream, id: u64, stop: &AtomicBool) {
-        let mut conn = gryt_core::discord_ipc::Connection::new(id);
-        let mut buf = [0u8; 4096];
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-        'read: while !stop.load(Ordering::Relaxed) {
-            let n = match stream.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
-                Err(_) => break,
-            };
-            let step = conn.feed(&buf[..n]);
-            for w in &step.writes {
-                if stream.write_all(w).is_err() {
-                    break 'read;
-                }
-            }
-            step.events.iter().for_each(on_event);
-            if step.end {
-                break;
-            }
-        }
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        if let Some(event) = conn.finish() {
-            on_event(&event);
-        }
-        CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
-    }
-
-    fn claim(slot: &str) -> Option<(UnixListener, u64)> {
-        if std::path::Path::new(slot).exists() {
-            let _ = std::fs::remove_file(slot);
-        }
-        let temp = format!("{slot}.gryt-{}", std::process::id());
-        let _ = std::fs::remove_file(&temp);
-        let listener = UnixListener::bind(&temp).ok()?;
-        let linked = std::fs::hard_link(&temp, slot);
-        let _ = std::fs::remove_file(&temp);
-        linked.ok()?;
-        let inode = std::fs::metadata(slot).ok()?.ino();
-        Some((listener, inode))
-    }
-
-    pub fn wait_released() {
-        for _ in 0..40 {
-            if RELEASED.load(Ordering::Relaxed) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    fn release(slot: &str, inode: u64) {
-        if std::fs::metadata(slot).is_ok_and(|m| m.ino() == inode) {
-            let _ = std::fs::remove_file(slot);
-        }
-    }
-
-    fn run(stop: &Arc<AtomicBool>) {
-        let slot = slot_path();
-        let mut yielded_to: Option<Holder> = None;
-        while !stop.load(Ordering::Relaxed) {
-            let found = holder_of(&slot);
-            let claimed = if found.is_none() { claim(&slot) } else { None };
-            if let Some((listener, inode)) = claimed {
-                RELEASED.store(false, Ordering::Relaxed);
-                if !stop.load(Ordering::Relaxed) {
-                    set_status(HostState::Holding, None);
-                    hold(&listener, stop);
-                }
-                release(&slot, inode);
-                RELEASED.store(true, Ordering::Relaxed);
-                return;
-            }
-            set_status(HostState::Yielded, found.clone());
-            yielded_to = found.or(yielded_to);
-            loop {
-                for _ in 0..(RETRY_MS / 100) {
-                    if stop.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                if yielded_to.as_ref().and_then(|h| h.pid).is_none_or(|pid| !alive(pid)) {
-                    break;
-                }
-            }
-        }
-    }
-
-    fn hold(listener: &UnixListener, stop: &Arc<AtomicBool>) {
-        let _ = listener.set_nonblocking(true);
-        let mut next = 0u64;
-        while !stop.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    if CONNECTIONS.load(Ordering::Relaxed) as usize >= MAX_CONNECTIONS {
-                        continue;
-                    }
-                    let _ = stream.set_nonblocking(false);
-                    CONNECTIONS.fetch_add(1, Ordering::Relaxed);
-                    next += 1;
-                    let stopped = stop.clone();
-                    std::thread::spawn(move || serve(stream, next, &stopped));
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(50)),
-            }
-        }
     }
 }
