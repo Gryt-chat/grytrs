@@ -2168,9 +2168,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       status, reset, reset/cancel and both certificate requests pass the
       service's own `verifyProof` and name the seed key `identity-seed.ts`
       works out, and after the words the second request named the new
-      seed's key. Gryt's words field is a password field. The port's
-      field can't mask, so the words show as you type them. And Use these
-      words isn't greyed out while the field's empty.
+      seed's key. The words field is masked, as Gryt's password field is.
+      Use these words isn't greyed out while the field's empty. Use another
+      account signs out first, as Gryt's `loginAnotherAccount` does, so the
+      next account doesn't inherit this one's answers to linking a guest.
+      Deleting the account clears them too. A sign-in waiting for approval
+      is kept in the Keychain next to the account, so quitting doesn't lose
+      it, and at launch it asks again. The certificate request names this
+      device's type, not always Mac. Off macOS the account file is 0600
+      (GRYT-2565).
 - [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with
       their copy in Core's `pairing.rs`. The QR code is `qr.rs` in Core, our
       own encoder. It picks the same version and mask as `uqr`.
