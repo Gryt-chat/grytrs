@@ -125,10 +125,10 @@ fn event_json(e: DmEvent) -> Value {
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
-        DmEvent::Message { conversation_id, seq, sender, device, at, content } => {
+        DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
             let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
-            let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "id": content.id(), "content": wire });
+            let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "id": content.id(), "content": wire, "live": live });
             if let Content::Message { text, reply_to, .. } = &content {
                 e["text"] = json!(text);
                 e["reply_to"] = json!(reply_to);
