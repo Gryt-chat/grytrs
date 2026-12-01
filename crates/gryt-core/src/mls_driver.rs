@@ -674,6 +674,11 @@ pub enum OwnDeviceOutcome {
     Failed,
 }
 
+fn first_in(order: &[String], mut ids: Vec<String>) -> Vec<String> {
+    ids.sort_by_key(|id| order.iter().position(|o| o == id).unwrap_or(order.len()));
+    ids
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnDeviceAdd {
     pub conversation_id: String,
@@ -1347,15 +1352,17 @@ impl Driver {
         Ok(result(self, OwnDeviceOutcome::Failed, Some(if full { "too_many_devices" } else { "no_key_package" })))
     }
 
-    pub async fn add_own_device(&mut self, device_id: &str) -> Result<Vec<OwnDeviceAdd>, DriverError> {
+    pub async fn add_own_device(&mut self, device_id: &str, order: &[String], mut on_progress: impl FnMut(usize, usize)) -> Result<Vec<OwnDeviceAdd>, DriverError> {
         let r = self.call("mls:devices", json!({}), vec![]).await?;
         let listed = r.body["devices"].as_array().into_iter().flatten().any(|d| d["serverUserId"] == self.me.as_str() && d["deviceId"] == device_id);
         if device_id == self.device_id() || !listed {
             return Err(DriverError::new("not_own_device", "The server doesn't list that device as one of yours."));
         }
         let own = person_key::derive(&self.seed, &self.scope).map_err(|e| DriverError::new("error", &e))?.public_key;
-        let ids: Vec<String> = self.records.groups.keys().cloned().collect();
+        let ids = first_in(order, self.records.groups.keys().cloned().collect());
+        let total = ids.len();
         let mut out = Vec::new();
+        // shortcut: one group at a time where Gryt runs 4, since every step needs &mut self (GRYT-2549).
         for c in ids {
             let add = match self.add_own_device_to(&c, device_id, &own).await {
                 Err(e) if e.code == "not_own_device" => return Err(e),
@@ -1366,6 +1373,7 @@ impl Driver {
                 Ok(add) => add,
             };
             out.push(add);
+            on_progress(out.len(), total);
         }
         Ok(out)
     }
@@ -1382,5 +1390,15 @@ impl Driver {
             return Ok(());
         }
         self.ask_to_be_added(conversation_id, true).await
+    }
+}
+
+#[cfg(test)]
+mod own_device_order {
+    #[test]
+    fn listed_groups_go_first_in_that_order_and_the_rest_keep_theirs() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::first_in(&s(&["c", "gone", "a"]), s(&["a", "b", "c", "d"])), s(&["c", "a", "b", "d"]));
+        assert_eq!(super::first_in(&[], s(&["b", "a"])), s(&["b", "a"]));
     }
 }

@@ -149,6 +149,48 @@ check(
   opened2[0]?.t === "Echo" && opened2[0]?.b === "echo: hei fra node 🦉" && opened2[0]?.o === conversationId && opened2[0]?.m === reply?.content.id,
   opened2,
 );
+// Linking: Kari's second device, added by her first with addOwnDevice. The bot has to take that commit and seal to both.
+const s2 = io(url, { transports: ["websocket"], reconnection: false });
+const next2 = (names) => new Promise((r) => names.forEach((n) => s2.once(n, (d) => r([n, d]))));
+await new Promise((r) => s2.on("connect", r));
+s2.emit("server:join", { nickname: "Kari" });
+const [, ch2] = await next2(["server:challenge", "server:error"]);
+s2.emit("server:verify", { certificate: cert, assertion: await jwt({ nonce: ch2.nonce, iss: sub, sub, aud: ch2.serverHost, iat: now, exp: now + 60 }) });
+const [, joined2] = await next2(["server:joined", "server:error"]);
+const token2 = joined2.accessToken;
+check("second device is Kari too", token2 && JSON.parse(Buffer.from(token2.split(".")[1], "base64url").toString()).serverUserId === me, joined2);
+const inbox2 = [];
+const mlsStore2 = new MemoryMlsStore();
+const driver2 = core.createMlsDmDriver({
+  transport: socketMlsTransport({ socket: s2, getAccessToken: async () => token2, placeholderFor: () => true }),
+  store: mlsStore2,
+  pins: core.mlsPinsFromPeerPins({ store, scope, serverUserId: me, ownPersonKey: person.publicKey, membersOf: (id) => convMembers.get(id) ?? [], seen: new Set() }),
+  events: { onMessage: (m) => inbox2.push({ ...m, content: core.decodeMlsDmContent(m.plaintext) }) },
+  scope,
+  serverUserId: me,
+  capability,
+  newDevice: () => c.createMlsDevice({ seed, scope, deviceName: "Node 2" }),
+  ownPersonKey: person.publicKey,
+});
+s2.on("mls:message", (raw) => driver2.handleMessage({ ...raw, data: asBytes(raw.data) }).catch((e) => console.error("handleMessage 2", e)));
+s2.on("mls:welcome", (raw) => driver2.handleWelcome({ ...raw, data: asBytes(raw.data) }).catch((e) => console.error("handleWelcome 2", e)));
+await driver2.start();
+const device2 = await mlsStore2.loadDevice();
+const progress = [];
+const adds = await driver.addOwnDevice(device2.deviceId, { onProgress: (p) => progress.push([p.done, p.total]) });
+check("first device added the second to the DM", adds.length === 1 && adds[0].outcome === "added" && adds[0].add?.seq > 0, adds);
+check("progress counted the one DM", JSON.stringify(progress) === "[[1,1]]", progress);
+for (const end = Date.now() + 15000; Date.now() < end && !(await mlsStore2.loadGroup(conversationId)); ) await sleep(100);
+const linkedId = randomUUID();
+const linked = { v: 1, type: "message", id: linkedId, text: "hei fra den nye" };
+const sent2 = await driver2.send(conversationId, echo, core.encodeMlsDmContent(linked)).catch((e) => ({ error: String(e) }));
+check("second device sent over MLS", sent2.seq > 0, sent2);
+const wantLinked = (m) => m.content?.type === "message" && m.content.text === "echo: hei fra den nye";
+await until("the bot's reply to the second device", () => inbox2.some(wantLinked) && inbox.some(wantLinked)).catch(() => {});
+check("Rust reply decrypted on the new device", inbox2.some(wantLinked), inbox2.map((m) => m.content));
+check("and on the first", inbox.some(wantLinked), inbox.map((m) => m.content));
+s2.close();
+
 report.ok = Object.values(report.checks).every((x) => x.ok);
 console.log(JSON.stringify(report, null, 1));
 s.close();
