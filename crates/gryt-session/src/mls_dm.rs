@@ -40,7 +40,8 @@ pub enum DmEvent {
     Removed,
     History { conversation_id: String, messages: Vec<Archived>, pending: Vec<Outboxed> },
     PushRegistered { dm_preview: bool },
-    Message { conversation_id: String, seq: u64, sender: String, device: String, at: i64, content: Content },
+    // `live` when it came as a push rather than in a catch-up, so only those notify.
+    Message { conversation_id: String, seq: u64, sender: String, device: String, at: i64, content: Content, live: bool },
     Mode { conversation_id: String, peer: String, mode: &'static str, reason: Option<&'static str> },
     Sent { conversation_id: String, id: String, seq: u64, at: i64, content: Content },
     Waiting { conversation_id: String, id: String },
@@ -76,6 +77,7 @@ struct Running {
     resume: Vec<Outboxed>,
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
     other_identity: Option<bool>,
+    pushed: std::collections::HashSet<(String, u64)>,
 }
 
 fn message(o: &Outboxed) -> Content {
@@ -284,12 +286,13 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     out(DmEvent::Removed);
                 },
                 Inbound::Message(m) => {
+                    let live = running.as_mut().is_some_and(|r| r.pushed.remove(&(m.conversation_id.clone(), m.seq)));
                     let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { continue };
                     let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
                     if let Some(r) = running.as_mut() {
                         r.apply(&*store, &seed, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, content.clone(), at);
                     }
-                    out(DmEvent::Message { conversation_id: m.conversation_id, seq: m.seq, sender: m.sender_server_user_id, device: m.sender_device_id, at, content });
+                    out(DmEvent::Message { conversation_id: m.conversation_id, seq: m.seq, sender: m.sender_server_user_id, device: m.sender_device_id, at, content, live });
                 }
             }
         }
@@ -345,7 +348,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default() })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
@@ -395,7 +398,12 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
             r.driver.handle_welcome(w).await.map_err(|e| e.to_string())
         }
         "mls:message" => match LogEntry::read(&v, &p.binary) {
-            Some(e) => r.driver.handle_message(e).await.map_err(|e| e.to_string()),
+            Some(e) => {
+                if e.kind == "application" {
+                    r.pushed.insert((e.conversation_id.clone(), e.seq));
+                }
+                r.driver.handle_message(e).await.map_err(|e| e.to_string())
+            }
             None => Ok(()),
         },
         "mls:devices:changed" => r.driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),

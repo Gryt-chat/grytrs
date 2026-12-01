@@ -346,7 +346,8 @@ emulator when it's given one of each.
 - A session with storage (so a seed) also runs gryt-core's MLS driver (`gryt-session`'s `mls_dm`): `dm_open`, `dm_send` and
   `dm_history` in, `mls_ready` (with the device id), `dm_sent`, `dm_failed`, `dm_message`, `dm_history` and `mls_removed` out.
   `dm_send` takes `text` (and `reply_to`) or a `content` object in the DM wire format: a message, an edit, a delete or a
-  reaction. Edits, deletes and reactions arrive as `dm_change`, and both events carry the `content`, its `device_id` and `at`.
+  reaction. Edits, deletes and reactions arrive as `dm_change`, and both events carry the `content`, its `device_id` and `at`, and
+  `live` when it came as a push rather than in a catch-up.
   `dm_sent` carries the `content` and `at` too, so a message the outbox sends after the app started over can be kept.
   `dm_mode` (a `conversation_id` and the `peer`) answers whether that DM goes over `mls`, `sealed_v1` or is `refused`, and why.
   When the server refuses this seed's DM key as `other_identity` (the account's key is another seed's), the session
