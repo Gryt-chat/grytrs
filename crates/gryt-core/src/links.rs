@@ -34,6 +34,11 @@ pub struct Preview {
     pub favicon_id: Option<String>,
 }
 
+pub fn safe_href(href: &str) -> bool {
+    let Some((scheme, _)) = href.trim().split_once(':') else { return false };
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
+}
+
 fn url_char(c: char) -> bool {
     !c.is_whitespace() && !"<>[](){}'\"`,".contains(c)
 }
@@ -354,6 +359,16 @@ fn parse_hex(colour: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_and_mail_links_open() {
+        for ok in ["https://gryt.chat", "HTTP://x.y", "mailto:a@b.c", " https://x.y"] {
+            assert!(safe_href(ok), "{ok}");
+        }
+        for bad in ["file:///etc/passwd", "smb://host/share", "blur:0", "channel:abc", "javascript:alert(1)", "gryt://join/x", "x-apple.systempreferences:a", "", "relative/path"] {
+            assert!(!safe_href(bad), "{bad}");
+        }
+    }
 
     fn preview(fields: Preview) -> Preview {
         fields

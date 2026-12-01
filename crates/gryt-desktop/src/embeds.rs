@@ -33,6 +33,10 @@ pub fn is_trusted(host: &str) -> bool {
     trusted().lock().expect("trusted hosts").contains(host)
 }
 
+pub fn remote_images_ok(url: &str) -> bool {
+    crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || is_trusted(&gryt_core::embeds::authority(url))
+}
+
 pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
 }

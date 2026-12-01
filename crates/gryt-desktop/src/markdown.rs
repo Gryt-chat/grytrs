@@ -384,7 +384,12 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                         }
                     } else if src.is_empty() {
                     } else if !local {
-                        out.push(if alt.is_empty() { src } else { alt }, Marks { link: true, ..marks }, Some(src));
+                        let shown = if alt.is_empty() { src } else { alt };
+                        if gryt_core::links::safe_href(src) {
+                            out.push(shown, Marks { link: true, ..marks }, Some(src));
+                        } else {
+                            out.push(shown, marks, None);
+                        }
                     } else {
                         out.images.push(src.to_string());
                     }
@@ -417,7 +422,8 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                             }
                             out.push(PILL_SIDE, marks, None);
                         }
-                        None => out.push(label, Marks { link: true, ..marks }, Some(href)),
+                        None if gryt_core::links::safe_href(href) => out.push(label, Marks { link: true, ..marks }, Some(href)),
+                        None => out.push(label, marks, None),
                     }
                     rest = &tail[end + 1..];
                     continue;
@@ -689,6 +695,16 @@ three")), [0.0, 0.0, 1.5]);
         let l = parse("[docs](https://docs.gryt.chat)")[0].line.clone();
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].1, "https://docs.gryt.chat");
+    }
+
+    #[test]
+    fn a_written_link_to_another_scheme_is_plain_text() {
+        for md in ["[x](blur:0)", "[x](file:///etc/passwd)", "[x](smb://host/s)", "![x](gryt://join/a)", "[x](channel-ish:1)"] {
+            let l = parse(md)[0].line.clone();
+            assert!(l.links.is_empty(), "{md}");
+            assert_eq!(l.text, "x", "{md}");
+        }
+        assert_eq!(parse("[mail](mailto:a@b.c)")[0].line.links[0].1, "mailto:a@b.c");
     }
 
     #[test]
