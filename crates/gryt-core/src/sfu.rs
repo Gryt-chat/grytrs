@@ -64,11 +64,18 @@ pub struct RoomJoined {
     #[serde(default)]
     pub message: String,
     #[serde(default)]
-    pub call_alone_timeout_seconds: i64,
+    pub call_alone_timeout_seconds: Option<serde_json::Value>,
     #[serde(default)]
     pub max_ingest_kbps: i64,
     #[serde(default)]
     pub audio_transport: Option<AudioTransport>,
+}
+
+impl RoomJoined {
+    pub fn alone_seconds(&self) -> Option<i64> {
+        let seconds = self.call_alone_timeout_seconds.as_ref()?.as_f64()?;
+        (seconds.is_finite() && seconds >= 0.0).then(|| seconds.floor() as i64)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -206,6 +213,7 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
         match env.event.as_str() {
             events::ROOM_JOINED => {
                 let joined: RoomJoined = env.payload().unwrap_or_default();
+                let alone_seconds = joined.alone_seconds();
                 let transport = joined.audio_transport.ok_or(Error::NoUdpOffer)?;
                 let video = transport.video.and_then(|v| {
                     let ws_url = v.ws.then(|| ws_url(&url, "video-ws", &v.ticket));
@@ -213,7 +221,7 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
                 });
                 let mut udp = transport.udp.ok_or(Error::NoUdpOffer)?;
                 udp.ws_url = udp.ws.then(|| ws_url(&url, "audio-ws", &transport.ticket));
-                return Ok((udp, SfuLink { stream, video }));
+                return Ok((udp, SfuLink { stream, video, alone_seconds }));
             }
             events::ROOM_ERROR => {
                 return Err(Error::Refused(if env.data.is_empty() {
@@ -251,6 +259,7 @@ pub struct SfuLink {
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
     pub video: Option<VideoOffer>,
+    pub alone_seconds: Option<i64>,
 }
 
 impl SfuLink {
@@ -263,13 +272,34 @@ impl SfuLink {
     }
 
     pub async fn keep_alive_with_video(
+        self,
+        on_senders: impl FnMut(std::collections::HashMap<u64, String>),
+        on_video: impl FnMut(std::collections::HashMap<u64, String>),
+    ) {
+        let (_keep, mut still_here) = tokio::sync::mpsc::unbounded_channel();
+        self.keep_alive_answering(on_senders, on_video, &mut still_here).await;
+    }
+
+    pub async fn keep_alive_answering(
         mut self,
         mut on_senders: impl FnMut(std::collections::HashMap<u64, String>),
         mut on_video: impl FnMut(std::collections::HashMap<u64, String>),
+        still_here: &mut tokio::sync::mpsc::UnboundedReceiver<()>,
     ) {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
-        while let Some(Ok(msg)) = self.stream.next().await {
+        loop {
+            let msg = tokio::select! {
+                msg = self.stream.next() => msg,
+                Some(()) = still_here.recv() => {
+                    let Ok(frame) = Envelope::bare(events::STILL_HERE).encode() else { continue };
+                    if self.stream.send(Message::Text(frame.into())).await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            let Some(Ok(msg)) = msg else { return };
             match msg {
                 Message::Ping(p) => {
                     if self.stream.send(Message::Pong(p)).await.is_err() {
@@ -333,7 +363,7 @@ mod tests {
         let data = r#"{"message":"ok","call_alone_timeout_seconds":300,"max_ingest_kbps":2000,"audio_transport":{"urls":["https://sfu:5005/audio"],"certHash":"abc","ticket":"t","udp":{"addrs":["10.0.0.1:3478","10.0.0.2:3478"],"session":7,"key":"AAAA"}}}"#;
         let env = Envelope { event: events::ROOM_JOINED.into(), data: data.into() };
         let joined: RoomJoined = env.payload().unwrap();
-        assert_eq!(joined.call_alone_timeout_seconds, 300);
+        assert_eq!(joined.alone_seconds(), Some(300));
         let udp = joined.audio_transport.unwrap().udp.unwrap();
         assert_eq!(udp.session, 7);
         assert_eq!(udp.addrs.len(), 2);
@@ -341,6 +371,17 @@ mod tests {
             udp.start_line(PERIOD_FRAMES),
             "start 7 AAAA 960 10.0.0.1:3478 10.0.0.2:3478"
         );
+    }
+
+    #[test]
+    fn the_alone_timeout_reads_as_gryt_parses_it() {
+        let seconds = |v: &str| serde_json::from_str::<RoomJoined>(&format!(r#"{{"call_alone_timeout_seconds":{v}}}"#)).unwrap().alone_seconds();
+        assert_eq!(seconds("0"), Some(0));
+        assert_eq!(seconds("90.7"), Some(90));
+        assert_eq!(seconds("-1"), None);
+        assert_eq!(seconds(r#""300""#), None);
+        assert_eq!(seconds("null"), None);
+        assert_eq!(serde_json::from_str::<RoomJoined>("{}").unwrap().alone_seconds(), None);
     }
 
     #[test]
