@@ -369,10 +369,10 @@ emulator when it's given one of each.
 - `voice_join` (a `channel_id`) asks the server for a seat. Once it's granted, the session joins the SFU and starts the C
   voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
   with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and
-  `voice_report` comes 20 times a second with the mic's level and each person's level, buffer and round trip by user id.
+  `voice_report` comes 20 times a second with the mic's level and each person's level, buffer, round trip and concealed frames by user id.
   `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `voice_gains` a volume per user id, and
   `voice_leave` hangs up. When the SFU answers, the session sends `voice:stream:set` as `gryt-voice:<session>`, so other
-  apps draw a tile for it. On Android the engine has no TLS, so the `/audio-ws` fallback only works over `ws://`. With
+  apps draw a tile for it. On Android, `wss://` for the `/audio-ws` fallback goes through `TlsPipe.kt` in `android/core`. With
   `GRYT_VOICE_SRC` set and a server with an SFU, `tests/abi.sh` also runs `tests/voice.c`: two members on the test tone
   device, each hearing the other.
 - `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the

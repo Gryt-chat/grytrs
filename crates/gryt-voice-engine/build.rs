@@ -27,7 +27,7 @@ fn main() {
     let mut c = cc::Build::new();
     c.std("c11").warnings(false).define("OPUS_BUILD", "1").define("USE_ALLOCA", "1").define("HAVE_LRINTF", "1").define("HAVE_LRINT", "1");
     if os == "android" {
-        c.file(root.join("native/core/tls_android.c"));
+        c.file(root.join("native/core/tls_android.c")).file("src/android_tls.c");
     }
     if os != "windows" {
         c.define("_DEFAULT_SOURCE", None);
