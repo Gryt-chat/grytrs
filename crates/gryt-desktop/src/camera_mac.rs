@@ -142,6 +142,66 @@ fn device_for(id: &str) -> Option<Retained<AnyObject>> {
     }
 }
 
+fn modes(device: &AnyObject) -> Vec<(Retained<AnyObject>, u32, u32, f64)> {
+    // SAFETY: AVCaptureDevice format getters and Core Media dimensions, as declared.
+    unsafe {
+        let formats: Retained<AnyObject> = msg_send![device, formats];
+        let count: usize = msg_send![&*formats, count];
+        (0..count)
+            .map(|i| {
+                let format: Retained<AnyObject> = msg_send![&*formats, objectAtIndex: i];
+                let description: *const FormatDescription = msg_send![&*format, formatDescription];
+                let size = CMVideoFormatDescriptionGetDimensions(description);
+                let fastest = ranges(&format).iter().map(|(_, max, _)| *max).fold(0.0, f64::max);
+                (format, size.width.max(0) as u32, size.height.max(0) as u32, fastest)
+            })
+            .collect()
+    }
+}
+
+fn ranges(format: &AnyObject) -> Vec<(f64, f64, Retained<AnyObject>)> {
+    // SAFETY: AVFrameRateRange getters on the format's own ranges.
+    unsafe {
+        let ranges: Retained<AnyObject> = msg_send![format, videoSupportedFrameRateRanges];
+        let n: usize = msg_send![&*ranges, count];
+        (0..n)
+            .map(|j| {
+                let r: Retained<AnyObject> = msg_send![&*ranges, objectAtIndex: j];
+                let (min, max): (f64, f64) = (msg_send![&*r, minFrameRate], msg_send![&*r, maxFrameRate]);
+                (min, max, r)
+            })
+            .collect()
+    }
+}
+
+fn choose_mode(device: &AnyObject, quality: &str, fps: u32) -> bool {
+    use crate::avplayer::CMTime;
+    let modes = modes(device);
+    let sizes: Vec<(u32, u32, f64)> = modes.iter().map(|(_, w, h, f)| (*w, *h, *f)).collect();
+    let Some(i) = gryt_core::stream_quality::best_mode(&sizes, gryt_core::stream_quality::quality_box(quality), fps) else { return false };
+    let format = &modes[i].0;
+    let want = f64::from(fps).min(modes[i].3);
+    let ranges = ranges(format);
+    let Some((min, max, range)) = ranges.iter().filter(|(_, max, _)| max + 0.5 >= want).min_by(|a, b| a.1.total_cmp(&b.1)) else { return false };
+    // SAFETY: AVCaptureDevice configuration under its lock, with a duration inside the chosen range.
+    unsafe {
+        let locked: bool = msg_send![device, lockForConfiguration: std::ptr::null_mut::<*mut AnyObject>()];
+        if !locked {
+            return false;
+        }
+        let _: () = msg_send![device, setActiveFormat: &**format];
+        let duration: CMTime = if want + 0.5 >= *max {
+            msg_send![&**range, minFrameDuration]
+        } else if want >= *min {
+            CMTime { value: 1000, timescale: (want * 1000.0).round() as i32, flags: 1, epoch: 0 }
+        } else {
+            msg_send![&**range, maxFrameDuration]
+        };
+        let _: () = msg_send![device, setActiveVideoMinFrameDuration: duration];
+    }
+    true
+}
+
 pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
     use gryt_core::stream_quality::{Capabilities, Mode};
     let mut ceiling: Option<Mode> = None;
@@ -149,26 +209,11 @@ pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
         let (width, height, fps) = crate::camera_synth::ceiling();
         ceiling = Some(Mode { width, height, fps });
     } else if let Some(device) = device_for(id) {
-        // SAFETY: AVCaptureDevice format getters and Core Media dimensions, as declared.
-        unsafe {
-            let formats: Retained<AnyObject> = msg_send![&*device, formats];
-            let count: usize = msg_send![&*formats, count];
-            for i in 0..count {
-                let format: Retained<AnyObject> = msg_send![&*formats, objectAtIndex: i];
-                let description: *const FormatDescription = msg_send![&*format, formatDescription];
-                let size = CMVideoFormatDescriptionGetDimensions(description);
-                let ranges: Retained<AnyObject> = msg_send![&*format, videoSupportedFrameRateRanges];
-                let n: usize = msg_send![&*ranges, count];
-                let fastest = (0..n).map(|j| {
-                    let r: Retained<AnyObject> = msg_send![&*ranges, objectAtIndex: j];
-                    let max: f64 = msg_send![&*r, maxFrameRate];
-                    max
-                }).fold(0.0, f64::max);
-                let m = ceiling.get_or_insert(Mode { width: 0.0, height: 0.0, fps: 0.0 });
-                m.width = m.width.max(f64::from(size.width));
-                m.height = m.height.max(f64::from(size.height));
-                m.fps = m.fps.max(fastest);
-            }
+        for (_, w, h, fps) in modes(&device) {
+            let m = ceiling.get_or_insert(Mode { width: 0.0, height: 0.0, fps: 0.0 });
+            m.width = m.width.max(f64::from(w));
+            m.height = m.height.max(f64::from(h));
+            m.fps = m.fps.max(fps);
         }
     }
     let (w, h) = *SIZE.lock().unwrap();
@@ -243,7 +288,11 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
             FLIPPED.store(on, Ordering::Relaxed);
         }
         *FRAMES.lock().unwrap() = Some(frames_in);
+        let locked = choose_mode(&device, quality, fps);
         let _: () = msg_send![&*session, startRunning];
+        if locked {
+            let _: () = msg_send![&*device, unlockForConfiguration];
+        }
         Running { session: Some(session), _delegate: Some(delegate) }
     }
     };

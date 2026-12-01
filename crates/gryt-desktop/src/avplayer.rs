@@ -36,11 +36,11 @@ const FORMAT_BGRA: u32 = 0x4247_5241;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-struct CMTime {
-    value: i64,
-    timescale: i32,
-    flags: u32,
-    epoch: i64,
+pub(crate) struct CMTime {
+    pub(crate) value: i64,
+    pub(crate) timescale: i32,
+    pub(crate) flags: u32,
+    pub(crate) epoch: i64,
 }
 
 unsafe impl Encode for CMTime {
