@@ -302,7 +302,7 @@ Each step is one PR-sized piece.
 
 9. An Expo module over 7 and 8. The connection provider moves onto it behind a switch, beta
    first. The Maestro flows run on both settings.
-10. MLS and pairing onto core, then `@gryt/crypto` and `@gryt/core` leave the app.
+10. MLS and pairing onto core, then `@gryt/crypto` and `@gryt/core` leave the app. Pairing runs on core without message history (GRYT-2541).
 11. Voice through core's engine path, on by default in beta (GRYT-2392, GRYT-2542).
 
 **Native apps (iOS and Android in the same push for each step)**
@@ -380,6 +380,19 @@ emulator when it's given one of each.
   apps draw a tile for it. On Android, `wss://` for the `/audio-ws` fallback goes through `TlsPipe.kt` in `android/core`. With
   `GRYT_VOICE_SRC` set and a server with an SFU, `tests/abi.sh` also runs `tests/voice.c`: two members on the test tone
   device, each hearing the other.
+- Pairing runs in the session too, with or without storage or a connection. `link_start` (the identity service's
+  `relay`, the device's `name`, `app` and `platform`, and `qr_relay` when the QR should name a relay of its own) links
+  this phone as a new device; `link` events carry each `phase` of gryt-core's `pairing_new_device` (`showing` with the
+  `qr` and `code`, `comparing` with the `emoji`, `joining` with the `servers`, then `linked`, `done` or `ended` with a
+  `reason`). Once everything is checked, `link_commit` hands the app the `envelope` (base64url, the same wire format
+  `@gryt/crypto` reads) and the account `tokens`, and waits up to a minute for `link_committed` with `ok`. At `joining`,
+  `link_ready` sends the MLS `devices` per host. `approve_start` (the `relay` and a scanned `qr` or a typed `code`)
+  approves one; `approve` events carry pairing_approver's phases, and `approve` takes the app's `envelope` and an
+  `access_token` when it has an account. The approver adds the new device to the DMs of every session in the process
+  with MLS on that host; each `adding` event names the host and the new `device_id`, and a driver that can't add it
+  ends the link as `approve:<code>`. `link_stop` and `approve_stop` end either, with `reason` `mismatch` or `cancelled`. Message
+  history isn't sent or taken yet (GRYT-2547). `tests/pairing.c` links two sessions through `scripts/pairing-harness/relay.ts`
+  when `abi.sh` gets `GRYT_PAIRING_RELAY`.
 - `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the
   desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
   the phone's nickname, picked from core's name list the first time and kept under `profile` in `Storage`;
