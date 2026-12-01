@@ -262,7 +262,7 @@ fn link_card(
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| data.image.clone())
+        .or_else(|| data.image.clone().filter(|_| crate::embeds::remote_images_ok(url)))
         .and_then(|src| images::cache().get(&src));
     let open = url.to_string();
 

@@ -270,7 +270,10 @@ here, ahead of everything else, against the TSX.
       here: the Loading and failed states, and jumping to the message
       (GRYT-2167).
 - [x] `WelcomeMessage` — the empty channel
-- [x] a Markdown parser for the subset Gryt's messages carry
+- [x] a Markdown parser for the subset Gryt's messages carry. A written
+      link opens only for http, https and mailto (`links::safe_href`); any
+      other scheme stays plain text, as react-markdown's `urlTransform` does.
+      Its irc and xmpp are left out on purpose.
 
 ## Client — chat, next
 
@@ -409,9 +412,13 @@ here, ahead of everything else, against the TSX.
       cannot drift. One gap: the site's own mark is SVG path data in
       `logos.ts`, not vendored here, so the line above the title is the brand
       colour on a link glyph. The card has the dismiss button, drawn
-      always rather than on hover.
+      always rather than on hover. The linked site's own picture waits for
+      `autoLoadEmbeds` or a trusted host, as `useLinkPreview` does; the
+      server's copy needs neither.
 - [x] `LinkEmbed` — the part of it that mounts cards under a message. The
-      rest of it picks a player per URL, which is the row below.
+      rest of it picks a player per URL, which is the row below. No cards in
+      an encrypted DM or where `use_link_previews` is denied, as
+      `MessageRow`'s `showsPreviews`, and none while a message is waiting.
 - [x] `EmbedRenderers` — `ImageEmbed` and the `DismissButton`, which is what
       could be drawn. The 420px container, the 350px ceiling, cover, and the
       click that opens the URL. Its size comes from the picture rather than

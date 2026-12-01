@@ -363,7 +363,9 @@ fn line_text(
                         }
                         return;
                     }
-                    cx.open_url(url);
+                    if gryt_core::links::safe_href(url) {
+                        cx.open_url(url);
+                    }
                 },
             ))
             .into_any_element()
@@ -1863,7 +1865,7 @@ fn link_card(
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| data.image.clone())
+        .or_else(|| data.image.clone().filter(|_| crate::embeds::remote_images_ok(url)))
         .and_then(|src| images::cache().get(&src));
     let show_image = picture.is_some() && !matches!(layout, Layout::Text | Layout::Bare);
 
@@ -2916,7 +2918,10 @@ fn row_inner(
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
         .children({
-            let cards: Vec<AnyElement> = gryt_core::links::extract_urls(m.body())
+            let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
+            let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
+            let urls = if previews { gryt_core::links::extract_urls(m.body()) } else { Vec::new() };
+            let cards: Vec<AnyElement> = urls
                 .iter()
                 .take(4)
                 .enumerate()
