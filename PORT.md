@@ -1211,6 +1211,14 @@ here, ahead of everything else, against the TSX.
       state does, and taking it on the first tick threw away the reason, so
       nothing was said when the state finally caught up. It is peeked now and
       only cleared once it has been said — `findings/voice-lifecycle.md`.
+      Real failures reach it now, not only the debug socket. An SFU join
+      that fails and an SFU link that closes go to Reconnecting and are
+      retried like `useSFU`'s recovery: five tries, 1.5 s doubling to a 10 s
+      cap, each one a fresh `voice:join`. After the fifth the call is left
+      with `reconnect-failed`, which says Gryt's words and plays
+      `voice-failed.mp3` on the disconnect sound's setting, as
+      `useVoiceSounds` does. Any server's call is reported, not only the one
+      on screen. The toast is still plain text, not `ServerErrorToast`.
 
 ## Client — direct messages
 

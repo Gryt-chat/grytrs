@@ -672,6 +672,8 @@ pub struct Shared {
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
     pub voice_stop: gryt_core::voice_grip::Stop,
     pub alone_since: Option<i64>,
+    pub voice_retries: u32,
+    pub voice_retry_at: Option<i64>,
     pub alone_countdown: Option<i64>,
     pub alone_seconds: Option<i64>,
     pub mass_send: Option<(gryt_core::mention_bar::MassAsk, bool)>,
@@ -3285,6 +3287,7 @@ impl Client {
         self.tick_peer_sounds();
         self.tick_hang_ups();
         self.tick_removals();
+        self.tick_voice_retry();
         self.tick_voice_life();
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -4269,10 +4272,42 @@ impl Client {
         }
     }
 
+    fn tick_voice_retry(&mut self) {
+        use gryt_core::voice_lifecycle::{retry_delay_ms, Connection, MAX_RECONNECT_ATTEMPTS};
+        let (call, commands) = self.call_server();
+        let dropped = SFU_DROPPED.swap(false, std::sync::atomic::Ordering::Relaxed);
+        let mut st = call.lock().expect("ui state");
+        if st.voice_state == Connection::Connected {
+            st.voice_retries = 0;
+        }
+        if dropped && st.in_voice.is_some() {
+            if st.voice_retries >= MAX_RECONNECT_ATTEMPTS {
+                st.voice_error = Some("reconnect-failed".into());
+                drop(st);
+                self.leave_voice();
+                call.lock().expect("ui state").voice_state = Connection::Disconnected;
+                return;
+            }
+            st.voice_retries += 1;
+            st.voice_retry_at = Some(now_ms() + retry_delay_ms(st.voice_retries));
+            st.voice_state = Connection::Reconnecting;
+            drop(st);
+            self.routed = false;
+            self.engine.send("stop");
+            return;
+        }
+        if st.voice_retry_at.is_some_and(|at| now_ms() >= at) {
+            st.voice_retry_at = None;
+            if let Some(channel) = st.in_voice.clone() {
+                let _ = commands.send(Command::JoinVoice(channel));
+            }
+        }
+    }
+
     fn tick_voice_life(&mut self) {
         use gryt_core::voice_lifecycle as life;
-        let (message, end_call) = {
-            let mut st = self.shared.lock().expect("ui state");
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
             let state = st.voice_state;
             let in_voice = st.in_voice.clone();
             let host = st.host.clone();
@@ -4280,23 +4315,13 @@ impl Client {
             if st.voice_life.saw(state) {
                 st.status = "voice connected".into();
             }
-            let channel = in_voice
-                .clone()
-                .unwrap_or_else(|| st.voice_life.last_channel.clone());
+            let channel = in_voice.unwrap_or_else(|| st.voice_life.last_channel.clone());
             let ever = st.voice_life.ever_connected();
-            let message = life::failure_message(
-                st.voice_error.as_deref(),
-                state,
-                &channel,
-                ever,
-            );
-            if message.is_some() {
-                st.voice_error = None;
-            }
-            (message, false)
-        };
-        if let Some(message) = message {
-            let mut st = self.shared.lock().expect("ui state");
+            let Some(message) = life::failure_message(st.voice_error.as_deref(), state, &channel, ever) else {
+                continue;
+            };
+            st.voice_error = None;
+            sounds::voice(sounds::Voice::Failed);
             toasts::push(
                 &mut st,
                 toasts::Toast {
@@ -4310,9 +4335,6 @@ impl Client {
                     second: None,
                 },
             );
-        }
-        if end_call {
-            self.leave_voice();
         }
     }
 
@@ -8631,6 +8653,8 @@ impl Client {
         {
             let mut st = call.lock().expect("ui state");
             st.in_voice = None;
+            st.voice_retries = 0;
+            st.voice_retry_at = None;
             st.status = "left voice".into();
         }
         self.routed = false;
@@ -11168,6 +11192,7 @@ fn parse() -> Result<Args, String> {
 }
 
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn close_sfu() {
     if let Some(tx) = SFU_LEAVE.get() {
@@ -11230,6 +11255,8 @@ fn spawn_voice_joiner(
                         let replaced = tokio::select! {
                             _ = held => {
                                 shared.lock().expect("ui state").status = "voice signalling closed".into();
+                                SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                wake();
                                 false
                             }
                             _ = leaves.recv() => false,
@@ -11252,6 +11279,8 @@ fn spawn_voice_joiner(
                     Err(e) => {
                         eprintln!("voice    {e}");
                         shared.lock().expect("ui state").status = e.to_string();
+                        SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                        wake();
                         next = grants.recv().await;
                     }
                 }

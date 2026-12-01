@@ -85,6 +85,12 @@ pub fn failure_message(
     Some(if ever_connected { DROPPED } else { NEVER_REACHED }.to_string())
 }
 
+pub const MAX_RECONNECT_ATTEMPTS: u32 = 5;
+
+pub fn retry_delay_ms(attempt: u32) -> i64 {
+    (1500_i64 << attempt.saturating_sub(1).min(4)).min(10_000)
+}
+
 pub fn should_end_on_server_gone(
     state: Connection,
     connected_host: Option<&str>,
@@ -128,6 +134,12 @@ pub fn adopt_device(settings_loaded: bool, stored_id: Option<&str>) -> Adoption 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_back_off_as_use_sfu_does() {
+        let delays: Vec<i64> = (1..=MAX_RECONNECT_ATTEMPTS).map(retry_delay_ms).collect();
+        assert_eq!(delays, vec![1500, 3000, 6000, 10_000, 10_000]);
+    }
 
     #[test]
     fn a_device_report_waits_for_the_stored_choice_to_be_read() {
