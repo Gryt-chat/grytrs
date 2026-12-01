@@ -1095,9 +1095,9 @@ impl Session {
                 )
             }
             Command::MarkRead(emit) => match emit {
-                crate::mark_read::Emit::ReadSet { conversation_id } => self.emit(
+                crate::mark_read::Emit::ReadSet { conversation_id, message_id } => self.emit(
                     events::READ_SET,
-                    json!({ "conversationId": conversation_id }),
+                    json!({ "conversationId": conversation_id, "messageId": message_id }),
                 ),
                 crate::mark_read::Emit::MentionsSeen {
                     conversation_id: None,

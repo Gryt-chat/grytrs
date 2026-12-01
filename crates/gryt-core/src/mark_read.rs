@@ -51,7 +51,7 @@ pub fn waiting_in(scope: &Scope, tallies: &Tallies) -> usize {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Emit {
-    ReadSet { conversation_id: String },
+    ReadSet { conversation_id: String, message_id: Option<String> },
     MentionsSeen {
         conversation_id: Option<String>,
         include_threads: bool,
@@ -76,7 +76,7 @@ pub fn work_for(scope: &Scope, unread_ids: &[String]) -> Work {
             clears: vec![Clear::Server],
             emits: unread_ids
                 .iter()
-                .map(|id| Emit::ReadSet { conversation_id: id.clone() })
+                .map(|id| Emit::ReadSet { conversation_id: id.clone(), message_id: None })
                 .chain(std::iter::once(Emit::MentionsSeen {
                     conversation_id: None,
                     include_threads: false,
@@ -103,7 +103,7 @@ fn conversation_emits(id: &str) -> Vec<Emit> {
             conversation_id: Some(id.to_string()),
             include_threads: true,
         },
-        Emit::ReadSet { conversation_id: id.to_string() },
+        Emit::ReadSet { conversation_id: id.to_string(), message_id: None },
     ]
 }
 
@@ -160,8 +160,8 @@ mod tests {
         assert_eq!(
             work.emits,
             vec![
-                Emit::ReadSet { conversation_id: "general".into() },
-                Emit::ReadSet { conversation_id: "voice-chat".into() },
+                Emit::ReadSet { conversation_id: "general".into(), message_id: None },
+                Emit::ReadSet { conversation_id: "voice-chat".into(), message_id: None },
                 Emit::MentionsSeen { conversation_id: None, include_threads: false },
             ]
         );
@@ -177,7 +177,7 @@ mod tests {
                     conversation_id: Some("general".into()),
                     include_threads: true,
                 },
-                Emit::ReadSet { conversation_id: "general".into() },
+                Emit::ReadSet { conversation_id: "general".into(), message_id: None },
             ]
         );
     }
