@@ -1,17 +1,14 @@
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
-use gryt_core::lan_discovery::{self as ld, Found, LanServer};
+use gryt_core::lan_discovery::{self as ld, LanServer};
+use gryt_session::lan_scan::LanScan;
 use std::collections::HashSet;
-use std::net::{Ipv4Addr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+static SCAN: OnceLock<Option<LanScan>> = OnceLock::new();
+
 struct Browse {
-    found: Found,
-    seen: HashSet<String>,
-    new_this_visit: HashSet<String>,
-    rescan: bool,
     joining: Option<String>,
     errors: std::collections::HashMap<String, String>,
 }
@@ -49,90 +46,17 @@ fn remember_seen(seen: &HashSet<String>) {
 fn browse() -> &'static Mutex<Browse> {
     static B: OnceLock<Mutex<Browse>> = OnceLock::new();
     B.get_or_init(|| Mutex::new(Browse {
-            found: Found::default(),
-            seen: remembered("lanServersSeen"),
-            new_this_visit: HashSet::new(),
-            rescan: false,
             joining: None,
             errors: Default::default(),
         }))
 }
 
-#[cfg(windows)]
-fn mdns_socket() -> std::io::Result<UdpSocket> {
-    use std::os::windows::io::FromRawSocket;
-    #[repr(C)]
-    struct SockAddrIn {
-        family: u16,
-        port: u16,
-        addr: u32,
-        zero: [u8; 8],
-    }
-    #[link(name = "ws2_32")]
-    unsafe extern "system" {
-        fn socket(af: i32, kind: i32, protocol: i32) -> usize;
-        fn setsockopt(s: usize, level: i32, name: i32, value: *const i32, len: i32) -> i32;
-        fn bind(s: usize, addr: *const SockAddrIn, len: i32) -> i32;
-        fn closesocket(s: usize) -> i32;
-    }
-    drop(UdpSocket::bind("127.0.0.1:0")?);
-    let addr = SockAddrIn { family: 2, port: ld::MDNS_PORT.to_be(), addr: 0, zero: [0; 8] };
-    let one: i32 = 1;
-    // SAFETY: Winsock calls on a socket owned here until handed to std, and closed on every other path.
-    unsafe {
-        let s = socket(2, 2, 17);
-        if s == usize::MAX {
-            return Err(std::io::Error::last_os_error());
-        }
-        if setsockopt(s, 0xffff, 4, &one, 4) != 0 || bind(s, &addr, std::mem::size_of::<SockAddrIn>() as i32) != 0 {
-            let e = std::io::Error::last_os_error();
-            closesocket(s);
-            return Err(e);
-        }
-        Ok(UdpSocket::from_raw_socket(s as u64))
-    }
-}
-
-#[cfg(not(windows))]
-fn mdns_socket() -> std::io::Result<UdpSocket> {
-    UdpSocket::bind((Ipv4Addr::UNSPECIFIED, ld::MDNS_PORT))
+fn scan() -> Option<&'static LanScan> {
+    SCAN.get().and_then(Option::as_ref)
 }
 
 pub fn start() {
-    static STARTED: AtomicBool = AtomicBool::new(false);
-    if STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    std::thread::spawn(|| {
-        let sock = match mdns_socket() {
-            Ok(s) => s,
-            Err(e) => return eprintln!("mdns     socket: {e}"),
-        };
-        let group = Ipv4Addr::from(ld::MDNS_ADDR);
-        if let Err(e) = sock.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED) {
-            eprintln!("mdns     multicast: {e}");
-        }
-        let _ = sock.set_multicast_ttl_v4(255);
-        let _ = sock.set_multicast_loop_v4(true);
-        let _ = sock.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-        let query = ld::ptr_query(true);
-        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(60);
-        let mut buf = [0u8; 9000];
-        loop {
-            let rescan = std::mem::take(&mut browse().lock().expect("browse").rescan);
-            if rescan || last.elapsed().as_millis() as u64 >= ld::QUERY_INTERVAL_MS {
-                let _ = sock.send_to(&query, (group, ld::MDNS_PORT));
-                last = std::time::Instant::now();
-            }
-            if let Ok((n, from)) = sock.recv_from(&mut buf) {
-                let ip = from.ip().to_string();
-                let changes = ld::handle_response(&buf[..n], Some(&ip), &mut browse().lock().expect("browse").found);
-                if !changes.is_empty() {
-                    crate::wake();
-                }
-            }
-        }
-    });
+    SCAN.get_or_init(|| LanScan::start(remembered("lanServersSeen"), |_| crate::wake()).map_err(|e| eprintln!("mdns     {e}")).ok());
 }
 
 pub fn press_join(c: &mut Client, key: &str, host: &str) {
@@ -147,7 +71,7 @@ pub fn press_join(c: &mut Client, key: &str, host: &str) {
 }
 
 pub fn press_join_named(c: &mut Client, name: &str) {
-    let found = browse().lock().expect("browse").found.servers().into_iter().find(|s| s.name == name);
+    let found = scan().and_then(|s| s.servers().into_iter().find(|s| s.name == name));
     if let Some(s) = found {
         press_join(c, &ld::key(&s), &gryt_core::invites::normalize_host(&ld::addr(&s)));
     }
@@ -163,18 +87,20 @@ pub fn joined(key: &str, error: Option<String>) {
 }
 
 pub fn new_visit() {
-    browse().lock().expect("browse").new_this_visit.clear();
+    if let Some(s) = scan() {
+        s.new_visit();
+    }
 }
 
 pub fn rescan() {
-    let mut b = browse().lock().expect("browse");
-    b.found = Found::default();
-    b.rescan = true;
+    if let Some(s) = scan() {
+        s.rescan();
+    }
 }
 
 fn undiscovered(view: &Shared, hosts: &[String]) -> (Vec<LanServer>, usize) {
     let _ = view;
-    let all = browse().lock().expect("browse").found.servers();
+    let all = scan().map(LanScan::servers).unwrap_or_default();
     let total = all.len();
     let left: Vec<LanServer> = all.into_iter().filter(|s| !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).collect();
     let hidden = total - left.len();
@@ -182,8 +108,8 @@ fn undiscovered(view: &Shared, hosts: &[String]) -> (Vec<LanServer>, usize) {
 }
 
 pub fn new_count(hosts: &[String]) -> usize {
-    let b = browse().lock().expect("browse");
-    b.found.servers().iter().filter(|s| !b.seen.contains(&ld::key(s)) && !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).count()
+    let Some(scan) = scan() else { return 0 };
+    scan.servers().iter().filter(|s| !scan.is_seen(&ld::key(s)) && !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).count()
 }
 
 pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> AnyElement {
@@ -227,20 +153,10 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
     let opened = view.discovery_opened?;
     let (left, hidden) = undiscovered(view, hosts);
     let expired = crate::now_ms() - opened >= ld::EMPTY_AFTER_MS;
-    {
-        let mut b = browse().lock().expect("browse");
-        let mut grew = false;
-        for s in &left {
-            if b.seen.insert(ld::key(s)) {
-                b.new_this_visit.insert(ld::key(s));
-                grew = true;
-            }
-        }
-        if grew {
-            remember_seen(&b.seen);
-        }
+    if let Some(seen) = scan().and_then(|s| s.show(&left)) {
+        remember_seen(&seen);
     }
-    let fresh = browse().lock().expect("browse").new_this_visit.clone();
+    let fresh = scan().map(LanScan::fresh).unwrap_or_default();
     let muted = |s: String| div().text_color(rgb(t::MUTED)).child(s);
     let mut pane = div()
         .id("discovery")
