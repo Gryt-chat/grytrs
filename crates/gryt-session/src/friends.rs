@@ -6,7 +6,7 @@ use gryt_core::friend_list::{self as fl, Book, List};
 pub struct Books {
     books: Mutex<HashMap<String, Book>>,
     lists: Mutex<HashMap<String, List>>,
-    notified: Mutex<std::collections::HashSet<(String, String)>>,
+    notified: Mutex<HashMap<String, Vec<String>>>,
 }
 
 pub fn store() -> &'static Books {
@@ -14,13 +14,30 @@ pub fn store() -> &'static Books {
     BOOKS.get_or_init(|| Books {
         books: Mutex::new(HashMap::new()),
         lists: Mutex::new(HashMap::new()),
-        notified: Mutex::new(std::collections::HashSet::new()),
+        notified: Mutex::new(HashMap::new()),
     })
 }
 
 impl Books {
     pub fn first_notice(&self, host: &str, server_user_id: &str) -> bool {
-        self.notified.lock().expect("friend notices").insert((host.to_string(), server_user_id.to_string()))
+        let mut notified = self.notified.lock().expect("friend notices");
+        let seen = notified.entry(host.to_string()).or_default();
+        if seen.iter().any(|id| id == server_user_id) {
+            return false;
+        }
+        seen.push(server_user_id.to_string());
+        true
+    }
+
+    pub fn restore(&self, host: &str, book: Book, notified: Vec<String>) {
+        self.books.lock().expect("friend books").entry(host.to_string()).or_insert(book);
+        self.notified.lock().expect("friend notices").entry(host.to_string()).or_insert(notified);
+    }
+
+    pub fn saved(&self, host: &str) -> (Book, Vec<String>) {
+        let book = self.books.lock().expect("friend books").get(host).cloned().unwrap_or_default();
+        let notified = self.notified.lock().expect("friend notices").get(host).cloned().unwrap_or_default();
+        (book, notified)
     }
 
     pub fn reconcile(&self, host: &str, list: List, now: i64) {
@@ -144,5 +161,16 @@ mod tests {
         assert!(books.person("h", "a").is_some());
         assert!(books.first_notice("h", "b"));
         assert!(!books.first_notice("h", "b"));
+    }
+
+    #[test]
+    fn a_restored_book_fills_only_an_empty_slot() {
+        let books = store();
+        let mut book = Book::default();
+        book.asked.insert("x".into(), 1);
+        books.restore("restored", book.clone(), vec!["n".into()]);
+        books.restore("restored", Book::default(), Vec::new());
+        assert_eq!(books.saved("restored"), (book, vec!["n".to_string()]));
+        assert!(!books.first_notice("restored", "n"));
     }
 }

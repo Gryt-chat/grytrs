@@ -490,9 +490,84 @@ pub fn dismiss(items: &[Item], host: &str, conversation_id: &str) -> Vec<Item> {
         .collect()
 }
 
+pub const KNOWLEDGE_KEY: &str = "gryt_contact_knowledge";
+pub const FILTERED_KEY: &str = "gryt_contact_filtered";
+
+fn strings(v: &serde_json::Value) -> BTreeSet<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
+}
+
+impl Knowledge {
+    pub fn from_stored(v: &serde_json::Value) -> Self {
+        let wrote_to = if v["wroteTo"].is_null() { &v["friends"] } else { &v["wroteTo"] };
+        Self { wrote_to: strings(wrote_to), known: strings(&v["known"]), baselined: v["baselined"] == true }
+    }
+
+    pub fn to_stored(&self) -> serde_json::Value {
+        serde_json::json!({ "wroteTo": self.wrote_to, "known": self.known, "baselined": self.baselined })
+    }
+}
+
+impl Item {
+    pub fn from_stored(v: &serde_json::Value) -> Option<Self> {
+        let kind = [Kind::Message, Kind::Call, Kind::Conversation].into_iter().find(|k| v["kind"] == k.as_str())?;
+        let reason = [Reason::Setting, Reason::Flood, Reason::Mismatch].into_iter().find(|r| v["reason"] == r.as_str())?;
+        Some(Self {
+            host: v["host"].as_str()?.to_string(),
+            conversation_id: v["conversationId"].as_str()?.to_string(),
+            kind,
+            reason,
+            from_id: v["fromId"].as_str().map(str::to_string),
+            from_name: v["fromName"].as_str().map(str::to_string),
+            count: v["count"].as_f64()? as usize,
+            last_at: v["lastAt"].as_f64().unwrap_or(0.0) as i64,
+        })
+    }
+
+    pub fn to_stored(&self) -> serde_json::Value {
+        serde_json::json!({
+            "host": self.host,
+            "conversationId": self.conversation_id,
+            "kind": self.kind.as_str(),
+            "reason": self.reason.as_str(),
+            "fromId": self.from_id,
+            "fromName": self.from_name,
+            "count": self.count,
+            "lastAt": self.last_at,
+        })
+    }
+}
+
+pub fn store_filtered(stored: &serde_json::Value, host: &str, here: &[Item]) -> serde_json::Value {
+    let mut all: Vec<Item> = stored.as_array().into_iter().flatten().filter_map(Item::from_stored).filter(|f| f.host != host).collect();
+    all.extend(here.iter().cloned());
+    all.sort_by_key(|f| std::cmp::Reverse(f.last_at));
+    all.truncate(MAX_FILTERED);
+    serde_json::Value::Array(all.iter().map(Item::to_stored).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knowledge_and_held_items_keep_the_web_clients_shape() {
+        use serde_json::json;
+        let k = Knowledge::from_stored(&json!({ "friends": ["a", 1], "known": ["dm_x"], "baselined": true }));
+        assert_eq!(k.wrote_to, BTreeSet::from(["a".to_string()]));
+        assert!(k.baselined && k.known.contains("dm_x"));
+        assert_eq!(Knowledge::from_stored(&k.to_stored()), k);
+        assert_eq!(Knowledge::from_stored(&json!(null)), Knowledge::default());
+
+        let item = |host: &str, at: i64| Item { host: host.into(), conversation_id: format!("dm_{at}"), kind: Kind::Call, reason: Reason::Flood, from_id: Some("u".into()), from_name: None, count: 2, last_at: at };
+        assert_eq!(item("h", 1).to_stored()["conversationId"], "dm_1");
+        assert_eq!(Item::from_stored(&item("h", 1).to_stored()), Some(item("h", 1)));
+        assert_eq!(Item::from_stored(&json!({ "host": "h", "count": 1 })), None);
+        let stored = json!([item("h", 5).to_stored(), item("other", 3).to_stored(), "junk"]);
+        let merged = store_filtered(&stored, "h", &[item("h", 9)]);
+        let kept: Vec<Item> = merged.as_array().unwrap().iter().filter_map(Item::from_stored).collect();
+        assert_eq!(kept, [item("h", 9), item("other", 3)]);
+    }
 
     fn prefs(messages: Rule, calls: Rule) -> Prefs {
         Prefs { messages, calls }
