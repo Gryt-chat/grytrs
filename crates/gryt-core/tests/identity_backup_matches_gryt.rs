@@ -72,3 +72,19 @@ fn export_restores_to_the_same_keys() {
     assert_eq!(flat(&back.keys), flat(&r.keys));
     assert_eq!(serde_json::from_str::<Value>(&file).unwrap()["exportedAt"], "2025-11-30T10:00:00.000Z");
 }
+
+#[test]
+fn locked_files_from_gryt_unlock() {
+    use gryt_core::identity_backup::{is_locked, unlock};
+    let f: Value = serde_json::from_str(include_str!("identity_backup_locked_fixtures.json")).unwrap();
+    for r in f["rows"].as_array().unwrap() {
+        let (locked, password) = (r["locked"].as_str().unwrap(), r["password"].as_str().unwrap());
+        assert!(is_locked(locked), "{}", r["name"]);
+        assert_eq!(unlock(locked, password).as_deref(), Ok(r["plain"].as_str().unwrap()), "{}", r["name"]);
+        assert_eq!(unlock(locked, &format!("{password}!")).err().as_deref(), r["wrong"].as_str(), "{}", r["name"]);
+    }
+    let plain = rows()[0]["raw"].as_str().unwrap().to_string();
+    assert_eq!(f["isLocked"], json!({ "plain": is_locked(&plain), "junk": is_locked("{") }));
+    assert_eq!(unlock("nope", "x").err().as_deref(), f["errors"]["notJson"].as_str());
+    assert_eq!(unlock(&plain, "x").err().as_deref(), f["errors"]["unlockedBackup"].as_str());
+}

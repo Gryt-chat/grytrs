@@ -1,3 +1,7 @@
+use std::num::NonZeroU32;
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::Aes256Gcm;
 use serde_json::{json, Map, Value};
 
 use crate::identity::{b64url, Identity, SELF_ISSUER};
@@ -5,6 +9,8 @@ use crate::js;
 use crate::server_pins::base64url_decode;
 
 pub const BACKUP_TYPE: &str = "gryt-local-identity-backup";
+pub const LOCKED_BACKUP_TYPE: &str = "gryt-local-identity-backup-locked";
+const PBKDF2_ITERATIONS: u32 = 600_000;
 const NOT_A_BACKUP: &str = "That file isn't a Gryt identity backup.";
 const NO_IDENTITIES: &str = "That backup contained no identities.";
 const SEED_BYTES: usize = 32;
@@ -159,4 +165,27 @@ pub fn export(seed: Option<&[u8; SEED_BYTES]>, keys: &[Key], exported_at_ms: i64
     }
     b.insert("identities".into(), Value::Array(identities));
     Value::Object(b).to_string()
+}
+
+pub fn is_locked(raw: &str) -> bool {
+    serde_json::from_str::<Value>(raw).is_ok_and(|b| b["type"] == LOCKED_BACKUP_TYPE)
+}
+
+pub fn unlock(raw: &str, passphrase: &str) -> Result<String, String> {
+    let b: Value = serde_json::from_str(raw).map_err(|_| NOT_A_BACKUP.to_string())?;
+    if b["type"] != LOCKED_BACKUP_TYPE {
+        return Err("That file isn't a locked Gryt identity backup.".into());
+    }
+    let damaged = || "Wrong password, or the backup file is damaged.".to_string();
+    let field = |name: &str| b[name].as_str().and_then(base64url_decode).ok_or_else(damaged);
+    let (salt, iv, data) = (field("salt")?, field("iv")?, field("data")?);
+    let iterations = match &b["iterations"] {
+        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()).and_then(NonZeroU32::new).ok_or_else(damaged)?,
+        _ => NonZeroU32::new(PBKDF2_ITERATIONS).expect("non-zero"),
+    };
+    let mut key = [0u8; 32];
+    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, iterations, &salt, passphrase.as_bytes(), &mut key);
+    let nonce: [u8; 12] = iv.try_into().map_err(|_| damaged())?;
+    let plain = Aes256Gcm::new(&key.into()).decrypt(&nonce.into(), data.as_slice()).map_err(|_| damaged())?;
+    Ok(String::from_utf8_lossy(&plain).into_owned())
 }

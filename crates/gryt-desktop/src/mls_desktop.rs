@@ -621,10 +621,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                         }
                     }
-                    if let (Ok(identity), Ok(dm)) = (gryt_core::seed::local_identity(&seed, &scope), gryt_core::seed::dm_key_pair(&seed, &scope)) {
+                    if let (Ok(identity), Ok(dm)) = (crate::seed_store::identity_for(&seed, &scope), gryt_core::seed::dm_key_pair(&seed, &scope)) {
                         shared.lock().expect("ui state").own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
                     }
-                    if let Ok(identity) = gryt_core::seed::local_identity(&seed, &scope) {
+                    if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
                         if let Err(e) = member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now_ms() / 1000).await {
                             eprintln!("mls      keys not published: {e}");
                         }

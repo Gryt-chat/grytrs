@@ -72,8 +72,11 @@ link runs go after the snapshot as its tail, those the new device can't
 read, after a minute's late window (GRYT-2284). The Security page's recovery key
 (`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
 from them: the seed is replaced, and the app starts again as Gryt reloads.
-Older backup files can't be imported, and the field shows the words as
-they're typed, since the port's fields can't mask.
+Older backup files import from the same panel, locked ones after their
+password (GRYT-2502). The password is checked off the UI thread. Their keys
+go in the Keychain next to the seed on macOS (a 0600 file where the seed is a
+file too) and win over the ones derived from the seed, as in Gryt. The words
+and the password fields are masked.
 
 ## Client — the look, redone first
 

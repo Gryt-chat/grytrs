@@ -914,6 +914,7 @@ struct Client {
     card_icon_search: gpui::Entity<composer::Composer>,
     theme_import_input: gpui::Entity<composer::Composer>,
     recovery_input: gpui::Entity<composer::Composer>,
+    backup_password_input: gpui::Entity<composer::Composer>,
     auth_issuer_input: gpui::Entity<composer::Composer>,
     auth_identity_input: gpui::Entity<composer::Composer>,
     theme_import_name: gpui::Entity<composer::Composer>,
@@ -3070,7 +3071,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -11211,7 +11212,7 @@ fn spawn_session(
         None => match seed_store::seed() {
             Ok(seed) => {
                 let origin = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&host);
-                gryt_core::seed::local_identity(&seed, &gryt_core::seed::identity_scope_for(&host, origin.as_deref())).expect("a usable seed")
+                seed_store::identity_for(&seed, &gryt_core::seed::identity_scope_for(&host, origin.as_deref())).expect("a usable seed")
             }
             Err(e) => {
                 shared.lock().expect("ui state").status = e;
@@ -12100,7 +12101,15 @@ fn main() {
                 let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);
-                let recovery_input = card_field(cx, "word word word \u{2026}", 1024);
+                let masked_field = |cx: &mut App, placeholder: &'static str| {
+                    cx.new(|cx| {
+                        let mut f = composer::Composer::masked(cx, target.clone(), placeholder);
+                        f.max_utf16 = Some(1024);
+                        f
+                    })
+                };
+                let recovery_input = masked_field(cx, "word word word \u{2026}");
+                let backup_password_input = masked_field(cx, "");
                 let auth_issuer_input = card_field(cx, gryt_core::oidc::DEFAULT_ISSUER, 512);
                 let auth_identity_input = card_field(cx, gryt_core::oidc::IDENTITY_SERVICE, 512);
                 for (field, key) in [(&auth_issuer_input, account::CUSTOM_AUTH_KEY), (&auth_identity_input, account::CUSTOM_IDENTITY_KEY)] {
@@ -12412,6 +12421,7 @@ fn main() {
                     card_icon_search,
                     theme_import_input,
                     recovery_input,
+                    backup_password_input,
                     auth_issuer_input,
                     auth_identity_input,
                     theme_import_name,
