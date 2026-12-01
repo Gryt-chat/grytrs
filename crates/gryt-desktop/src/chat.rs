@@ -2804,7 +2804,7 @@ fn row_inner(
                 }))
         });
     let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
-    let roles: Vec<String> = (!view.role.is_empty()).then(|| view.role.clone()).into_iter().collect();
+    let roles = gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref());
     let mentioned = gryt_core::mentions::mentions_viewer(
         m.body(),
         m.text_fallback,
