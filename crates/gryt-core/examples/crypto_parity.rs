@@ -296,6 +296,28 @@ fn run(op: &str, a: &Value) -> Out {
             let opened = sealed_message::open(text(&a["sealed"]), text(&a["conversationId"]), text(&a["memberId"]), &keys(&a["recipientKeys"])?)?;
             json!(opened.map(|o| json!({ "text": o.text, "attachments": o.attachments })))
         }
+        "sealForConversation" => {
+            let decision = match a["decision"]["kind"].as_str() {
+                Some("seal") => SealDecision::Seal(
+                    a["decision"]["recipients"].as_array().unwrap().iter().map(|r| Ok(Recipient { member_id: text(&r["memberId"]).into(), public_key: fixed(&r["publicKey"])? })).collect::<Result<_, String>>()?,
+                ),
+                _ => SealDecision::Plaintext(Vec::new()),
+            };
+            let attachments: BTreeMap<String, Value> = serde_json::from_value(a.get("attachments").cloned().unwrap_or(json!({}))).unwrap();
+            json!(sealed_message::seal_for_conversation(text(&a["plaintext"]), text(&a["conversationId"]), &keys(&a["senderKeys"])?, &decision, &attachments)?)
+        }
+        "openRow" => {
+            let mut row: gryt_core::protocol::Message = serde_json::from_value(a["row"].clone()).map_err(|e| e.to_string())?;
+            let k = keys(&a["recipientKeys"])?;
+            let files = sealed_message::open_row(&mut row, Some((text(&a["memberId"]), &k)));
+            let state = match row.sealed_state {
+                Some(sealed_message::SealedState::Open) => "open",
+                Some(sealed_message::SealedState::Locked) => "locked",
+                Some(sealed_message::SealedState::Broken) => "broken",
+                _ => "opening",
+            };
+            json!({ "state": state, "text": row.text.filter(|_| state == "open"), "files": files.keys().collect::<Vec<_>>() })
+        }
         "decideSealing" => {
             let decisions: Vec<(String, Option<Decision>)> = a["members"]
                 .as_array()

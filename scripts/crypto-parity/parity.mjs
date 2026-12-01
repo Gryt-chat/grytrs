@@ -541,6 +541,40 @@ for (const [name, ms, self] of [
     C.decideSealing({ members: tsMembers, self: selfArg }));
 }
 
+const group = C.decideSealing({
+  members: [1, 2].map((n) => ({ memberId: members[n], keyState: { decision: { kind: "known", verified: verifiedFor(n) } } })),
+  self: { memberId: members[0], publicKey: people[0].publicKey },
+});
+for (const [name, decision] of [["seal", group], ["plaintext", { kind: "plaintext", blockedBy: [{ memberId: "1002", reason: "no-key" }] }]]) {
+  for (const [i, text] of ["hei alle 🦉", ""].entries()) {
+    const conversation = `dm-group-${name}-${i}`;
+    const attachments = i === 0 ? { "att-1": file } : undefined;
+    const wire = decision.kind === "seal" ? { kind: "seal", recipients: recArgs(decision.recipients) } : decision;
+    add(`sealForConversation group ${name} ${i}`, "sealForConversation", { plaintext: text, conversationId: conversation, senderKeys: keyArgs(people[0]), decision: wire, ...(attachments ? { attachments } : {}) },
+      () => C.sealForConversation({ plaintext: text, conversationId: conversation, senderKeys: people[0], decision, attachments }), (t, r) => {
+        if ("error" in t || "error" in r) return `ts ${JSON.stringify(t)} rs ${JSON.stringify(r)}`;
+        if ((t.ok === null) !== (r.ok === null)) return `ts sealed ${t.ok !== null}, rs sealed ${r.ok !== null}`;
+        for (const [member, keys] of r.ok === null ? [] : [["1001", people[0]], ["1002", people[1]], ["u-æøå", people[2]], ["9999", people[3]]]) {
+          roundTwo.push({ label: `openForConversation of the Rust-sealed group ${i} as ${member}`, op: "openForConversation", args: { sealed: r.ok, conversationId: conversation, memberId: member, recipientKeys: keyArgs(keys) }, ts: () => C.openForConversation({ sealed: r.ok, conversationId: conversation, memberId: member, recipientKeys: keys }) });
+        }
+        return null;
+      });
+    const sealed = await C.sealForConversation({ plaintext: text, conversationId: conversation, senderKeys: people[0], decision, attachments });
+    if (sealed === null) continue;
+    for (const [member, keys] of [["1001", people[0]], ["1002", people[1]], ["u-æøå", people[2]], ["9999", people[3]], ["1002", people[2]]]) {
+      const row = { conversationId: conversation, messageId: "m-1", text: null, sealed, attachments: attachments ? ["att-1"] : [] };
+      add(`openRow of the TS-sealed group ${i} as ${member}`, "openRow", { row, memberId: member, recipientKeys: keyArgs(keys) }, async () => {
+        try {
+          const o = await C.openForConversation({ sealed, conversationId: conversation, memberId: member, recipientKeys: keys });
+          return o ? { state: "open", text: o.text, files: Object.keys(o.attachments) } : { state: "locked", files: [] };
+        } catch {
+          return { state: "broken", files: [] };
+        }
+      });
+    }
+  }
+}
+
 const DAY = 86_400_000;
 const record = (i, scope = "srv:a", day = 0) => ({ scope, conversationId: `dm-${i % 3}`, messageId: `m-${String(i).padStart(3, "0")}`, sentAt: day * DAY + i * 1000, message: { text: `hi ${i} 🦉`, n: i, f: 0.5, nested: [true, null] } });
 const recordSets = [
