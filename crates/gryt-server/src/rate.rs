@@ -49,12 +49,14 @@ const REPORT: Rule = rule(10, 60_000, 2.0, 10.0, 5_000);
 const REPORT_ADMIN: Rule = rule(30, 60_000, 1.0, 15.0, 3_000);
 pub(crate) const DM_KEY: Rule = rule(5, 60_000, 1.0, 10.0, 30_000);
 const PERSON_KEY: Rule = rule(5, 60_000, 1.0, 10.0, 30_000);
-const MLS_PUBLISH: Rule = rule(10, 60_000, 1.0, 10.0, 6_000);
+const MLS_PUBLISH: Rule = rule(100, 60_000, 1.0, 80.0, 6_000);
 const MLS_CLAIM: Rule = rule(20, 60_000, 1.0, 10.0, 3_000);
-const MLS_COMMIT: Rule = rule(30, 60_000, 1.0, 15.0, 2_000);
+pub(crate) const MLS_COMMIT: Rule = rule(30, 60_000, 1.0, 15.0, 2_000);
+const MLS_OWN_DEVICE: Rule = rule(120, 60_000, 1.0, 60.0, 1_000);
+const MLS_GROUP_INFO: Rule = rule(120, 60_000, 1.0, 60.0, 1_000);
 const MLS_SEND: Rule = banned(rule(20, 10_000, 1.0, 10.0, 2_000), 30_000);
 const MLS_ADD: Rule = rule(10, 60_000, 1.0, 5.0, 6_000);
-const MLS_READ: Rule = rule(120, 60_000, 0.2, 20.0, 500);
+const MLS_READ: Rule = rule(300, 60_000, 0.2, 60.0, 500);
 const ROOM_REQUEST: Rule = rule(10, 60_000, 1.0, 8.0, 5_000);
 const CHANNEL_JOINED: Rule = rule(10, 60_000, 0.5, 6.0, 3_000);
 const DOCTOR: Rule = rule(3, 60_000, 2.0, 6.0, 10_000);
@@ -94,7 +96,9 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "mls:person:publish" => (event, &PERSON_KEY, Ack),
         "mls:keypackages:publish" | "mls:device:remove" => ("mls:keypackages:publish", &MLS_PUBLISH, Ack),
         "mls:keypackages:claim" => (event, &MLS_CLAIM, Ack),
-        "mls:group:create" | "mls:group:replace" | "mls:commit" | "mls:groupinfo:put" => ("mls:commit", &MLS_COMMIT, Ack),
+        "mls:group:create" | "mls:group:replace" => ("mls:commit", &MLS_COMMIT, Ack),
+        "mls:commit" => ("mls:commit:any", &MLS_OWN_DEVICE, Ack),
+        "mls:groupinfo:put" => (event, &MLS_GROUP_INFO, Ack),
         "mls:send" => (event, &MLS_SEND, Ack),
         "mls:add:request" => (event, &MLS_ADD, Ack),
         "mls:devices" | "mls:log:fetch" | "mls:sync" | "mls:groupinfo:get" | "mls:welcome:ack" => ("mls:read", &MLS_READ, Ack),
@@ -223,8 +227,14 @@ pub(crate) fn refusal(v: &Verdict) -> Value {
     data
 }
 
+fn only_devices_of(me: Option<&str>, p: &Value) -> bool {
+    me.is_some_and(|me| p["devices"].as_array().is_some_and(|d| !d.is_empty() && d.iter().all(|x| x["serverUserId"].as_str() == Some(me))))
+}
+
 pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: Option<u64>) -> bool {
     let Some((key, rule, shape)) = first_line(event) else { return false };
+    let me = || state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
+    let (key, rule) = if event == "mls:keypackages:claim" && only_devices_of(me().as_deref(), p) { ("mls:keypackages:claim:own", &MLS_OWN_DEVICE) } else { (key, rule) };
     let v = check(state, conn, key, rule);
     if v.allowed {
         return false;
@@ -299,6 +309,16 @@ mod tests {
             }
         }
         panic!("never refused");
+    }
+
+    #[test]
+    fn a_claim_for_only_your_own_devices_is_told_apart() {
+        let own = |me, p| only_devices_of(me, &p);
+        assert!(own(Some("u1"), json!({ "devices": [{ "serverUserId": "u1", "deviceId": "d" }] })));
+        assert!(!own(Some("u1"), json!({ "devices": [{ "serverUserId": "u1" }, { "serverUserId": "u2" }] })));
+        assert!(!own(Some("u1"), json!({ "devices": [] })));
+        assert!(!own(Some("u1"), json!({})));
+        assert!(!own(None, json!({ "devices": [{}] })));
     }
 
     #[test]

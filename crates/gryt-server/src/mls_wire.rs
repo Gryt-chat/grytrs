@@ -237,6 +237,7 @@ pub struct Handshake {
     pub epoch: u64,
     pub added_refs: Vec<String>,
     pub referenced_proposals: usize,
+    pub other_proposals: usize,
     pub joiner: Option<(String, String)>,
 }
 
@@ -250,7 +251,7 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
             if pm.content_type() != ContentType::Application {
                 return Err(Refusal::new("must_be_public", "Commits and proposals have to be sent as PublicMessage."));
             }
-            return Ok(Handshake { kind: "application", group_id: hex(pm.group_id().as_slice()), epoch: pm.epoch().as_u64(), added_refs: Vec::new(), referenced_proposals: 0, joiner: None });
+            return Ok(Handshake { kind: "application", group_id: hex(pm.group_id().as_slice()), epoch: pm.epoch().as_u64(), added_refs: Vec::new(), referenced_proposals: 0, other_proposals: 0, joiner: None });
         }
         MlsMessageBodyIn::PublicMessage(_) => {}
         _ => return Err(Refusal::new("invalid_message", "That isn't a group message.")),
@@ -269,21 +270,23 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
     if sender != 1 && !(external && content_type == 3) {
         return Err(Refusal::new("unsupported_sender", "Only a member of the group, or a device joining by itself, can send a commit here."));
     }
-    let base = |kind, added_refs, referenced_proposals| Handshake { kind, group_id: group_id.clone(), epoch, added_refs, referenced_proposals, joiner: None };
+    let base = |kind, added_refs: Vec<String>, referenced_proposals, other_proposals| Handshake { kind, group_id: group_id.clone(), epoch, added_refs, referenced_proposals, other_proposals, joiner: None };
     match content_type {
         2 => {
             let (_, added) = t.proposal().ok_or_else(unreadable)?;
-            Ok(base("proposal", added.map(key_package_ref).into_iter().collect(), 0))
+            let other = usize::from(added.is_none());
+            Ok(base("proposal", added.map(key_package_ref).into_iter().collect(), 0, other))
         }
         3 => {
-            let (mut added, mut referenced) = (Vec::new(), 0);
+            let (mut added, mut referenced, mut other) = (Vec::new(), 0, 0);
             let list = t.vec().ok_or_else(unreadable)?;
             let mut p = Tls { b: list, at: 0 };
             while p.at < list.len() {
                 match p.u8().ok_or_else(unreadable)? {
                     1 => {
-                        if let (_, Some(kp)) = p.proposal().ok_or_else(unreadable)? {
-                            added.push(key_package_ref(kp));
+                        match p.proposal().ok_or_else(unreadable)? {
+                            (_, Some(kp)) => added.push(key_package_ref(kp)),
+                            _ => other += 1,
                         }
                     }
                     _ => {
@@ -293,7 +296,7 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
                 }
             }
             if !external {
-                return Ok(base("commit", added, referenced));
+                return Ok(base("commit", added, referenced, other));
             }
             let leaf = match t.u8().ok_or_else(unreadable)? {
                 1 => t.leaf_node(),
@@ -309,7 +312,7 @@ pub fn parse_group_message(bytes: &[u8]) -> Result<Handshake, Refusal> {
             if certificate.leaf_signature_key[..] != *leaf.signature_key {
                 return Err(Refusal::new("invalid_device_certificate", "That joining device's certificate is for another leaf key."));
             }
-            let mut h = base("commit", added, referenced);
+            let mut h = base("commit", added, referenced, other);
             h.joiner = Some((certificate.device_id, hex(&certificate.person_public_key)));
             Ok(h)
         }

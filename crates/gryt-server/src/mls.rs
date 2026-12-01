@@ -634,8 +634,13 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             reply(conn, ack, fail_with("wrong_group", "That commit is for another group.", json!({ "group": group.view() })));
             return Ok(());
         }
-        if member_devices_for(db, &parsed.added_refs, &members)?.is_none() {
+        let Some(added) = member_devices_for(db, &parsed.added_refs, &members)? else {
             reply(conn, ack, fail("not_a_member_device", "A commit here can only add devices of people in the conversation."));
+            return Ok(());
+        };
+        let own_add = !added.is_empty() && added.iter().all(|(sid, _)| *sid == me) && parsed.other_proposals == 0 && parsed.referenced_proposals == 0;
+        if !own_add && let Some(r) = crate::rate::limited(state, conn, "mls:commit", &crate::rate::MLS_COMMIT) {
+            reply(conn, ack, json!({ "ok": false, "error": "rate_limited", "message": r["message"], "retryAfterMs": r["retryAfterMs"] }));
             return Ok(());
         }
         if let Some((joiner, person)) = &parsed.joiner {
