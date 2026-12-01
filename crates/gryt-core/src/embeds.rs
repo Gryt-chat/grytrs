@@ -273,7 +273,7 @@ fn file_from_elsewhere(kind: Embed, url: &str, server_host: &str) -> Option<Prov
     Some(Provider { name: name.into(), host })
 }
 
-fn authority(url: &str) -> String {
+pub fn authority(url: &str) -> String {
     let rest = match url.split_once("://") {
         Some((_, rest)) => rest,
         None => return String::new(),
