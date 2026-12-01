@@ -2457,7 +2457,12 @@ pub fn row(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    row_of(&view.messages, ix, view, actions, cx)
+    let row = row_of(&view.messages, ix, view, actions, cx);
+    let after_marker = ix.checked_sub(1).and_then(|p| view.messages.get(p)).is_some_and(|p| view.new_marker.as_deref() == Some(p.message_id.as_str()));
+    if !after_marker {
+        return row;
+    }
+    div().flex().flex_col().w_full().child(labelled_divider("New", t::DANGER_8, t::DANGER)).child(row).into_any_element()
 }
 
 pub fn row_of(
@@ -2504,7 +2509,11 @@ pub fn row_of(
 }
 
 fn date_separator(label: &str) -> AnyElement {
-    let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER));
+    labelled_divider(label, t::BORDER, t::MUTED)
+}
+
+fn labelled_divider(label: &str, line: u32, ink: u32) -> AnyElement {
+    let rule = || div().flex_1().h(px(1.0)).bg(rgb(line));
     div()
         .flex()
         .w_full()
@@ -2522,7 +2531,7 @@ fn date_separator(label: &str) -> AnyElement {
                 .line_height(px(16.0))
                 .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(rgb(t::MUTED))
+                .text_color(rgb(ink))
                 .child(crate::ui::lift(label.to_string())),
         )
         .child(rule())
@@ -4168,6 +4177,7 @@ pub fn pane(
     topic_body: &gpui::Entity<crate::composer::Composer>,
     list: gpui::ListState,
     new_below: u64,
+    far: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
@@ -4274,7 +4284,7 @@ pub fn pane(
                 .children(bar)
                 .into_any_element()
         })
-        .children(jump_to_present(new_below, view.present.is_some(), cx))
+        .children(jump_to_present(new_below, view.present.is_some() || far, cx))
         .child(
             div()
                 .flex()

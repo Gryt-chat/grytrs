@@ -674,6 +674,8 @@ pub struct Shared {
     pub alone_since: Option<i64>,
     pub alone_countdown: Option<i64>,
     pub alone_seconds: Option<i64>,
+    pub mass_send: Option<(gryt_core::mention_bar::MassAsk, bool)>,
+    pub new_marker: Option<String>,
     pub toasts: Vec<toasts::Toast>,
     pub hidden: gryt_core::hidden::HiddenAt,
     pub loaded_embeds: std::collections::HashSet<String>,
@@ -768,6 +770,11 @@ impl Shared {
     pub fn may_here(&self, permission: &str) -> bool {
         let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.open.as_deref());
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
+    }
+
+    pub fn may_mention_everyone(&self) -> bool {
+        let dm = self.panel == Panel::Messages && self.dm_open.is_some() && self.mls.is_some();
+        !dm && gryt_core::permissions::knows(&self.catalogue, "mention_everyone") && self.may_here("mention_everyone")
     }
 
     pub fn may_in_call(&self, permission: &str) -> bool {
@@ -990,6 +997,7 @@ struct Client {
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
     actions: tokio::sync::mpsc::UnboundedSender<debug::Request>,
     new_below: u64,
+    marker: (Option<String>, Option<String>, Option<i64>),
 }
 
 fn voice_grip_room() -> i64 {
@@ -4042,6 +4050,18 @@ impl Client {
         self.engine.send(&format!("gains {line}"));
         self.shared.lock().expect("ui state").status =
             format!("{member_id} at {:.0}%", next * 100.0);
+    }
+
+    pub fn send_mass(&mut self, thread: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.shared.lock().expect("ui state").mass_send = None;
+        let composer = if thread { self.thread_composer.clone() } else { self.composer.clone() };
+        composer.update(cx, |c, cx| c.send_confirmed(window, cx));
+    }
+
+    fn far_from_bottom(&self) -> bool {
+        let height = f32::from(self.messages.viewport_bounds().size.height);
+        let below = f32::from(self.messages.max_offset_for_scrollbar().y) + f32::from(self.messages.scroll_px_offset_for_scrollbar().y);
+        height > 0.0 && below > height * gryt_core::chat_view::FAR_SCREENS
     }
 
     fn jump_to_present(&mut self) {
@@ -10621,14 +10641,49 @@ impl Render for Client {
             cx,
         );
 
+        let (in_conversation, last_seen, read_at) = &mut self.marker;
+        let mut marker = view.new_marker.clone();
+        if *in_conversation != view.open {
+            *in_conversation = view.open.clone();
+            *last_seen = None;
+            marker = None;
+        }
         if view.appended > self.scrolled_at {
             let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
-            if self.messages.is_scrolled_to_end().unwrap_or(true) {
+            let at_end = self.messages.is_scrolled_to_end().unwrap_or(true);
+            if at_end {
                 self.messages.scroll_to_end();
             } else {
                 self.new_below += landed;
             }
+            if (!at_end || !window.is_window_active()) && view.present.is_none() && marker.is_none() {
+                marker = last_seen.clone();
+                *read_at = None;
+            }
+        }
+        *last_seen = view.messages.last().map(|m| m.message_id.clone());
+        if marker.is_some() && window.is_window_active() && self.messages.is_scrolled_to_end().unwrap_or(true) {
+            let now = now_ms();
+            match *read_at {
+                None => {
+                    *read_at = Some(now);
+                    cx.spawn(async move |_, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_millis(gryt_core::chat_view::NEW_LINE_READ_MS as u64 + 50)).await;
+                        wake();
+                    })
+                    .detach();
+                }
+                Some(at) if now - at >= gryt_core::chat_view::NEW_LINE_READ_MS => {
+                    marker = None;
+                    *read_at = None;
+                }
+                Some(_) => {}
+            }
+        }
+        if marker != view.new_marker {
+            self.shared.lock().expect("ui state").new_marker = marker;
+            wake();
         }
         if self.messages.is_scrolled_to_end().unwrap_or(false) {
             self.new_below = 0;
@@ -10716,6 +10771,7 @@ impl Render for Client {
                 &self.topic_body.clone(),
                 self.messages.clone(),
                 self.new_below,
+                self.far_from_bottom(),
                 cx,
             )
         };
@@ -10921,6 +10977,7 @@ impl Render for Client {
             )))
             .children(pop("emoji_list_confirm", &view, |view| emoji_list::confirm(&view, cx)))
             .children(pop("embeds_dismiss_dialog", &view, |view| embeds::dismiss_dialog(&view, cx)))
+            .children(pop("mass_mention_confirm", &view, |view| composer::mass_confirm(&view, cx)))
             .children(pop("poll_dialog_dialog", &view, |view| poll_dialog::dialog(
                 &view,
                 &self.poll_question,
@@ -12520,6 +12577,7 @@ fn main() {
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
+                    marker: (None, None, None),
                 }
                 })
             },

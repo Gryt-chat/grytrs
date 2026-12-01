@@ -279,8 +279,13 @@ here, ahead of everything else, against the TSX.
 
 - [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`,
       opening and shutting over about 0.15s as Gryt's does
-- [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
-      in-list divider in the real client; this port had invented one.
+- [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill, which also
+      shows once the list is more than two screens above the bottom
+      (`useChatScroll`'s `farFromBottom`). The red "New" line goes above the
+      first message that lands while you're scrolled up or the window is in
+      the background, and goes three seconds after you're back at the bottom
+      with the window in front (`NewMessagesDivider`). An earlier note here
+      said the real client had no in-list divider; it does.
 - [x] `useHistoryWindow` — a jump to a message that isn't loaded asks for the
       page around it (`chat:fetch` with `around`), then pages down with
       `after` until it meets the present. The pill shows while a window is
@@ -524,7 +529,11 @@ here, ahead of everything else, against the TSX.
       `ChatEditor`'s own `QUERY` rules: the sigil starts a word, a mention
       takes spaces and a channel takes hyphens, and nothing opens in the
       middle of a word. A pick writes `[@name](mention:id)`, which is the
-      format `mentionTokens.ts` already defined. Two gaps: a role never
+      format `mentionTokens.ts` already defined. @everyone and @here are
+      offered only outside DMs, where the server knows `mention_everyone` and
+      the channel grants it, with `ChatView`'s hints. A message carrying one
+      asks "Notify up to N people?" first, unless nobody else would get it.
+      Two gaps: a role never
       appears, because this client reads one role per member rather than a
       role registry; and a member with no avatar gets their initial rather
       than a generated face.
