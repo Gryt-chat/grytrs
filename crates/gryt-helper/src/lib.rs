@@ -7,6 +7,8 @@ pub mod hub;
 pub mod platform;
 #[cfg(unix)]
 mod runner;
+#[cfg(unix)]
+pub mod startup;
 pub mod slots;
 
 #[cfg(unix)]

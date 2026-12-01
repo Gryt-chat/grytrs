@@ -172,7 +172,7 @@ newpoll                   open the New poll dialog
 doctor                    run Check the connection\npollfill <q>|<a>|<b>      type into the open dialog
 pollpost                  press Post poll
 playing <json>            send a Rich Presence card for yourself
-presence [consent on|off|hide <id>|unhide <id>]  Rich Presence socket, card and log
+presence [consent on|off|helper on|off|hide <id>|unhide <id>]  Rich Presence socket, card and log
 select <from> <to>        select bytes in the composer, to show the format bar
 format <name>             press a format bar button
 menu <id> [file id]       open the right-click menu on a message

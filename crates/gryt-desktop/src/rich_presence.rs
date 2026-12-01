@@ -13,6 +13,7 @@ pub const IPC_DIR_ENV: &str = "GRYT_RS_DISCORD_IPC_DIR";
 const RETRY_MS: u64 = 3_000;
 const MAX_CONNECTIONS: usize = 16;
 const HELPER_POLL_MS: u64 = 5_000;
+const HELPER_WAIT_MS: u64 = 15_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HostState {
@@ -166,7 +167,34 @@ pub fn sync(c: &mut crate::Client) {
     }
 }
 
+pub fn helper_enabled_at() -> Option<String> {
+    global_store::get(rp_page::HELPER_KEY).and_then(|v| v.as_str().map(String::from)).filter(|s| !s.is_empty())
+}
+
+#[cfg(unix)]
+pub use unix::{helper_error, helper_needs_approval, helper_offered, turn_helper};
+
+#[cfg(not(unix))]
+pub fn helper_offered() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub fn helper_needs_approval() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub fn helper_error() -> Option<String> {
+    None
+}
+
+#[cfg(not(unix))]
+pub fn turn_helper(_: bool) {}
+
 pub fn start() {
+    #[cfg(unix)]
+    unix::sync_helper_at_launch();
     if consent().is_none() || STOP.lock().expect("presence").is_some() {
         return;
     }
@@ -244,6 +272,8 @@ pub fn verb(rest: &str) -> Value {
             set_hidden(&list);
         }
         ("name", Some(id)) => set_name(id, &rest.splitn(3, ' ').nth(2).unwrap_or_default()),
+        ("helper", Some("on")) => turn_helper(true),
+        ("helper", Some("off")) => turn_helper(false),
         ("flush", _) => crate::game_list::flush(),
         ("unhide", Some(id)) => set_hidden(&hidden().into_iter().filter(|a| a.id != id).collect::<Vec<_>>()),
         _ => {}
@@ -254,6 +284,7 @@ pub fn verb(rest: &str) -> Value {
     json!({
         "consentedAt": consent(),
         "path": slot_path(),
+        "helper": { "offered": helper_offered(), "enabledAt": helper_enabled_at(), "error": helper_error() },
         "state": status.0.word(),
         "via": *VIA.lock().expect("presence"),
         "holder": status.1.map(|h| json!({ "name": h.name, "isDiscord": h.is_discord })),
@@ -273,6 +304,7 @@ mod unix {
     use std::process::Command;
 
     use gryt_helper::channel::{self, Link, Message, Status};
+    use gryt_helper::startup;
 
     use super::*;
 
@@ -303,6 +335,68 @@ mod unix {
             let out = Command::new("lsof").args(["-U", "-F", "pcn"]).output().ok()?;
             gryt_core::discord_ipc::parse_lsof(&String::from_utf8_lossy(&out.stdout), path, own)
         }
+    }
+
+    static HELPER_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+    pub fn helper_error() -> Option<String> {
+        HELPER_ERROR.lock().expect("presence").clone()
+    }
+
+    pub fn helper_needs_approval() -> bool {
+        static CACHE: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
+        let mut cache = CACHE.lock().expect("presence");
+        match *cache {
+            Some((at, value)) if at.elapsed() < Duration::from_secs(5) => value,
+            _ => {
+                let value = startup::needs_approval();
+                *cache = Some((std::time::Instant::now(), value));
+                value
+            }
+        }
+    }
+
+    pub fn helper_offered() -> bool {
+        startup::helper_binary().is_some()
+    }
+
+    fn remember_helper_error(error: Option<String>) {
+        *HELPER_ERROR.lock().expect("presence") = error;
+    }
+
+    pub fn turn_helper(on: bool) {
+        std::thread::spawn(move || {
+            remember_helper_error(None);
+            if on {
+                let Some(binary) = startup::helper_binary() else { return };
+                match startup::register(&binary) {
+                    Ok(()) => {
+                        global_store::set(rp_page::HELPER_KEY, json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)));
+                        startup::start_now(&binary);
+                    }
+                    Err(e) => {
+                        remember_helper_error(Some(e.to_string()));
+                        let _ = startup::unregister();
+                    }
+                }
+            } else {
+                global_store::set(rp_page::HELPER_KEY, Value::Null);
+                let _ = startup::unregister();
+                quit_helper();
+            }
+            crate::wake();
+        });
+    }
+
+    pub fn sync_helper_at_launch() {
+        std::thread::spawn(|| match startup::helper_binary().filter(|_| helper_enabled_at().is_some() && consent().is_some()) {
+            Some(binary) => startup::start_now(&binary),
+            None => {
+                if startup::is_registered() {
+                    let _ = startup::unregister();
+                }
+            }
+        });
     }
 
     fn set_via(via: &'static str) {
@@ -348,22 +442,24 @@ mod unix {
                 let _ = thread.join();
             }
         };
+        let host_not_before = std::time::Instant::now() + Duration::from_millis(if helper_enabled_at().is_some() { HELPER_WAIT_MS } else { 0 });
         while !stop.load(Ordering::Relaxed) {
             if let Some(link) = Link::connect(&channel::private_path(), Duration::from_secs(1)) {
                 end_host(&mut host);
                 forward(link, stop);
                 continue;
             }
-            if host.is_none() {
+            if host.is_none() && std::time::Instant::now() >= host_not_before {
                 let flag = Arc::new(AtomicBool::new(false));
                 set_via("app");
                 host = Some((flag.clone(), std::thread::spawn(move || run(&flag))));
             }
-            for _ in 0..(HELPER_POLL_MS / 100) {
+            let pause = if host.is_none() { 250 } else { HELPER_POLL_MS };
+            for _ in 0..(pause / 50) {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(50));
             }
         }
         end_host(&mut host);
