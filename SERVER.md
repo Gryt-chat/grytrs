@@ -183,7 +183,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits. Moderation is in (`admin.rs`): kick,
    ban with the content purge and the invite revoke, unban, the ban list,
-   mute, deafen, the audit log, and which invite a member came in on. A
+   mute (a server mute takes `speak` away at the SFU until it lifts, as TS
+   does since server#428), deafen, the audit log, and which invite a member came in on. A
    banned member's files go at once. Invites are in
    too (`invites.rs`): listing, creating with a bound role, revoking, who came
    in on which, and spending one at join with its role on the first join. So
