@@ -1913,7 +1913,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       id, so a server user id passes. Going by the code, the target's
       identity becomes a string no account holds, and if they own the
       server, ownership moves to it too. The permission check here blocked
-      sending the real emit, so this comes from reading the code.
+      sending the real emit, so this comes from reading the code. Replace
+      now refuses a server user id in the second field with a toast, and
+      so does Gryt (GRYT-2565).
       The copy says Keycloak throughout, which isn't true on a server with
       its own identity service. Any `server:error` ends "Replacing…". The
       member list refresh is redundant, because the server broadcasts it.
