@@ -26,11 +26,11 @@ impl UserStore {
 
 pub fn audio_defaults() -> Map<String, Value> {
     let v = json!({
-        "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 1, "noiseGateRelease": 200,
+        "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 50, "noiseGateRelease": 200,
         "rnnoiseEnabled": true, "autoGainEnabled": false, "autoGainTargetDb": -20, "compressorEnabled": true,
         "compressorAmount": 50, "voiceBitrateKbps": 510, "eSportsModeEnabled": false, "inputMode": "voice_activity",
-        "pushToTalkKey": "", "muteHotkey": "", "deafenHotkey": "", "disconnectHotkey": "",
-        "connectSoundEnabled": true, "disconnectSoundEnabled": true, "connectSoundVolume": 30, "disconnectSoundVolume": 30,
+        "pushToTalkKey": "", "pushToMuteKey": "", "muteHotkey": "", "deafenHotkey": "", "disconnectHotkey": "",
+        "connectSoundEnabled": true, "disconnectSoundEnabled": true, "connectSoundVolume": 60, "disconnectSoundVolume": 60,
         "customConnectSoundFile": null, "customDisconnectSoundFile": null, "messageSoundEnabled": true, "messageSoundVolume": 60,
         "customMessageSoundFile": null, "ringtoneEnabled": true, "ringtoneVolume": 40, "customRingtoneFile": null,
         "notificationBadgeEnabled": true, "desktopNotificationsEnabled": true,

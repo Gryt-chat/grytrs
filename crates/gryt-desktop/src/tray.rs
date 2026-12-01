@@ -487,8 +487,8 @@ fn popup_menu(hwnd: isize) {
         let menu = CreatePopupMenu();
         for (i, item) in items.iter().enumerate() {
             match item {
-                Item::Action { label, checked, enabled, .. } => {
-                    let flags = MF_STRING | if *checked == Some(true) { MF_CHECKED } else { 0 } | if *enabled { 0 } else { MF_GRAYED };
+                Item::Action { label, checked, .. } => {
+                    let flags = MF_STRING | if *checked == Some(true) { MF_CHECKED } else { 0 };
                     AppendMenuW(menu, flags, i + 1, wide(label).as_ptr());
                 }
                 Item::Label(text) => {
@@ -692,12 +692,11 @@ mod mac {
                     made.setEnabled(false);
                     made
                 }
-                Item::Action { label, command, checked, enabled } => {
+                Item::Action { label, command, checked } => {
                     let made = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str(&label), Some(sel!(pick:)), &NSString::new()) };
                     // SAFETY: the target outlives the menu; both live in ITEM for the process.
                     unsafe { made.setTarget(Some(target)) };
                     made.setTag(COMMANDS.iter().position(|c| *c == command).unwrap_or(0) as isize);
-                    made.setEnabled(enabled);
                     if let Some(on) = checked {
                         made.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
                     }

@@ -71,6 +71,7 @@ mod watched_programs;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static OUTPUT_SENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
@@ -746,6 +747,7 @@ pub struct Shared {
     pub closing: bool,
     pub muted: bool,
     pub deafened: bool,
+    pub muted_before_deafen: bool,
     pub appended: u64,
 }
 
@@ -3299,6 +3301,9 @@ impl Client {
         if self.sending_open() != SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
             self.apply_sending();
         }
+        if self.output_now().to_bits() != OUTPUT_SENT.load(std::sync::atomic::Ordering::Relaxed) {
+            self.apply_output();
+        }
         self.tick_alone();
         self.tick_peer_sounds();
         self.tick_hang_ups();
@@ -3939,6 +3944,10 @@ impl Client {
         tray::show(state);
         for command in tray::take() {
             match command {
+                gryt_core::tray::Command::ToggleMute if self.call_server().0.lock().expect("ui state").deafened => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    toasts::push(&mut st, toasts::line("tray-deafened", gryt_core::tray::DEAFENED_MUTE, toasts::Tone::Plain, now_ms()));
+                }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
                 gryt_core::tray::Command::Quit => {
@@ -8577,9 +8586,21 @@ impl Client {
         user_store_file::set("eSportsModeEnabled", serde_json::json!(self.esports_mode));
     }
 
+    fn output_now(&self) -> f32 {
+        let call = self.call_server().0;
+        let st = call.lock().expect("ui state");
+        if st.deafened || st.server_deafened { 0.0 } else { self.output_gain }
+    }
+
+    fn apply_output(&self) {
+        let gain = self.output_now();
+        OUTPUT_SENT.store(gain.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.engine.send(&format!("output {gain}"));
+    }
+
     fn set_output(&mut self, gain: f32) {
         self.output_gain = gain;
-        self.engine.send(&format!("output {gain}"));
+        self.apply_output();
         user_store_file::set("outputVolume", serde_json::json!((gain * 100.0).round()));
     }
 
@@ -8706,7 +8727,15 @@ impl Client {
     }
 
     fn set_muted(&mut self, muted: bool) {
-        self.call_server().0.lock().expect("ui state").muted = muted;
+        {
+            let call = self.call_server().0;
+            let mut st = call.lock().expect("ui state");
+            st.muted = muted;
+            if !muted {
+                st.deafened = false;
+            }
+        }
+        self.apply_output();
         self.apply_sending();
         self.push_voice_state();
     }
@@ -8730,12 +8759,13 @@ impl Client {
         {
             let call = self.call_server().0;
             let mut st = call.lock().expect("ui state");
-            st.deafened = deafened;
-            if deafened {
-                st.muted = true;
+            if deafened && !st.deafened {
+                st.muted_before_deafen = st.muted;
             }
+            st.muted = if deafened { true } else { st.muted_before_deafen };
+            st.deafened = deafened;
         }
-        self.engine.send(if deafened { "output 0" } else { "output 1" });
+        self.apply_output();
         self.apply_sending();
         self.push_voice_state();
     }
@@ -11259,6 +11289,7 @@ fn configure_engine(engine: &voice::Engine) {
     println!("voice    {stored}");
     engine.send(&stored);
     println!("voice    output {output}");
+    OUTPUT_SENT.store(output.to_bits(), std::sync::atomic::Ordering::Relaxed);
     engine.send(&format!("output {output}"));
     engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
     let (mic, speaker) = user_store_file::devices();
