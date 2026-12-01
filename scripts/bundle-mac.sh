@@ -16,11 +16,12 @@ sign() {
 }
 app="$out/GrytRS.app"
 
-cargo build --release -p gryt-desktop --manifest-path "$root/Cargo.toml"
+cargo build --release -p gryt-desktop -p gryt-helper --manifest-path "$root/Cargo.toml"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/target/release/gryt-desktop" "$app/Contents/MacOS/gryt-desktop"
 cp "$voice" "$app/Contents/MacOS/gryt-voice"
+cp "$root/target/release/gryt-helper" "$app/Contents/MacOS/gryt-helper"
 # The Dock wants Apple's rounded square, which the Electron app's icon-macos.png already is.
 icons=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$icons"
@@ -96,6 +97,7 @@ ENT
 fi
 if [ -n "$identity" ]; then
   sign --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
+  sign -s "$identity" "$app/Contents/MacOS/gryt-helper"
   sign --entitlements "$entitlements" -s "$identity" "$app"
 fi
 

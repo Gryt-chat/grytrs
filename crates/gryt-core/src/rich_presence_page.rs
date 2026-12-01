@@ -31,6 +31,15 @@ pub const SHOWN: &str = "shown";
 pub const NEVER_SHOWN: &str = "never shown";
 pub const DONT_SHOW: &str = "Don\u{2019}t show";
 pub const REMOVE: &str = "Remove";
+pub const HELPER_KEY: &str = "presenceHelper";
+pub const HELPER_TITLE: &str = "Gryt helper";
+pub const HELPER_ABOUT: &str = "Games only talk to whoever opens the connection first. The Gryt helper is a small program that starts when you log in, so it usually gets there before Discord does. It holds on to what games say until you open Gryt.";
+pub const HELPER_COST: &str = "While it has the connection, games report to Gryt instead of Discord, even when Gryt is closed.";
+pub const HELPER_TURN_ON: &str = "Turn on the Gryt helper";
+pub const HELPER_TURN_OFF: &str = "Turn off the Gryt helper";
+pub const HELPER_WARNING_HINT: &str = "It starts when you log in, so it can get there before Discord.";
+pub const HELPER_NEEDS_APPROVAL: &str = "macOS needs you to allow it first. Open System Settings, then General, then Login Items, and turn on Gryt Chat.";
+pub const HELPER_OFF_NOTE: &str = "Turning it off stops it now and takes it out of your startup programs.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Socket {
@@ -63,6 +72,16 @@ pub fn socket_line(state: Socket, holder: Option<(&str, bool)>) -> SocketLine {
         },
         (_, None) => line("Another program is holding the game connection, so games can\u{2019}t reach Gryt.", true, Some("Gryt keeps checking, and takes the connection as soon as it\u{2019}s free.".into())),
     }
+}
+
+pub fn helper_state_line(enabled: bool, needs_approval: bool, error: Option<&str>) -> Option<(String, bool)> {
+    if let Some(error) = error {
+        return Some((format!("The helper couldn\u{2019}t be set up: {error}"), true));
+    }
+    if enabled && needs_approval {
+        return Some((HELPER_NEEDS_APPROVAL.to_string(), true));
+    }
+    enabled.then(|| ("The Gryt helper is on. It starts when you log in.".to_string(), false))
 }
 
 pub fn held_notice(name: &str) -> String {
@@ -120,6 +139,15 @@ mod tests {
         assert!(line.fix.unwrap().ends_with("No restart needed."));
         assert_eq!(socket_line(Socket::Off, None).text, "");
         assert!(!socket_line(Socket::Holding, Some(("Discord", true))).warn);
+    }
+
+    #[test]
+    fn the_helper_line_says_what_went_wrong_or_that_it_is_on() {
+        assert_eq!(helper_state_line(false, false, None), None);
+        assert_eq!(helper_state_line(true, false, None), Some(("The Gryt helper is on. It starts when you log in.".into(), false)));
+        assert!(helper_state_line(true, false, Some("no")).unwrap().1);
+        assert_eq!(helper_state_line(true, true, None), Some((HELPER_NEEDS_APPROVAL.into(), true)));
+        assert_eq!(helper_state_line(false, true, None), None);
     }
 
     #[test]

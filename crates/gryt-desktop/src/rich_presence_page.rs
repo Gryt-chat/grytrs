@@ -10,6 +10,7 @@ use crate::{Client, game_detect, icons, rich_presence as rp, theme as t, ui};
 
 static HOW_OPEN: AtomicBool = AtomicBool::new(false);
 static DETECT_HOW_OPEN: AtomicBool = AtomicBool::new(false);
+static HELPER_HOW_OPEN: AtomicBool = AtomicBool::new(false);
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
 static LOG_REFRESHED: AtomicI64 = AtomicI64::new(0);
 const LOG_REFRESH_MS: i64 = 2_000;
@@ -199,6 +200,32 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+fn helper_box(cx: &mut Context<Client>) -> AnyElement {
+    let enabled = rp::helper_enabled_at().is_some();
+    let line = copy::helper_state_line(enabled, enabled && rp::helper_needs_approval(), rp::helper_error().as_deref());
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_2()
+        .py_2()
+        .rounded(px(t::radius_md()))
+        .bg(rgb(t::NEUTRAL_3))
+        .child(heading(copy::HELPER_TITLE, true))
+        .child(disclosure("rp-helper-how", "How it works", &HELPER_HOW_OPEN, vec![copy::HELPER_ABOUT, copy::HELPER_COST], cx))
+        .children(line.map(|(text, warn)| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(if warn { t::WARNING_11 } else { t::MUTED })).child(ui::lift(text))))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .mt_1()
+                .child(small_button("rp-helper", if enabled { copy::HELPER_TURN_OFF } else { copy::HELPER_TURN_ON }, if enabled { ui::Tone::Neutral } else { ui::Tone::Primary }, cx, move |_, _| rp::turn_helper(!enabled)))
+                .children(enabled.then(|| muted(copy::HELPER_OFF_NOTE))),
+        )
+        .into_any_element()
+}
+
 pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !cfg!(unix) {
         return None;
@@ -236,11 +263,21 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 }
                 d.child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(if line.warn { t::WARNING_11 } else { t::MUTED })).child(ui::lift(line.text.clone())))
                     .children(line.fix.clone().map(|fix| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(fix))))
+                    .children((holder.as_ref().is_some_and(|h| h.is_discord) && rp::helper_offered() && rp::helper_enabled_at().is_none()).then(|| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .mt_1()
+                            .child(small_button("rp-helper-hint", copy::HELPER_TURN_ON, ui::Tone::Primary, cx, |_, _| rp::turn_helper(true)))
+                            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(copy::HELPER_WARNING_HINT)))
+                    }))
             }))
             .children(current.map(|card| muted(format!("{} {}{}", copy::SHOWING_NOW, card.name, card.details.as_deref().map(|d| format!(", {d}")).unwrap_or_default()))))
             .children((!apps.is_empty()).then(|| div().flex().flex_col().gap_1().children(apps.iter().enumerate().map(|(i, app)| app_row(c, i, app, &hidden, &names, cx)))))
             .child(log_view(cx))
             .child(detection(cx))
+            .children(rp::helper_offered().then(|| helper_box(cx)))
             .child(
                 div()
                     .flex()
