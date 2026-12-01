@@ -19,6 +19,11 @@ pub fn proof(seed_key: &Identity, sub: &str, account_jwk: &PublicJwk, iat: i64) 
     seed_key.sign_jws_with_header(&header.to_string(), &claims.to_string())
 }
 
+pub fn account_key_proof(account_key: &Identity, binding: &str, iat: i64) -> String {
+    let header = json!({ "alg": "ES256", "typ": "JWT", "jwk": jwk_json(account_key.public_jwk()) });
+    account_key.sign_jws_with_header(&header.to_string(), &json!({ "binding": binding, "iat": iat }).to_string())
+}
+
 pub fn request_body(account_jwk: &PublicJwk, proof: &str, device: &str, device_type: &str) -> Value {
     json!({ "jwk": jwk_json(account_jwk), "proof": proof, "device": device, "deviceType": device_type })
 }
@@ -75,6 +80,18 @@ mod tests {
     }
     use crate::identity::{b64url, jws_parts};
     use p256::ecdsa::signature::Verifier;
+
+    #[test]
+    fn a_dm_key_proof_is_the_binding_signed_by_the_same_account_key_the_app_derives() {
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 1);
+        let key = crate::seed::local_identity(&seed, PROOF_SCOPE).unwrap();
+        assert_eq!(key.public_jwk().x, "lD38tRUhOFSCPzJima4c-MMrG7X4VfAWAN-hkWLltso");
+        let token = account_key_proof(&key, "b.i.nd", 1_700_000_000);
+        let (header, payload, _) = jws_parts(&token).unwrap();
+        let header: Value = serde_json::from_str(&header).unwrap();
+        assert_eq!((header["alg"].clone(), header["jwk"]["y"].clone()), (json!("ES256"), json!("xYwjmUlE4kMRNlSRM5j4F-tC7dfA5tK7n1ywxV8ThiE")));
+        assert_eq!(serde_json::from_str::<Value>(&payload).unwrap(), json!({ "binding": "b.i.nd", "iat": 1_700_000_000 }));
+    }
 
     #[test]
     fn the_proof_binds_the_account_key_to_the_seed_key() {
