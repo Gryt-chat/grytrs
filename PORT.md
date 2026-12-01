@@ -4015,7 +4015,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       everyone with a pinned key, plain if anyone can't be. 41 rows from
       Gryt's code open the same here, tampering and wrong keys included, and
       the other way 9 of 9 messages sealed here open in `@gryt/crypto`
-      (`--example sealed_messages`). Not shown in the DM view yet.
+      (`--example sealed_messages`). `seal_for_conversation` and `open_row`
+      are the send and receive halves for a group DM: crypto-parity seals
+      group messages here that open in `@gryt/crypto`, and opens
+      TS-sealed group rows here the way `useChat` draws them (open, locked,
+      broken).
 - [x] MLS identity, as `person_key.rs` and `device_certificate.rs`: the
       Ed25519 person key per server from the seed, the JWT that binds it to the
       identity, and the device certificate that is each leaf's `basic`

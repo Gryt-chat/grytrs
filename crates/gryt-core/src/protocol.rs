@@ -660,6 +660,10 @@ pub struct Message {
     pub failed: bool,
     #[serde(default)]
     pub imported_from: Option<String>,
+    #[serde(default)]
+    pub sealed: Option<String>,
+    #[serde(skip)]
+    pub sealed_state: Option<crate::sealed_message::SealedState>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
