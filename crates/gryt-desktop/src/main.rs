@@ -122,6 +122,7 @@ mod updater;
 #[cfg(target_os = "macos")]
 mod updates_page;
 mod account;
+mod approve_ask;
 mod account_key;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
@@ -6952,6 +6953,15 @@ impl Client {
                 }
             }
             toasts::Action::NotNow => {}
+            toasts::Action::NotMe { host, ask_id } => {
+                if let Some(s) = self.servers.iter().find(|s| s.host == *host) {
+                    let _ = s.commands.send(Command::ApproveDeny(ask_id.clone()));
+                }
+                st.pairing.not_me = true;
+            }
+            toasts::Action::ApproveDevice => {
+                st.linking.approve = Some(crate::linking::Approver::Code { wrong: false });
+            }
             toasts::Action::YourDevices => {
                 st.user_settings = Some("devices".into());
             }
@@ -10567,6 +10577,7 @@ impl Render for Client {
         self.sync_hotkeys(cx);
         addons::sync(self);
         pairing::start_inline(self);
+        approve_ask::broadcast(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
@@ -11076,6 +11087,8 @@ impl Render for Client {
             .children(pop("pairing_sign_in", &view, |view| pairing::sign_in(&view, &self.pairing_words.clone(), cx)))
             .children(pop("pairing_warning", &view, |view| pairing::warning(&view, cx)))
             .children(pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)))
+            .children(pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)))
+            .children(pop("approve_denied", &view, |view| pairing::denied(&view, cx)))
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
@@ -11416,6 +11429,9 @@ fn spawn_session(
                                 st.state.apply_ready_info(info, s.sfu_hosts());
                             }
                             guest_claim::joined(&mut st, s);
+                            if let Some(ticket) = approve_ask::ticket() {
+                                let _ = auto_tx.send(Command::ApproveAsk(ticket));
+                            }
                             if std::mem::take(&mut st.awaiting_approval) {
                                 let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
                                 let mut toast = toasts::line(&format!("let-in-{}", st.host), gryt_core::add_server::let_in(&name), toasts::Tone::Good, now_ms());
@@ -11512,6 +11528,8 @@ fn spawn_session(
                             }
                         }
                         Event::DiscordPeople => discord_members::load(&st),
+                        Event::ApproveAsked { ask_id, ticket } => approve_ask::asked(shared.clone(), ask_id, ticket),
+                        Event::ApproveDenied => st.pairing.denied = true,
                         Event::PluginMessage { plugin_id, topic, data } => addons::deliver(&st.host, plugin_id, topic, data),
                         Event::Members(ms) => {
                             st.state.apply_members(ms);

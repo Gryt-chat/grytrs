@@ -2177,6 +2177,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       it, and at launch it asks again. The certificate request names this
       device's type, not always Mac. Off macOS the account file is 0600
       (GRYT-2565).
+      The approve ask is in (`approve_ticket.rs` in Core, `approve_ask.rs`):
+      a device told `approval_required` keeps the ticket and sends
+      `device:approve:ask` on every join and to every server when a new
+      ticket comes. A signed-in device that isn't waiting itself checks
+      `device:approve:asked` as `checkApproveTicket` does (the identity
+      service's ES256 key from its JWKS, this account, not expired, each
+      `jti` once, three an hour) and shows Gryt's toast with Not me and
+      Approve. Approve opens Link a device, Not me sends
+      `device:approve:deny` and opens "That wasn't you?", and the waiting
+      device gets "Your other device said no" with Ask again and the words.
+      The toast has no device icon, and it shows on the server the ask came
+      through, so it waits there when that server isn't open (GRYT-2565).
 - [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with
       their copy in Core's `pairing.rs`. The QR code is `qr.rs` in Core, our
       own encoder. It picks the same version and mask as `uqr`.

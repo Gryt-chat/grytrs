@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod actor;
+pub mod approve_ticket;
 pub mod attach_files;
 pub mod banner_crop;
 pub mod audio_levels;

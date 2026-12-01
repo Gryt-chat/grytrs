@@ -272,7 +272,7 @@ async fn main() {
             }
             true
         }
-        Event::DiscordPeople | Event::Framing { .. } | Event::PluginMessage { .. } => true,
+        Event::DiscordPeople | Event::Framing { .. } | Event::PluginMessage { .. } | Event::ApproveAsked { .. } | Event::ApproveDenied => true,
         Event::Members(ms) => {
             println!("members  {}", ms.len());
             for m in ms {
