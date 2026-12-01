@@ -1611,6 +1611,9 @@ impl Element for Line {
         cx: &mut App,
     ) {
         let focus = self.composer.read(cx).focus_handle.clone();
+        if focus.is_focused(window) {
+            crate::hotkeys::note_typing();
+        }
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.composer.clone()),

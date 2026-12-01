@@ -825,7 +825,10 @@ here, ahead of everything else, against the TSX.
       the call is off screen, as `MiniControls` does, at Gryt's 44px. The
       call stays with its own server while you look at another: the rail,
       the tray, mute, deafen and leave all act on that server, and joining
-      voice somewhere else leaves it first.
+      voice somewhere else leaves it first. The per-call ticks follow it
+      too: the connected settle and connect sound, peer join and leave
+      sounds, and the AFK and silent-mic watches read the call's server,
+      not the one on screen.
 - [x] `lib/bentoLayout.ts` and `VoiceView`'s bento branch, as
       `bento_layout.rs` in Core. The default tile layout: 190 lines that
       search a few hundred candidate splits and score each one by how far
@@ -3061,6 +3064,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       after a restart the stored F24 still muted. Not checked: a mouse
       button, since injecting a side button would go to whatever app is in
       front. A modifier on its own isn't caught.
+      As in `useGlobalHotkeys`, mute, deafen and disconnect don't fire
+      while a text field has focus, so typing the bound letter into a
+      message doesn't toggle anything. Push to talk and a mouse binding
+      still do.
       On macOS the hook is a listen-only CGEventTap. That needs Input
       Monitoring, where Gryt's uiohook tap needs Accessibility (GRYT-1286),
       and an Accessibility grant counts too. Setting a hotkey asks with the
