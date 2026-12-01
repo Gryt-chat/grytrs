@@ -32,7 +32,7 @@ pub fn holds_server_user_id(value: &str, members: &[Member]) -> bool {
     members.iter().any(|m| m.server_user_id == value.trim())
 }
 
-pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str) -> Option<&'static str> {
+pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str, members: &[Member]) -> Option<&'static str> {
     if !connected {
         return Some(crate::moderation::NOT_CONNECTED);
     }
@@ -44,6 +44,9 @@ pub fn refusal(connected: bool, token: &str, target: &str, new_id: &str) -> Opti
     }
     if new_id.trim().is_empty() {
         return Some(ENTER_NEW_ID);
+    }
+    if holds_server_user_id(new_id, members) {
+        return Some(SERVER_ID);
     }
     None
 }
@@ -94,6 +97,7 @@ pub fn dialog_title(nickname: &str) -> String {
 pub const CONFIRM_LABEL: &str = "Confirm replace";
 pub const SELECT_USER: &str = "Select a user to replace.";
 pub const ENTER_NEW_ID: &str = "Enter the new Gryt User ID.";
+pub const SERVER_ID: &str = "That\u{2019}s a member\u{2019}s server ID, not a Gryt User ID. Paste the ID from the new account.";
 pub const UNKNOWN_JOINED: &str = "Unknown";
 
 #[cfg(test)]
@@ -147,11 +151,13 @@ mod tests {
 
     #[test]
     fn the_guard_checks_in_order() {
-        assert_eq!(refusal(false, "t", "u", "n"), Some(crate::moderation::NOT_CONNECTED));
-        assert_eq!(refusal(true, "", "u", "n"), Some(crate::moderation::JOIN_FIRST));
-        assert_eq!(refusal(true, "t", "", "n"), Some(SELECT_USER));
-        assert_eq!(refusal(true, "t", "u", "   "), Some(ENTER_NEW_ID));
-        assert_eq!(refusal(true, "t", "u", "n"), None);
+        let list = vec![m("u-kari", "Kari")];
+        assert_eq!(refusal(false, "t", "u", "n", &list), Some(crate::moderation::NOT_CONNECTED));
+        assert_eq!(refusal(true, "", "u", "n", &list), Some(crate::moderation::JOIN_FIRST));
+        assert_eq!(refusal(true, "t", "", "n", &list), Some(SELECT_USER));
+        assert_eq!(refusal(true, "t", "u", "   ", &list), Some(ENTER_NEW_ID));
+        assert_eq!(refusal(true, "t", "u", " u-kari", &list), Some(SERVER_ID));
+        assert_eq!(refusal(true, "t", "u", "n", &list), None);
     }
 
     #[test]

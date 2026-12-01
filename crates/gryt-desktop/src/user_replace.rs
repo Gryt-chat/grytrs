@@ -5,7 +5,7 @@ use gryt_core::user_replace as ur;
 
 use crate::{images, theme as t, ui, Client, Shared};
 
-fn members(view: &Shared) -> Vec<ur::Member> {
+pub fn members(view: &Shared) -> Vec<ur::Member> {
     view.members
         .iter()
         .filter(|m| !gryt_core::fake_participants::is_participant_id(&m.id))

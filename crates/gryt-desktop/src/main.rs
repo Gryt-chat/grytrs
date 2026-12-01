@@ -6188,6 +6188,7 @@ impl Client {
                 &token,
                 &st.replace_target,
                 &st.replace_new,
+                &user_replace::members(&st),
             ) {
                 toasts::push(&mut st, toasts::line("replace", refused, toasts::Tone::Bad, now_ms()));
                 return;
