@@ -4,6 +4,7 @@ const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.mp3");
 const DISCONNECT: &[u8] = include_bytes!("../assets/sounds/disconnect.mp3");
 const PEER_JOIN: &[u8] = include_bytes!("../assets/sounds/peer-join.mp3");
 const PEER_LEAVE: &[u8] = include_bytes!("../assets/sounds/peer-leave.mp3");
+const VOICE_FAILED: &[u8] = include_bytes!("../assets/sounds/voice-failed.mp3");
 
 fn preset(id: &str) -> &'static [u8] {
     match id {
@@ -92,6 +93,7 @@ pub enum Voice {
     Disconnect,
     PeerJoin,
     PeerLeave,
+    Failed,
 }
 
 pub fn voice(which: Voice) {
@@ -100,6 +102,7 @@ pub fn voice(which: Voice) {
         Voice::Disconnect => (&DISCONNECT_SOUND, None),
         Voice::PeerJoin => (&CONNECT_SOUND, Some(PEER_JOIN)),
         Voice::PeerLeave => (&DISCONNECT_SOUND, Some(PEER_LEAVE)),
+        Voice::Failed => (&DISCONNECT_SOUND, Some(VOICE_FAILED)),
     };
     match (fixed, spec.gain()) {
         (Some(bytes), Some(gain)) => play(bytes, gain),
