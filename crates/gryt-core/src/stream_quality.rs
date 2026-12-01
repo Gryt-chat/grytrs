@@ -302,9 +302,36 @@ pub fn bitrate_label(kbps: f32) -> String {
     if kbps >= 1000.0 { format!("{:.1} Mbit/s", kbps / 1000.0) } else { format!("{} kbit/s", kbps.round() as u32) }
 }
 
+pub fn best_mode(modes: &[(u32, u32, f64)], fit: Option<(u32, u32)>, fps: u32) -> Option<usize> {
+    let largest = modes.iter().fold((0, 0), |(w, h), m| (w.max(m.0), h.max(m.1)));
+    let (iw, ih) = (f64::from(fit.unwrap_or(largest).0), f64::from(fit.unwrap_or(largest).1));
+    let fits = |m: &(u32, u32, f64)| fit.is_none_or(|(w, h)| m.0 <= w && m.1 <= h);
+    let any_fit = modes.iter().any(fits);
+    let away = |v: f64, ideal: f64| if v == ideal { 0.0 } else { (v - ideal).abs() / v.max(ideal) };
+    let fitness = |m: &(u32, u32, f64)| away(f64::from(m.0), iw) + away(f64::from(m.1), ih) + if m.2 + 0.5 >= f64::from(fps) { 0.0 } else { away(m.2, f64::from(fps)) };
+    (0..modes.len()).filter(|&i| !any_fit || fits(&modes[i])).min_by(|&a, &b| {
+        let (ma, mb) = (&modes[a], &modes[b]);
+        let area = |m: &(u32, u32, f64)| u64::from(m.0) * u64::from(m.1);
+        fitness(ma).total_cmp(&fitness(mb)).then(area(mb).cmp(&area(ma))).then(mb.2.total_cmp(&ma.2))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chromes_fitness_distance_picks_the_mode() {
+        let modes = [(640, 480, 60.0), (1280, 720, 30.0), (1920, 1080, 30.0), (1920, 1080, 59.94), (3840, 2160, 30.0)];
+        assert_eq!(best_mode(&modes, Some((1280, 720)), 60), Some(1), "720p at 30 over 480p at 60");
+        assert_eq!(best_mode(&modes, Some((1920, 1080)), 60), Some(3), "the same size at the rate wins");
+        assert_eq!(best_mode(&[(1920, 1080, 5.0), (1280, 720, 30.0)], Some((1920, 1080)), 30), Some(1), "1080p at 5 is further from 30 than 720p is from 1080p");
+        assert_eq!(best_mode(&modes, None, 60), Some(4), "native asks for the largest size");
+        assert_eq!(best_mode(&modes, Some((854, 480)), 30), Some(0));
+        assert_eq!(best_mode(&modes, Some((320, 180)), 30), Some(0), "nothing fits, so the nearest, scaled down");
+        assert_eq!(best_mode(&[(1280, 720, 15.0)], None, 60), Some(0), "too slow is still a camera");
+        assert_eq!(best_mode(&[], None, 30), None);
+    }
 
     #[test]
     fn the_share_settings_read_as_gryts() {

@@ -980,6 +980,14 @@ here, ahead of everything else, against the TSX.
       camera on sent it (the other window took 360p at 14 fps); the menu's
       Turn camera off stopped it; Settings > Camera ran its preview. A
       screenshot draws video layers white, so the picture isn't seen.
+      The capture now asks the camera for the chosen size and rate, as
+      getUserMedia's constraints do: the format inside the quality's box
+      with the smallest fitness distance (the sum of how far its width,
+      height and frame rate are from what was asked, as Chrome scores it),
+      and the frame duration for that rate. So 720p at 60 opens a 720p30
+      camera at 720p rather than 480p60; Native asks for the largest size. Before, the camera ran on its default format and the
+      encoder only dropped frames above the rate. Not checked on a real
+      camera yet (GRYT-2276). Left: Windows (GRYT-2552).
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
