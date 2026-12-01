@@ -78,7 +78,11 @@ fn watch_key_book(shared: &Arc<Mutex<Shared>>, seed: &[u8; 32]) {
     }
 }
 
-pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
+fn call_signed_in(path: &str, seed: &[u8; 32]) -> Option<Value> {
+    call(path, &crate::account::block_on(crate::account::fresh_tokens())?, seed)
+}
+
+pub fn at_launch(shared: Arc<Mutex<Shared>>) {
     let snoozed = local_store::get_item(REMIND_AFTER).and_then(|v| v.parse::<i64>().ok()).is_some_and(|t| t > crate::now_ms());
     if words_need_saving() && !snoozed {
         shared.lock().expect("ui state").save_words = Some(None);
@@ -89,14 +93,14 @@ pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
             let shared = shared.clone();
             move || watch_key_book(&shared, &seed)
         });
-        let Some(s) = call("status", &tokens, &seed) else { return };
+        let Some(s) = call_signed_in("status", &seed) else { return };
         if s["known"] == true && s["resetIsYours"] != true {
             if let Some(at) = s["resetAt"].as_i64() {
                 shared.lock().expect("ui state").pairing.warning = Some(at);
                 crate::wake();
             }
         }
-        if s["known"] == true && s["multi"] == true && call("claim", &tokens, &seed).is_some_and(|r| r["result"] == "kept") {
+        if s["known"] == true && s["multi"] == true && call_signed_in("claim", &seed).is_some_and(|r| r["result"] == "kept") {
             kept_key(&shared);
         }
         if s["known"] != true {
@@ -138,8 +142,14 @@ pub fn remind_later(c: &mut Client) {
 
 pub fn reset(c: &mut Client) {
     let shared = c.shared.clone();
-    let Some((tokens, _)) = crate::account::pending() else { return toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad) };
+    if crate::account::pending().is_none() {
+        return toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad);
+    }
     std::thread::spawn(move || {
+        let tokens = match crate::account::fresh_pending() {
+            Ok(t) => t,
+            Err(e) => return toast(&shared, &e, toasts::Tone::Bad),
+        };
         let at = crate::seed_store::seed().ok().and_then(|seed| call("reset", &tokens, &seed)).and_then(|r| r["at"].as_i64());
         match at {
             Some(at) => {
@@ -153,9 +163,11 @@ pub fn reset(c: &mut Client) {
 
 pub fn stop(c: &mut Client) {
     let shared = c.shared.clone();
-    let Some(tokens) = crate::account::stored().map(|s| s.tokens) else { return };
+    if crate::account::stored().is_none() {
+        return;
+    }
     std::thread::spawn(move || {
-        let ok = crate::seed_store::seed().ok().and_then(|seed| call("reset/cancel", &tokens, &seed)).is_some_and(|r| r["ok"] == true);
+        let ok = crate::seed_store::seed().ok().and_then(|seed| call_signed_in("reset/cancel", &seed)).is_some_and(|r| r["ok"] == true);
         if ok {
             shared.lock().expect("ui state").pairing.warning = None;
             toast(&shared, p::WARNING_STOPPED, toasts::Tone::Good);
