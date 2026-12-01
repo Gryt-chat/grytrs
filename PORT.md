@@ -2666,7 +2666,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       fresh account key with the seed's proof, and the app starts again
       answering challenges with that certificate where a server takes the
       account tier. The tokens, key and certificate are one Keychain item;
-      a certificate near its end is renewed at launch. Signed in, the page
+      a certificate near its end is renewed at launch. Every identity-service
+      call refreshes the access token first when it's within 30 seconds of
+      its end, as `getValidElectronToken` does, and a running app refreshes
+      it ahead of time on `keycloak.ts`'s schedule, backing off 30 seconds
+      to five minutes while Keycloak doesn't answer. A rejected refresh
+      signs this device out with Gryt's "session has expired" toast
+      (GRYT-2565). Signed in, the page
       has the Gryt account chip, Email and Gryt ID hidden until clicked,
       the note and Sign out, and the account menu has Signed in as, Use
       another account and Sign out. With the GrytRS profile the seed comes

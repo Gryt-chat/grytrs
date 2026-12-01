@@ -163,8 +163,29 @@ pub fn pending() -> Option<(Tokens, Option<i64>)> {
     PENDING.lock().unwrap().clone()
 }
 
+pub fn fresh_pending() -> Result<Tokens, String> {
+    let (tokens, at) = pending().ok_or(EXPIRED)?;
+    if !oidc::needs_refresh(&tokens, crate::now_ms()) {
+        return Ok(tokens);
+    }
+    match block_on(refresh(&tokens, &oidc::token_url(&issuer()))) {
+        Ok(fresh) => {
+            *PENDING.lock().unwrap() = Some((fresh.clone(), at));
+            Ok(fresh)
+        }
+        Err(oidc::RefreshFailure::Rejected) => {
+            *PENDING.lock().unwrap() = None;
+            Err(EXPIRED.into())
+        }
+        Err(oidc::RefreshFailure::Unavailable) => Err(gryt_core::pairing::TRY_AGAIN.into()),
+    }
+}
+
 pub fn finish_pending(seed: &[u8; 32]) -> Result<(), String> {
-    let Some((tokens, _)) = pending() else { return Ok(()) };
+    if pending().is_none() {
+        return Ok(());
+    }
+    let tokens = fresh_pending()?;
     let (key, certificate) = certify(&tokens, seed)?;
     save(Some(Stored { tokens, key, certificate }))
 }
@@ -314,38 +335,88 @@ pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), Strin
     save(Some(Stored { tokens, key, certificate }))
 }
 
-pub async fn fresh_access_token() -> Option<String> {
-    let s = stored()?;
-    let body = oidc::refresh_body(&s.tokens.refresh_token);
+static UI: std::sync::OnceLock<Arc<Mutex<Shared>>> = std::sync::OnceLock::new();
+const EXPIRED: &str = "Your session has expired. Sign in again on the Account page.";
+
+async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, oidc::RefreshFailure> {
+    let body = oidc::refresh_body(&tokens.refresh_token);
     let sent = gryt_core::http::Body { content_type: "application/x-www-form-urlencoded", bytes: body.as_bytes() };
-    let r = gryt_core::http::send("POST", &oidc::token_url(&issuer()), 256 * 1024, None, Some(&sent)).await.ok()?;
-    let answer: Value = serde_json::from_slice(&r.body).ok()?;
-    let tokens = oidc::tokens_from(&answer, crate::now_ms(), Some(&s.tokens.refresh_token)).ok().filter(|_| (200..300).contains(&r.status))?;
-    let access = tokens.access_token.clone();
-    let _ = save(Some(Stored { tokens, ..s }));
-    Some(access)
+    let r = gryt_core::http::send("POST", token_url, 256 * 1024, None, Some(&sent)).await.map_err(|_| oidc::RefreshFailure::Unavailable)?;
+    let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+    if !(200..300).contains(&r.status) {
+        return Err(oidc::refresh_failure(r.status, &answer));
+    }
+    oidc::tokens_from(&answer, crate::now_ms(), Some(&tokens.refresh_token)).map_err(|_| oidc::RefreshFailure::Unavailable)
+}
+
+async fn refresh_stored(s: &Stored, token_url: &str) -> Result<Tokens, oidc::RefreshFailure> {
+    let fresh = refresh(&s.tokens, token_url).await;
+    let current = stored().filter(|c| c.tokens.refresh_token == s.tokens.refresh_token);
+    match (&fresh, current) {
+        (Ok(tokens), Some(c)) => {
+            let _ = save(Some(Stored { tokens: tokens.clone(), ..c }));
+        }
+        (Err(oidc::RefreshFailure::Rejected), Some(_)) => {
+            let _ = save(None);
+            if let Some(shared) = UI.get() {
+                toast(shared, EXPIRED.into());
+            }
+        }
+        _ => {}
+    }
+    fresh
+}
+
+pub async fn fresh_tokens() -> Option<Tokens> {
+    fresh_tokens_from(&oidc::token_url(&issuer())).await
+}
+
+async fn fresh_tokens_from(token_url: &str) -> Option<Tokens> {
+    let s = stored()?;
+    if !oidc::needs_refresh(&s.tokens, crate::now_ms()) {
+        return Some(s.tokens);
+    }
+    refresh_stored(&s, token_url).await.ok()
+}
+
+pub async fn fresh_access_token() -> Option<String> {
+    fresh_tokens().await.map(|t| t.access_token)
+}
+
+fn keep_fresh() {
+    std::thread::spawn(|| {
+        let mut failures = 0;
+        loop {
+            let Some(s) = stored() else { return };
+            let wait = if failures > 0 { oidc::retry_secs(failures) } else { oidc::refresh_wait_secs(&s.tokens, crate::now_ms()) };
+            std::thread::sleep(Duration::from_secs_f64(wait));
+            if stored().map(|now| now.tokens) != Some(s.tokens.clone()) {
+                failures = 0;
+                continue;
+            }
+            match block_on(refresh_stored(&s, &oidc::token_url(&issuer()))) {
+                Ok(_) => failures = 0,
+                Err(oidc::RefreshFailure::Rejected) => return,
+                Err(oidc::RefreshFailure::Unavailable) => failures += 1,
+            }
+        }
+    });
 }
 
 pub fn renew(shared: Arc<Mutex<Shared>>) {
+    let _ = UI.set(shared.clone());
     let Some(s) = stored() else { return };
-    crate::account_key::at_launch(shared.clone(), s.tokens.clone());
+    keep_fresh();
+    crate::account_key::at_launch(shared.clone());
     let Some((key, _, _)) = for_session() else { return };
     if s.certificate.usable(&s.certificate.sub, key.public_jwk(), now_secs()) {
         return;
     }
     std::thread::spawn(move || {
-        let refreshed = post_form(&oidc::token_url(&issuer()), &oidc::refresh_body(&s.tokens.refresh_token));
-        let tokens = match refreshed {
-            Ok((status, body)) if (200..300).contains(&status) => oidc::tokens_from(&body, crate::now_ms(), Some(&s.tokens.refresh_token)),
-            Ok((status, body)) if oidc::refresh_failure(status, &body) == oidc::RefreshFailure::Rejected => {
-                let _ = save(None);
-                return toast(&shared, "Your session has expired. Sign in again on the Account page.".into());
-            }
-            _ => return,
-        };
-        match tokens.and_then(|t| certify(&t, &crate::seed_store::seed()?).map(|(key, certificate)| Stored { tokens: t, key, certificate })) {
-            Ok(fresh) => {
-                let _ = save(Some(fresh));
+        let Some(tokens) = block_on(fresh_tokens()) else { return };
+        match crate::seed_store::seed().and_then(|seed| certify(&tokens, &seed)) {
+            Ok((key, certificate)) => {
+                let _ = save(Some(Stored { tokens, key, certificate }));
             }
             Err(e) => approval_or_toast(&shared, e),
         }
@@ -353,10 +424,10 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
 }
 
 pub fn recertify(shared: &Arc<Mutex<Shared>>) {
-    let Some(s) = stored() else { return };
-    match crate::seed_store::seed().and_then(|seed| certify(&s.tokens, &seed)) {
+    let Some(tokens) = block_on(fresh_tokens()) else { return };
+    match crate::seed_store::seed().and_then(|seed| certify(&tokens, &seed)) {
         Ok((key, certificate)) => {
-            let _ = save(Some(Stored { tokens: s.tokens, key, certificate }));
+            let _ = save(Some(Stored { tokens, key, certificate }));
         }
         Err(e) if e == APPROVAL => {
             let _ = save(None);
@@ -376,6 +447,61 @@ fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn fake_issuer(answers: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/token", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let mut n = 0;
+            listener.set_nonblocking(true).unwrap();
+            let until = Instant::now() + Duration::from_secs(5);
+            while n < answers.len() && Instant::now() < until {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(20));
+                    continue;
+                };
+                stream.set_nonblocking(false).unwrap();
+                let mut buf = [0u8; 8192];
+                let read = stream.read(&mut buf).unwrap();
+                assert!(String::from_utf8_lossy(&buf[..read]).contains("grant_type=refresh_token"));
+                let (status, body) = answers[n];
+                let _ = stream.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+                n += 1;
+            }
+            n
+        });
+        (url, served)
+    }
+
+    fn signed_in(expires_at_ms: i64) {
+        assert!(dev_path().is_some(), "never the Keychain from a test");
+        let tokens = Tokens { access_token: "old".into(), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms };
+        let certificate = Certificate { token: "c".into(), sub: "u1".into(), exp: 0, x: String::new(), y: String::new() };
+        save(Some(Stored { tokens, key: "00".into(), certificate })).unwrap();
+    }
+
+    #[test]
+    fn an_expired_token_is_refreshed_and_a_rejected_refresh_signs_out() {
+        let dir = std::env::temp_dir().join(format!("gryt-account-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: the only test that sets it.
+        unsafe { std::env::set_var("GRYT_RS_SEED_FILE", dir.join("seed")) };
+
+        let (url, served) = fake_issuer(vec![(200, r#"{"access_token":"new","refresh_token":"r2","expires_in":300}"#), (400, r#"{"error":"invalid_grant"}"#)]);
+        signed_in(crate::now_ms() + 120_000);
+        assert_eq!(block_on(fresh_tokens_from(&url)).unwrap().access_token, "old", "still good: no refresh");
+        signed_in(crate::now_ms() - 1_000);
+        assert_eq!(block_on(fresh_tokens_from(&url)).unwrap().access_token, "new");
+        let kept = stored().unwrap();
+        assert_eq!((kept.tokens.refresh_token.as_str(), kept.certificate.sub.as_str()), ("r2", "u1"));
+        assert!(!oidc::needs_refresh(&kept.tokens, crate::now_ms()));
+        signed_in(crate::now_ms() - 1_000);
+        assert!(block_on(fresh_tokens_from(&url)).is_none());
+        assert!(stored().is_none(), "a rejected grant ends the session");
+        assert_eq!(served.join().unwrap(), 2);
+    }
+
     #[test]
     fn hex_round_trips() {
         let b = [0u8, 1, 0xab, 0xff];
