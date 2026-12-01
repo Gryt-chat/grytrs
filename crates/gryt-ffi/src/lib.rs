@@ -20,6 +20,7 @@ mod art;
 mod dm;
 mod lan;
 mod lookup;
+mod pairing;
 mod sidebar;
 mod voice;
 
@@ -53,6 +54,7 @@ pub struct GrytSession {
     link: Mutex<Option<Link>>,
     storage: Option<Arc<HostStorage>>,
     scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
+    pairing: Mutex<pairing::Runs>,
 }
 
 #[repr(C)]
@@ -147,6 +149,9 @@ struct Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
+        if let Some(mls) = &self.mls {
+            pairing::unregister(&self.host, mls);
+        }
         voice::stop(&self.call);
         let _ = self.commands.send(Command::Close);
         self.nudge.notify_one();
@@ -216,6 +221,7 @@ impl GrytSession {
                 (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
             }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
+            (Some("link_start" | "link_ready" | "link_committed" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();
@@ -364,6 +370,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
+    if let Some(mls) = &mls_inputs {
+        pairing::register(&phone_host, mls);
+    }
     let shared_pins = phone.pins.clone();
     let call = phone.call.clone();
     let in_call = call.clone();
@@ -729,7 +738,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default() })),
         _ => std::ptr::null_mut(),
     }
 }
