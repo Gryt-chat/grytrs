@@ -103,6 +103,25 @@ pub fn parse_stored(raw: &serde_json::Value) -> Stored {
     out
 }
 
+pub const STORAGE_KEY: &str = "gryt_contact_prefs";
+
+pub fn to_json(stored: &Stored) -> serde_json::Value {
+    let scope = |o: &Override| {
+        let mut m = serde_json::Map::new();
+        if let Some(r) = o.messages {
+            m.insert("messages".into(), r.as_str().into());
+        }
+        if let Some(r) = o.calls {
+            m.insert("calls".into(), r.as_str().into());
+        }
+        serde_json::Value::Object(m)
+    };
+    serde_json::json!({
+        "global": { "messages": stored.global.messages.as_str(), "calls": stored.global.calls.as_str() },
+        "servers": stored.servers.iter().map(|(h, o)| (h.clone(), scope(o))).collect::<serde_json::Map<_, _>>(),
+    })
+}
+
 pub fn resolve(stored: &Stored, host: &str) -> Prefs {
     let own = stored.servers.get(host).copied().unwrap_or_default();
     let messages = own.messages.unwrap_or(stored.global.messages);
@@ -163,6 +182,15 @@ pub fn menu_choices(stored: &Stored, kind: Kind) -> Vec<(String, Option<Rule>)> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_is_stored_reads_back_the_same() {
+        let mut stored = Stored { global: Prefs { messages: Rule::Everyone, calls: Rule::Nobody }, servers: BTreeMap::new() };
+        set_server_rule(&mut stored, "gryt.chat", Kind::Calls, Some(Rule::Friends));
+        let json = to_json(&stored);
+        assert_eq!(json["servers"]["gryt.chat"], serde_json::json!({ "calls": "friends" }));
+        assert_eq!(parse_stored(&json), stored);
+    }
 
     #[test]
     fn a_server_rule_set_and_cleared_leaves_no_entry() {

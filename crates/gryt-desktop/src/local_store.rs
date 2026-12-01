@@ -29,6 +29,16 @@ pub fn set_item(key: &str, value: String) {
     }
 }
 
+pub fn contact_prefs() -> gryt_core::contact_prefs::Stored {
+    use gryt_core::contact_prefs as cp;
+    cp::parse_stored(&get_item(cp::STORAGE_KEY).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+}
+
+pub fn save_contact_prefs(stored: &gryt_core::contact_prefs::Stored) {
+    use gryt_core::contact_prefs as cp;
+    set_item(cp::STORAGE_KEY, cp::to_json(stored).to_string());
+}
+
 pub fn remove_item(key: &str) {
     let mut all = read();
     if all.remove(key).is_some() {
