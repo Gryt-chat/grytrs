@@ -414,7 +414,7 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
         }
         None => {
             let seed = crate::seed_store::seed().map_err(|e| (a::Refused::Error, e))?;
-            (gryt_core::seed::local_identity(&seed, host).map_err(|e| (a::Refused::Error, e))?, Some(seed))
+            (crate::seed_store::identity_for(&seed, host).map_err(|e| (a::Refused::Error, e))?, Some(seed))
         }
     };
     let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note).with_pins(crate::pins_store::shared());

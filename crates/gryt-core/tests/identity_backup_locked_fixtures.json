@@ -1,0 +1,33 @@
+{
+ "rows": [
+  {
+   "name": "v2 with seed",
+   "password": "correct horse",
+   "locked": "{\n  \"type\": \"gryt-local-identity-backup-locked\",\n  \"version\": 1,\n  \"kdf\": \"PBKDF2-SHA256\",\n  \"iterations\": 600000,\n  \"salt\": \"_Bi0xYjmbf5r1TvlKOMJ4A\",\n  \"iv\": \"ICT4fMKAbXJ-QXTW\",\n  \"data\": \"9c6aKklGN9pA3q0NbtuG29oSn6bcePi9fvatl4IxfNuTF8KheWpC4325hjylFEuazoQr4sdNl8aA_geGAnrj-jXqcOjr_azJFPi3tNyGas5hkxifHvvNspFvRIZFhrbkEybsH7M3-rB9QELfZv5B8dKWpif4SEOb5Rcyh7NnAuPoB4DmTEYGXE73ypIvTIXj6oKisMkkuFYk4y4aydi22XdZgiS85yOuJdLKtyJ-AAjEYtksZd2BzhYl6PaY_ZtQY_DVNlRPOYgibiD1vQsB5wPsEI4QfpXVg_S2Q2gv2nIaxU-Zczr7j3tWhOqoI2ziE6h1Ypj07263zCVSfOxqojs9fWKcE8YeGomuX1KAVIQJ8QiAfGDJxExh_94pAvEEhgdxTW_AwmqH53VwA4lBcr8GSbliPTx6KewzxbR9X_LrV9cLpYME4x2go9HkAqRjjDZz-WXz7Ja7NABfdGsIo19qgG32kxLnIgUoblgRjEKlJX6MzxkRQtHxPZd0hu3wN66tfsMIAc0hXZpqRXvcyww7tkX-z-DnN5Zgfas9COrA9bk8dVhLzMSYp4WOluZbFbRzNUtt_qXnu8WvYTcC3VLnOG3x_icq3IPZ4yaf6LtLghlpIXZAHIX7ID55IgaF115Zt9k89bxuZ0XDht2Qvo4tIRrizSl2Uaf1iOL0ExpGanhK6O6Os1jyzG2NnBQ-kcgZRY2uwyo1wLbgKfarkBBaKH1JaNq_1Md9bMpXMkFmxUF79b_lYtkN96ySHCJN7SY9oGXACwuSshPvb8T1mow_40Gg2ZZ9eqPIquzSI4VyQ1rx-aGimLag9s8f3-zmJk-NyA_CHI7gthtre5CiIR6FyKDhU85iHOGrCVXDYlM99CRN39krPXeSYqUnhe5aDj0v_BwLYvDDVfC-F-G6SKZtYZ1ZqB78Ru5ksTH5olrBuv004k8tkQdGWcZ2dcwtvBb9mU8P7QCHcwIvLrFYgjTgGVxwGDKIjReKe-WTchY9cL4EbS0ovVi7ahqVtiDoqOu1l2OZBks5OEswcB8AGuzf4D2jej4rvJl4edk0TBclBmL5KYmAQWCsSaz8ekChPc1oIWQkpXLnh_SseDx-0E_AfV_xRG4RJG8QFlgAu3y_jxgf7cXPTT6X2DvaPdum87Ww8R8pSFs8uLITIryHcVmEmns6e0ifSchAIm5vGupP1-ZpE1Z11-kx91wKv8Z_bgK4wCbUlaZucIV5aGZhRcO09tII2KcTJxRfyECpvOus-WVRyuJ89-qinygVJPO9W4K7Jl4nfSG2wAusrT-cDBJi60qt5BCqKAY_3RH6G2EbtEzJPvvHrngcHxFut_ld3_7whlxCVGTDGFrQuGq835m0GFQm\"\n}",
+   "plain": "{\"type\":\"gryt-local-identity-backup\",\"version\":2,\"exportedAt\":\"2026-11-30T10:00:00.000Z\",\"seed\":\"LBtfxHRjGegi1B2_M0-_c9dp66MIfAI3RV_A-RIRMlo\",\"identities\":[{\"scope\":\"srv:abc123\",\"host\":\"chat.example.org\",\"privateJwk\":{\"crv\":\"P-256\",\"d\":\"hNh35xhz22xx_tkX2yuJRxrJlBLIQy5JseLEvKSXBZU\",\"ext\":true,\"key_ops\":[\"sign\"],\"kty\":\"EC\",\"x\":\"OOlkfNn74eu33SBATAWxkwnpXjn5NIKmQC62j6f94Jo\",\"y\":\"GEcyL5h5qpMe56kbnH4_eD3AtuacvGYw8XlFzojQ5SE\"},\"publicJwk\":{\"crv\":\"P-256\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"OOlkfNn74eu33SBATAWxkwnpXjn5NIKmQC62j6f94Jo\",\"y\":\"GEcyL5h5qpMe56kbnH4_eD3AtuacvGYw8XlFzojQ5SE\"}},{\"scope\":\"srv:9f2c41d0\",\"privateJwk\":{\"crv\":\"P-256\",\"d\":\"rIRUYsOJaTVGRRS7mHmASApRbV7a-4dN3pkx-WO4WeE\",\"ext\":true,\"key_ops\":[\"sign\"],\"kty\":\"EC\",\"x\":\"e1-lPhRdeMVjJ7aZQQCabrEDZWFiiU__b-iqHkplT7c\",\"y\":\"OcMJkpJPlQnyuAeHbDTrjQb56XDhxTZL5z3qaOcxkS8\"},\"publicJwk\":{\"crv\":\"P-256\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"e1-lPhRdeMVjJ7aZQQCabrEDZWFiiU__b-iqHkplT7c\",\"y\":\"OcMJkpJPlQnyuAeHbDTrjQb56XDhxTZL5z3qaOcxkS8\"}}]}",
+   "wrong": "Wrong password, or the backup file is damaged."
+  },
+  {
+   "name": "unicode password",
+   "password": "pässwørd 🔑",
+   "locked": "{\n  \"type\": \"gryt-local-identity-backup-locked\",\n  \"version\": 1,\n  \"kdf\": \"PBKDF2-SHA256\",\n  \"iterations\": 600000,\n  \"salt\": \"IQRgxxKBRHO4evjSwkVbOw\",\n  \"iv\": \"_QV5NkhV23cOSceY\",\n  \"data\": \"V8vniyZ4m85kmrNbp8nMZZdUMf17XyuZSjkudGbwG4KaTi7we4SKmCgQeCkaOa_BEacZqt8Cr0KWDdfYLLVqlibZ2S6KYQOB7XUj9DowxUxfrkLfg6QW6P6XPr9gnq1ZWKnuHwWcvMts5b_2BEsETtZ8EuATXIRPfUWuqksDSG8x5HxETwwMQ8YUqlkGQ7wUHGZNMxUklMuKCL8iZTZTzwCveIWpE80bJuYmr0PT-jfgP5drW_W4JiM8Qwr0VcUMhxlMEZJ8uf2CYOqFWRVyJCSKJAYh2raLT7iqUTGEmI5HxTOVKeiCeUCc0JlRzP1oWlVGqe8WzjexOivqcmCU1E8cKYTnqcJKSqsX2KSOnTpfov7TA9pyDXYpm5HNc8sJGAaCLuWD-Kg65rai0JweomvYN5O0-oFOPiFd9SP4FM92Vd4gDNu9CJn_-s_c8lHunYuIFJU6ckOJeK1QtUfsG1oGsDzlNtCNDIRjLj4vfuNprSPAN4T66RIvABJy8FIe99YXE1NDZdCTAatd9fnp5x3dGQ6KfeEudy4R_3Vk7YAx8RG7GwK2p-l6uzA0hywlxXk-INv9wrgAKvgciDXWYsjT-3UZc5y4ULx1Y3Kqq3hOLd60-p7ox3edRmfx8feXiVGxHwxH7EIiKFczjiR8ZGvN7JoCofEW_dV5kJu1HV8EkXyG150acHzmEXGtHbq2ZZ0DjA68RQsJe1-En9zMLx-N96g3csdFgfxLaw70QKrMtFpJ-qFWEs42pHs_KEJ5KQbeJyzj1OWe8nv3rs48fE2PrFjSr36MbZn175m81x1O_lI6bEJHN1rlMJYzGHQteCb2IhxOm4SLxaXEM1jVsjiJcMhu1Vbt4F1tiCFVCahNj2SUAJJz5WlUsKJeSBzmoQ2HvEN5wHlD4EoW28Erlow168CaXHl8wEN01dYap1RH5c0aAtAsnTJJ-UlQePFTn9JIRD4IaBxXNhwGrX9SjkIqdbj0sKiN1rXLD_X-DZkhx7QjnMjwA3OSMz7e7jKSY1b5YjK3IilULPT0uQIpUQ1ee5mAw7sN0FvMcYA5tL1ytf1rcpHXcNN3Jb3jrCsEkH2OYkNZHLCcRf4mgsDJY8VRqy4ieRdOLrETpqCl_uXRjNUmupRQQlTUFuD0713Or55-n_9ditRWwgy30_6S3nVW-jY8V-lqA5VHS2yzROMVKYQv2znXI0AJQBfLL8yVLjJ8aXKgZnXCYYW7_jlHQZemMCqgGdH7AOUbOyczySU_8wUFAnH7KrCHcQTODMbhRqeOCfJTf6-eZTmU6krgdcU58ACGH9ihiIPvgTSYSv5UyREojLurU-7u65VKyL7-P6OHUGHU68IC-VwWzoTPHJxaH80l\"\n}",
+   "plain": "{\"type\":\"gryt-local-identity-backup\",\"version\":2,\"exportedAt\":\"2026-11-30T10:00:00.000Z\",\"seed\":\"LBtfxHRjGegi1B2_M0-_c9dp66MIfAI3RV_A-RIRMlo\",\"identities\":[{\"scope\":\"srv:abc123\",\"host\":\"chat.example.org\",\"privateJwk\":{\"crv\":\"P-256\",\"d\":\"hNh35xhz22xx_tkX2yuJRxrJlBLIQy5JseLEvKSXBZU\",\"ext\":true,\"key_ops\":[\"sign\"],\"kty\":\"EC\",\"x\":\"OOlkfNn74eu33SBATAWxkwnpXjn5NIKmQC62j6f94Jo\",\"y\":\"GEcyL5h5qpMe56kbnH4_eD3AtuacvGYw8XlFzojQ5SE\"},\"publicJwk\":{\"crv\":\"P-256\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"OOlkfNn74eu33SBATAWxkwnpXjn5NIKmQC62j6f94Jo\",\"y\":\"GEcyL5h5qpMe56kbnH4_eD3AtuacvGYw8XlFzojQ5SE\"}},{\"scope\":\"srv:9f2c41d0\",\"privateJwk\":{\"crv\":\"P-256\",\"d\":\"rIRUYsOJaTVGRRS7mHmASApRbV7a-4dN3pkx-WO4WeE\",\"ext\":true,\"key_ops\":[\"sign\"],\"kty\":\"EC\",\"x\":\"e1-lPhRdeMVjJ7aZQQCabrEDZWFiiU__b-iqHkplT7c\",\"y\":\"OcMJkpJPlQnyuAeHbDTrjQb56XDhxTZL5z3qaOcxkS8\"},\"publicJwk\":{\"crv\":\"P-256\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"e1-lPhRdeMVjJ7aZQQCabrEDZWFiiU__b-iqHkplT7c\",\"y\":\"OcMJkpJPlQnyuAeHbDTrjQb56XDhxTZL5z3qaOcxkS8\"}}]}",
+   "wrong": "Wrong password, or the backup file is damaged."
+  },
+  {
+   "name": "not json inside",
+   "password": "x",
+   "locked": "{\n  \"type\": \"gryt-local-identity-backup-locked\",\n  \"version\": 1,\n  \"kdf\": \"PBKDF2-SHA256\",\n  \"iterations\": 600000,\n  \"salt\": \"Y5PmKzFuZz8pyg94AuGcqw\",\n  \"iv\": \"2Kyt__7Sj1zo22gE\",\n  \"data\": \"WJj5cv2CLXby9qJSeHetccKcPLB-Kj_1O7Pf9A\"\n}",
+   "plain": "hello æøå",
+   "wrong": "Wrong password, or the backup file is damaged."
+  }
+ ],
+ "errors": {
+  "notJson": "That file isn't a Gryt identity backup.",
+  "unlockedBackup": "That file isn't a locked Gryt identity backup."
+ },
+ "isLocked": {
+  "plain": false,
+  "junk": false
+ }
+}
