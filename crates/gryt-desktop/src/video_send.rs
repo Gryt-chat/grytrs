@@ -21,6 +21,8 @@ pub fn start_on(track: u8, source: &crate::capture_sources::Source, fps: u32, he
 
 pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
 
+pub fn codecs(_: u8, _: u8) {}
+
 pub fn stop_track(track: u8) {
     if track == SCREEN_TRACK {
         stop();

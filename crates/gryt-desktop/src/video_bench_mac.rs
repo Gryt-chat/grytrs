@@ -171,8 +171,8 @@ fn share_through_a_local_sfu() {
             let (o, r) = (OFFERED.load(Ordering::Relaxed), REFUSED.load(Ordering::Relaxed));
             let s = crate::video_send::verb("stats");
             println!(
-                "send {w}x{h}@{fps} offered {} refused {} | fps {:.1} kbps {:.0} target {} encode {:.2} ms dropped {} cpu {:.0}%",
-                o - offered, r - refused, s["fps"].as_f64().unwrap_or(0.0), s["kbps"].as_f64().unwrap_or(0.0), s["targetKbps"], s["encodeMs"].as_f64().unwrap_or(0.0), s["dropped"], (c - cpu) / t.duration_since(at).as_secs_f64() * 100.0
+                "send {w}x{h}@{fps} {} offered {} refused {} | fps {:.1} kbps {:.0} target {} encode {:.2} ms dropped {} cpu {:.0}%",
+                crate::video_send::codec_of(crate::video_send::SCREEN_TRACK), o - offered, r - refused, s["fps"].as_f64().unwrap_or(0.0), s["kbps"].as_f64().unwrap_or(0.0), s["targetKbps"], s["encodeMs"].as_f64().unwrap_or(0.0), s["dropped"], (c - cpu) / t.duration_since(at).as_secs_f64() * 100.0
             );
             (offered, refused, cpu, at) = (o, r, c, t);
         }
@@ -185,7 +185,8 @@ fn encoder_alone() {
     let (w, h, fps) = (env("BENCH_W", 3840), env("BENCH_H", 2160), env("BENCH_FPS", 240));
     let kbps = env("BENCH_KBPS", 0).max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
     let frames: Vec<_> = (0..24).map(|n| picture(w as usize, h as usize, n)).collect();
-    let mut enc = crate::h264::Encoder::new(w, h, fps, kbps).unwrap();
+    let hevc = std::env::var("BENCH_CODEC").is_ok_and(|c| c == "hevc");
+    let mut enc = if hevc { crate::h264::Encoder::hevc(w, h, fps, kbps) } else { crate::h264::Encoder::new(w, h, fps, kbps) }.unwrap();
     let (n, mut none, mut bytes, cpu) = (env("BENCH_N", 960) as usize, 0, 0, cpu_secs());
     let began = Instant::now();
     let depth = env("BENCH_DEPTH", 1) as usize;
@@ -206,5 +207,27 @@ fn encoder_alone() {
         tally(enc.take(Some(Duration::from_millis(200))));
     }
     let took = began.elapsed().as_secs_f64();
-    println!("encoder {w}x{h} {kbps} kbps depth {depth}: {n} frames in {took:.2} s = {:.1} fps, {:.2} ms each, {none} dropped, {:.0} kbps at {fps} fps, cpu {:.0}%", n as f64 / took, took * 1000.0 / n as f64, bytes as f64 * 8.0 / n as f64 * fps as f64 / 1000.0, (cpu_secs() - cpu) / took * 100.0);
+    println!("encoder {} {w}x{h} {kbps} kbps depth {depth}: {n} frames in {took:.2} s = {:.1} fps, {:.2} ms each, {none} dropped, {:.0} kbps at {fps} fps, cpu {:.0}%", if hevc { "hevc" } else { "h264" }, n as f64 / took, took * 1000.0 / n as f64, bytes as f64 * 8.0 / n as f64 * fps as f64 / 1000.0, (cpu_secs() - cpu) / took * 100.0);
+}
+
+#[test]
+#[ignore]
+fn decoder_alone() {
+    let (w, h, fps) = (env("BENCH_W", 3840), env("BENCH_H", 2160), env("BENCH_FPS", 240));
+    let kbps = env("BENCH_KBPS", 0).max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
+    let hevc = std::env::var("BENCH_CODEC").is_ok_and(|c| c == "hevc");
+    let codec = if hevc { gryt_core::video_wire::Codec::Hevc } else { gryt_core::video_wire::Codec::H264 } as u8;
+    let pictures: Vec<_> = (0..24).map(|n| picture(w as usize, h as usize, n)).collect();
+    let mut enc = if hevc { crate::h264::Encoder::hevc(w, h, fps, kbps) } else { crate::h264::Encoder::new(w, h, fps, kbps) }.unwrap();
+    let encoded: Vec<Vec<u8>> = (0..240).map(|i| enc.encode(&pictures[i % pictures.len()], i == 0).unwrap().unwrap().data).collect();
+    let (n, cpu, began) = (env("BENCH_N", 960) as usize, cpu_secs(), Instant::now());
+    let mut dec = crate::h264::Decoder::for_codec(codec).unwrap();
+    for i in 0..n {
+        if i % encoded.len() == 0 {
+            dec = crate::h264::Decoder::for_codec(codec).unwrap();
+        }
+        assert_eq!(dec.decode(&encoded[i % encoded.len()]).unwrap().len(), 1);
+    }
+    let took = began.elapsed().as_secs_f64();
+    println!("decoder {} {w}x{h}: {n} frames in {took:.2} s = {:.1} fps, {:.2} ms each, cpu {:.0}%", if hevc { "hevc" } else { "h264" }, n as f64 / took, took * 1000.0 / n as f64, (cpu_secs() - cpu) / took * 100.0);
 }

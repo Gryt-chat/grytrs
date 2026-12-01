@@ -149,6 +149,20 @@ pub fn watch(user: &str, track: u8, on: bool) {
     }
 }
 
+static HEVC_WITHDRAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const HEVC_GIVE_UP: u32 = 10;
+
+#[cfg(any(windows, target_os = "macos"))]
+fn decodes() -> u8 {
+    let ok = !HEVC_WITHDRAWN.load(std::sync::atomic::Ordering::Relaxed) && crate::h264::decodes(Codec::Hevc as u8);
+    if ok { gryt_core::video_wire::DECODES_HEVC } else { 0 }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn decodes() -> u8 {
+    0
+}
+
 fn id_of(f: &Frame) -> u64 {
     underlay_of(f.sender, f.track)
 }
@@ -212,11 +226,15 @@ pub async fn run(offer: VideoOffer) {
                     }
                 }
                 Ok(Incoming::Demanded { track, watchers, demand }) => crate::video_send::demanded(track, watchers, &demand),
-                Ok(Incoming::Codecs { .. }) => {}
+                Ok(Incoming::Codecs { track, decodes }) => crate::video_send::codecs(track, decodes),
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
                 for req in asm.poll(Instant::now()) {
+                    if req[1] == gryt_core::video_wire::CONTROL_DEMAND {
+                        let sender = u32::from_be_bytes([req[4], req[5], req[6], req[7]]);
+                        let _ = link.request(&gryt_core::video_wire::codecs_request(sender, req[2], decodes())).await;
+                    }
                     let _ = link.request(&req).await;
                 }
             }
@@ -246,18 +264,20 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
-    let mut streams: HashMap<u64, (Decoder, Presenter, Instant)> = HashMap::new();
+    let mut streams: HashMap<u64, (Decoder, Presenter, Instant, u8)> = HashMap::new();
     let mut asked: HashMap<u64, Instant> = HashMap::new();
     let mut tallies: HashMap<u64, (Instant, Tally, Option<Instant>, u32)> = HashMap::new();
+    let mut hevc_errors = 0u32;
     loop {
         let frame = match frames.recv_timeout(Duration::from_millis(500)) {
             Ok(f) => Some(f),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        if let Some(f) = frame.filter(|f| f.codec == Codec::H264 as u8) {
+        if let Some(f) = frame.filter(|f| crate::h264::decodes(f.codec)) {
             let id = id_of(&f);
-            if !streams.contains_key(&id) && !f.keyframe {
+            let fresh = streams.get(&id).is_none_or(|s| s.3 != f.codec);
+            if fresh && !f.keyframe {
                 if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
                     asked.insert(id, Instant::now());
                     if f.sender == OWN_SENDER {
@@ -274,11 +294,20 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 }
                 continue;
             }
+            if let Some(s) = streams.get_mut(&id).filter(|s| s.3 != f.codec) {
+                match Decoder::for_codec(f.codec) {
+                    Ok(d) => (s.0, s.3) = (d, f.codec),
+                    Err(e) => {
+                        eprintln!("video    stream {id:x}: {e}");
+                        continue;
+                    }
+                }
+            }
             if !streams.contains_key(&id) {
                 asked.remove(&id);
-                match Decoder::new().and_then(|d| Ok((d, Presenter::new(id)?))) {
+                match Decoder::for_codec(f.codec).and_then(|d| Ok((d, Presenter::new(id)?))) {
                     Ok((d, p)) => {
-                        streams.insert(id, (d, p, Instant::now()));
+                        streams.insert(id, (d, p, Instant::now(), f.codec));
                         shown_changed(&streams);
                     }
                     Err(e) => {
@@ -287,7 +316,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                     }
                 }
             }
-            let (decoder, presenter, seen) = streams.get_mut(&id).unwrap();
+            let (decoder, presenter, seen, _) = streams.get_mut(&id).unwrap();
             let came = Instant::now();
             *seen = came;
             let (since, tally, last, freezes) = tallies.entry(id).or_insert_with(|| (came, Tally::default(), None, 0));
@@ -302,8 +331,10 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 tally.arrival_n += 1;
             }
             let mut size = None;
+            let hevc = f.codec == Codec::Hevc as u8;
             match decoder.decode(&f.data) {
                 Ok(pictures) => {
+                    hevc_errors = if hevc { 0 } else { hevc_errors };
                     tally.decode_us += came.elapsed().as_micros() as u64;
                     if let Some(p) = pictures.last() {
                         size = Some(picture_size(p));
@@ -317,7 +348,14 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                         }
                     }
                 }
-                Err(e) => eprintln!("video    decode {id:x}: {e}"),
+                Err(e) => {
+                    eprintln!("video    decode {id:x}: {e}");
+                    hevc_errors += u32::from(hevc);
+                    if hevc_errors == HEVC_GIVE_UP {
+                        eprintln!("video    HEVC keeps failing, asking for H.264 from now on");
+                        HEVC_WITHDRAWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
             }
             let secs = since.elapsed().as_secs_f32();
             let mut stats = STATS.lock().unwrap();
@@ -337,7 +375,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             }
         }
         let before = streams.len();
-        streams.retain(|_, (_, _, seen)| seen.elapsed() < QUIET);
+        streams.retain(|_, (_, _, seen, _)| seen.elapsed() < QUIET);
         if streams.len() != before {
             tallies.retain(|id, _| streams.contains_key(id));
             if let Some(stats) = STATS.lock().unwrap().as_mut() {

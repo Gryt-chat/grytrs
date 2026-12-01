@@ -308,7 +308,15 @@ pub struct Decoder {
     height: u32,
 }
 
+pub fn decodes(codec: u8) -> bool {
+    codec == gryt_core::video_wire::Codec::H264 as u8
+}
+
 impl Decoder {
+    pub fn for_codec(_: u8) -> Result<Decoder> {
+        Decoder::new()
+    }
+
     pub fn new() -> Result<Decoder> {
         Self::software()
     }
