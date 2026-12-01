@@ -39,7 +39,7 @@ pub enum Job {
     CheckOwnDevices,
     HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<gryt_core::history_chunks::Record>> },
     HistoryPut { records: Vec<gryt_core::history_chunks::Record>, done: std::sync::mpsc::Sender<Result<(), String>> },
-    AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
+    AddOwnDevice { device_id: String, order: Vec<String>, progress: Box<dyn FnMut(usize, usize) + Send>, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<gryt_core::mls_driver::GroupPosition>> },
     SendHistory { conversation_id: String, content: Content, done: std::sync::mpsc::Sender<Result<(), String>> },
     Keep { conversation_id: String, entries: Vec<dm_archive::HistoryEntry>, done: std::sync::mpsc::Sender<Result<(), String>> },
@@ -997,11 +997,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::GroupPositions { done } => {
                     let _ = done.send(driver.as_mut().map(|d| d.group_positions()).unwrap_or_default());
                 }
-                Job::AddOwnDevice { device_id, done } => {
+                Job::AddOwnDevice { device_id, order, progress, done } => {
                     let r = match (driver.as_mut(), &people) {
                         (Some(d), Some(p)) => {
                             crate::linked_devices::expect(&p.scope, &device_id);
-                            d.add_own_device(&device_id).await.map_err(|e| e.code)
+                            d.add_own_device(&device_id, &order, progress).await.map_err(|e| e.code)
                         }
                         _ => Err("not_ready"),
                     };

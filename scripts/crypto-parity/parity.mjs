@@ -47,7 +47,6 @@ const show = (v) => JSON.stringify(norm(v));
 const cases = [];
 const add = (label, op, args, ts, check) => cases.push({ label, op, args, ts, check });
 const KNOWN = {
-  "verifyDmPreviewKey small-order key": "GRYT-2534",
   "verifyDmPreviewKey torsion in R": "GRYT-2534",
   "readDeviceCertificate torsion in R": "GRYT-2534",
   "deviceCertificateOf torsion in R": "GRYT-2534",
