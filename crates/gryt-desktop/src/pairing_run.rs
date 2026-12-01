@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use gryt_core::identity_backup;
 use gryt_core::pairing_approver::{self as pa, Approval, Claim, State};
 use gryt_core::pairing_envelope::{Account, Envelope, Server};
 use gryt_core::pairing_relay::Relay;
@@ -319,7 +320,8 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
             pins.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
     }
-    Ok(Envelope { seed, keys: Vec::new(), account, servers, pins, history: None, from: this_device().name })
+    let keys = identity_backup::parse(&identity_backup::export(None, &crate::seed_store::imported_keys(), 0)).map_or_else(|_| Vec::new(), |p| p.identities);
+    Ok(Envelope { seed, keys, account, servers, pins, history: None, from: this_device().name })
 }
 
 use gryt_core::pairing_new_device::{self as pn, ServerDevice};
@@ -367,6 +369,8 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
 
 fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
     crate::seed_store::replace(&envelope.seed)?;
+    let keys = identity_backup::restore(&serde_json::json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string()).map_or_else(|_| Vec::new(), |r| r.keys);
+    crate::seed_store::put_imported_keys(&keys)?;
     *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     use gryt_core::server_scheme as ss;
     for s in &envelope.servers {
