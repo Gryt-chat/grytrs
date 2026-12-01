@@ -33,6 +33,8 @@ pub enum Action {
     SilenceMicWarning,
     SendHistory { host: String, conversation_id: String, to: String, name: String },
     NotNow,
+    NotMe { host: String, ask_id: String },
+    ApproveDevice,
 }
 
 pub const DEFAULT_MS: i64 = 4_000;

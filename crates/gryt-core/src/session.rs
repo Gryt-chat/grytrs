@@ -44,6 +44,8 @@ pub enum Revocation {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Ready,
+    ApproveAsked { ask_id: String, ticket: String },
+    ApproveDenied,
     InfoUpdated,
     Channels(Vec<Channel>),
     Sidebar(Vec<crate::sidebar::Item>),
@@ -313,6 +315,8 @@ pub enum Command {
     ContactReachable(Vec<String>),
     Friend { action: String, server_user_id: String },
     MarkRead(crate::mark_read::Emit),
+    ApproveAsk(String),
+    ApproveDeny(String),
     SaveSidebarItem {
         item_id: String,
         kind: String,
@@ -1094,6 +1098,8 @@ impl Session {
                     }),
                 )
             }
+            Command::ApproveAsk(ticket) => self.emit("device:approve:ask", json!({ "ticket": ticket })),
+            Command::ApproveDeny(ask_id) => self.emit("device:approve:deny", json!({ "askId": ask_id })),
             Command::MarkRead(emit) => match emit {
                 crate::mark_read::Emit::ReadSet { conversation_id, message_id } => self.emit(
                     events::READ_SET,
@@ -1396,6 +1402,11 @@ impl Session {
                 self.settle_identity(proof.as_deref(), vouches)
             }
             events::CHALLENGE => self.answer_challenge(first),
+            "device:approve:asked" => match (first["askId"].as_str(), first["ticket"].as_str()) {
+                (Some(ask_id), Some(ticket)) => vec![Action::Event(Event::ApproveAsked { ask_id: ask_id.into(), ticket: ticket.into() })],
+                _ => Vec::new(),
+            },
+            "device:approve:denied" => vec![Action::Event(Event::ApproveDenied)],
             events::JOINED => {
                 self.recovery = crate::session_recovery::idle_recovery();
                 self.absorb_file_access(&first);
@@ -2439,6 +2450,22 @@ mod tests {
         assert!(v[1].get("link").is_none());
         s.on_frame(r#"42["server:joined",{"accessToken":"at","identityClaim":"carried"}]"#);
         assert_eq!(s.identity_claim(), Some(&json!("carried")));
+    }
+
+    #[test]
+    fn approve_asks_go_out_once_joined_and_come_in_as_events() {
+        let mut s = session();
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        assert!(s.apply(Command::ApproveAsk("t.k.s".into())).is_none(), "not before the join");
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let mut frame = |c| serde_json::from_str::<Value>(&sent(&s.apply(c).into_iter().collect::<Vec<_>>())[0][2..]).unwrap();
+        assert_eq!(frame(Command::ApproveAsk("t.k.s".into())), json!(["device:approve:ask", { "accessToken": "at", "ticket": "t.k.s" }]));
+        assert_eq!(frame(Command::ApproveDeny("sock-2".into())), json!(["device:approve:deny", { "accessToken": "at", "askId": "sock-2" }]));
+        let asked = s.on_frame(r#"42["device:approve:asked",{"askId":"sock-2","ticket":"t.k.s"}]"#);
+        assert!(matches!(&asked[..], [Action::Event(Event::ApproveAsked { ask_id, ticket })] if ask_id == "sock-2" && ticket == "t.k.s"));
+        assert!(s.on_frame(r#"42["device:approve:asked",{"askId":"sock-2"}]"#).is_empty());
+        assert!(matches!(&s.on_frame(r#"42["device:approve:denied",{}]"#)[..], [Action::Event(Event::ApproveDenied)]));
     }
 
     #[test]
