@@ -222,6 +222,7 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
         set_pending(Some((tokens.clone(), answer["resetAt"].as_i64())));
+        crate::approve_ask::set_ticket(answer["ticket"].as_str().map(str::to_string));
         return Err(APPROVAL.into());
     }
     if !(200..300).contains(&r.status) {
@@ -444,7 +445,7 @@ fn keep_fresh() {
     });
 }
 
-fn resume_pending(shared: Arc<Mutex<Shared>>) {
+pub fn resume_pending(shared: Arc<Mutex<Shared>>) {
     if pending().is_none() {
         return;
     }

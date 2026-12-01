@@ -12,6 +12,8 @@ pub struct State {
     pub warning: Option<i64>,
     pub words: bool,
     pub new_key: Option<String>,
+    pub not_me: bool,
+    pub denied: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -265,6 +267,68 @@ pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             edit(c, |s| s.new_key = None);
         }, cx)));
     Some(backdrop("key-book-new-key", popup(448.0).child(title(key_book::TITLE)).child(body)))
+}
+
+pub fn not_me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::approve_ticket as at;
+    if !view.pairing.not_me {
+        return None;
+    }
+    let change = ui::button("not-me-password", ui::Tone::Primary, ui::Size::Medium).child(at::CHANGE_PASSWORD).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|c, _, _, cx| {
+            edit(c, |s| s.not_me = false);
+            cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));
+            cx.notify();
+        }),
+    );
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .text_size(px(t::TEXT_SM))
+        .child(div().text_color(rgb(t::MUTED)).child(at::NOT_ME_BODY))
+        .child(row().justify_end().child(button("not-me-later", ui::Tone::Neutral, ui::Size::Medium, at::LATER, |c| edit(c, |s| s.not_me = false), cx)).child(change));
+    Some(backdrop("approve-not-me", popup(448.0).child(title(at::NOT_ME_TITLE)).child(body)))
+}
+
+pub fn denied(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::approve_ticket as at;
+    if !view.pairing.denied {
+        return None;
+    }
+    let words = text_link("denied-words", at::USE_WORDS, |c| {
+        edit(c, |s| {
+            s.denied = false;
+            s.sign_in = Some(None);
+            s.words = true;
+        })
+    }, cx);
+    let again = button("denied-again", ui::Tone::Primary, ui::Size::Medium, at::ASK_AGAIN, |c| {
+        edit(c, |s| s.denied = false);
+        crate::account::resume_pending(c.shared.clone());
+    }, cx);
+    let body = div()
+        .mt(px(6.0))
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(t::MUTED))
+        .child(at::DENIED_BODY)
+        .child(at::DENIED_MISTAKE)
+        .child(
+            div()
+                .mt_4()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(words)
+                .child(row().child(button("denied-close", ui::Tone::Neutral, ui::Size::Medium, at::CLOSE, |c| edit(c, |s| s.denied = false), cx)).child(again)),
+        );
+    Some(backdrop("approve-denied", popup(448.0).child(title(at::DENIED_TITLE)).child(body)))
 }
 
 pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, servers: usize, now: i64) {
