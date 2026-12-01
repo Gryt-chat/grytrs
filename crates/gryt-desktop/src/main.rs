@@ -3267,7 +3267,8 @@ impl Client {
                 VoiceState::Synthetic => "halos simulated",
             };
             self.shared.lock().expect("ui state").engine = engine;
-            let mut st = self.shared.lock().expect("ui state");
+            let call = self.call_server().0;
+            let mut st = call.lock().expect("ui state");
             if live
                 && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state)
             {
@@ -3295,7 +3296,7 @@ impl Client {
                 st.call_bubbles.expire(now_ms());
             }
         }
-        let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
+        let in_call = self.call_server().0.lock().expect("ui state").in_voice.is_some();
         match (in_call, self.voice_afk.is_some()) {
             (true, false) => {
                 self.voice_afk = Some(gryt_core::voice_afk::VoiceAfk::joined(now_ms()));
@@ -3962,6 +3963,9 @@ impl Client {
                     self.apply_sending();
                     cx.notify();
                 }
+                continue;
+            }
+            if hotkeys::blocked_by_typing(action) {
                 continue;
             }
             println!("hotkeys  {}", gryt_core::hotkeys::ACTIONS.get(action).map_or("?", |a| a.0));
@@ -6648,10 +6652,11 @@ impl Client {
         type Seen = (usize, String, std::collections::BTreeSet<String>);
         static LAST: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
         let now: Option<Seen> = {
-            let st = self.shared.lock().expect("ui state");
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
             (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected).then_some(()).and(st.in_voice.clone()).map(|ch| {
                 let peers = peers_in_channel(&st.roster, &ch, &st.me);
-                (std::sync::Arc::as_ptr(&self.shared) as usize, ch, peers)
+                (std::sync::Arc::as_ptr(&call) as usize, ch, peers)
             })
         };
         let before = std::mem::replace(&mut *LAST.lock().expect("peer sounds"), now.clone());

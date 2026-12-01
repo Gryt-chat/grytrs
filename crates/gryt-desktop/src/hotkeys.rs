@@ -48,6 +48,17 @@ pub fn binding(i: usize) -> String {
     BINDINGS.lock().expect("hotkeys")[i].clone()
 }
 
+static TYPING_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+pub fn note_typing() {
+    TYPING_FRAME.store(crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn blocked_by_typing(i: usize) -> bool {
+    let mouse = gryt_core::hotkey_match::parse_combo(&binding(i)).is_some_and(|p| p.mouse_button.is_some());
+    !mouse && TYPING_FRAME.load(std::sync::atomic::Ordering::Relaxed) == crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn listening() -> Option<usize> {
     *LISTENING.lock().expect("hotkeys")
 }
