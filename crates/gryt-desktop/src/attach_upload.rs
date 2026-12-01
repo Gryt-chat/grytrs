@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::session::Command;
@@ -38,35 +39,37 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
 pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String), mls: UnboundedSender<crate::mls_desktop::Job>, conversation_id: String, files: Vec<Staged>, text: String, reply_to: Option<String>) {
     let shared = shared.clone();
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let mut keys = serde_json::Map::new();
-        let mut ids = Vec::with_capacity(files.len());
-        for f in &files {
-            let sealed = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name)).and_then(|bytes| {
-                let (ciphertext, key) = gryt_core::sealed_attachment::seal(&bytes, &conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
-                let id = rt.block_on(upload(&base, &token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
-                Ok((id, key))
-            });
-            match sealed {
-                Ok((id, key)) => {
-                    keys.insert(id.clone(), serde_json::to_value(key).expect("a key serializes"));
-                    ids.push(id);
-                }
-                Err(why) => {
-                    eprintln!("attach   {} refused: {why}", f.name);
-                    let mut st = shared.lock().expect("ui state");
-                    toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
-                    crate::wake();
-                    return;
-                }
+        let (ids, keys) = match upload_sealed(&base, &token, &conversation_id, &files) {
+            Ok(up) => up,
+            Err(why) => {
+                let mut st = shared.lock().expect("ui state");
+                toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
+                crate::wake();
+                return;
             }
-        }
+        };
         let mut content = crate::mls_desktop::message(text, reply_to);
         if let gryt_core::dm_archive::Content::Message { attachments, .. } = &mut content {
-            *attachments = Some(keys);
+            *attachments = Some(keys.into_iter().collect());
         }
         let _ = mls.send(crate::mls_desktop::Job::Send { conversation_id, content, attachment_ids: ids });
     });
+}
+
+pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[Staged]) -> Result<(Vec<String>, BTreeMap<String, serde_json::Value>), String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    let mut keys = BTreeMap::new();
+    let mut ids = Vec::with_capacity(files.len());
+    for f in files {
+        let (id, key) = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name)).and_then(|bytes| {
+            let (ciphertext, key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
+            let id = rt.block_on(upload(base, token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
+            Ok((id, key))
+        }).inspect_err(|why| eprintln!("attach   {} refused: {why}", f.name))?;
+        keys.insert(id.clone(), serde_json::to_value(key).expect("a key serializes"));
+        ids.push(id);
+    }
+    Ok((ids, keys))
 }
 
 fn dimensions(f: &Staged) -> Option<(u32, u32)> {

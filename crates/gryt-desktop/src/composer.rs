@@ -125,6 +125,7 @@ pub struct Composer {
     mass_ok: bool,
 }
 
+#[derive(Clone)]
 pub struct Staged {
     pub path: std::path::PathBuf,
     pub name: String,
@@ -693,6 +694,22 @@ impl Composer {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
             match (st.panel, st.dm_open.clone(), st.mls.clone(), self.thread) {
+                (crate::Panel::Messages, Some(conversation_id), Some(_), false) if crate::group_dm::group(&st.host, &conversation_id).is_some() => {
+                    let reply_to = st.replying_to.take().map(|m| m.message_id);
+                    let editing = st.editing.take();
+                    drop(st);
+                    match editing {
+                        Some(message_id) if !text_empty => {
+                            let _ = target.commands.send(Command::Edit { conversation_id, message_id, text: text.clone() });
+                        }
+                        Some(_) => {}
+                        None => {
+                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to, files: std::mem::take(&mut self.staged) };
+                            crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
+                        }
+                    }
+                    Some(())
+                }
                 (crate::Panel::Messages, Some(conversation_id), Some(mls), false) => {
                     use crate::mls_desktop::Job;
                     let reply_to = st.replying_to.take().map(|m| m.message_id);
