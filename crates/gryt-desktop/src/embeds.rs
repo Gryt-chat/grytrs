@@ -12,7 +12,40 @@ use crate::{icons, images, Client, Shared};
 
 fn trusted() -> &'static Mutex<HashSet<String>> {
     static TRUSTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    TRUSTED.get_or_init(|| Mutex::new(HashSet::new()))
+    TRUSTED.get_or_init(|| Mutex::new(gryt_core::embeds::DEFAULT_TRUSTED.iter().map(|h| h.to_string()).collect()))
+}
+
+const DISMISSED_KEY: &str = "gryt:dismissed-embeds";
+
+fn dismissed() -> &'static Mutex<Vec<String>> {
+    static DISMISSED: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    DISMISSED.get_or_init(|| {
+        let saved = crate::local_store::get_item(DISMISSED_KEY).and_then(|t| serde_json::from_str(&t).ok());
+        Mutex::new(saved.unwrap_or_default())
+    })
+}
+
+fn save_dismissed(list: &[String]) {
+    if let Ok(text) = serde_json::to_string(list) {
+        crate::local_store::set_item(DISMISSED_KEY, text);
+    }
+}
+
+pub fn is_dismissed(message_id: &str, url: &str) -> bool {
+    dismissed().lock().expect("dismissed embeds").contains(&gryt_core::embeds::dismissal_key(message_id, url))
+}
+
+pub fn dismiss_embed(message_id: &str, url: &str) {
+    let mut list = dismissed().lock().expect("dismissed embeds");
+    gryt_core::embeds::dismiss(&mut list, message_id, url);
+    save_dismissed(&list);
+}
+
+pub fn clear_dismissed_for(message_id: &str) {
+    let mut list = dismissed().lock().expect("dismissed embeds");
+    if gryt_core::embeds::clear_dismissed(&mut list, message_id) {
+        save_dismissed(&list);
+    }
 }
 
 pub fn trust(host: &str) {
@@ -41,8 +74,8 @@ pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
 }
 
-pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
-    let url = url.to_string();
+pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) -> AnyElement {
+    let key = (message_id.to_string(), url.to_string());
     div()
         .id(("embed-dismiss", n as u64))
         .absolute()
@@ -61,14 +94,14 @@ pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.shared.lock().expect("ui state").dismissing_embed = Some(url.clone());
+                this.shared.lock().expect("ui state").dismissing_embed = Some(key.clone());
                 cx.notify();
             }),
         )
         .into_any_element()
 }
 
-pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn player(n: usize, url: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
     let picture = data
         .as_ref()
@@ -76,7 +109,7 @@ pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut 
             d.image_id
                 .as_deref()
                 .and_then(|id| view.preview_image_url(id))
-                .or_else(|| d.image.clone().filter(|_| asked(view, url, provider)))
+                .or_else(|| d.image.clone().filter(|_| own || asked(view, url, provider)))
         })
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
@@ -140,7 +173,6 @@ pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut 
                 ),
         )
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&open)))
-        .child(dismiss(n, url, cx))
         .into_any_element()
 }
 
@@ -177,7 +209,6 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
                     cx.listener(move |_, _, _, cx| cx.open_url(&open)),
                 ),
         )
-        .child(dismiss(n, url, cx))
         .into_any_element()
 }
 
@@ -259,12 +290,11 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
                         ),
                 ),
         )
-        .child(dismiss(n, url, cx))
         .into_any_element()
 }
 
 pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let url = view.dismissing_embed.clone()?;
+    let (message_id, url) = view.dismissing_embed.clone()?;
     let weak = cx.entity().downgrade();
     crate::confirm_dialog::on_escape(move |_, cx| {
         let _ = weak.update(cx, |this, cx| {
@@ -321,10 +351,8 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
-                                let mut st = this.shared.lock().expect("ui state");
-                                st.dismissed_embeds.insert(url.clone());
-                                st.dismissing_embed = None;
-                                drop(st);
+                                dismiss_embed(&message_id, &url);
+                                this.shared.lock().expect("ui state").dismissing_embed = None;
                                 cx.notify();
                             }),
                         ),

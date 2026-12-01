@@ -238,6 +238,29 @@ pub fn embed_type(url: &str) -> Embed {
     Embed::Link
 }
 
+pub const DEFAULT_TRUSTED: [&str; 2] = ["youtube-nocookie.com", "twitch.tv"];
+pub const MAX_DISMISSED: usize = 1000;
+
+pub fn dismissal_key(message_id: &str, url: &str) -> String {
+    format!("{message_id}:{url}")
+}
+
+pub fn dismiss(list: &mut Vec<String>, message_id: &str, url: &str) {
+    let key = dismissal_key(message_id, url);
+    if !list.contains(&key) {
+        list.push(key);
+    }
+    let over = list.len().saturating_sub(MAX_DISMISSED);
+    list.drain(..over);
+}
+
+pub fn clear_dismissed(list: &mut Vec<String>, message_id: &str) -> bool {
+    let before = list.len();
+    let prefix = format!("{message_id}:");
+    list.retain(|k| !k.starts_with(&prefix));
+    list.len() != before
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
     pub name: String,
@@ -294,6 +317,22 @@ pub fn asks_first(kind: Embed, url: &str, server_host: &str) -> Option<Provider>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dismissal_is_per_message_and_link_and_an_edit_clears_it() {
+        let mut list = Vec::new();
+        dismiss(&mut list, "m1", "https://a.example/x");
+        dismiss(&mut list, "m1", "https://a.example/x");
+        dismiss(&mut list, "m2", "https://a.example/x");
+        assert_eq!(list, ["m1:https://a.example/x", "m2:https://a.example/x"]);
+        assert!(clear_dismissed(&mut list, "m1"));
+        assert!(!clear_dismissed(&mut list, "m1"));
+        assert_eq!(list, ["m2:https://a.example/x"]);
+        for n in 0..MAX_DISMISSED + 5 {
+            dismiss(&mut list, &n.to_string(), "u");
+        }
+        assert_eq!((list.len(), list[0].as_str()), (MAX_DISMISSED, "5:u"));
+    }
 
     #[test]
     fn the_sites_are_told_apart() {

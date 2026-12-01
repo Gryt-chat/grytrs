@@ -679,8 +679,7 @@ pub struct Shared {
     pub toasts: Vec<toasts::Toast>,
     pub hidden: gryt_core::hidden::HiddenAt,
     pub loaded_embeds: std::collections::HashSet<String>,
-    pub dismissed_embeds: std::collections::HashSet<String>,
-    pub dismissing_embed: Option<String>,
+    pub dismissing_embed: Option<(String, String)>,
     pub folder_open: bool,
     pub edit_item: Option<gryt_core::sidebar::Item>,
     pub edit_kind: gryt_core::channel_kind::Kind,
@@ -3013,7 +3012,7 @@ impl Client {
                             st.loaded_embeds.insert(rest.to_string());
                         }
                         "trust" => embeds::trust(rest),
-                        "drop" => st.dismissing_embed = Some(rest.to_string()),
+                        "drop" => st.dismissing_embed = rest.split_once(' ').map(|(m, u)| (m.to_string(), u.to_string())),
                         "auto" => prefs::set(&prefs::AUTO_LOAD_EMBEDS, rest != "off"),
                         _ => {}
                     }
@@ -11534,6 +11533,10 @@ fn spawn_session(
                         }
                         Event::Edited(m) => {
                             st.revision += 1;
+                            let before = st.messages.iter().chain(st.cache.get(&m.conversation_id).into_iter().flatten()).find(|x| x.message_id == m.message_id);
+                            if m.text.is_some() && before.is_some_and(|b| b.text != m.text) {
+                                embeds::clear_dismissed_for(&m.message_id);
+                            }
                             st.state.apply_edited(m);
                         }
                         Event::AttachmentsSettled(a) => {
