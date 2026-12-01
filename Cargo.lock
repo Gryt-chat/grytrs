@@ -2673,6 +2673,7 @@ dependencies = [
  "gpui_platform",
  "gpui_windows",
  "gryt-core",
+ "gryt-helper",
  "gryt-session",
  "image",
  "objc2 0.6.5",

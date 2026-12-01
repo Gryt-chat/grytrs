@@ -12,6 +12,7 @@ use crate::global_store;
 pub const IPC_DIR_ENV: &str = "GRYT_RS_DISCORD_IPC_DIR";
 const RETRY_MS: u64 = 3_000;
 const MAX_CONNECTIONS: usize = 16;
+const HELPER_POLL_MS: u64 = 5_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HostState {
@@ -37,6 +38,7 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 static STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 static RELEASED: AtomicBool = AtomicBool::new(true);
+static VIA: Mutex<&str> = Mutex::new("");
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
@@ -178,7 +180,7 @@ pub fn start() {
         move || loop_ticks(&stop)
     });
     #[cfg(unix)]
-    std::thread::spawn(move || unix::run(&stop));
+    std::thread::spawn(move || unix::run_source(&stop));
 }
 
 pub fn stop_and_release() {
@@ -214,6 +216,8 @@ pub fn set_consent(allow: bool) {
     } else {
         global_store::set(rp::CONSENT_KEY, Value::Null);
         stop();
+        #[cfg(unix)]
+        unix::quit_helper();
     }
 }
 
@@ -251,6 +255,7 @@ pub fn verb(rest: &str) -> Value {
         "consentedAt": consent(),
         "path": slot_path(),
         "state": status.0.word(),
+        "via": *VIA.lock().expect("presence"),
         "holder": status.1.map(|h| json!({ "name": h.name, "isDiscord": h.is_discord })),
         "current": card(),
         "detect": crate::game_detect::status(),
@@ -266,6 +271,8 @@ mod unix {
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::process::Command;
+
+    use gryt_helper::channel::{self, Link, Message, Status};
 
     use super::*;
 
@@ -296,6 +303,71 @@ mod unix {
             let out = Command::new("lsof").args(["-U", "-F", "pcn"]).output().ok()?;
             gryt_core::discord_ipc::parse_lsof(&String::from_utf8_lossy(&out.stdout), path, own)
         }
+    }
+
+    fn set_via(via: &'static str) {
+        *VIA.lock().expect("presence") = via;
+    }
+
+    pub fn quit_helper() {
+        if let Some(mut link) = Link::connect(&channel::private_path(), Duration::from_secs(1)) {
+            link.quit();
+        }
+    }
+
+    fn report(status: Status) {
+        if status.slot == Some(0) {
+            set_status(HostState::Holding, None);
+        } else {
+            set_status(HostState::Yielded, holder_of(&slot_path()));
+        }
+    }
+
+    fn forward(mut link: Link, stop: &AtomicBool) {
+        set_via("helper");
+        with_board(|b| b.reset(now_ms()));
+        report(link.status);
+        while !stop.load(Ordering::Relaxed) {
+            let Ok(batch) = link.poll(Duration::from_millis(200)) else { break };
+            for msg in batch {
+                match msg {
+                    Message::Activity(event) => on_event(&event),
+                    Message::Hello(status) | Message::State(status) => report(status),
+                }
+            }
+        }
+        set_via("");
+        with_board(|b| b.reset(now_ms()));
+    }
+
+    pub fn run_source(stop: &Arc<AtomicBool>) {
+        let mut host: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)> = None;
+        let end_host = |host: &mut Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>| {
+            if let Some((flag, thread)) = host.take() {
+                flag.store(true, Ordering::Relaxed);
+                let _ = thread.join();
+            }
+        };
+        while !stop.load(Ordering::Relaxed) {
+            if let Some(link) = Link::connect(&channel::private_path(), Duration::from_secs(1)) {
+                end_host(&mut host);
+                forward(link, stop);
+                continue;
+            }
+            if host.is_none() {
+                let flag = Arc::new(AtomicBool::new(false));
+                set_via("app");
+                host = Some((flag.clone(), std::thread::spawn(move || run(&flag))));
+            }
+            for _ in 0..(HELPER_POLL_MS / 100) {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        end_host(&mut host);
+        set_via("");
     }
 
     fn alive(pid: u32) -> bool {
@@ -360,7 +432,7 @@ mod unix {
         }
     }
 
-    pub fn run(stop: &Arc<AtomicBool>) {
+    fn run(stop: &Arc<AtomicBool>) {
         let slot = slot_path();
         let mut yielded_to: Option<Holder> = None;
         while !stop.load(Ordering::Relaxed) {
