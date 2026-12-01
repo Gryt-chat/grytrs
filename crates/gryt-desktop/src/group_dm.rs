@@ -1,0 +1,196 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use gryt_core::dm_privacy::{Blocked, Decision};
+use gryt_core::protocol::Message;
+use gryt_core::sealed_message::{self as sm, SealDecision};
+use gryt_core::seed::DmKeyPair;
+use gryt_core::session::Command;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::composer::Staged;
+use crate::{toasts, Shared};
+
+static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair)>>> = LazyLock::new(Default::default);
+static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+#[derive(Clone)]
+pub struct Held {
+    pub conversation_id: String,
+    pub text: String,
+    pub reply_to: Option<String>,
+    pub files: Vec<Staged>,
+}
+
+pub fn set_keys(shared: &Arc<Mutex<Shared>>, me: &str, keys: DmKeyPair) {
+    let mut st = shared.lock().expect("ui state");
+    KEYS.lock().expect("dm keys").insert(st.host.clone(), (me.to_string(), keys));
+    let host = st.host.clone();
+    let mut files = BTreeMap::new();
+    for list in st.state.lists_mut() {
+        for m in list.iter_mut() {
+            files.extend(open_one(&host, m).into_iter().map(|(id, k)| (id, (m.conversation_id.clone(), k))));
+        }
+    }
+    st.revision += 1;
+    drop(st);
+    for (id, (conversation, key)) in files {
+        crate::sealed_files::register(&id, &conversation, key, shared.clone());
+    }
+    crate::wake();
+}
+
+fn open_one(host: &str, m: &mut Message) -> BTreeMap<String, gryt_core::sealed_attachment::SealedAttachmentKey> {
+    if m.sealed.is_none() {
+        return BTreeMap::new();
+    }
+    let keys = KEYS.lock().expect("dm keys");
+    sm::open_row(m, keys.get(host).map(|(me, k)| (me.as_str(), k)))
+}
+
+pub fn open(shared: &Arc<Mutex<Shared>>, host: &str, m: &mut Message) {
+    for (id, key) in open_one(host, m) {
+        crate::sealed_files::register(&id, &m.conversation_id, key, shared.clone());
+    }
+}
+
+pub fn group(host: &str, conversation_id: &str) -> Option<gryt_core::dm::Conversation> {
+    crate::dm_feeds::store().for_host(host).into_iter().find(|c| c.conversation_id == conversation_id && c.is_group())
+}
+
+pub fn decision(st: &Shared, c: &gryt_core::dm::Conversation) -> SealDecision {
+    let keys = KEYS.lock().expect("dm keys");
+    let me = keys.get(&st.host).map(|(me, k)| (me.as_str(), k.public_key));
+    sm::decide_for_members(c.members.iter().map(|m| m.server_user_id.as_str()), &st.key_states, me)
+}
+
+pub fn shown(d: &SealDecision) -> (Decision, Vec<Blocked>) {
+    match d {
+        SealDecision::Seal(_) => (Decision::Seal, Vec::new()),
+        SealDecision::Plaintext(b) => (
+            Decision::Plaintext,
+            b.iter()
+                .map(|(_, r)| match r {
+                    sm::Blocked::Changed => Blocked::Changed,
+                    sm::Blocked::Unusable => Blocked::Unusable,
+                    sm::Blocked::NoKey => Blocked::NoKey,
+                })
+                .collect(),
+        ),
+    }
+}
+
+fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
+    let SealDecision::Plaintext(blocked) = d else { return None };
+    if blocked.is_empty() {
+        return None;
+    }
+    let mut who: Vec<String> = blocked.iter().map(|(m, r)| format!("{m}:{}", r.as_str())).collect();
+    who.sort();
+    Some(format!("{conversation_id}::{}", who.join("|")))
+}
+
+pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, held: Held, asked: bool) {
+    let (host, decision) = {
+        let st = shared.lock().expect("ui state");
+        let Some(c) = group(&st.host, &held.conversation_id) else { return };
+        (st.host.clone(), decision(&st, &c))
+    };
+    if let Some(key) = gate_key(&held.conversation_id, &decision) {
+        let mut ok = PLAINTEXT_OK.lock().expect("plaintext ok");
+        if asked {
+            ok.insert(key);
+        } else if !ok.contains(&key) {
+            shared.lock().expect("ui state").group_plaintext = Some(held);
+            crate::wake();
+            return;
+        }
+    }
+    let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
+    let Held { conversation_id, text, reply_to, files } = held;
+    let keys = match (&decision, keys) {
+        (SealDecision::Plaintext(_), _) => {
+            let command = Command::Send { thread_id: None, conversation_id, text, reply_to, attachments: Vec::new() };
+            if files.is_empty() {
+                let _ = commands.send(command);
+            } else {
+                crate::attach_upload::send(shared, commands, files, command);
+            }
+            return;
+        }
+        (SealDecision::Seal(_), None) => return failed(shared, "Not sent: this device's key isn't ready yet.".into()),
+        (SealDecision::Seal(_), Some(k)) => k,
+    };
+    let shared = shared.clone();
+    let (base, token) = {
+        let st = shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    std::thread::spawn(move || {
+        let (ids, files) = match crate::attach_upload::upload_sealed(&base, &token, &conversation_id, &files) {
+            Ok(up) => up,
+            Err(why) => return failed(&shared, why),
+        };
+        match sm::seal_for_conversation(&text, &conversation_id, &keys, &decision, &files) {
+            Ok(Some(sealed)) => {
+                let _ = commands.send(Command::SendSealed { conversation_id, sealed, reply_to, attachments: ids });
+                crate::wake();
+            }
+            Ok(None) => {}
+            Err(why) => failed(&shared, format!("Not sent: {why}")),
+        }
+    });
+}
+
+fn failed(shared: &Arc<Mutex<Shared>>, why: String) {
+    let mut st = shared.lock().expect("ui state");
+    toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
+    crate::wake();
+}
+
+pub fn plaintext_description(st: &Shared, held: &Held) -> String {
+    let mut out = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.".to_string();
+    let Some(SealDecision::Plaintext(blocked)) = group(&st.host, &held.conversation_id).map(|c| decision(st, &c)) else { return out };
+    if blocked.is_empty() {
+        return out;
+    }
+    let lines: Vec<String> = blocked
+        .iter()
+        .map(|(id, reason)| {
+            let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody in this conversation".into());
+            match reason {
+                sm::Blocked::Changed => format!("{who} changed their key"),
+                sm::Blocked::Unusable => format!("{who}'s key did not check out"),
+                sm::Blocked::NoKey => format!("{who} has not published a key"),
+            }
+        })
+        .collect();
+    out.push_str(&format!(" {}.", lines.join(", ")));
+    out
+}
+
+pub fn prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Option<gpui::AnyElement> {
+    use gpui::{div, IntoElement, ParentElement};
+    let held = view.group_plaintext.clone()?;
+    let description = plaintext_description(view, &held);
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        let held = this.shared.lock().expect("ui state").group_plaintext.take();
+        if let Some(held) = held {
+            send(&this.shared, this.commands.clone(), held, true);
+        }
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        let held = this.shared.lock().expect("ui state").group_plaintext.take();
+        if let Some(held) = held {
+            this.composer.update(cx, |c, cx| {
+                c.set_text_quietly(held.text, cx);
+                c.staged = held.files;
+            });
+        }
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("group-dm-plaintext", "Send this without encryption?", "Send unencrypted", Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(description).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
+}

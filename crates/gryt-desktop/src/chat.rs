@@ -2223,7 +2223,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if mine && !m.waiting && !m.failed && !m.body().is_empty() && view.may_here("edit_own_messages") {
+    if mine && !m.waiting && !m.failed && !m.body().is_empty() && m.sealed.is_none() && view.may_here("edit_own_messages") {
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
@@ -2591,7 +2591,10 @@ fn row_inner(
         members: &view.members,
     };
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
-    let lines: Vec<AnyElement> = if !draws_text {
+    let sealed_note = m.sealed.as_ref().and_then(|_| gryt_core::sealed_message::placeholder(m.sealed_state.unwrap_or(gryt_core::sealed_message::SealedState::Opening)));
+    let lines: Vec<AnyElement> = if let Some(note) = sealed_note {
+        vec![div().text_size(px(crate::display::chat_font())).line_height(gpui::relative(1.5)).italic().text_color(rgb(t::NEUTRAL_8)).child(note).into_any_element()]
+    } else if !draws_text {
         Vec::new()
     } else if crate::emoji::is_emoji_only(m.body()) {
         let size = crate::display::emoji_size();
@@ -3247,15 +3250,16 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
     let lead = if c.is_group() { format!("{} people \u{b7}", c.members.len() + 1) } else { "on".to_string() };
     let peer = (!c.is_group()).then(|| c.other.clone().unwrap_or_default());
     let compared = peer.as_ref().and_then(|p| crate::compare_codes::code(view, &p.server_user_id)).and_then(|(_, at)| at).is_some();
-    let ink = if compared { t::SUCCESS_9 } else { t::NEUTRAL_10 };
+    let clear = c.is_group() && view.dm_seal != gryt_core::dm_privacy::Decision::Seal;
+    let ink = if clear { t::DANGER_11 } else if compared { t::SUCCESS_9 } else { t::NEUTRAL_10 };
     let encrypted = div()
         .id("dm-header-encrypted")
         .flex()
         .items_center()
         .gap_1()
         .text_color(rgb(ink))
-        .child(icons::icon(icons::SHIELD_CHECK_FILL, 11.0, ink))
-        .child(if compared { "Encrypted, codes compared" } else { "Encrypted" });
+        .child(icons::icon(if clear { icons::SHIELD_SLASH_FILL } else { icons::SHIELD_CHECK_FILL }, 11.0, ink))
+        .child(if clear { "Not encrypted" } else if compared { "Encrypted, codes compared" } else { "Encrypted" });
     let encrypted = match peer {
         Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             crate::compare_codes::open(this, &p.server_user_id, &p.nickname);

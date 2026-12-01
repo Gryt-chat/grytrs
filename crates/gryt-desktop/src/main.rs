@@ -180,6 +180,7 @@ mod friend_button;
 mod dm_privacy;
 mod friends;
 mod group_dialog;
+mod group_dm;
 mod group_face;
 mod forum_tags;
 mod identity_prompts;
@@ -664,6 +665,7 @@ pub struct Shared {
     pub group_picked: Vec<String>,
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
+    pub group_plaintext: Option<group_dm::Held>,
     pub dm_peer_in_clear: Option<String>,
     pub dm_key_warnings_off: bool,
     pub pretend_width: Option<i64>,
@@ -1022,6 +1024,14 @@ impl Client {
                 R::Send(text) => {
                     {
                         let mut st = self.shared.lock().expect("ui state");
+                        if let (Panel::Messages, Some(conversation_id), Some(_)) = (st.panel, st.dm_open.clone(), st.mls.as_ref())
+                            && group_dm::group(&st.host, &conversation_id).is_some()
+                        {
+                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                            drop(st);
+                            group_dm::send(&self.shared, self.commands.clone(), group_dm::Held { conversation_id, text, reply_to, files: Vec::new() }, false);
+                            continue;
+                        }
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
                             let _ = mls.send(mls_desktop::Job::Send { conversation_id, content: mls_desktop::message(text, reply_to), attachment_ids: Vec::new() });
@@ -2420,6 +2430,12 @@ impl Client {
                                 &names,
                                 if fix == "set-up" { Fix::SetUp } else { Fix::None },
                             );
+                        }
+                        ["send-anyway"] => {
+                            let held = self.shared.lock().expect("ui state").group_plaintext.take();
+                            if let Some(held) = held {
+                                group_dm::send(&self.shared, self.commands.clone(), held, true);
+                            }
                         }
                         ["blocked", ref kinds @ ..] => {
                             let mut st = self.shared.lock().expect("ui state");
@@ -6575,6 +6591,10 @@ impl Client {
         let _ = self.commands.send(Command::FetchPins {
             conversation_id: conversation_id.to_string(),
         });
+        let host = self.shared.lock().expect("ui state").host.clone();
+        if group_dm::group(&host, conversation_id).is_some() {
+            let _ = self.commands.send(Command::FetchHistory { conversation_id: conversation_id.to_string(), limit: PAGE });
+        }
     }
 
     pub fn set_fake_dms(&self, on: bool) {
@@ -9704,8 +9724,13 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
 
 pub fn shown(mut s: Shared) -> Shared {
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
-        s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
-        s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
+        if let Some(c) = group_dm::group(&s.host, &id) {
+            (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));
+            s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
+        } else {
+            s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
+            s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
+        }
         s.open = Some(id);
     }
     s
@@ -9713,6 +9738,7 @@ pub fn shown(mut s: Shared) -> Shared {
 
 fn shown_message(st: &Shared, id: &str) -> Option<Message> {
     let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+        (Panel::Messages, Some(c), true) if group_dm::group(&st.host, c).is_some() => st.state.cache.get(c),
         (Panel::Messages, Some(c), true) => st.dm_messages.get(c),
         _ => None,
     };
@@ -11054,6 +11080,7 @@ impl Render for Client {
             .children(pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)))
             .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
+            .children(pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
             .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, cx)))
@@ -11563,15 +11590,19 @@ fn spawn_session(
                             }
                         }
                         Event::SearchResults(r) => st.state.apply_search_results(r),
-                        Event::History(ms, of) => {
+                        Event::History(mut ms, of) => {
                             st.revision += 1;
+                            for m in &mut ms {
+                                group_dm::open(&shared, &st.host, m);
+                            }
                             reencrypt_run::history(&st.host, &of);
                             if st.state.apply_history(ms, &of, PAGE as usize) {
                                 jump_gone(&mut st);
                             }
                         }
-                        Event::Message(m) => {
+                        Event::Message(mut m) => {
                             st.revision += 1;
+                            group_dm::open(&shared, &st.host, &mut m);
                             let id = m.conversation_id.clone();
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
                             let suppress = crate::notify_prefs::suppress_everyone(&st.host);
@@ -11613,8 +11644,9 @@ fn spawn_session(
                                 toasts::push(&mut st, toasts::line("refused", text, toasts::Tone::Bad, now_ms()));
                             }
                         }
-                        Event::Edited(m) => {
+                        Event::Edited(mut m) => {
                             st.revision += 1;
+                            group_dm::open(&shared, &st.host, &mut m);
                             let before = st.messages.iter().chain(st.cache.get(&m.conversation_id).into_iter().flatten()).find(|x| x.message_id == m.message_id);
                             if m.text.is_some() && before.is_some_and(|b| b.text != m.text) {
                                 embeds::clear_dismissed_for(&m.message_id);
