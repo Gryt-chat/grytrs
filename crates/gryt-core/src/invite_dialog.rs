@@ -6,6 +6,7 @@ pub struct Info {
     pub lan_open: bool,
     pub identity_tiers: Option<Vec<String>>,
     pub join_policy: Option<String>,
+    pub secure: bool,
 }
 
 impl Info {
@@ -18,6 +19,7 @@ impl Info {
             lan_open: v.get("lanOpen").and_then(|x| x.as_bool()).unwrap_or(false),
             identity_tiers: v.get("identityTiers").and_then(|t| t.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()),
             join_policy: s("joinPolicy"),
+            secure: false,
         }
     }
 }
@@ -33,27 +35,36 @@ pub enum Lookup {
 const NO_RESPONSE: &str = "No response from this server. It may be advertising an address it is not reachable on.";
 
 pub async fn fetch_info(host: &str) -> Lookup {
-    let get = |scheme: &str| {
-        let url = format!("{scheme}://{host}/info");
+    fetch_info_from(host, None).await.0
+}
+
+pub async fn fetch_info_from(host: &str, remembered_secure: Option<bool>) -> (Lookup, Option<bool>) {
+    let get = |secure: bool| {
+        let url = format!("{}://{host}/info", if secure { "https" } else { "http" });
         async move { tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 64 * 1024)).await }
     };
-    let lookup = match get("http").await {
-        Ok(Ok(r)) if !(300..400).contains(&r.status) => Ok(r),
-        Ok(_) => match get("https").await {
-            Ok(r) => r.map_err(|_| NOTHING_ANSWERED.to_string()),
-            Err(_) => Err(NO_RESPONSE.to_string()),
-        },
-        Err(_) => Err(NO_RESPONSE.to_string()),
+    let first = remembered_secure.unwrap_or(false);
+    let (answer, secure) = match get(first).await {
+        Ok(Ok(r)) if !first && (300..400).contains(&r.status) => (get(true).await, true),
+        Ok(Ok(r)) => (Ok(Ok(r)), first),
+        Ok(Err(_)) => (get(!first).await, !first),
+        Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
     };
-    match lookup {
-        Ok(r) if r.status == 404 => Lookup::Private,
-        Ok(r) if r.status >= 400 => Lookup::Error(responded_with(r.status)),
-        Ok(r) => match serde_json::from_slice::<serde_json::Value>(&r.body) {
-            Ok(v) => Lookup::Info(Info::from_json(&v)),
+    let r = match answer {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => return (Lookup::Error(crate::cloud::status_line_for(host).await.unwrap_or_else(|| NOTHING_ANSWERED.into())), None),
+        Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
+    };
+    let lookup = match r.status {
+        404 => Lookup::Private,
+        410 => Lookup::Error(crate::cloud::status_line_for(host).await.unwrap_or_else(|| responded_with(410))),
+        s if s >= 400 => Lookup::Error(responded_with(s)),
+        _ => match serde_json::from_slice::<serde_json::Value>(&r.body) {
+            Ok(v) => Lookup::Info(Info { secure, ..Info::from_json(&v) }),
             Err(_) => Lookup::Error("Server is not responding".into()),
         },
-        Err(message) => Lookup::Error(message),
-    }
+    };
+    (lookup, Some(secure))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +212,40 @@ pub fn leave_confirm(leaving: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain_server(answers: &'static [(u16, &'static str)]) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            for (status, body) in answers {
+                let Ok((mut stream, _)) = listener.accept() else { return };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 || buf[0] == 0x16 {
+                    continue;
+                }
+                let _ = stream.write_all(format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            }
+        });
+        host
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_lookup_tries_the_remembered_scheme_first_and_says_which_answered() {
+        let host = plain_server(&[(200, r#"{"name":"Home"}"#)]);
+        let (lookup, served) = fetch_info_from(&host, None).await;
+        assert_eq!(served, Some(false));
+        assert!(matches!(lookup, Lookup::Info(i) if i.name == "Home" && !i.secure));
+
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Home"}"#)]);
+        let (lookup, served) = fetch_info_from(&host, Some(true)).await;
+        assert_eq!(served, Some(false), "https failed, so plain is what answered");
+        assert!(matches!(lookup, Lookup::Info(i) if !i.secure));
+
+        let host = plain_server(&[(410, "{}")]);
+        assert_eq!(fetch_info_from(&host, None).await, (Lookup::Error(responded_with(410)), Some(false)), "not a cloud host: nothing to ask");
+    }
 
     fn info(policy: &str, tiers: &[&str], lan_open: bool) -> Lookup {
         Lookup::Info(Info {

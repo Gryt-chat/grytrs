@@ -29,8 +29,18 @@ pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
 }
 
 pub fn fetch_info(host: &str) -> Lookup {
+    use gryt_core::server_scheme as ss;
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    rt.block_on(id::fetch_info(host))
+    let remembered = ss::remembered(crate::local_store::get_item(ss::KEY).as_deref(), host);
+    let (lookup, served) = rt.block_on(id::fetch_info_from(host, remembered));
+    if let Some(secure) = served.filter(|s| Some(*s) != remembered) {
+        crate::local_store::set_item(ss::KEY, ss::remember(crate::local_store::get_item(ss::KEY).as_deref(), host, secure));
+    }
+    lookup
+}
+
+pub fn icon_url(host: &str, info: &id::Info) -> String {
+    format!("{}://{host}/icon", if info.secure { "https" } else { "http" })
 }
 
 fn close(c: &Client) {
@@ -99,7 +109,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     if invite.lookup == Lookup::Loading {
         p = p.child(div().flex().items_center().justify_center().py_8().child(ui::spinner("invite-loading", 24.0)));
     } else {
-        let icon_url = info.as_ref().map(|_| format!("http://{}/icon", invite.host));
+        let icon_url = info.as_ref().map(|i| icon_url(&invite.host, i));
         let picture = icon_url.and_then(|u| crate::images::cache().get(&u)).unwrap_or_else(|| crate::owls::for_server(&name));
         p = p.child(
             div()

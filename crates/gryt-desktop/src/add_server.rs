@@ -270,7 +270,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
         _ => None,
     };
     let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| s.host.clone());
-    let picture = info.as_ref().and_then(|_| crate::images::cache().get(&format!("http://{}/icon", s.host))).unwrap_or_else(|| crate::owls::for_server(&name));
+    let picture = info.as_ref().and_then(|i| crate::images::cache().get(&crate::invite_accept::icon_url(&s.host, i))).unwrap_or_else(|| crate::owls::for_server(&name));
     let line: AnyElement = match &s.lookup {
         Some(Lookup::Loading) => bar(80.0, 12.0).into_any_element(),
         Some(Lookup::Error(e)) => div().text_size(px(t::TEXT_XS)).child(e.clone()).into_any_element(),

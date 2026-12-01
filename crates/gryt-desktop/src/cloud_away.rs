@@ -19,15 +19,7 @@ fn ask(host: &str, server: &str, base: String) {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let away = rt.block_on(async {
             let gone_on = gryt_core::http::send("GET", &format!("{base}/info"), 16 * 1024, None, None).await.ok().and_then(|r| cl::deleted_on(r.status, &r.body));
-            let status = if cl::is_cloud_host(&host) {
-                gryt_core::http::send("GET", &cl::status_url(&host), 16 * 1024, None, None)
-                    .await
-                    .ok()
-                    .filter(|r| (200..300).contains(&r.status) || r.status == 404)
-                    .and_then(|r| serde_json::from_slice::<cl::Status>(&r.body).ok())
-            } else {
-                None
-            };
+            let status = cl::fetch_status(&host).await;
             let name = status.as_ref().and_then(|s| s.name.clone()).unwrap_or(server);
             cl::away(&name, status.as_ref(), gone_on.as_deref())
         });
