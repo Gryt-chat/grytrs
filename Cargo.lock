@@ -2706,6 +2706,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-helper"
+version = "0.1.0"
+dependencies = [
+ "gryt-core",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
 name = "gryt-image-worker"
 version = "0.1.0"
 dependencies = [
