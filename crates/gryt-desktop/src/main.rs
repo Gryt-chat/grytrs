@@ -869,7 +869,7 @@ struct SessionArgs {
     secure: bool,
     nickname: String,
     secret: Option<String>,
-    voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
+    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
 }
 
 struct Client {
@@ -3839,6 +3839,7 @@ impl Client {
         }
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
+        let _ = commands.send(Command::VoiceStream(String::new()));
     }
 
     pub fn choose_mic(&mut self, name: String) {
@@ -4315,6 +4316,7 @@ impl Client {
                 self.engine.send("stop");
                 close_sfu();
                 let _ = self.servers[ix].commands.send(Command::VoiceJoined(false));
+                let _ = self.servers[ix].commands.send(Command::VoiceStream(String::new()));
             }
             if ix != self.active {
                 continue;
@@ -8595,6 +8597,7 @@ impl Client {
         self.engine.send("stop");
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
+        let _ = commands.send(Command::VoiceStream(String::new()));
     }
 
     fn set_muted(&mut self, muted: bool) {
@@ -11093,7 +11096,7 @@ fn configure_engine(engine: &voice::Engine) {
 }
 
 fn spawn_voice_joiner(
-    mut grants: tokio::sync::mpsc::UnboundedReceiver<gryt_core::protocol::VoiceGrant>,
+    mut grants: tokio::sync::mpsc::UnboundedReceiver<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>,
     shared: Arc<Mutex<Shared>>,
 ) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
@@ -11105,7 +11108,7 @@ fn spawn_voice_joiner(
             .expect("runtime");
         rt.block_on(async move {
             let mut next = grants.recv().await;
-            while let Some(grant) = next.take() {
+            while let Some((grant, server, joined)) = next.take() {
                 while leaves.try_recv().is_ok() {}
                 match gryt_core::sfu::join(&grant).await {
                     Ok((udp, link)) => {
@@ -11118,6 +11121,8 @@ fn spawn_voice_joiner(
                         shared.lock().expect("ui state").status =
                             format!("voice on {}", udp.addrs.join(", "));
                         voice::command(line);
+                        let _ = server.send(Command::VoiceStream(format!("gryt-voice:{}", udp.session)));
+                        let _ = server.send(joined);
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
@@ -11189,7 +11194,7 @@ fn spawn_session(
     key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
+    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
@@ -11787,9 +11792,13 @@ fn spawn_session(
                         Event::VoiceGranted(g) => {
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
-                            let _ = auto_tx.send(joined);
-                            if let Some(tx) = voice_grants.as_ref() {
-                                let _ = tx.send(g);
+                            match voice_grants.as_ref() {
+                                Some(tx) => {
+                                    let _ = tx.send((g, auto_tx.clone(), joined));
+                                }
+                                None => {
+                                    let _ = auto_tx.send(joined);
+                                }
                             }
                         }
                         Event::Typing(who, typing) => st.state.apply_typing(who, typing, now_ms()),
