@@ -41,7 +41,7 @@ pub enum DmEvent {
     PushRegistered { dm_preview: bool },
     Message { conversation_id: String, seq: u64, sender: String, device: String, at: i64, content: Content },
     Mode { conversation_id: String, peer: String, mode: &'static str, reason: Option<&'static str> },
-    Sent { conversation_id: String, id: String, seq: u64 },
+    Sent { conversation_id: String, id: String, seq: u64, at: i64, content: Content },
     Waiting { conversation_id: String, id: String },
     Failed { conversation_id: String, id: String, error: String },
     Error(String),
@@ -108,9 +108,9 @@ impl Running {
     async fn deliver(&mut self, store: &dyn Storage, seed: &[u8; 32], mut flight: Flight, o: Outboxed, content: Content, out: &mut impl FnMut(DmEvent)) {
         match self.driver.fly(&mut flight).await {
             Ok(seq) => {
-                let (me, device) = (self.people.me.clone(), self.driver.device_id().to_string());
-                self.apply(store, seed, &o.conversation_id, &me, &device, content, now_ms());
-                out(DmEvent::Sent { conversation_id: o.conversation_id, id: o.id, seq });
+                let (me, device, at) = (self.people.me.clone(), self.driver.device_id().to_string(), now_ms());
+                self.apply(store, seed, &o.conversation_id, &me, &device, content.clone(), at);
+                out(DmEvent::Sent { conversation_id: o.conversation_id, id: o.id, seq, at, content });
             }
             Err(e) if e.code == "offline" => {
                 out(DmEvent::Waiting { conversation_id: o.conversation_id.clone(), id: o.id.clone() });
