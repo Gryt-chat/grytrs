@@ -2352,6 +2352,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's move from the old per-user keys has nothing to move here.
       Checked: opening Discovery saved both dev servers' LAN addresses, and
       after a relaunch neither card was New.
+      The socket loop, the 15-second re-query and the seen set moved into
+      `gryt-session`'s `lan_scan.rs` (GRYT-2523), so the phone apps run the
+      same code. The desktop keeps the file and the cards. The query asks for
+      multicast replies, as the TS does, since on Apple unicast answers go to
+      the system responder's socket. If 5353 can't be bound the scan reports
+      "couldn't listen on port 5353" and finds nothing: servers answer to
+      the group on 5353, so another port would never hear them. 4 tests
+      against a fake responder.
 
 ## Client — settings (52 components)
 
