@@ -164,7 +164,7 @@ fn show(counts: &Counts, shared: &Window) {
     crate::wake();
 }
 
-fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<gryt_core::pairing_history::Added> + Send> {
+fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<Result<gryt_core::pairing_history::Added, String>> + Send> {
     Box::new(move |devices| {
         Box::pin(async move {
             let counts: Counts = Default::default();
@@ -184,7 +184,7 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
                     added.entry(host).or_default().extend(adds);
                 }
             }
-            added
+            Ok(added)
         })
     })
 }

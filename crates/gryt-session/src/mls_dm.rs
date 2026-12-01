@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, SealingMode, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::push_client::{self, Registration, Relay};
 use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
@@ -19,6 +19,7 @@ pub enum Input {
     Mode { conversation_id: String, peer: String },
     History { conversation_id: String },
     PushRegister(PushRequest),
+    AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<OwnDeviceAdd>, &'static str>> },
 }
 
 pub struct PushRequest {
@@ -236,6 +237,13 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         }
                         Err(e) => out(DmEvent::Error(e)),
                     }
+                }
+                Some(Input::AddOwnDevice { device_id, done }) => {
+                    let r = match running.as_mut() {
+                        Some(r) => r.driver.add_own_device(&device_id, &[], |_, _| {}).await.map_err(|e| e.code),
+                        None => Err("not_ready"),
+                    };
+                    let _ = done.send(r);
                 }
                 Some(Input::History { conversation_id }) => {
                     let (messages, pending) = running.as_ref().map_or_else(Default::default, |r| {

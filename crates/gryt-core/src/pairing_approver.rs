@@ -55,7 +55,8 @@ pub struct Options {
     pub on_state: Box<dyn Fn(&State) + Send + Sync>,
     pub stop: watch::Receiver<Option<&'static str>>,
     pub approve: oneshot::Receiver<Approval>,
-    pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<crate::pairing_history::Added> + Send>,
+    // Err is the driver's code, and ends the link as `approve:<code>`, as Gryt's approver does.
+    pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<Result<crate::pairing_history::Added, String>> + Send>,
     pub history: Option<HistorySource>,
 }
 
@@ -220,8 +221,8 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
         .filter_map(|d| Some(ServerDevice { host: d["host"].as_str()?.into(), device_id: d["deviceId"].as_str()?.into() }))
         .collect();
     (o.on_state)(&State::Adding { device: device.clone(), devices: devices.clone() });
-    let add = std::mem::replace(&mut o.add, Box::new(|_| Box::pin(async { Default::default() })));
-    let added = add(devices).await;
+    let add = std::mem::replace(&mut o.add, Box::new(|_| Box::pin(async { Ok(Default::default()) })));
+    let added = add(devices).await.map_err(|code| Stop::Ended(approve_reason(&code)))?;
     if let Some((mut sender, on_progress, noted, snap)) = history {
         (o.on_state)(&State::Sending { device: device.clone() });
         let mut finished = false;
@@ -292,7 +293,7 @@ mod tests {
             add: Box::new(|devices| {
                 Box::pin(async move {
                     println!("A add {devices:?}");
-                    Default::default()
+                    Ok(Default::default())
                 })
             }),
             history: None,
