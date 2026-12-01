@@ -735,7 +735,11 @@ here, ahead of everything else, against the TSX.
       badge clears anyway. The other is this port's own: opening a channel
       cleared the badge here and never told the server, so it came back on
       the next connection. `open_channel` emits `read:set` now, the way
-      `serverView`'s effect does.
+      `serverView`'s effect does. A message from someone else in the open
+      channel sends `read:set` with its id as it arrives, as `useChat` does,
+      and your own messages from another device don't count as unread.
+      A DM counts as unread when a new message from someone else decrypts,
+      never for its placeholder line, a reaction, an edit or a delete.
       One thing that came with it: a toast stack, since Undo lives inside a
       toast. `react-hot-toast`'s own geometry as `main.tsx` configures it,
       bottom right, dropped on a frame rather than on a timer. A background

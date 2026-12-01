@@ -409,6 +409,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
     match event {
         Event::Ready => {
             at.came_up = true;
+            st.me = s.server_user_id().unwrap_or_default();
             let info = s.info()?;
             st.apply_info(info);
             Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id(), "secure": secure }))
@@ -443,11 +444,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence })).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
-            let mut out = message_json(&m);
-            if let Some(note) = st.message_notice(&m, gryt_core::notification_prefs::Level::All, false, false, false) {
-                out["notice"] = json!({ "title": note.title, "body": note.body, "in_channel": note.in_channel });
-            }
-            st.apply_message_arrival(m, now_ms());
+            let out = message_json(&m);
+            send(st.apply_message_arrival(m, now_ms()).1);
             Some(out)
         }
         Event::EmojiQueue(q) => {

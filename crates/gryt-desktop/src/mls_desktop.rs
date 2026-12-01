@@ -300,6 +300,11 @@ impl MlsEvents for Events {
         };
         let id = content.id().to_string();
         let mut s = self.0.lock().expect("archive");
+        {
+            let mut st = s.shared.lock().expect("ui state");
+            let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages;
+            st.apply_dm_arrival(&m.conversation_id, &m.sender_server_user_id, &content, open);
+        }
         s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
         note_archived(&s, &m.conversation_id, &id, m.seq, m.epoch as i64);
         s.show(&m.conversation_id);

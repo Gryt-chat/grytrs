@@ -11432,8 +11432,12 @@ fn spawn_session(
                                     }),
                                 });
                             }
-                            if st.state.apply_message_arrival(m, now_ms()) {
+                            let (appended, read) = st.state.apply_message_arrival(m, now_ms());
+                            if appended {
                                 st.appended += 1;
+                            }
+                            if let Some(read) = read {
+                                let _ = auto_tx.send(read);
                             }
                         }
                         Event::Refused(why, refusal) => {

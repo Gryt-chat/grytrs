@@ -473,9 +473,13 @@ impl ServerState {
         std::iter::once(&mut self.messages).chain(self.present.as_mut().map(|p| &mut p.0)).chain(self.cache.values_mut())
     }
 
-    pub fn apply_message(&mut self, m: Message) -> bool {
+    pub fn apply_message(&mut self, m: Message) -> (bool, Option<Command>) {
         let open = self.open.as_deref() == Some(m.conversation_id.as_str());
-        if let Some((run, _)) = self.present.as_mut().filter(|_| open) {
+        let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
+        let read = (open && !mine).then(|| {
+            Command::MarkRead(gryt_core::mark_read::Emit::ReadSet { conversation_id: m.conversation_id.clone(), message_id: Some(m.message_id.clone()) })
+        });
+        let appended = if let Some((run, _)) = self.present.as_mut().filter(|_| open) {
             *run = merge_messages(run, std::slice::from_ref(&m), &self.deleted_ids, &|_| false);
             false
         } else if open {
@@ -483,10 +487,19 @@ impl ServerState {
             self.messages = merge_messages(&self.messages, &[m], &self.deleted_ids, &|_| false);
             self.messages.len() > before
         } else {
-            self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
-            *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
+            if !mine && m.mls_placeholder.is_none() {
+                self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
+                *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
+            }
             self.cache_pages(vec![m]);
             false
+        };
+        (appended, read)
+    }
+
+    pub fn apply_dm_arrival(&mut self, conversation_id: &str, sender: &str, content: &gryt_core::dm_archive::Content, open: bool) {
+        if !open && sender != self.me && matches!(content, gryt_core::dm_archive::Content::Message { .. }) {
+            *self.unread.entry(conversation_id.to_string()).or_insert(0) += 1;
         }
     }
 
@@ -714,7 +727,7 @@ impl ServerState {
             gryt_core::unread::clear_mentions(&mut self.mentions, id, 0);
             out.push(Command::MarkRead(Emit::MentionsSeen { conversation_id: Some(id.to_string()), include_threads: false }));
         }
-        out.push(Command::MarkRead(Emit::ReadSet { conversation_id: id.to_string() }));
+        out.push(Command::MarkRead(Emit::ReadSet { conversation_id: id.to_string(), message_id: None }));
         out
     }
 
@@ -1176,7 +1189,7 @@ impl ServerState {
         })
     }
 
-    pub fn apply_message_arrival(&mut self, m: Message, now: i64) -> bool {
+    pub fn apply_message_arrival(&mut self, m: Message, now: i64) -> (bool, Option<Command>) {
         if let Some(call) = self.in_voice.clone() {
             let plain = gryt_core::mentions::plain_text(
                 m.body(),
@@ -1195,7 +1208,7 @@ impl ServerState {
             };
             self.call_bubbles.said(&said, &call, now);
         }
-        self.apply_thread_reply(m).is_some_and(|m| self.apply_message(m))
+        self.apply_thread_reply(m).map_or((false, None), |m| self.apply_message(m))
     }
 
     pub fn apply_emoji_queue(&mut self, q: gryt_core::protocol::EmojiQueue) {
@@ -1574,7 +1587,8 @@ mod tests {
         assert!(st.message_notice(&m, Level::None, false, false, false).is_none());
         m.sender_id = Some("me".into());
         assert!(st.message_notice(&m, Level::All, false, false, false).is_none());
-        assert!(st.apply_message_arrival(m, 1));
+        let (appended, read) = st.apply_message_arrival(m, 1);
+        assert!(appended && read.is_none());
         assert_eq!(st.messages.len(), 1);
         assert_eq!(st.call_bubbles.total, 1);
     }
@@ -1659,15 +1673,54 @@ mod tests {
 
     #[test]
     fn a_message_lands_in_the_open_list_or_counts_as_unread_and_a_delete_sticks() {
-        let mut st = ServerState { open: Some("a".into()), ..Default::default() };
-        assert!(st.apply_message(msg("a", "1")));
-        assert!(!st.apply_message(msg("a", "1")));
-        assert!(!st.apply_message(msg("b", "2")));
-        assert!(!st.apply_message(msg("b", "3")));
+        let mut st = ServerState { me: "me".into(), open: Some("a".into()), ..Default::default() };
+        assert!(st.apply_message(msg("a", "1")).0);
+        assert!(!st.apply_message(msg("a", "1")).0);
+        assert!(!st.apply_message(msg("b", "2")).0);
+        assert!(!st.apply_message(msg("b", "3")).0);
         assert_eq!((st.unread["b"], st.first_unread["b"].as_str(), st.cache["b"].len()), (2, "2", 2));
+        let mut own = msg("b", "4");
+        own.sender_id = Some("me".into());
+        st.apply_message(own);
+        assert_eq!((st.unread["b"], st.cache["b"].len()), (2, 3));
         st.apply_deleted("2");
         st.cache_pages(vec![msg("b", "2")]);
-        assert_eq!(st.cache["b"].len(), 1);
+        assert_eq!(st.cache["b"].len(), 2);
+    }
+
+    #[test]
+    fn a_message_in_the_open_channel_moves_the_read_marker_unless_it_is_mine() {
+        use gryt_core::mark_read::Emit;
+        let mut st = ServerState { me: "me".into(), open: Some("a".into()), ..Default::default() };
+        let mut m = msg("a", "1");
+        m.sender_id = Some("kari".into());
+        let (_, read) = st.apply_message(m.clone());
+        assert!(matches!(read, Some(Command::MarkRead(Emit::ReadSet { conversation_id, message_id: Some(id) })) if conversation_id == "a" && id == "1"));
+        m.message_id = "2".into();
+        m.sender_id = Some("me".into());
+        assert!(st.apply_message(m.clone()).1.is_none());
+        m.conversation_id = "b".into();
+        m.sender_id = Some("kari".into());
+        assert!(st.apply_message(m).1.is_none());
+    }
+
+    #[test]
+    fn a_dm_counts_only_a_new_message_from_somebody_else_and_never_its_placeholder() {
+        use gryt_core::dm_archive::Content;
+        let mut st = ServerState { me: "me".into(), ..Default::default() };
+        let mut line = msg("dm_1", "p1");
+        line.mls_placeholder = Some(serde_json::json!({ "seq": 1, "sender_server_id": "kari" }));
+        st.apply_message(line);
+        assert!(!st.unread.contains_key("dm_1"));
+        st.apply_dm_arrival("dm_1", "kari", &Content::Reaction { id: "m1".into(), emoji: "👍".into(), add: true }, false);
+        st.apply_dm_arrival("dm_1", "kari", &Content::Edit { id: "m1".into(), text: "edited".into() }, false);
+        st.apply_dm_arrival("dm_1", "kari", &Content::Delete { id: "m1".into() }, false);
+        assert!(!st.unread.contains_key("dm_1"));
+        let new = |id: &str| Content::Message { id: id.into(), text: "hei".into(), reply_to: None, attachments: None };
+        st.apply_dm_arrival("dm_1", "kari", &new("m2"), false);
+        st.apply_dm_arrival("dm_1", "me", &new("m3"), false);
+        st.apply_dm_arrival("dm_1", "kari", &new("m4"), true);
+        assert_eq!(st.unread["dm_1"], 1);
     }
 
     #[test]
