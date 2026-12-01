@@ -674,9 +674,12 @@ here, ahead of everything else, against the TSX.
       Checked on the dev server: opening a thread on a message, replying in
       the panel, the reply landing in the panel rather than the channel, and
       the header counting it.
+      Typing in the panel goes out with the thread's `threadId`, and the
+      channel's typing line skips any that carries one, as
+      `useTypingIndicator` does. A DM's composer types to the DM.
       Three gaps: the scroll anchoring across a prepend (the panel holds the
       newest reply in view, and older pages go in above), `thread:deleted`,
-      and the typing line for the thread rather than the channel.
+      and a typing line of the panel's own.
 - [x] `ForumView` and `useForum`, with `forum.rs` in Core for the five
       filters, the counts, the row words and the 4000-character cap.
       A forum channel draws the index instead of the stream: the filter bar
