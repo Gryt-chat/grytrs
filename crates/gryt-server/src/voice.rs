@@ -77,7 +77,8 @@ fn in_room(state: &State, conn: &Conn, room: &str) -> bool {
 pub(crate) fn capabilities(db: &Connection, state: &State, channel_id: &str, sid: Option<&str>, gryt: Option<&str>) -> Vec<String> {
     let may = |p: &'static str| crate::permissions::may_in_channel(db, channel_id, sid, p, gryt);
     let mut caps: Vec<String> = Vec::new();
-    if may("speak") {
+    let server_muted = sid.and_then(|s| crate::db::members::user_by_server_id(db, s).ok().flatten()).is_some_and(|u| u.moderation(crate::time::now_ms()).0);
+    if !server_muted && may("speak") {
         caps.push(CAP_SPEAK.into());
     }
     caps.push(CAP_VIDEO_CHECKED.into());
@@ -780,7 +781,7 @@ pub(crate) fn push_capabilities(state: &State, room: &str, user: &str, always: b
             c.voice.screen_share_audio_stream_id.clear();
             changed = true;
         }
-        if !refs.contains(&CAP_SPEAK) && !c.voice.is_muted {
+        if !refs.contains(&CAP_SPEAK) && !c.voice.is_muted && !c.is_server_muted {
             c.voice.is_muted = true;
             changed = true;
         }

@@ -22,13 +22,27 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, un
     if spam {
         payload["reason"] = "spam".into();
     }
+    let mut rooms = Vec::new();
     for conn in sockets {
         let Some(c) = clients.get_mut(&conn.id).filter(|c| c.server_user_id.as_deref() == Some(server_user_id)) else { continue };
         c.is_server_muted = muted;
         conn.emit("server:muted", payload.clone());
         push_audio(state, c);
+        if c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty() {
+            rooms.push(crate::voice::sfu_room_id(state, &c.voice.voice_channel_id));
+        }
     }
     drop(clients);
+    // Callers hold the db lock push_capabilities takes, so it runs once they let go.
+    if let Some(weak) = state.this.get().cloned().filter(|_| !rooms.is_empty()) {
+        let sid = server_user_id.to_string();
+        tokio::spawn(async move {
+            let Some(state) = weak.upgrade() else { return };
+            for room in rooms {
+                crate::voice::push_capabilities(&state, &room, &sid, true);
+            }
+        });
+    }
     if let Some(until) = until_ms.filter(|_| muted) {
         schedule_lift(state, server_user_id, until);
     }

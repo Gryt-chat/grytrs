@@ -357,3 +357,49 @@ async fn a_legacy_assertion_joins_until_the_key_is_required() {
         assert_eq!(e, expected, "{data}");
     }
 }
+
+async fn fake_sfu() -> (String, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        while let Some(Ok(Message::Text(t))) = ws.next().await {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v["event"] == "user_capabilities" {
+                let _ = tx.send(serde_json::from_str(v["data"].as_str().unwrap()).unwrap());
+            }
+        }
+    });
+    (host, rx)
+}
+
+#[tokio::test]
+async fn a_server_mute_takes_speak_away_at_the_sfu_and_unmute_gives_it_back() {
+    let (sfu, mut caps) = fake_sfu().await;
+    let dir = scratch();
+    let env = [("GRYT_IDENTITY_TIERS", "local"), ("JWT_SECRET", "s"), ("SFU_WS_HOST", sfu.as_str()), ("SERVER_PASSWORD", "sfu-secret")];
+    let (mut ws, _, url) = serve(&env, Some(&dir)).await;
+    let (_, owner) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    let db = gryt_server::db::open(&dir).unwrap();
+    db.execute_batch("UPDATE server_config SET join_policy = 'open'; INSERT INTO channels (channel_id, name, type, created_at, updated_at) VALUES ('talk', 'Talk', 'voice', '', '');").unwrap();
+
+    let mut member = open(&url).await;
+    let (event, joined) = join_as(&mut member, &gryt_core::identity::Identity::generate(), "Nils").await;
+    assert_eq!(event, "server:joined", "{joined}");
+    let sid = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false).unwrap().server_user_id;
+    member.send(Message::text(format!("42{}", json!(["voice:room:request", "talk"])))).await.unwrap();
+    until(&mut member, "voice:room:granted").await;
+    member.send(Message::text(format!("42{}", json!(["voice:channel:joined", true])))).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    for muted in [true, false] {
+        ws.send(Message::text(format!("42{}", json!(["server:mute", { "accessToken": owner["accessToken"], "targetServerUserId": sid, "muted": muted }])))).await.unwrap();
+        until(&mut ws, "server:mute:success").await;
+        let pushed = tokio::time::timeout(std::time::Duration::from_secs(2), caps.recv()).await.expect("no capability push").unwrap();
+        assert_eq!((pushed["room_id"].as_str(), pushed["user_id"].as_str()), (Some(format!("{}_talk", pushed["server_id"].as_str().unwrap()).as_str()), Some(sid.as_str())));
+        let speaks = pushed["capabilities"].as_array().unwrap().contains(&json!("speak"));
+        assert_eq!(speaks, !muted, "{pushed}");
+    }
+}
