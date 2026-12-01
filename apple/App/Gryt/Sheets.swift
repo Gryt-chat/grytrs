@@ -164,6 +164,50 @@ struct AddServerSheet: View {
                 } else {
                     GrytButton(title: "Add this server", size: .large, wide: true) { shell.add(input) }
                 }
+                if shell.lanBlocked {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Gryt cannot see your network").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                            Text("Local network access is off, so nothing here can be found. Turn it on in Settings. You can still add a server by address.")
+                                .font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
+                    }
+                    .buttonStyle(PressScale())
+                }
+                ForEach(shell.lanServers) { found in
+                    let added = shell.servers.contains { $0.host == found.addr }
+                    Button { if added { shell.show("\(found.name) is already in your list") } else { input = found.addr } } label: {
+                        HStack {
+                            Text(found.name).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                            Spacer()
+                            Text(added ? "\(found.addr) · already added" : found.addr).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
+                        .opacity(added ? 0.5 : 1)
+                    }
+                    .buttonStyle(PressScale())
+                }
+                if shell.looking && shell.lanServers.isEmpty {
+                    Text("Looking…").font(Theme.font(13.5)).foregroundStyle(Theme.muted)
+                } else if !shell.looking && !shell.lanBlocked {
+                    if shell.lanNothing && shell.lanServers.isEmpty {
+                        Text("Nothing found. A server only shows up here if it is discoverable.").font(Theme.font(13.5)).foregroundStyle(Theme.muted)
+                    }
+                    Button { shell.lookOnNetwork() } label: {
+                        Text(shell.lanNothing ? "Look again" : "Look on this network").font(Theme.font(13.5)).foregroundStyle(Theme.text)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .overlay(Capsule().strokeBorder(Theme.border))
+                    }
+                    .buttonStyle(PressScale())
+                }
             }
             .padding(20)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
@@ -173,6 +217,7 @@ struct AddServerSheet: View {
         }
         .transition(.opacity)
         .onAppear { focused = true }
+        .onDisappear { shell.stopLooking() }
     }
 }
 

@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -198,6 +200,7 @@ fun AddServerSheet(shell: Shell) {
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    DisposableEffect(Unit) { onDispose { shell.stopLooking() } }
     val card = RoundedCornerShape(26.dp)
     Column(
         Modifier.fillMaxSize().background(Color(5, 6, 10, 158))
@@ -251,6 +254,40 @@ fun AddServerSheet(shell: Shell) {
                 }
             } else {
                 GrytButton("Add this server", modifier = Modifier.fillMaxWidth()) { shell.add(input) }
+            }
+            shell.lanError?.let { reason ->
+                Column(
+                    Modifier.fillMaxWidth().clip(field).border(1.dp, c.border, field).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Txt("Gryt couldn't look on this network", c.text, 14.sp, weight = FontWeight.W600)
+                    Txt(reason, c.muted, 12.5.sp)
+                }
+            }
+            shell.lanServers.forEach { found ->
+                val added = shell.servers.any { it.host == found.addr }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).alpha(if (added) 0.5f else 1f).clip(field).border(1.dp, c.border, field)
+                        .clickable { if (added) shell.show("${found.name} is already in your list") else input = found.addr }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(found.name, c.text, 14.sp, Modifier.weight(1f), weight = FontWeight.W600)
+                    Txt(if (added) "${found.addr} · already added" else found.addr, c.muted, 12.sp)
+                }
+            }
+            if (shell.looking && shell.lanServers.isEmpty()) {
+                Txt("Looking…", c.muted, 13.5.sp)
+            } else if (!shell.looking && shell.lanError == null) {
+                if (shell.lanNothing && shell.lanServers.isEmpty()) {
+                    Txt("Nothing found. A server only shows up here if it is discoverable.", c.muted, 13.5.sp)
+                }
+                Row(
+                    Modifier.height(32.dp).clip(RoundedCornerShape(Radius.full)).border(1.dp, c.border, RoundedCornerShape(Radius.full))
+                        .clickable { shell.lookOnNetwork() }.padding(horizontal = space(3)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(if (shell.lanNothing) "Look again" else "Look on this network", c.text, 13.5.sp)
+                }
             }
         }
     }

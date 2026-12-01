@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -13,11 +14,14 @@ import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class JoinedServer(val host: String, val name: String, val secure: Boolean)
+
+data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
 data class Channel(val id: String, val name: String, val kind: String)
 
@@ -168,6 +172,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var tab by mutableStateOf(Tab.Server)
     var switcherOpen by mutableStateOf(false)
     var addServerOpen by mutableStateOf(false)
+    var lanServers by mutableStateOf<List<LanServer>>(emptyList())
+        private set
+    var looking by mutableStateOf(false)
+        private set
+    var lanError by mutableStateOf<String?>(null)
+        private set
+    var lanNothing by mutableStateOf(false)
+        private set
+    private var lanTimeout: Job? = null
+    private var lanSession: GrytSession? = null
+    private var lanJob: Job? = null
+    private var multicast: WifiManager.MulticastLock? = null
     var membersOpen by mutableStateOf(false)
     var channelId by mutableStateOf<String?>(null)
     var held by mutableStateOf<Held?>(null)
@@ -204,6 +220,55 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     fun completeWelcome() {
         welcomeSeen = true
         prefs.edit().putBoolean("gryt.welcome", true).apply()
+    }
+
+    fun lookOnNetwork() {
+        stopLooking()
+        val session = GrytSession()
+        lanSession = session
+        looking = true
+        lanTimeout = scope.launch {
+            delay(8000)
+            if (lanServers.isEmpty()) {
+                looking = false
+                lanNothing = true
+            }
+        }
+        multicast = context.applicationContext.getSystemService(WifiManager::class.java).createMulticastLock("gryt-lan").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        session.send(JSONObject(mapOf("type" to "lan_scan", "action" to "start")))
+        lanJob = scope.launch {
+            session.events.collect { e ->
+                when (e.optString("type")) {
+                    "lan_server" -> {
+                        val found = LanServer(e.getString("name"), e.getString("host"), e.getInt("port"), e.getString("addr"))
+                        if (found !in lanServers) lanServers += found
+                    }
+                    "lan_server_gone" -> lanServers = lanServers.filterNot { it.host == e.getString("host") && it.port == e.getInt("port") }
+                    "error" -> if (e.getString("message").startsWith("lan_scan")) {
+                        stopLooking()
+                        lanError = e.getString("message").removePrefix("lan_scan couldn't start: ")
+                    } else {
+                        show(e.getString("message"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopLooking() {
+        lanJob?.cancel()
+        lanTimeout?.cancel()
+        lanError = null
+        lanNothing = false
+        lanSession?.close()
+        lanSession = null
+        multicast?.release()
+        multicast = null
+        looking = false
+        lanServers = emptyList()
     }
 
     fun add(input: String) {
