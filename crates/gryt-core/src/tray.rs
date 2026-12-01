@@ -42,22 +42,24 @@ pub enum Command {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    Action { label: String, command: Command, checked: Option<bool>, enabled: bool },
+    Action { label: String, command: Command, checked: Option<bool> },
     Label(String),
     Separator,
 }
 
 fn action(label: impl Into<String>, command: Command) -> Item {
-    Item::Action { label: label.into(), command, checked: None, enabled: true }
+    Item::Action { label: label.into(), command, checked: None }
 }
+
+pub const DEAFENED_MUTE: &str = "You're deafened. Undeafen to unmute.";
 
 pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
     let mut items = vec![action(if window_visible { "Hide Gryt" } else { "Show Gryt" }, Command::ToggleWindow)];
     if v.in_voice {
         items.push(Item::Separator);
         items.push(Item::Label(v.server_name.as_deref().filter(|n| !n.is_empty()).map_or("Voice".into(), |n| format!("Voice \u{2014} {n}"))));
-        items.push(Item::Action { label: "Mute".into(), command: Command::ToggleMute, checked: Some(v.muted), enabled: !v.deafened });
-        items.push(Item::Action { label: "Deafen".into(), command: Command::ToggleDeafen, checked: Some(v.deafened), enabled: true });
+        items.push(Item::Action { label: "Mute".into(), command: Command::ToggleMute, checked: Some(v.muted) });
+        items.push(Item::Action { label: "Deafen".into(), command: Command::ToggleDeafen, checked: Some(v.deafened) });
         items.push(Item::Separator);
     } else {
         items.push(Item::Separator);
@@ -95,8 +97,8 @@ mod tests {
         let deaf = menu(&voice(true, true), false);
         assert_eq!(deaf[0], action("Show Gryt", Command::ToggleWindow));
         assert_eq!(deaf[2], Item::Label("Voice \u{2014} Bokhylla".into()));
-        assert_eq!(deaf[3], Item::Action { label: "Mute".into(), command: Command::ToggleMute, checked: Some(true), enabled: false });
-        assert_eq!(deaf[4], Item::Action { label: "Deafen".into(), command: Command::ToggleDeafen, checked: Some(true), enabled: true });
+        assert_eq!(deaf[3], Item::Action { label: "Mute".into(), command: Command::ToggleMute, checked: Some(true) });
+        assert_eq!(deaf[4], Item::Action { label: "Deafen".into(), command: Command::ToggleDeafen, checked: Some(true) });
         assert_eq!(deaf.last(), Some(&action("Quit", Command::Quit)));
     }
 

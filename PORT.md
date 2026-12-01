@@ -1195,6 +1195,16 @@ here, ahead of everything else, against the TSX.
       used at a tiny window, so it is gated on `is_tiny_window` now, with
       `width <px>` on the debug socket to reach the narrow steps from a wide
       window.
+      Mute and deafen follow `useAudioSettings`: deafen remembers whether you
+      were muted and undeafen puts that back, and unmuting undeafens. Output
+      is 0 while deafened or server deafened and the stored volume otherwise,
+      including after a volume change or an engine restart (it used to come
+      back at 1, dropping a 150%). The tray's Mute stays clickable while
+      deafened and says "You're deafened. Undeafen to unmute." rather than
+      greying out.
+      New installs start the noise gate at 50, as `AUDIO_DEFAULTS` does
+      since #1311, and the connect and disconnect sounds at 60 in both
+      places that hold a default.
 - [x] `useVoiceLifecycle` and `VoiceProvider`'s portable half, as
       `voice_lifecycle.rs` in Core. The parts of a call that are the app's
       business rather than the engine's: when to say it ended, what to say,
