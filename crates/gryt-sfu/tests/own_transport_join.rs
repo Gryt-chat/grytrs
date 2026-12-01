@@ -53,7 +53,6 @@ impl Session {
         let udp = &joined["audio_transport"]["udp"];
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(udp["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
-        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         Session { sock, id: udp["session"].as_u64().unwrap() as u32, key: seal::key(&raw) }
     }
 
@@ -62,12 +61,17 @@ impl Session {
     }
 
     fn receive(&self) -> Vec<u8> {
+        self.receive_within(Duration::from_secs(2)).expect("nothing heard")
+    }
+
+    fn receive_within(&self, wait: Duration) -> Option<Vec<u8>> {
+        self.sock.set_read_timeout(Some(wait)).unwrap();
         let mut buf = [0u8; 2048];
         loop {
-            let n = self.sock.recv(&mut buf).unwrap();
+            let n = self.sock.recv(&mut buf).ok()?;
             let (_, opus) = seal::open(&self.key, FROM_SFU, &buf[..n], 12, &mut Default::default()).unwrap();
             if !opus.is_empty() {
-                return opus;
+                return Some(opus);
             }
         }
     }
@@ -108,6 +112,16 @@ async fn own_transport_clients_get_no_webrtc_signalling_and_hear_each_other() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     a.send(1, b"opus");
     assert_eq!(b.receive(), b"opus");
+
+    let speak = |caps: &[&str]| frame("user_capabilities", &json!({ "server_id": "srv", "server_password": "sec", "room_id": "srv_voice", "user_id": "a", "capabilities": caps }));
+    server.send(speak(&[])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.send(2, b"muted");
+    assert_eq!(b.receive_within(Duration::from_millis(300)), None, "a sender without speak was heard");
+    server.send(speak(&["speak"])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.send(3, b"back");
+    assert_eq!(b.receive(), b"back");
 
     let (seen_a, seen_b) = (events(&mut ws_a, Duration::from_millis(500)).await, events(&mut ws_b, Duration::from_millis(500)).await);
     for seen in [&seen_a, &seen_b] {

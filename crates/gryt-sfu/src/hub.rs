@@ -93,11 +93,12 @@ pub struct Hub {
     state: Mutex<State>,
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    pub may_speak: OnceLock<Box<dyn Fn(&str, &str) -> bool + Send + Sync>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_speak: OnceLock::new() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -172,6 +173,9 @@ impl Hub {
     }
 
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
+        if !m.is_virtual && self.may_speak.get().is_some_and(|f| !f(&m.room_id, &m.peer_id)) {
+            return;
+        }
         let s = self.state.lock().unwrap();
         let allow = |m: &Member| m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst);
         if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
@@ -249,6 +253,26 @@ mod tests {
         let every = std::time::Duration::from_secs_f64(1.0 / pieces);
         let allowed = (0..(pieces as u32) * 3).filter(|i| bucket.allow(start + every * *i, VIDEO.rate, VIDEO.burst)).count();
         assert_eq!(allowed, (pieces as usize) * 3, "{pieces} pieces a second");
+    }
+
+    #[test]
+    fn a_sender_without_speak_reaches_nobody_until_it_has_it_back() {
+        let hub = Hub::new(AUDIO);
+        let may = Arc::new(Mutex::new(false));
+        let m2 = may.clone();
+        let _ = hub.may_speak.set(Box::new(move |_, peer| peer != "pa" || *m2.lock().unwrap()));
+        let (b, v) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let ma = hub.join("r", "pa", Box::new(Rec(v.clone())), None);
+        let _mb = hub.join("r", "pb", Box::new(Rec(b.clone())), None);
+        let bot = hub.join_virtual("r", "virtual:1", Box::new(Rec(v)));
+        let now = Instant::now();
+        hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        assert!(b.lock().unwrap().is_empty());
+        hub.forward(&bot, &[1, 0, 0, 0, 0, 0, 0, 0, 7], now);
+        assert_eq!(b.lock().unwrap().len(), 1, "the server's own virtual member skips the gate");
+        *may.lock().unwrap() = true;
+        hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        assert_eq!(b.lock().unwrap().len(), 2);
     }
 
     #[test]
