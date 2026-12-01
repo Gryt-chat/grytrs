@@ -20,6 +20,10 @@ struct Client {
 }
 
 async fn connect(seed: [u8; 32], name: &str) -> Client {
+    connect_as(Identity::generate(), seed, name).await
+}
+
+async fn connect_as(identity: Identity, seed: [u8; 32], name: &str) -> Client {
     let host = std::env::var("GRYT_TEST_SERVER").expect("GRYT_TEST_SERVER=host:port");
     let (commands, mut commands_rx) = mpsc::unbounded_channel();
     let (requests, mut requests_rx) = mpsc::unbounded_channel();
@@ -28,7 +32,7 @@ async fn connect(seed: [u8; 32], name: &str) -> Client {
     let (who_tx, mut who) = mpsc::unbounded_channel();
     let nickname = name.to_string();
     tokio::spawn(async move {
-        let mut session = Session::new(Identity::generate(), nickname, host.clone()).with_seed(seed).with_pins(Default::default());
+        let mut session = Session::new(identity, nickname, host.clone()).with_seed(seed).with_pins(Default::default());
         let _ = transport::run_with_mls(&host, false, &mut session, &mut commands_rx, Some(MlsChannels { requests: &mut requests_rx, pushes: push_tx }), |s, e| {
             match &e {
                 Event::Ready => drop(who_tx.send(Ok((s.server_user_id().unwrap_or_default(), s.identity_scope())))),
@@ -240,4 +244,42 @@ async fn a_device_that_reads_a_message_for_a_group_it_isnt_in_asks_to_be_added()
     assert_eq!(asked["conversationId"], conversation.as_str());
     assert_eq!(asked["deviceId"], driver.device_id());
     assert!(driver.next_due().is_none());
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
+async fn a_new_own_device_is_added_to_each_dm_and_reads_what_comes_next() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let mut b = connect(seed_b, "Bo").await;
+    let mut a = connect_as(gryt_core::seed::local_identity(&seed_a, &b.scope).unwrap(), seed_a, "Ada").await;
+    let mut a2 = connect_as(gryt_core::seed::local_identity(&seed_a, &b.scope).unwrap(), seed_a, "Ada").await;
+    assert_eq!(a.me, a2.me);
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+    let conversation = dm(&mut a, &b).await;
+    let (inbox_b, inbox_a2) = (Inbox::default(), Inbox::default());
+    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, a.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox_b.clone()), Box::new(|_| {})).unwrap();
+    da.start().await.unwrap();
+    db.start().await.unwrap();
+    da.send(&conversation, &b.me, b"hei Bo", &[]).await.unwrap();
+    feed(&mut db, &mut b).await;
+    assert_eq!(inbox_b.0.lock().unwrap().len(), 1);
+
+    let mut da2 = Driver::open(None, seed_a, &a2.scope, "Ada's phone", &a2.me, a2.wire.clone(), pins.clone(), Box::new(inbox_a2.clone()), Box::new(|_| {})).unwrap();
+    da2.start().await.unwrap();
+    let mut progress = Vec::new();
+    let adds = da.add_own_device(da2.device_id(), &[conversation.clone()], |done, total| progress.push((done, total))).await.unwrap();
+    assert_eq!(progress, vec![(1, 1)]);
+    assert_eq!(adds.len(), 1);
+    assert_eq!(adds[0].outcome, gryt_core::mls_driver::OwnDeviceOutcome::Added, "{adds:?}");
+    assert!(adds[0].add.is_some());
+
+    feed(&mut da2, &mut a2).await;
+    feed(&mut db, &mut b).await;
+    db.send(&conversation, &a.me, b"hei begge", &[]).await.unwrap();
+    feed(&mut da2, &mut a2).await;
+    assert_eq!(inbox_a2.0.lock().unwrap().last().map(|m| m.plaintext.clone()), Some(b"hei begge".to_vec()));
 }

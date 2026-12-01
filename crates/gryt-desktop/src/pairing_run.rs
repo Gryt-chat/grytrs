@@ -152,46 +152,67 @@ impl Window {
     }
 }
 
+type Counts = Arc<Mutex<BTreeMap<String, (usize, usize)>>>;
+
+fn show(counts: &Counts, shared: &Window) {
+    let (done, total) = counts.lock().unwrap().values().fold((0, 0), |(d, t), &(a, b)| (d + a, t + b));
+    let on = shared.now();
+    if let Some(Approver::Adding { done: d, total: t, .. }) = &mut on.lock().expect("ui state").linking.approve {
+        (*d, *t) = (done as u32, total as u32);
+    }
+    crate::wake();
+}
+
 fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<gryt_core::pairing_history::Added> + Send> {
     Box::new(move |devices| {
         Box::pin(async move {
-            let (mut done, mut total) = (0u32, 0u32);
+            let counts: Counts = Default::default();
+            let mine: Vec<(ServerDevice, Driver)> = devices.into_iter().filter_map(|dev| Some((dev.clone(), drivers.iter().find(|(h, _)| *h == dev.host)?.1.clone()))).collect();
+            // Every server's DM count first, so the summed total never jumps as servers start.
+            for (dev, tx) in &mine {
+                let (done, groups) = oneshot::channel();
+                if tx.send(crate::mls_desktop::Job::GroupPositions { done }).is_ok() && let Ok(g) = groups.await {
+                    counts.lock().unwrap().insert(dev.host.clone(), (0, g.len()));
+                }
+            }
+            show(&counts, &shared);
+            let runs: Vec<_> = mine.into_iter().map(|(dev, tx)| tokio::spawn(add_on(dev, tx, counts.clone(), shared.clone(), failed.clone()))).collect();
             let mut added = gryt_core::pairing_history::Added::new();
-            for dev in devices {
-                let Some((_, tx)) = drivers.iter().find(|(h, _)| *h == dev.host) else { continue };
-                for tries in 0.. {
-                    let (reply, answer) = oneshot::channel();
-                    if tx.send(crate::mls_desktop::Job::AddOwnDevice { device_id: dev.device_id.clone(), done: reply }).is_err() {
-                        break;
-                    }
-                    match answer.await {
-                        Ok(Ok(adds)) => {
-                            total += adds.len() as u32;
-                            done += adds.iter().filter(|a| a.error.is_none()).count() as u32;
-                            failed.fetch_add(adds.iter().filter(|a| a.error.is_some()).count(), Ordering::Relaxed);
-                            let into = added.entry(dev.host.clone()).or_default();
-                            into.extend(adds.iter().filter_map(|a| Some((a.conversation_id.clone(), a.add?))));
-                            println!("pairing  added {} to {} of {} DMs on {}", dev.device_id, done, total, dev.host);
-                            let on = shared.now();
-                            let mut st = on.lock().expect("ui state");
-                            if let Some(Approver::Adding { done: d, total: t, .. }) = &mut st.linking.approve {
-                                (*d, *t) = (done, total);
-                            }
-                            drop(st);
-                            crate::wake();
-                            break;
-                        }
-                        Ok(Err("not_own_device")) if tries < 5 => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
-                        other => {
-                            eprintln!("pairing  couldn't add {} on {}: {other:?}", dev.device_id, dev.host);
-                            break;
-                        }
-                    }
+            for run in runs {
+                if let Ok(Some((host, adds))) = run.await {
+                    added.entry(host).or_default().extend(adds);
                 }
             }
             added
         })
     })
+}
+
+async fn add_on(dev: ServerDevice, tx: Driver, counts: Counts, shared: Window, failed: Arc<AtomicUsize>) -> Option<(String, Vec<(String, (u64, u64))>)> {
+    let order: Vec<String> = crate::dm_feeds::store().all().into_iter().filter(|e| e.host == dev.host).map(|e| e.conversation.conversation_id).collect();
+    for tries in 0.. {
+        let (reply, answer) = oneshot::channel();
+        let (c, s, host) = (counts.clone(), shared.clone(), dev.host.clone());
+        let progress = Box::new(move |done, total| {
+            c.lock().unwrap().insert(host.clone(), (done, total));
+            show(&c, &s);
+        });
+        tx.send(crate::mls_desktop::Job::AddOwnDevice { device_id: dev.device_id.clone(), order: order.clone(), progress, done: reply }).ok()?;
+        match answer.await {
+            Ok(Ok(adds)) => {
+                let bad = adds.iter().filter(|a| a.error.is_some()).count();
+                failed.fetch_add(bad, Ordering::Relaxed);
+                println!("pairing  added {} to {} of {} DMs on {}", dev.device_id, adds.len() - bad, adds.len(), dev.host);
+                return Some((dev.host, adds.iter().filter_map(|a| Some((a.conversation_id.clone(), a.add?))).collect()));
+            }
+            Ok(Err("not_own_device")) if tries < 5 => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+            other => {
+                eprintln!("pairing  couldn't add {} on {}: {other:?}", dev.device_id, dev.host);
+                return None;
+            }
+        }
+    }
+    None
 }
 
 fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mutex<crate::Shared>>)>, window: Window) -> pa::HistorySource {
