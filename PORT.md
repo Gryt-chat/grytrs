@@ -442,8 +442,13 @@ here, ahead of everything else, against the TSX.
       cannot be drawn is still known, and `fileFromElsewhere`, so a picture on
       this server is not asked about and one anywhere else is. Load, "Always
       load from <host>", and the Remove confirmation at its own 25rem.
+      A removal is kept per message and link (`messageId:url`) under
+      `gryt:dismissed-embeds`, the newest 1000, and an edit that changes the
+      text brings that message's embeds back. Your own message loads without
+      asking, and youtube-nocookie.com and twitch.tv start out trusted.
       Two gaps: the trusted list lives with the window rather than in the
-      user's settings, which sync; and the dismiss button is drawn rather than
+      user's settings, which sync, so a removed default is back next run;
+      and the dismiss button is drawn rather than
       appearing on hover, because GPUI has no hover on an ancestor and a state
       per URL per message is a lot of bookkeeping for a fade.
 - [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
@@ -541,11 +546,11 @@ here, ahead of everything else, against the TSX.
 - [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
       `compareVersions`. Gryt telling whoever manages the server that it is
       older than a published fix, read from the real `gryt.chat/changelog.json`.
-      Three gaps: the feed is fetched once at startup rather than every six
-      hours; dismissals are in memory where the web client uses
+      Two gaps: the feed is fetched once at startup rather than every six
+      hours; and dismissals are in memory where the web client uses
       `localStorage`, so they come back next run, which is how a device that
-      cannot store them behaves there anyway; and `hostedHere` is always
-      false, because nothing in this client hosts a server.
+      cannot store them behaves there anyway. `hostedHere` is true for a
+      server this app hosts (`embedded_server`), through `hostedServerAt`.
 - [x] `MlsNoticeLine`, with `mls_notice.rs` in Core (client-rs#220): Gryt's
       line above the composer for a DM on MLS, and its Ask again, Rejoin,
       Remove unused devices and Ask for their copy. `NotEncryptedPopover`

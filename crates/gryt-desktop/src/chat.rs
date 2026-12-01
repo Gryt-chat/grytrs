@@ -1794,31 +1794,28 @@ fn card_time(iso: &str) -> Option<String> {
 fn embed(
     ix: usize,
     n: usize,
+    m: &Message,
+    own: bool,
     url: &str,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     use gryt_core::embeds::{asks_first, embed_type, Embed};
 
-    if view.dismissed_embeds.contains(url) {
+    if crate::embeds::is_dismissed(&m.message_id, url) {
         return None;
     }
     let kind = embed_type(url);
     let here = view.host.to_lowercase();
     let provider = asks_first(kind, url, &here);
-    if kind != Embed::Image {
-        let player = matches!(kind, Embed::YouTube | Embed::Vimeo | Embed::Twitch | Embed::SoundCloud | Embed::Spotify | Embed::TikTok | Embed::Instagram | Embed::X);
-        return match provider {
-            Some(provider) if player => Some(crate::embeds::player(n, url, &provider, view, cx)),
-            _ => link_card(ix, n, url, view, cx),
-        };
-    }
-    if let Some(provider) = provider {
-        if !crate::embeds::asked(view, url, &provider) {
-            return Some(crate::embeds::consent(n, url, &provider, cx));
-        }
-    }
-    Some(crate::embeds::image(n, url, cx))
+    let player = matches!(kind, Embed::YouTube | Embed::Vimeo | Embed::Twitch | Embed::SoundCloud | Embed::Spotify | Embed::TikTok | Embed::Instagram | Embed::X);
+    let card = match provider {
+        Some(provider) if player => crate::embeds::player(n, url, &provider, own, view, cx),
+        _ if kind != Embed::Image => link_card(ix, n, url, view, cx)?,
+        Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, cx),
+        _ => crate::embeds::image(n, url, cx),
+    };
+    Some(div().relative().max_w(px(420.0)).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
 fn link_card(
@@ -1968,7 +1965,7 @@ fn link_card(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| cx.open_url(&open)),
             );
-    Some(div().relative().max_w(px(420.0)).child(card).child(crate::embeds::dismiss(n, url, cx)).into_any_element())
+    Some(card.into_any_element())
 }
 
 fn card_detail(text: String) -> gpui::Div {
@@ -2934,7 +2931,7 @@ fn row_inner(
                 .iter()
                 .take(4)
                 .enumerate()
-                .filter_map(|(n, url)| embed(ix, n, url, view, cx))
+                .filter_map(|(n, url)| embed(ix, n, &m, mine, url, view, cx))
                 .collect();
             (!cards.is_empty()).then(|| {
                 div().flex().flex_col().gap_1().py(px(2.0)).children(cards)
