@@ -38,4 +38,5 @@ h3-datagram = "0.0.2"
 h3-webtransport = "0.1.2"
 
 [dev-dependencies]
+gryt-core = { path = "../gryt-core" }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
