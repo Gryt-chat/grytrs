@@ -2855,6 +2855,7 @@ dependencies = [
  "bytes",
  "flate2",
  "futures-util",
+ "gryt-core",
  "h3",
  "h3-datagram",
  "h3-quinn",

@@ -24,7 +24,8 @@ fn valid_audio(b: &[u8]) -> bool {
 }
 
 pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0, controls: false };
-pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 12000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
+// A 4K240 share at its 119 Mbit/s floor is about 14200 pieces a second with its sound, so this leaves some 12% over.
+pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 16000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
 
 #[derive(Default)]
 struct Bucket {
@@ -238,6 +239,16 @@ mod tests {
         assert_eq!(hub.senders("r").len(), 2);
         hub.drop_peer("pa");
         assert_eq!(hub.senders("r").keys().collect::<Vec<_>>(), ["pb"]);
+    }
+
+    #[test]
+    fn a_4k240_share_at_its_floor_fits_the_video_rate() {
+        let floor_kbps = f64::from(gryt_core::stream_quality::share_kbps_floor(3840, 2160, 240));
+        let pieces = (floor_kbps * 1000.0 / 8.0 / crate::video::MAX_PIECE as f64).ceil() + 240.0 + 400.0;
+        let (mut bucket, start) = (Bucket::default(), Instant::now());
+        let every = std::time::Duration::from_secs_f64(1.0 / pieces);
+        let allowed = (0..(pieces as u32) * 3).filter(|i| bucket.allow(start + every * *i, VIDEO.rate, VIDEO.burst)).count();
+        assert_eq!(allowed, (pieces as usize) * 3, "{pieces} pieces a second");
     }
 
     #[test]
