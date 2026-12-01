@@ -48,48 +48,55 @@ fn now_secs() -> i64 {
 
 #[cfg(target_os = "macos")]
 const SERVICE: &str = "gryt-rs";
-#[cfg(target_os = "macos")]
 const ITEM: &str = "account";
+const PENDING_ITEM: &str = "account-pending";
 
-fn dev_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("GRYT_RS_SEED_FILE").map(|p| std::path::PathBuf::from(format!("{}.account", p.to_string_lossy())))
+fn dev_path(item: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("GRYT_RS_SEED_FILE").map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn file_path() -> Option<std::path::PathBuf> {
-    crate::local_store::config_base().map(|b| b.join("gryt-rs").join("account"))
+fn file_path(item: &str) -> Option<std::path::PathBuf> {
+    crate::local_store::config_base().map(|b| b.join("gryt-rs").join(item))
 }
 
-fn read_raw() -> Option<Vec<u8>> {
-    if let Some(p) = dev_path() {
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = std::fs::File::create(path)?;
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    f.write_all(bytes)
+}
+
+fn read_raw(item: &str) -> Option<Vec<u8>> {
+    if let Some(p) = dev_path(item) {
         return std::fs::read(p).ok();
     }
     #[cfg(target_os = "macos")]
-    return security_framework::passwords::get_generic_password(SERVICE, ITEM).ok();
+    return security_framework::passwords::get_generic_password(SERVICE, item).ok();
     #[cfg(not(target_os = "macos"))]
-    return std::fs::read(file_path()?).ok();
+    return std::fs::read(file_path(item)?).ok();
 }
 
-fn write_raw(bytes: Option<&[u8]>) -> Result<(), String> {
+fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
     let fail = |e: String| format!("Couldn't save your sign-in: {e}");
-    if let Some(p) = dev_path() {
+    if let Some(p) = dev_path(item) {
         return match bytes {
-            Some(b) => std::fs::write(p, b).map_err(|e| fail(e.to_string())),
+            Some(b) => write_private(&p, b).map_err(|e| fail(e.to_string())),
             None => std::fs::remove_file(p).or(Ok(())),
         };
     }
     #[cfg(target_os = "macos")]
     return match bytes {
-        Some(b) => security_framework::passwords::set_generic_password(SERVICE, ITEM, b).map_err(|e| fail(e.to_string())),
-        None => security_framework::passwords::delete_generic_password(SERVICE, ITEM).or(Ok(())),
+        Some(b) => security_framework::passwords::set_generic_password(SERVICE, item, b).map_err(|e| fail(e.to_string())),
+        None => security_framework::passwords::delete_generic_password(SERVICE, item).or(Ok(())),
     };
     #[cfg(not(target_os = "macos"))]
     {
-        let path = file_path().ok_or_else(|| fail("no folder for it".into()))?;
+        let path = file_path(item).ok_or_else(|| fail("no folder for it".into()))?;
         match bytes {
             Some(b) => {
                 std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| fail(e.to_string()))?;
-                std::fs::write(path, b).map_err(|e| fail(e.to_string()))
+                write_private(&path, b).map_err(|e| fail(e.to_string()))
             }
             None => std::fs::remove_file(path).or(Ok(())),
         }
@@ -98,11 +105,14 @@ fn write_raw(bytes: Option<&[u8]>) -> Result<(), String> {
 
 pub fn stored() -> Option<Stored> {
     let mut slot = ACCOUNT.lock().unwrap();
-    slot.get_or_insert_with(|| read_raw().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v))).clone()
+    slot.get_or_insert_with(|| read_raw(ITEM).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v))).clone()
 }
 
 fn save(s: Option<Stored>) -> Result<(), String> {
-    write_raw(s.as_ref().map(|s| s.to_json().to_string().into_bytes()).as_deref())?;
+    write_raw(ITEM, s.as_ref().map(|s| s.to_json().to_string().into_bytes()).as_deref())?;
+    if s.is_some() && pending().is_some() {
+        set_pending(None);
+    }
     *ACCOUNT.lock().unwrap() = Some(s);
     Ok(())
 }
@@ -156,11 +166,22 @@ fn post_form(url: &str, body: &str) -> Result<(u16, Value), String> {
     Ok((r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null)))
 }
 
-static PENDING: Mutex<Option<(Tokens, Option<i64>)>> = Mutex::new(None);
+type Pending = (Tokens, Option<i64>);
+static PENDING: Mutex<Option<Option<Pending>>> = Mutex::new(None);
 const APPROVAL: &str = "This sign-in needs approving from one of your devices.";
 
-pub fn pending() -> Option<(Tokens, Option<i64>)> {
-    PENDING.lock().unwrap().clone()
+pub fn pending() -> Option<Pending> {
+    let read = || {
+        let v: Value = serde_json::from_slice(&read_raw(PENDING_ITEM)?).ok()?;
+        Some((serde_json::from_value(v["tokens"].clone()).ok()?, v["resetAt"].as_i64()))
+    };
+    PENDING.lock().unwrap().get_or_insert_with(read).clone()
+}
+
+fn set_pending(p: Option<Pending>) {
+    let bytes = p.as_ref().map(|(tokens, at)| serde_json::json!({ "tokens": tokens, "resetAt": at }).to_string().into_bytes());
+    let _ = write_raw(PENDING_ITEM, bytes.as_deref());
+    *PENDING.lock().unwrap() = Some(p);
 }
 
 pub fn fresh_pending() -> Result<Tokens, String> {
@@ -170,11 +191,11 @@ pub fn fresh_pending() -> Result<Tokens, String> {
     }
     match block_on(refresh(&tokens, &oidc::token_url(&issuer()))) {
         Ok(fresh) => {
-            *PENDING.lock().unwrap() = Some((fresh.clone(), at));
+            set_pending(Some((fresh.clone(), at)));
             Ok(fresh)
         }
         Err(oidc::RefreshFailure::Rejected) => {
-            *PENDING.lock().unwrap() = None;
+            set_pending(None);
             Err(EXPIRED.into())
         }
         Err(oidc::RefreshFailure::Unavailable) => Err(gryt_core::pairing::TRY_AGAIN.into()),
@@ -195,12 +216,12 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_secs());
-    let body = account_cert::request_body(key.public_jwk(), &proof, &crate::account_key::sealed_name(seed), "Mac").to_string();
+    let body = account_cert::request_body(key.public_jwk(), &proof, &crate::account_key::sealed_name(seed), &crate::pairing_run::this_device().name).to_string();
     let url = account_cert::certificate_url(&identity_service());
     let r = block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&gryt_core::http::Body::json(body.as_bytes())))).map_err(|e| e.0)?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
-        *PENDING.lock().unwrap() = Some((tokens.clone(), answer["resetAt"].as_i64()));
+        set_pending(Some((tokens.clone(), answer["resetAt"].as_i64())));
         return Err(APPROVAL.into());
     }
     if !(200..300).contains(&r.status) {
@@ -255,6 +276,14 @@ pub fn busy() -> bool {
 }
 
 pub fn sign_in(shared: Arc<Mutex<Shared>>, another_account: bool, cx: &mut gpui::App) {
+    if another_account && !busy() {
+        if let Some(s) = stored() {
+            std::thread::spawn(move || log_out(&s.tokens.refresh_token));
+        }
+        if let Err(e) = forget() {
+            return toast(&shared, e);
+        }
+    }
     start(shared, Flow::SignIn { another_account }, cx);
 }
 
@@ -291,7 +320,10 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
             let query = wait_for_callback(listener)?;
             match (action, oidc::action_status(&query).as_deref()) {
                 (Some(_), Some("cancelled")) => Ok(false),
-                (Some("delete_account"), Some("success")) => save(None).map(|()| true),
+                (Some("delete_account"), Some("success")) => {
+                    crate::guest_claim::clear_decisions();
+                    save(None).map(|()| true)
+                }
                 (Some("delete_account"), _) => Err("The account wasn't deleted.".into()),
                 (Some(_), _) => {
                     let old = stored().ok_or("You're not signed in any more.")?;
@@ -314,13 +346,22 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     });
 }
 
+fn log_out(refresh_token: &str) {
+    let _ = post_form(&oidc::logout_url(&issuer()), &oidc::logout_body(refresh_token));
+}
+
+fn forget() -> Result<(), String> {
+    crate::guest_claim::clear_decisions();
+    set_pending(None);
+    save(None)
+}
+
 pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
         if let Some(s) = stored() {
-            let _ = post_form(&oidc::logout_url(&issuer()), &oidc::logout_body(&s.tokens.refresh_token));
+            log_out(&s.tokens.refresh_token);
         }
-        crate::guest_claim::clear_decisions();
-        match save(None) {
+        match forget() {
             Ok(()) => crate::crash::relaunch(),
             Err(e) => toast(&shared, e),
         }
@@ -403,9 +444,23 @@ fn keep_fresh() {
     });
 }
 
+fn resume_pending(shared: Arc<Mutex<Shared>>) {
+    if pending().is_none() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let certified = fresh_pending().and_then(|tokens| certify(&tokens, &crate::seed_store::seed()?).map(|(key, certificate)| Stored { tokens, key, certificate }));
+        match certified.and_then(|s| save(Some(s))) {
+            Ok(()) => crate::crash::relaunch(),
+            Err(e) if e == EXPIRED => toast(&shared, e),
+            Err(_) => approval_or_toast(&shared, APPROVAL.into()),
+        }
+    });
+}
+
 pub fn renew(shared: Arc<Mutex<Shared>>) {
     let _ = UI.set(shared.clone());
-    let Some(s) = stored() else { return };
+    let Some(s) = stored() else { return resume_pending(shared) };
     keep_fresh();
     crate::account_key::at_launch(shared.clone());
     let Some((key, _, _)) = for_session() else { return };
@@ -475,7 +530,7 @@ mod tests {
     }
 
     fn signed_in(expires_at_ms: i64) {
-        assert!(dev_path().is_some(), "never the Keychain from a test");
+        assert!(dev_path(ITEM).is_some(), "never the Keychain from a test");
         let tokens = Tokens { access_token: "old".into(), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms };
         let certificate = Certificate { token: "c".into(), sub: "u1".into(), exp: 0, x: String::new(), y: String::new() };
         save(Some(Stored { tokens, key: "00".into(), certificate })).unwrap();
@@ -500,6 +555,15 @@ mod tests {
         assert!(block_on(fresh_tokens_from(&url)).is_none());
         assert!(stored().is_none(), "a rejected grant ends the session");
         assert_eq!(served.join().unwrap(), 2);
+
+        let tokens = Tokens { access_token: "a".into(), refresh_token: "r".into(), id_token: String::new(), expires_at_ms: 1 };
+        set_pending(Some((tokens.clone(), Some(7))));
+        *PENDING.lock().unwrap() = None;
+        assert_eq!(pending(), Some((tokens, Some(7))), "a quit doesn't lose it");
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dev_path(PENDING_ITEM).unwrap()).unwrap().permissions()) & 0o777, 0o600);
+        signed_in(1);
+        assert!(pending().is_none() && dev_path(PENDING_ITEM).is_some_and(|p| !p.exists()), "an account replaces it");
     }
 
     #[test]
