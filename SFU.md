@@ -94,6 +94,7 @@ sender's id.
 | 2 RESEND | count pairs of frame u16, piece u16 after the header, at most 32 | The kept pieces go back to the viewer |
 | 3 LAYERS | byte 8 the top temporal layer, `0xff` all, `0xfe` none | Pieces above it aren't forwarded to this viewer |
 | 4 DEMAND | count 0; bytes 8 to 15 below, and maybe 16 to 19 | Summed with the sender's other viewers and passed to the sender |
+| 5 CODECS | count 0; byte 8 the codecs it decodes besides H.264, bit 0 HEVC | Joined with the sender's other viewers and passed to the sender |
 
 A demand says what one viewer draws and how the stream reaches it (GRYT-2388, GRYT-2414). The
 browser engine in `@gryt/voice` and the Rust client send and read the same bytes.
@@ -113,3 +114,13 @@ many viewers draw it, the largest width, height and fps among them, the worst lo
 the lowest rate among those that sent one (0 if none did). A demand of 16 bytes, from a viewer older
 than the rate, counts as one without it. A sender older than it reads that u32 as the zero it was.
 With 0 watchers the rest is 0, and the sender can pause. The Go SFU drops type 4 as malformed.
+
+A viewer that decodes more than H.264 sends CODECS with each demand, just before it. The sender
+gets `[0, 0, 0, 0, 3, 5, track, 0, 0, 0, 0, 0, codecs, 0, 0, 0, 0, 0, 0, 0]`, 20 bytes like a demand's,
+where `codecs` has a bit set only when every viewer drawing the track sent it. A viewer that never
+sends CODECS, an older client or the browser, counts as H.264 only, so the sender falls back to H.264
+as soon as its demand arrives. The SFU sends it with every demand it takes, so a lost one is made
+good within a second, when a viewer's CODECS arrives (at most one per viewer and track in 100 ms; one
+inside that is kept and goes out with the next demand), and when a viewer leaving changes it. With
+nobody drawing, the last answer stands. A piece of an HEVC frame carries codec 6. The Go SFU drops
+type 5 as malformed, so a sender there stays on H.264.

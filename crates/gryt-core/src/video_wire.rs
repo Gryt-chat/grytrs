@@ -9,6 +9,8 @@ pub const CONTROL_KEYFRAME: u8 = 1;
 pub const CONTROL_RESEND: u8 = 2;
 pub const CONTROL_LAYERS: u8 = 3;
 pub const CONTROL_DEMAND: u8 = 4;
+pub const CONTROL_CODECS: u8 = 5;
+pub const DECODES_HEVC: u8 = 1;
 pub const MAX_RESEND: usize = 32;
 pub const LAYERS_ALL: u8 = 0xff;
 pub const LAYERS_NONE: u8 = 0xfe;
@@ -23,6 +25,7 @@ pub enum Codec {
     Vp9 = 3,
     Vp8 = 4,
     Opus = 5,
+    Hevc = 6,
 }
 
 impl Codec {
@@ -33,6 +36,7 @@ impl Codec {
             3 => Some(Codec::Vp9),
             4 => Some(Codec::Vp8),
             5 => Some(Codec::Opus),
+            6 => Some(Codec::Hevc),
             _ => None,
         }
     }
@@ -178,6 +182,17 @@ pub fn demanded(forwarded: &[u8]) -> Option<(u8, u8, Demand)> {
     Some((b[2], b[3], Demand { width: u(8), height: u(10), fps: u(12), loss: b[14], delay: b[15], rate: u32::from_be_bytes([b[4], b[5], b[6], b[7]]) }))
 }
 
+pub fn codecs_request(sender: u32, track: u8, decodes: u8) -> Vec<u8> {
+    let mut b = control(CONTROL_CODECS, sender, track, 0);
+    b[8] = decodes;
+    b
+}
+
+pub fn codecs(forwarded: &[u8]) -> Option<(u8, u8)> {
+    let b = forwarded.get(SENDER_BYTES..)?;
+    (forwarded[..SENDER_BYTES] == [0; 4] && b.len() == HEADER && b[0] == CONTROL_VERSION && b[1] == CONTROL_CODECS).then_some((b[2], b[8]))
+}
+
 pub fn asked_for_keyframe(forwarded: &[u8]) -> Option<u8> {
     let b = forwarded.get(SENDER_BYTES..)?;
     (forwarded[..SENDER_BYTES] == [0; 4] && b.len() == HEADER && b[0] == CONTROL_VERSION && b[1] == CONTROL_KEYFRAME)
@@ -275,6 +290,17 @@ mod tests {
         let mut keyframe = vec![0; SENDER_BYTES];
         keyframe.extend(keyframe_request(5, 1));
         assert_eq!(demanded(&keyframe), None);
+    }
+
+    #[test]
+    fn codecs_match_the_sfu() {
+        assert_eq!(codecs_request(5, 1, DECODES_HEVC), vec![3, 5, 1, 0, 0, 0, 0, 5, 1, 0, 0, 0, 0, 0, 0, 0]);
+        let mut from_sfu = vec![0; SENDER_BYTES];
+        from_sfu.extend(codecs_request(0, 1, DECODES_HEVC));
+        assert_eq!(codecs(&from_sfu), Some((1, DECODES_HEVC)));
+        from_sfu[3] = 9;
+        assert_eq!(codecs(&from_sfu), None, "from another member");
+        assert_eq!(Codec::from_byte(6), Some(Codec::Hevc));
     }
 
     #[test]

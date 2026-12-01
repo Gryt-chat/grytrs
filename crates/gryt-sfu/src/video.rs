@@ -21,6 +21,7 @@ const KEYFRAME: u8 = 1;
 const RESEND: u8 = 2;
 const LAYERS: u8 = 3;
 const DEMAND: u8 = 4;
+const CODECS: u8 = 5;
 const MAX_RESEND: usize = 32;
 const LAYERS_ALL: u8 = 0xff;
 const LAYERS_NONE: u8 = 0xfe;
@@ -46,6 +47,8 @@ pub struct Kept {
     index: HashMap<PieceKey, usize>,
     asked: HashMap<u8, Instant>,
     demands: HashMap<(u32, u8), ([u8; 12], Instant)>,
+    codecs: HashMap<(u32, u8), (u8, Instant)>,
+    decodes: HashMap<u8, u8>,
 }
 
 impl Kept {
@@ -74,7 +77,7 @@ fn valid_control(b: &[u8]) -> bool {
     }
     let count = b[3] as usize;
     match b[1] {
-        KEYFRAME | LAYERS => count == 0 && b.len() == HEADER,
+        KEYFRAME | LAYERS | CODECS => count == 0 && b.len() == HEADER,
         DEMAND => count == 0 && (b.len() == HEADER || b.len() == HEADER + 4),
         RESEND => count > 0 && count <= MAX_RESEND && b.len() == HEADER + 4 * count,
         _ => false,
@@ -109,8 +112,20 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
         d[..b.len() - 8].copy_from_slice(&b[8..]);
         kept.demands.insert((m.id, track), (d, now));
         let out = demand_sum(kept, track);
+        let codecs = codecs_sum(kept, track, true);
         drop(st);
-        return vec![(sender, out)];
+        return [Some(out), codecs].into_iter().flatten().map(|o| (sender.clone(), o)).collect();
+    }
+    if b[1] == CODECS {
+        let quiet = kept.codecs.get(&(m.id, track)).is_some_and(|(_, at)| now.saturating_duration_since(*at) < DEMAND_GAP);
+        let at = if quiet { kept.codecs[&(m.id, track)].1 } else { now };
+        kept.codecs.insert((m.id, track), (b[8], at));
+        if quiet {
+            return vec![];
+        }
+        let out = codecs_sum(kept, track, true);
+        drop(st);
+        return out.into_iter().map(|o| (sender.clone(), o)).collect();
     }
     if b[1] == KEYFRAME {
         if kept.asked.get(&track).is_some_and(|last| now.saturating_duration_since(*last) < KEYFRAME_GAP) {
@@ -152,15 +167,28 @@ fn demand_sum(kept: &Kept, track: u8) -> Arc<[u8]> {
     out.into()
 }
 
+// Every drawing viewer must have said it decodes a codec (an old client never says); with none drawing, the last answer stands.
+fn codecs_sum(kept: &mut Kept, track: u8, always: bool) -> Option<Arc<[u8]>> {
+    let mut watchers = kept.demands.iter().filter(|((_, t), (d, _))| *t == track && d[..6] != [0; 6]).map(|((v, _), _)| *v).peekable();
+    let last = kept.decodes.get(&track).copied().unwrap_or(0);
+    let all = if watchers.peek().is_none() { last } else { watchers.fold(0xff, |all, v| all & kept.codecs.get(&(v, track)).map_or(0, |c| c.0)) };
+    if kept.decodes.insert(track, all).unwrap_or(0) == all && !always {
+        return None;
+    }
+    Some(vec![0, 0, 0, 0, CONTROL_VERSION, CODECS, track, 0, 0, 0, 0, 0, all, 0, 0, 0, 0, 0, 0, 0].into())
+}
+
 pub fn viewer_left(room: &HashMap<String, Arc<Member>>, viewer: u32) -> Vec<(Arc<Member>, Arc<[u8]>)> {
     let mut sends = vec![];
     for o in room.values() {
         let mut st = o.st.lock().unwrap();
         let Some(kept) = st.video.as_mut() else { continue };
         let tracks: Vec<u8> = kept.demands.keys().filter(|(v, _)| *v == viewer).map(|(_, t)| *t).collect();
+        kept.codecs.retain(|(v, _), _| *v != viewer);
         for t in tracks {
             kept.demands.remove(&(viewer, t));
             sends.push((o.clone(), demand_sum(kept, t)));
+            sends.extend(codecs_sum(kept, t, false).map(|c| (o.clone(), c)));
         }
     }
     sends
@@ -256,7 +284,8 @@ mod tests {
         hub.forward(&vc, &rated(3000)[..19], now + Duration::from_millis(400));
         hub.forward(&vc, &rated(3000), now + Duration::from_millis(400));
         hub.forward(&vb, &rated(1950), now + Duration::from_millis(500));
-        let got = a.lock().unwrap().clone();
+        let demands = |got: &[Vec<u8>]| got.iter().filter(|m| m[5] == DEMAND).cloned().collect::<Vec<_>>();
+        let got = demands(&a.lock().unwrap());
         assert_eq!(got.len(), 5, "b's second inside 100 ms doesn't count, nor a demand of 19 bytes");
         assert_eq!(got[0], [0, 0, 0, 0, 3, 4, 1, 1, 0, 0, 0, 0, 5, 0, 2, 208, 0, 30, 10, 3]);
         assert_eq!(got[1], [0, 0, 0, 0, 3, 4, 1, 2, 0, 0, 0, 0, 5, 0, 4, 56, 0, 60, 40, 3]);
@@ -264,9 +293,35 @@ mod tests {
         assert_eq!(got[3][7..12], [2, 0, 0, 11, 184], "c's rate, b's old demand has none");
         assert_eq!(got[4][7..12], [2, 0, 0, 7, 158], "the lowest rate");
         hub.leave(&vb);
-        assert_eq!(a.lock().unwrap()[5][7..12], [1, 0, 0, 11, 184], "b left");
+        assert_eq!(demands(&a.lock().unwrap())[5][7..12], [1, 0, 0, 11, 184], "b left");
         hub.leave(&vc);
-        assert_eq!(a.lock().unwrap()[6][7..], [0; 13], "nobody draws it now");
+        assert_eq!(demands(&a.lock().unwrap())[6][7..], [0; 13], "nobody draws it now");
         assert!(b.lock().unwrap().is_empty() && c.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn hevc_only_when_every_viewer_decodes_it() {
+        let hub = Hub::new(VIDEO);
+        let (a, b, c) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let sa = hub.join("r", "a", Box::new(Rec(a.clone())), None);
+        let vb = hub.join("r", "b", Box::new(Rec(b.clone())), None);
+        let vc = hub.join("r", "c", Box::new(Rec(c.clone())), None);
+        let now = Instant::now();
+        let codecs = |got: &[Vec<u8>]| got.iter().filter(|m| m[5] == CODECS).map(|m| (m.len(), m[12])).map(|(n, c)| { assert_eq!(n, 20); c }).collect::<Vec<_>>();
+        hub.forward(&vb, &control(CODECS, sa.id, 1, &[]), now);
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 0, 0), now);
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1], "b alone decodes it once it draws");
+        hub.forward(&vc, &demand(sa.id, 1280, 720, 30, 0, 0), now);
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1, 0], "c never said, so it's an old client");
+        hub.forward(&vc, &control(CODECS, sa.id, 1, &[]), now);
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1, 0, 1]);
+        hub.forward(&vc, &control(CODECS, sa.id, 0, &[]), now + Duration::from_millis(50));
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1, 0, 1], "inside 100 ms it's kept but not passed on");
+        hub.forward(&vc, &demand(sa.id, 1280, 720, 30, 0, 0), now + Duration::from_millis(200));
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1, 0, 1, 0], "every demand repeats it, so a lost one is made good");
+        hub.forward(&vc, &control(CODECS, sa.id, 1, &[]), now + Duration::from_millis(300));
+        hub.leave(&vc);
+        hub.leave(&vb);
+        assert_eq!(codecs(&a.lock().unwrap()), [0, 1, 0, 1, 0, 1], "with nobody drawing, the last answer stands");
     }
 }
