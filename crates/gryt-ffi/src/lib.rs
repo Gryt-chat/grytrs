@@ -511,7 +511,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
-        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": st.open, "has_more": page.has_more, "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
+        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
