@@ -9,6 +9,7 @@ use gryt_core::server_plugins::Announced;
 #[derive(Debug, Default, Clone)]
 pub struct ServerState {
     pub role: String,
+    pub role_ids: Option<Vec<String>>,
     pub permissions: Vec<String>,
     pub permissions_known: bool,
     pub catalogue: Vec<String>,
@@ -295,6 +296,7 @@ pub struct ChannelRow {
 impl ServerState {
     pub fn apply_info(&mut self, info: &ServerInfo) {
         self.role = info.role.clone();
+        self.role_ids = info.role_ids.clone();
         self.permissions_known = info.permissions.is_some();
         self.permissions = info.permissions.clone().unwrap_or_default();
         self.catalogue = info.permission_catalogue.clone();
@@ -1143,7 +1145,7 @@ impl ServerState {
 
     pub fn message_notice(&self, m: &Message, level: gryt_core::notification_prefs::Level, suppress_everyone: bool, viewing_this_server: bool, window_focused: bool) -> Option<MessageNotice> {
         let notify = {
-            let roles: Vec<String> = (!self.role.is_empty()).then(|| self.role.clone()).into_iter().collect();
+            let roles = gryt_core::permissions::held_role_ids(&self.role, self.role_ids.as_deref());
             let mentions_me = gryt_core::mentions::mentions_viewer(
                 m.body(),
                 m.text_fallback,
@@ -1696,5 +1698,17 @@ mod tests {
         st.apply_framing("nobody", 0.1, 0.1);
         assert_eq!(st.framing.len(), 1);
         assert_eq!(st.framing["u1"], (0.25, 0.75));
+    }
+
+    #[test]
+    fn a_mention_of_any_role_i_hold_notifies() {
+        use gryt_core::notification_prefs::Level;
+        let mut st = ServerState { me: "me".into(), role: "member".into(), ..Default::default() };
+        let mut m = msg("c", "m1");
+        m.sender_id = Some("kari".into());
+        m.text = Some("[@DJ](role:dj)".into());
+        assert!(st.message_notice(&m, Level::Mentions, false, false, false).is_none());
+        st.role_ids = Some(vec!["member".into(), "dj".into()]);
+        assert!(st.message_notice(&m, Level::Mentions, false, false, false).is_some());
     }
 }

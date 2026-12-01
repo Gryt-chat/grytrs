@@ -3573,7 +3573,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `can_in` takes a channel's `myPermissions` for the fourteen channel
       permissions, and an older server's `canSend` and `canJoin` narrow the
       server-wide answer. `held_role_ids` falls back to the one role. The
-      channel fields and `role_ids` are parsed now. The composer's
+      channel fields are parsed, and `role_ids` is kept from `server:info`:
+      a role mention notifies and highlights for every role you hold, not
+      only the main one, as `heldRoleIds` does. The composer's
       placeholder, the forum's post gate and deleting someone else's
       message ask `may_here`, so an allow on one channel works for a role
       that can't post elsewhere (GRYT-1418). 4 tests. Checked on the dev
