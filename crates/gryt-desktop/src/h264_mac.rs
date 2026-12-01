@@ -3,6 +3,7 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::{Condvar, Mutex};
 
+use gryt_core::video_wire::Codec;
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 
@@ -54,6 +55,9 @@ unsafe extern "C" {
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
     fn CMVideoFormatDescriptionCreateFromH264ParameterSets(alloc: CFRef, count: usize, sets: *const *const u8, sizes: *const usize, nal_length_size: i32, out: *mut CFRef) -> OSStatus;
+    fn CMVideoFormatDescriptionCreateFromHEVCParameterSets(alloc: CFRef, count: usize, sets: *const *const u8, sizes: *const usize, nal_length_size: i32, extensions: CFRef, out: *mut CFRef) -> OSStatus;
+    fn CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format: CFRef, index: usize, set: *mut *const u8, size: *mut usize, count: *mut usize, nal_length: *mut i32) -> OSStatus;
+    fn CMFormatDescriptionGetMediaSubType(format: CFRef) -> u32;
     fn CMBlockBufferCreateWithMemoryBlock(alloc: CFRef, block: *mut c_void, len: usize, block_alloc: CFRef, source: *const c_void, offset: usize, data_len: usize, flags: u32, out: *mut CFRef) -> OSStatus;
     fn CMBlockBufferReplaceDataBytes(src: *const c_void, dest: CFRef, offset: usize, len: usize) -> OSStatus;
     fn CMSampleBufferCreateReady(alloc: CFRef, data: CFRef, format: CFRef, samples: isize, timings: isize, timing: *const c_void, sizes: isize, size: *const usize, out: *mut CFRef) -> OSStatus;
@@ -81,6 +85,7 @@ unsafe extern "C" {
     static kVTCompressionPropertyKey_RealTime: CFRef;
     static kVTCompressionPropertyKey_ProfileLevel: CFRef;
     static kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel: CFRef;
+    static kVTProfileLevel_HEVC_Main_AutoLevel: CFRef;
     static kVTCompressionPropertyKey_AllowFrameReordering: CFRef;
     static kVTCompressionPropertyKey_AverageBitRate: CFRef;
     static kVTCompressionPropertyKey_ExpectedFrameRate: CFRef;
@@ -140,16 +145,37 @@ extern "C" fn on_output(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: 
     }
 }
 
+pub fn decodes(codec: u8) -> bool {
+    codec == Codec::H264 as u8 || codec == Codec::Hevc as u8
+}
+
 pub struct Decoder {
-    sps: Vec<u8>,
-    pps: Vec<u8>,
+    hevc: bool,
+    sets: Vec<Vec<u8>>,
     format: CFRef,
     session: CFRef,
 }
 
 impl Decoder {
     pub fn new() -> Result<Decoder> {
-        Ok(Decoder { sps: Vec::new(), pps: Vec::new(), format: ptr::null(), session: ptr::null() })
+        Decoder::for_codec(Codec::H264 as u8)
+    }
+
+    pub fn for_codec(codec: u8) -> Result<Decoder> {
+        let hevc = codec == Codec::Hevc as u8;
+        Ok(Decoder { hevc, sets: vec![Vec::new(); if hevc { 3 } else { 2 }], format: ptr::null(), session: ptr::null() })
+    }
+
+    fn set_index(&self, nal: &[u8]) -> Option<usize> {
+        if self.hevc {
+            ((nal[0] >> 1) & 0x3f).checked_sub(32).map(usize::from).filter(|i| *i < 3)
+        } else {
+            (nal[0] & 0x1f).checked_sub(7).map(usize::from).filter(|i| *i < 2)
+        }
+    }
+
+    fn delimiter(&self, nal: &[u8]) -> bool {
+        if self.hevc { (nal[0] >> 1) & 0x3f == 35 } else { nal[0] & 0x1f == 9 }
     }
 
     fn close(&mut self) {
@@ -169,12 +195,17 @@ impl Decoder {
 
     fn open(&mut self) -> Result<()> {
         self.close();
-        let sets = [self.sps.as_ptr(), self.pps.as_ptr()];
-        let sizes = [self.sps.len(), self.pps.len()];
+        let sets: Vec<*const u8> = self.sets.iter().map(|s| s.as_ptr()).collect();
+        let sizes: Vec<usize> = self.sets.iter().map(Vec::len).collect();
         // SAFETY: CoreFoundation/CoreMedia/VideoToolbox calls on live pointers; every object made here is released below or owned by self.
         unsafe {
             let mut format = ptr::null();
-            check("format", CMVideoFormatDescriptionCreateFromH264ParameterSets(ptr::null(), 2, sets.as_ptr(), sizes.as_ptr(), 4, &mut format))?;
+            let made = if self.hevc {
+                CMVideoFormatDescriptionCreateFromHEVCParameterSets(ptr::null(), sets.len(), sets.as_ptr(), sizes.as_ptr(), 4, ptr::null(), &mut format)
+            } else {
+                CMVideoFormatDescriptionCreateFromH264ParameterSets(ptr::null(), sets.len(), sets.as_ptr(), sizes.as_ptr(), 4, &mut format)
+            };
+            check("format", made)?;
             self.format = format;
             let pixel_format = BIPLANAR_FULL_RANGE as i32;
             let number = CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const pixel_format).cast());
@@ -198,24 +229,23 @@ impl Decoder {
         let mut avcc = Vec::with_capacity(data.len() + 16);
         let mut sets_changed = false;
         for nal in nal_units(data) {
-            match nal[0] & 0x1f {
-                7 if nal != self.sps.as_slice() => (self.sps, sets_changed) = (nal.to_vec(), true),
-                8 if nal != self.pps.as_slice() => (self.pps, sets_changed) = (nal.to_vec(), true),
-                7 | 8 | 9 => {}
-                _ => {
-                    avcc.extend_from_slice(&(nal.len() as u32).to_be_bytes());
-                    avcc.extend_from_slice(nal);
+            if let Some(i) = self.set_index(nal) {
+                if nal != self.sets[i].as_slice() {
+                    (self.sets[i], sets_changed) = (nal.to_vec(), true);
                 }
+            } else if !self.delimiter(nal) {
+                avcc.extend_from_slice(&(nal.len() as u32).to_be_bytes());
+                avcc.extend_from_slice(nal);
             }
         }
-        if sets_changed && !self.sps.is_empty() && !self.pps.is_empty() {
+        if sets_changed && self.sets.iter().all(|s| !s.is_empty()) {
             self.open()?;
         }
         if avcc.is_empty() {
             return Ok(Vec::new());
         }
         if self.session.is_null() {
-            return Err("no SPS and PPS yet".into());
+            return Err("no parameter sets yet".into());
         }
         let mut out = Output { picture: None, status: 0 };
         // SAFETY: the block and sample are released before return, and WaitForAsynchronousFrames ensures the callback ran while the slot lives.
@@ -291,11 +321,19 @@ unsafe fn annex_b(sample: CFRef) -> Result<Encoded> {
         let mut data = Vec::new();
         if keyframe {
             let format = CMSampleBufferGetFormatDescription(sample);
-            for index in 0..2 {
-                let (mut set, mut size, mut count, mut nal_length) = (ptr::null(), 0, 0, 0);
-                check("parameter set", CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, index, &mut set, &mut size, &mut count, &mut nal_length))?;
+            let hevc = CMFormatDescriptionGetMediaSubType(format) == u32::from_be_bytes(*b"hvc1");
+            let (mut index, mut count) = (0, 1);
+            while index < count {
+                let (mut set, mut size, mut nal_length) = (ptr::null(), 0, 0);
+                let got = if hevc {
+                    CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, index, &mut set, &mut size, &mut count, &mut nal_length)
+                } else {
+                    CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, index, &mut set, &mut size, &mut count, &mut nal_length)
+                };
+                check("parameter set", got)?;
                 data.extend_from_slice(&[0, 0, 0, 1]);
                 data.extend_from_slice(std::slice::from_raw_parts(set, size));
+                index += 1;
             }
         }
         let block = CMSampleBufferGetDataBuffer(sample);
@@ -327,22 +365,31 @@ unsafe impl Send for Encoder {}
 
 impl Encoder {
     pub fn new(width: u32, height: u32, fps: u32, kbps: u32) -> Result<Encoder> {
+        Encoder::open(false, width, height, fps, kbps)
+    }
+
+    pub fn hevc(width: u32, height: u32, fps: u32, kbps: u32) -> Result<Encoder> {
+        Encoder::open(true, width, height, fps, kbps)
+    }
+
+    fn open(hevc: bool, width: u32, height: u32, fps: u32, kbps: u32) -> Result<Encoder> {
         let slot: Box<Slot> = Box::new((Mutex::new(VecDeque::new()), Condvar::new()));
         // SAFETY: VideoToolbox and CoreFoundation calls on objects made and released here; the boxed slot outlives the session.
         unsafe {
             let spec_keys = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl];
             let spec_values = [kCFBooleanTrue];
-            let spec = CFDictionaryCreate(ptr::null(), spec_keys.as_ptr(), spec_values.as_ptr(), 1, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
+            // Low-latency rate control halves HEVC's frame rate at 4K (62 against 128 fps), so HEVC goes without.
+            let spec = CFDictionaryCreate(ptr::null(), spec_keys.as_ptr(), spec_values.as_ptr(), if hevc { 0 } else { 1 }, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
             let mut session = ptr::null();
             let refcon = (&raw const *slot).cast_mut().cast();
-            let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, refcon, &mut session);
+            let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(if hevc { *b"hvc1" } else { *b"avc1" }), spec, ptr::null(), ptr::null(), on_encoded, refcon, &mut session);
             CFRelease(spec);
             check("encoder", made)?;
             let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, kbps, in_flight: 0, slot };
             let number = |v: i32| CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
             let set = |key: CFRef, value: CFRef| check("encoder property", VTSessionSetProperty(session, key, value));
             set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)?;
-            set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel)?;
+            set(kVTCompressionPropertyKey_ProfileLevel, if hevc { kVTProfileLevel_HEVC_Main_AutoLevel } else { kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel })?;
             let no: CFRef = kCFBooleanFalse;
             set(kVTCompressionPropertyKey_AllowFrameReordering, no)?;
             for (key, value) in [
@@ -490,6 +537,25 @@ mod tests {
         assert_eq!(nal_units(&key.data).iter().map(|n| n[0] & 0x1f).take(2).collect::<Vec<_>>(), vec![7, 8], "SPS and PPS lead a keyframe");
         let pictures = decoder.decode(&key.data).unwrap();
         assert_eq!(pictures.len(), 1);
+        let next = encoder.encode(&image, false).unwrap().unwrap();
+        assert!(!next.keyframe);
+        assert_eq!(decoder.decode(&next.data).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn hevc_round_trips_with_its_three_parameter_sets() {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: a fresh pixel buffer, owned by the CFRetained below.
+        let image = unsafe {
+            assert_eq!(CVPixelBufferCreate(std::ptr::null(), 320, 180, u32::from_be_bytes(*b"420f"), std::ptr::null(), &mut raw), 0);
+            objc2_core_foundation::CFRetained::from_raw(std::ptr::NonNull::new(raw.cast()).unwrap())
+        };
+        let mut encoder = super::Encoder::hevc(320, 180, 60, 2000).unwrap();
+        let mut decoder = super::Decoder::for_codec(gryt_core::video_wire::Codec::Hevc as u8).unwrap();
+        let key = encoder.encode(&image, true).unwrap().unwrap();
+        assert!(key.keyframe);
+        assert_eq!(nal_units(&key.data).iter().map(|n| (n[0] >> 1) & 0x3f).take(3).collect::<Vec<_>>(), vec![32, 33, 34], "VPS, SPS and PPS lead a keyframe");
+        assert_eq!(decoder.decode(&key.data).unwrap().len(), 1);
         let next = encoder.encode(&image, false).unwrap().unwrap();
         assert!(!next.keyframe);
         assert_eq!(decoder.decode(&next.data).unwrap().len(), 1);
