@@ -6,6 +6,7 @@ use gryt_core::transport::{Push, Request};
 use gryt_core::push_client::PUSH_RELAY;
 use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
 use gryt_session::storage::{load_push, Storage};
+use base64::Engine as _;
 use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -53,11 +54,11 @@ pub fn send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     }
     wire["v"] = json!(dm_archive::VERSION);
     match dm_archive::read(wire.to_string().as_bytes()) {
-        Read::Content(content @ (Content::Message { .. } | Content::Edit { .. } | Content::Delete { .. } | Content::Reaction { .. })) => {
+        Read::Content(content) => {
             let _ = inputs.send(Input::Send { conversation_id, content });
             None
         }
-        _ => refuse("dm_send takes a message, edit, delete or reaction"),
+        _ => refuse("dm_send takes content in the DM wire format"),
     }
 }
 
@@ -70,6 +71,24 @@ pub fn group_send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Va
     let id = text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random));
     let plaintext_ok = command.get("plaintext_ok").and_then(Value::as_bool).unwrap_or(false);
     let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok });
+    None
+}
+
+pub fn own(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+    let input = match (command.get("type").and_then(Value::as_str), text("device_id"), text("conversation_id")) {
+        (Some("dm_devices"), _, _) => Input::OwnDevices,
+        (Some("dm_device_remove"), Some(device_id), _) => Input::RemoveOwnDevice { device_id },
+        (Some("dm_diagnose"), _, Some(conversation_id)) => Input::Diagnose { conversation_id },
+        (Some("dm_preview_sign"), _, _) => {
+            let key = text("key").and_then(|k| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(k).ok()).and_then(|k| <[u8; 32]>::try_from(k).ok());
+            let Some(key) = key else { return Some(json!({ "type": "error", "message": "dm_preview_sign needs a 32-byte base64url key" })) };
+            Input::SignDmPreview { key }
+        }
+        (Some(kind), _, _) => return Some(json!({ "type": "error", "message": format!("{kind} is missing a device_id or conversation_id") })),
+        _ => return None,
+    };
+    let _ = inputs.send(input);
     None
 }
 
@@ -159,6 +178,65 @@ fn event_json(e: DmEvent) -> Value {
             let blocked: Vec<Value> = blocked.iter().map(|(member, reason)| json!({ "member_id": member, "reason": reason })).collect();
             json!({ "type": "group_plaintext", "conversation_id": conversation_id, "id": id, "blocked": blocked })
         }
+        DmEvent::Undecryptable { conversation_id, seq, reason } => json!({ "type": "dm_undecryptable", "conversation_id": conversation_id, "seq": seq, "reason": reason }),
+        DmEvent::Lost { conversation_id, reason } => json!({ "type": "dm_lost", "conversation_id": conversation_id, "reason": reason }),
+        DmEvent::Joined { conversation_id } => json!({ "type": "dm_joined", "conversation_id": conversation_id }),
+        DmEvent::OwnDevices(Ok(list)) => {
+            let devices: Vec<Value> = list.iter().map(|d| json!({ "device_id": d.device_id, "name": d.name, "added_at": d.added_at, "last_seen_at": d.last_seen_at, "this_device": d.this_device })).collect();
+            json!({ "type": "dm_devices", "devices": devices })
+        }
+        DmEvent::OwnDevices(Err((error, message))) => json!({ "type": "dm_devices", "devices": null, "error": error, "message": message }),
+        DmEvent::OwnDeviceRemoved { device_id, error } => {
+            let (error, message) = error.map_or((None, None), |(e, m)| (Some(e), Some(m)));
+            json!({ "type": "dm_device_removed", "device_id": device_id, "error": error, "message": message })
+        }
+        DmEvent::OwnDevicesChanged => json!({ "type": "dm_devices_changed" }),
+        DmEvent::Diagnosis { conversation_id, details } => json!({ "type": "dm_diagnose", "conversation_id": conversation_id, "details": details }),
+        DmEvent::DmPreviewSigned { key, signed } => {
+            let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key);
+            match signed {
+                Ok((device_id, sig)) => json!({ "type": "dm_preview_signed", "key": key, "device_id": device_id, "sig": sig }),
+                Err(error) => json!({ "type": "dm_preview_signed", "key": key, "device_id": null, "sig": null, "error": error }),
+            }
+        }
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_device_commands_reach_the_driver_and_bad_ones_are_refused() {
+        let (tx, mut rx) = unbounded_channel();
+        assert_eq!(own(&tx, &json!({ "type": "dm_device_remove", "device_id": "d2" })), None);
+        assert!(matches!(rx.try_recv(), Ok(Input::RemoveOwnDevice { device_id }) if device_id == "d2"));
+        let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7u8; 32]);
+        assert_eq!(own(&tx, &json!({ "type": "dm_preview_sign", "key": key })), None);
+        assert!(matches!(rx.try_recv(), Ok(Input::SignDmPreview { key }) if key == [7u8; 32]));
+        assert_eq!(own(&tx, &json!({ "type": "dm_preview_sign", "key": "short" })).unwrap()["type"], "error");
+        assert_eq!(own(&tx, &json!({ "type": "dm_diagnose" })).unwrap()["type"], "error");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn sending_takes_history_and_imports_too() {
+        let (tx, mut rx) = unbounded_channel();
+        assert_eq!(send(&tx, &json!({ "conversation_id": "c", "content": { "type": "history", "id": "h1", "entries": [{ "id": "m1", "senderId": "u", "sentAt": 1, "text": "old" }] } })), None);
+        assert!(matches!(rx.try_recv(), Ok(Input::Send { content: Content::History { .. }, .. })));
+    }
+
+    #[test]
+    fn a_preview_key_the_core_cant_sign_yet_still_gets_an_answer() {
+        let e = event_json(DmEvent::DmPreviewSigned { key: [0; 32], signed: Err("not_ready".into()) });
+        assert_eq!((e["type"].clone(), e["sig"].clone(), e["error"].clone()), (json!("dm_preview_signed"), Value::Null, json!("not_ready")));
+    }
+
+    #[test]
+    fn problems_and_devices_come_out_as_events() {
+        assert_eq!(event_json(DmEvent::Lost { conversation_id: "c".into(), reason: "out_of_sync".into() }), json!({ "type": "dm_lost", "conversation_id": "c", "reason": "out_of_sync" }));
+        let d = gryt_core::mls_driver::OwnDevice { device_id: "d1".into(), name: Some("Phone".into()), added_at: None, last_seen_at: None, this_device: true };
+        assert_eq!(event_json(DmEvent::OwnDevices(Ok(vec![d])))["devices"][0], json!({ "device_id": "d1", "name": "Phone", "added_at": null, "last_seen_at": null, "this_device": true }));
     }
 }
