@@ -16,6 +16,7 @@ pub enum Incoming {
     Piece { sender: u32, bytes: Vec<u8> },
     KeyframeAsked { track: u8 },
     Demanded { track: u8, watchers: u8, demand: video_wire::Demand },
+    Codecs { track: u8, decodes: u8 },
 }
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
@@ -238,6 +239,9 @@ fn sort(clear: Vec<u8>, secret: Vec<u8>) -> Option<Incoming> {
     if let Some((track, watchers, demand)) = video_wire::demanded(&forwarded) {
         return Some(Incoming::Demanded { track, watchers, demand });
     }
+    if let Some((track, decodes)) = video_wire::codecs(&forwarded) {
+        return Some(Incoming::Codecs { track, decodes });
+    }
     let sender = u32::from_be_bytes(forwarded.get(..SENDER_BYTES)?.try_into().ok()?);
     let bytes = forwarded.split_off(SENDER_BYTES);
     (sender != 0 && Header::parse(&bytes).is_some()).then_some(Incoming::Piece { sender, bytes })
@@ -348,6 +352,12 @@ mod tests {
         assert_eq!(ms(p.plan(1, 4, t0 + Duration::from_millis(40))), [40.0, 50.0, 60.0, 70.0], "over the 40 ms since the last");
         assert_eq!(ms(p.plan(2, 2, t0 + Duration::from_millis(50))), [70.0, 75.0], "another track waits behind what's queued");
         assert_eq!(ms(p.plan(1, 1, t0 + Duration::from_millis(500))), [500.0], "a lone piece waited");
+    }
+
+    #[test]
+    fn the_sfus_codecs_are_sorted_as_codecs() {
+        let got = sort([&[0u8; 4][..], &video_wire::codecs_request(0, 1, video_wire::DECODES_HEVC)].concat(), Vec::new());
+        assert_eq!(got, Some(Incoming::Codecs { track: 1, decodes: video_wire::DECODES_HEVC }));
     }
 
     #[test]

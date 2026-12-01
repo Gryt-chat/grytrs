@@ -865,6 +865,7 @@ async fn video(offer: gryt_core::sfu::VideoOffer, send: Option<String>, recv: bo
                     restart.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 Ok(Incoming::Demanded { track, watchers, demand }) => println!("video    track {track}: {watchers} watching, {demand:?}"),
+                Ok(Incoming::Codecs { track, decodes }) => println!("video    track {track}: every viewer decodes {decodes:#x}"),
                 Err(e) => return println!("video    recv: {e}"),
             },
             _ = poll.tick() => {
