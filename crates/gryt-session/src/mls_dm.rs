@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +16,7 @@ pub enum Input {
     Ready { scope: String, me: String },
     Session(Event),
     Send { conversation_id: String, content: Content },
+    GroupSend { conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool },
     Mode { conversation_id: String, peer: String },
     History { conversation_id: String },
     PushRegister(PushRequest),
@@ -47,6 +48,8 @@ pub enum DmEvent {
     Sent { conversation_id: String, id: String, seq: u64, at: i64, content: Content },
     Waiting { conversation_id: String, id: String },
     Failed { conversation_id: String, id: String, error: String },
+    GroupSent { conversation_id: String, id: String, sealed: bool },
+    GroupPlaintext { conversation_id: String, id: String, blocked: Vec<(String, &'static str)> },
     Error(String),
 }
 
@@ -79,6 +82,8 @@ struct Running {
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
     other_identity: Option<bool>,
     pushed: std::collections::HashSet<(String, u64)>,
+    key_states: BTreeMap<String, member_keys::MemberKeyState>,
+    plaintext_ok: HashSet<String>,
 }
 
 fn message(o: &Outboxed) -> Content {
@@ -274,6 +279,10 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     r.deliver(&*store, &seed, flight, o, content, &mut out).await;
                     r.sync_outbox(&*store, &seed);
                 }
+                Some(Input::GroupSend { conversation_id, id, text, reply_to, plaintext_ok }) => {
+                    let Some(r) = running.as_mut() else { out(DmEvent::Failed { conversation_id, id, error: "not_ready".into() }); continue };
+                    out(group_send(r, &seed, &commands, conversation_id, id, text, reply_to, plaintext_ok));
+                }
                 Some(Input::Mode { conversation_id, peer }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Mode { conversation_id, peer, mode: "refused", reason: Some("not_ready") }); continue };
                     let started = r.started || r.other_identity.is_some();
@@ -304,6 +313,44 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 }
             }
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn group_send(r: &mut Running, seed: &[u8; 32], commands: &UnboundedSender<Command>, conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool) -> DmEvent {
+    use gryt_core::sealed_message::{self as sm, SealDecision};
+    let Some(members) = r.people.members.lock().unwrap().get(&conversation_id).cloned() else {
+        return DmEvent::Failed { conversation_id, id, error: "unknown_conversation".into() };
+    };
+    let Ok(keys) = gryt_core::seed::dm_key_pair(seed, &r.people.scope) else {
+        return DmEvent::Failed { conversation_id, id, error: "no_key".into() };
+    };
+    let decision = sm::decide_for_members(members.iter().map(String::as_str), &r.key_states, Some((&r.people.me, keys.public_key)));
+    match &decision {
+        SealDecision::Plaintext(blocked) if !blocked.is_empty() => {
+            let mut who: Vec<String> = blocked.iter().map(|(m, b)| format!("{m}:{}", b.as_str())).collect();
+            who.sort();
+            let gate = format!("{conversation_id}::{}", who.join("|"));
+            if plaintext_ok {
+                r.plaintext_ok.insert(gate);
+            } else if !r.plaintext_ok.contains(&gate) {
+                let blocked = blocked.iter().map(|(m, b)| (m.clone(), b.as_str())).collect();
+                return DmEvent::GroupPlaintext { conversation_id, id, blocked };
+            }
+            let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to, attachments: Vec::new() });
+            DmEvent::GroupSent { conversation_id, id, sealed: false }
+        }
+        SealDecision::Plaintext(_) => {
+            let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to, attachments: Vec::new() });
+            DmEvent::GroupSent { conversation_id, id, sealed: false }
+        }
+        SealDecision::Seal(_) => match sm::seal_for_conversation(&text, &conversation_id, &keys, &decision, &BTreeMap::new()) {
+            Ok(Some(sealed)) => {
+                let _ = commands.send(Command::SendSealed { conversation_id: conversation_id.clone(), sealed, reply_to, attachments: Vec::new() });
+                DmEvent::GroupSent { conversation_id, id, sealed: true }
+            }
+            Ok(None) | Err(_) => DmEvent::Failed { conversation_id, id, error: "seal_failed".into() },
+        },
     }
 }
 
@@ -356,7 +403,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default() })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new() })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
@@ -365,7 +412,7 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
         Event::Members(list) => {
             let mut pins = p.pins.lock().unwrap();
             let before = pins.clone();
-            member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
+            r.key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
             if *pins != before {
                 *pins = save_peer_pin_changes(store, &before, &pins);
             }

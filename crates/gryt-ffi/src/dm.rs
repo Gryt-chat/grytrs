@@ -61,6 +61,18 @@ pub fn send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     }
 }
 
+pub fn group_send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+    let (Some(conversation_id), Some(body)) = (text("conversation_id"), text("text")) else {
+        return Some(json!({ "type": "error", "message": "group_send needs a conversation_id and text" }));
+    };
+    let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
+    let id = text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random));
+    let plaintext_ok = command.get("plaintext_ok").and_then(Value::as_bool).unwrap_or(false);
+    let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok });
+    None
+}
+
 pub fn mode(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
     let (Some(conversation_id), Some(peer)) = (text("conversation_id"), text("peer")) else {
@@ -142,6 +154,11 @@ fn event_json(e: DmEvent) -> Value {
         }
         DmEvent::Waiting { conversation_id, id } => json!({ "type": "dm_waiting", "conversation_id": conversation_id, "id": id }),
         DmEvent::Failed { conversation_id, id, error } => json!({ "type": "dm_failed", "conversation_id": conversation_id, "id": id, "error": error }),
+        DmEvent::GroupSent { conversation_id, id, sealed } => json!({ "type": "group_sent", "conversation_id": conversation_id, "id": id, "sealed": sealed }),
+        DmEvent::GroupPlaintext { conversation_id, id, blocked } => {
+            let blocked: Vec<Value> = blocked.iter().map(|(member, reason)| json!({ "member_id": member, "reason": reason })).collect();
+            json!({ "type": "group_plaintext", "conversation_id": conversation_id, "id": id, "blocked": blocked })
+        }
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
     }
 }

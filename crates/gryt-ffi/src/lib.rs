@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::{Message, SearchKind, SearchRequest};
+use gryt_core::sealed_message::{self, SealedState};
 use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
 use gryt_core::server_pins::Pins;
 use gryt_core::session::{Command, Event, Session, State};
@@ -167,7 +168,28 @@ fn push(events: &Events, event: Value) {
 }
 
 fn message_json(m: &Message) -> Value {
-    json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at })
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at });
+    if m.sealed.is_some() {
+        let state = m.sealed_state.unwrap_or(SealedState::Opening);
+        out["sealed"] = json!(format!("{state:?}").to_lowercase());
+        out["sealed_note"] = json!(sealed_message::placeholder(state));
+    }
+    out
+}
+
+fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES]) {
+    let rows: Vec<&mut Message> = match event {
+        Event::Message(m) | Event::Edited(m) => vec![m],
+        Event::History(ms, _) => ms.iter_mut().collect(),
+        _ => return,
+    };
+    if !rows.iter().any(|m| m.sealed.is_some()) {
+        return;
+    }
+    let (Some(me), Ok(keys)) = (s.server_user_id(), gryt_core::seed::dm_key_pair(seed, &s.identity_scope())) else { return };
+    for m in rows {
+        sealed_message::open_row(m, Some((&me, &keys)));
+    }
 }
 
 impl GrytSession {
@@ -231,7 +253,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -261,10 +283,11 @@ impl GrytSession {
             },
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
+            (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
             (Some("push_register"), Some(Link { mls: Some(mls), host, .. })) => dm::push_register(mls, host, &command),
-            (Some("dm_send" | "dm_mode" | "dm_history" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);
@@ -367,6 +390,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let state = Arc::new(Mutex::new(ServerState::default()));
     let (n, st, events, host, tx, phone_host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone(), commands.clone(), phone.host.clone());
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    let dm_seed = phone.seed;
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
@@ -384,9 +408,12 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             Some(m) => (&mut m.requests, Some(m.pushes.clone())),
             None => (&mut idle, None),
         };
-        rt.block_on(connection::run(&host, secure, &mut rx, requests, pushes, &n, &mut phone, |s, event, at| {
+        rt.block_on(connection::run(&host, secure, &mut rx, requests, pushes, &n, &mut phone, |s, mut event, at| {
             if matches!(event, Event::Closed) {
                 return false;
+            }
+            if let Some(seed) = &dm_seed {
+                open_sealed(&mut event, s, seed);
             }
             if let (Event::PinsChanged(pins), Some(storage), Some(shared)) = (&event, storage.as_deref(), &shared_pins) {
                 known_pins = save_pin_changes(storage, &known_pins, pins);
