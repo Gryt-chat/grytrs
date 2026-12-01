@@ -675,7 +675,6 @@ pub struct Shared {
     pub voice_retries: u32,
     pub voice_retry_at: Option<i64>,
     pub alone_countdown: Option<i64>,
-    pub alone_seconds: Option<i64>,
     pub mass_send: Option<(gryt_core::mention_bar::MassAsk, bool)>,
     pub new_marker: Option<String>,
     pub toasts: Vec<toasts::Toast>,
@@ -2660,9 +2659,8 @@ impl Client {
                     };
                 }
                 R::Alone(rest) => {
-                    let secs: Option<i64> = rest.trim().parse().ok();
+                    *SFU_ALONE_SECONDS.lock().expect("alone") = rest.trim().parse().ok();
                     let mut st = self.shared.lock().expect("ui state");
-                    st.alone_seconds = secs;
                     st.alone_since = None;
                     st.alone_countdown = None;
                 }
@@ -6641,7 +6639,11 @@ impl Client {
     }
 
     pub fn stay_in_call(&self) {
-        let mut st = self.shared.lock().expect("ui state");
+        if let Some(tx) = SFU_STILL_HERE.get() {
+            let _ = tx.send(());
+        }
+        let call = self.call_server().0;
+        let mut st = call.lock().expect("ui state");
         if st.alone_since.is_some() {
             st.alone_since = Some(now_ms());
             st.alone_countdown = None;
@@ -6679,17 +6681,20 @@ impl Client {
     fn tick_alone(&mut self) {
         use gryt_core::voice_call::{call_countdown, ALONE_SECONDS};
         let (ended, alone_now) = {
-            let mut st = self.shared.lock().expect("ui state");
-            let alone = st.in_voice.as_deref().is_some_and(|ch| {
-                crate::voice_view::in_channel(&st.roster, ch, Some(ch), &st.me).iter().all(|id| *id == st.me)
-            });
+            let call = self.call_server().0;
+            let mut st = call.lock().expect("ui state");
+            let alone = !gryt_core::voice_lifecycle::opening(st.voice_state)
+                && st.in_voice.as_deref().is_some_and(|ch| {
+                    dm_feeds::store().for_host(&st.host).iter().any(|c| c.conversation_id == ch)
+                        && crate::voice_view::in_channel(&st.roster, ch, Some(ch), &st.me).iter().all(|id| *id == st.me)
+                });
             if !alone {
                 st.alone_since = None;
                 st.alone_countdown = None;
                 (false, false)
             } else {
                 let since = *st.alone_since.get_or_insert_with(now_ms);
-                let limit = st.alone_seconds.unwrap_or(ALONE_SECONDS);
+                let limit = SFU_ALONE_SECONDS.lock().expect("alone").unwrap_or(ALONE_SECONDS);
                 let count = call_countdown((now_ms() - since) / 1000, limit);
                 st.alone_countdown = count.seconds_left;
                 (count.ended, true)
@@ -11199,6 +11204,8 @@ fn parse() -> Result<Args, String> {
 
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SFU_STILL_HERE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+static SFU_ALONE_SECONDS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 
 fn close_sfu() {
     if let Some(tx) = SFU_LEAVE.get() {
@@ -11225,6 +11232,8 @@ fn spawn_voice_joiner(
 ) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
+    let (here_tx, mut still_here) = tokio::sync::mpsc::unbounded_channel();
+    let _ = SFU_STILL_HERE.set(here_tx);
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -11236,6 +11245,8 @@ fn spawn_voice_joiner(
                 while leaves.try_recv().is_ok() {}
                 match gryt_core::sfu::join(&grant).await {
                     Ok((udp, link)) => {
+                        *SFU_ALONE_SECONDS.lock().expect("alone") = link.alone_seconds;
+                        while still_here.try_recv().is_ok() {}
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
                         println!(
                             "engine   session {} to {}",
@@ -11250,13 +11261,14 @@ fn spawn_voice_joiner(
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
-                        let held = link.keep_alive_with_video(
+                        let held = link.keep_alive_answering(
                             |senders| {
                                 let mut st = shared.lock().expect("ui state");
                                 st.voice_senders = senders;
                                 st.senders_seen += 1;
                             },
                             video_receive::set_senders,
+                            &mut still_here,
                         );
                         let replaced = tokio::select! {
                             _ = held => {

@@ -802,6 +802,12 @@ here, ahead of everything else, against the TSX.
       `useAloneInCall` is in: the warning bar comes up at 30 seconds, Stay in
       the call sets the count back to zero rather than to the warning, and
       the call ends on the frame after "0s" is drawn.
+      As in `VoiceView`, it only counts in a DM call and not while the call
+      is still connecting, so a voice channel is never ended for being
+      quiet. Stay in the call sends `still_here` so the SFU's clock restarts
+      too, and the limit is the SFU's `call_alone_timeout_seconds` from
+      `room_joined`, read as `parseRoomJoined` reads it (0 turns it off,
+      120 when the SFU doesn't say).
       `voiceGrip.ts` is ported whole, so the panel's width is the real
       arithmetic: preset 1, the golden cut, full, hidden, with the chat's
       200px floor under it. The drag handle itself is the `VoiceGrip` row;
