@@ -168,6 +168,10 @@ here, ahead of everything else, against the TSX.
       steps from Gryt's own handler match. They run under node with fake
       timers. A rate limit shows "Please wait 5 seconds..." in the composer
       while its countdown runs. Its toast isn't shown twice in two seconds.
+      A server mute closes the mic, as `usePushToTalkGate` gates on
+      `muted || serverMuted`, and lifting it opens it again. Mute and deafen
+      from a hotkey, a window key, the rail or the tray refuse with Gryt's
+      "You are server muted by an admin." while it's on.
       A contact refusal shows the server's words. Anything else shows the
       server's message or "Something went wrong. Try again in a moment."
       Gryt's retry queue has nothing to do here, since the port doesn't send
