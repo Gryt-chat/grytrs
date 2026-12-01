@@ -355,7 +355,7 @@ pub enum Command {
     Search(protocol::SearchRequest),
     FetchMembers,
     React { conversation_id: String, message_id: String, src: String },
-    Typing { conversation_id: String, typing: bool },
+    Typing { conversation_id: String, thread_id: Option<String>, typing: bool },
     JoinVoice(String),
     VoiceJoined(bool),
     VoiceStream(String),
@@ -733,9 +733,9 @@ impl Session {
                     "reactionSrc": src
                 }),
             ),
-            Command::Typing { conversation_id, typing } => self.emit(
+            Command::Typing { conversation_id, thread_id, typing } => self.emit(
                 if typing { events::CHAT_TYPING } else { events::CHAT_STOP_TYPING },
-                json!({ "conversationId": conversation_id, "threadId": Value::Null }),
+                json!({ "conversationId": conversation_id, "threadId": thread_id }),
             ),
             // These two take a bare value, not an object, so they cannot carry the token and skip emit.
             Command::JoinVoice(channel_id) => Some(Action::Send(socketio::encode_event(

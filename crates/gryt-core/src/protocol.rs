@@ -883,6 +883,8 @@ pub struct Typing {
     pub nickname: String,
     #[serde(rename = "conversationId", default)]
     pub conversation_id: String,
+    #[serde(rename = "threadId", default)]
+    pub thread_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

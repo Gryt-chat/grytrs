@@ -279,7 +279,7 @@ impl GrytSession {
             (Some("typing"), Some(l)) => match text("conversation_id") {
                 Some(conversation_id) => {
                     let typing = command.get("typing").and_then(Value::as_bool).unwrap_or(true);
-                    let _ = l.commands.send(Command::Typing { conversation_id, typing });
+                    let _ = l.commands.send(Command::Typing { conversation_id, thread_id: text("thread_id"), typing });
                     None
                 }
                 None => Some(json!({ "type": "error", "message": "typing needs a conversation_id" })),

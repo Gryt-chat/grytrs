@@ -607,6 +607,9 @@ impl ServerState {
     }
 
     pub fn apply_typing(&mut self, who: Typing, typing: bool, now: i64) {
+        if who.thread_id.is_some() {
+            return;
+        }
         if self.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
             self.call_bubbles.set_typing(
                 &who.server_user_id,
@@ -1566,9 +1569,11 @@ mod tests {
     #[test]
     fn typing_in_the_call_shows_on_the_call_and_in_the_open_channel_on_the_list() {
         let mut st = ServerState { open: Some("c".into()), in_voice: Some("v".into()), ..Default::default() };
-        let who = |conversation: &str| Typing { conversation_id: conversation.into(), server_user_id: "u".into(), nickname: "Kari".into() };
+        let who = |conversation: &str| Typing { conversation_id: conversation.into(), server_user_id: "u".into(), nickname: "Kari".into(), thread_id: None };
         st.apply_typing(who("v"), true, 1);
         assert!(st.call_bubbles.typing.contains("u") && st.typing.is_empty());
+        st.apply_typing(Typing { thread_id: Some("t".into()), ..who("c") }, true, 2);
+        assert!(st.typing.is_empty(), "typing in a thread is not typing in the channel");
         st.apply_typing(who("c"), true, 2);
         assert_eq!(st.typing, vec![("u".to_string(), "Kari".to_string())]);
     }
