@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use crate::identity::b64url;
 use crate::peer_pins::Decision;
+use crate::protocol::{Attachment, Message};
+use crate::sealed_attachment::SealedAttachmentKey;
 use crate::seed::{dm_shared_secret, DmKeyPair};
 use crate::server_pins::base64url_decode;
 
@@ -196,5 +198,135 @@ pub fn decide_sealing(members: &[(String, Option<&Decision>)], me: Option<&Recip
         SealDecision::Seal(recipients)
     } else {
         SealDecision::Plaintext(blocked)
+    }
+}
+
+pub fn seal_for_conversation(
+    plaintext: &str,
+    conversation: &str,
+    sender_keys: &DmKeyPair,
+    decision: &SealDecision,
+    attachments: &BTreeMap<String, Value>,
+) -> Result<Option<String>, String> {
+    let SealDecision::Seal(recipients) = decision else { return Ok(None) };
+    let sealed = seal(plaintext, conversation, sender_keys, recipients, attachments)?;
+    Ok(Some(serde_json::to_string(&sealed).expect("an envelope serializes")))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SealedState {
+    Opening,
+    Open,
+    Locked,
+    Broken,
+}
+
+pub fn placeholder(state: SealedState) -> Option<&'static str> {
+    match state {
+        SealedState::Open => None,
+        SealedState::Locked => Some("Sent before you joined this conversation."),
+        SealedState::Broken => Some("This message could not be opened."),
+        SealedState::Opening => Some("Decrypting\u{2026}"),
+    }
+}
+
+pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>) -> BTreeMap<String, SealedAttachmentKey> {
+    let Some(sealed) = m.sealed.as_deref().filter(|_| m.sealed_state.is_none_or(|s| s == SealedState::Opening)) else { return BTreeMap::new() };
+    let Some((member, keys)) = me else {
+        m.sealed_state = Some(SealedState::Opening);
+        return BTreeMap::new();
+    };
+    let opened = match open(sealed, &m.conversation_id, member, keys) {
+        Ok(Some(o)) => o,
+        Ok(None) => {
+            m.sealed_state = Some(SealedState::Locked);
+            return BTreeMap::new();
+        }
+        Err(_) => {
+            m.sealed_state = Some(SealedState::Broken);
+            return BTreeMap::new();
+        }
+    };
+    let files: BTreeMap<String, SealedAttachmentKey> = opened.attachments.into_iter().filter_map(|(id, v)| Some((id, serde_json::from_value(v).ok()?))).collect();
+    let ids = m.attachments.clone().unwrap_or_default();
+    if !ids.is_empty() {
+        let served = m.enriched_attachments.take().unwrap_or_default();
+        m.enriched_attachments = Some(
+            ids.iter()
+                .map(|id| match files.get(id) {
+                    Some(k) => Attachment { file_id: id.clone(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, open_sealed: true, ..Default::default() },
+                    None => served.iter().find(|a| &a.file_id == id).cloned().unwrap_or_else(|| Attachment { file_id: id.clone(), ..Default::default() }),
+                })
+                .collect(),
+        );
+    }
+    m.text = Some(opened.text);
+    m.sealed_state = Some(SealedState::Open);
+    files
+}
+
+pub fn decide_for_members<'a>(members: impl IntoIterator<Item = &'a str>, states: &BTreeMap<String, crate::member_keys::MemberKeyState>, me: Option<(&str, [u8; 32])>) -> SealDecision {
+    let others: Vec<(String, Option<&Decision>)> = members
+        .into_iter()
+        .filter(|id| me.is_none_or(|(m, _)| m != *id))
+        .map(|id| (id.to_string(), states.get(id).map(|s| &s.decision)))
+        .collect();
+    decide_sealing(&others, me.map(|(m, k)| Recipient { member_id: m.into(), public_key: k }).as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn person(i: u8) -> DmKeyPair {
+        crate::seed::dm_key_pair(&[i + 1; 31].iter().copied().chain([0]).collect::<Vec<_>>(), "srv:t").unwrap()
+    }
+
+    fn row(sealed: &str, files: &[&str]) -> Message {
+        serde_json::from_value(json!({ "conversationId": "dm-g", "messageId": "m1", "text": null, "sealed": sealed, "attachments": files,
+            "enriched_attachments": files.iter().map(|f| json!({ "file_id": f, "mime": "application/octet-stream" })).collect::<Vec<_>>() })).unwrap()
+    }
+
+    #[test]
+    fn a_group_row_opens_for_members_and_says_why_for_everyone_else() {
+        let (a, b, c) = (person(0), person(1), person(2));
+        let decision = SealDecision::Seal(vec![Recipient { member_id: "a".into(), public_key: a.public_key }, Recipient { member_id: "b".into(), public_key: b.public_key }]);
+        let key = json!({ "id": "x", "key": "k", "iv": "i", "name": "cat.png", "mime": "image/png", "size": 7 });
+        let sealed = seal_for_conversation("hei alle", "dm-g", &a, &decision, &[("f1".to_string(), key)].into()).unwrap().unwrap();
+
+        let mut m = row(&sealed, &["f1", "f2"]);
+        let files = open_row(&mut m, Some(("b", &b)));
+        assert_eq!((m.text.as_deref(), m.sealed_state), (Some("hei alle"), Some(SealedState::Open)));
+        assert_eq!(files["f1"].name.as_deref(), Some("cat.png"));
+        let rows = m.enriched_attachments.unwrap();
+        assert!(rows[0].open_sealed && rows[0].mime.as_deref() == Some("image/png"));
+        assert!(!rows[1].open_sealed && rows[1].mime.as_deref() == Some("application/octet-stream"));
+
+        let mut late = row(&sealed, &[]);
+        open_row(&mut late, Some(("c", &c)));
+        assert_eq!((late.text, late.sealed_state), (None, Some(SealedState::Locked)));
+
+        let mut wrong = row(&sealed, &[]);
+        open_row(&mut wrong, Some(("b", &c)));
+        assert_eq!(wrong.sealed_state, Some(SealedState::Broken));
+
+        let mut early = row(&sealed, &[]);
+        open_row(&mut early, None);
+        assert_eq!(early.sealed_state, Some(SealedState::Opening));
+        open_row(&mut early, Some(("a", &a)));
+        assert_eq!(early.text.as_deref(), Some("hei alle"));
+    }
+
+    #[test]
+    fn nothing_is_sealed_unless_everyone_else_can_read_it() {
+        let a = person(0);
+        assert!(seal_for_conversation("x", "dm-g", &a, &SealDecision::Plaintext(vec![]), &BTreeMap::new()).unwrap().is_none());
+        let states = BTreeMap::new();
+        match decide_for_members(["a", "b"], &states, Some(("a", a.public_key))) {
+            SealDecision::Plaintext(b) => assert_eq!(b, [("b".to_string(), Blocked::NoKey)]),
+            SealDecision::Seal(_) => panic!("b has no key"),
+        }
+        assert!(matches!(decide_for_members(["a"], &states, Some(("a", a.public_key))), SealDecision::Seal(r) if r.len() == 1));
     }
 }

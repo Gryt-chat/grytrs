@@ -351,6 +351,12 @@ pub enum Command {
         reply_to: Option<String>,
         attachments: Vec<String>,
     },
+    SendSealed {
+        conversation_id: String,
+        sealed: String,
+        reply_to: Option<String>,
+        attachments: Vec<String>,
+    },
     Edit { conversation_id: String, message_id: String, text: String },
     Delete { conversation_id: String, message_id: String },
     ReportMessage { conversation_id: String, message_id: String },
@@ -1280,6 +1286,16 @@ impl Session {
                 }
                 if let Some(id) = thread_id {
                     payload["threadId"] = json!(id);
+                }
+                if !attachments.is_empty() {
+                    payload["attachments"] = json!(attachments);
+                }
+                self.emit(events::CHAT_SEND, payload)
+            }
+            Command::SendSealed { conversation_id, sealed, reply_to, attachments } => {
+                let mut payload = json!({ "conversationId": conversation_id, "sealed": sealed });
+                if let Some(id) = reply_to {
+                    payload["replyToMessageId"] = json!(id);
                 }
                 if !attachments.is_empty() {
                     payload["attachments"] = json!(attachments);
