@@ -384,8 +384,12 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT)),
     );
-    let ptt_row = ptt.then_some((crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, gryt_core::push_to_talk::ROW_TEXT));
-    let rows = ptt_row.into_iter().chain(hk::ACTIONS.iter().enumerate().map(|(i, (_, title, text))| (i, *title, *text)));
+    let hold_row = if ptt {
+        (crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, gryt_core::push_to_talk::ROW_TEXT)
+    } else {
+        (crate::hotkeys::PTM, gryt_core::push_to_talk::MUTE_ROW_TITLE, gryt_core::push_to_talk::MUTE_ROW_TEXT)
+    };
+    let rows = std::iter::once(hold_row).chain(hk::ACTIONS.iter().enumerate().map(|(i, (_, title, text))| (i, *title, *text)));
     for (i, title, text) in rows {
         let combo = crate::hotkeys::binding(i);
         let on = listening == Some(i);

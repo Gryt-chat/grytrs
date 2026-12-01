@@ -2,8 +2,9 @@ use gpui::{App, KeyBinding};
 use gryt_core::hotkeys as hk;
 use std::sync::Mutex;
 
-static BINDINGS: Mutex<[String; 4]> = Mutex::new([String::new(), String::new(), String::new(), String::new()]);
+static BINDINGS: Mutex<[String; 5]> = Mutex::new([const { String::new() }; 5]);
 pub const PTT: usize = 3;
+pub const PTM: usize = 4;
 static PTT_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LISTENING: Mutex<Option<usize>> = Mutex::new(None);
 
@@ -18,7 +19,7 @@ fn intern(keys: String) -> &'static str {
     leaked
 }
 
-const STORE_KEYS: [&str; 4] = ["muteHotkey", "deafenHotkey", "disconnectHotkey", gryt_core::push_to_talk::KEY_STORE];
+const STORE_KEYS: [&str; 5] = ["muteHotkey", "deafenHotkey", "disconnectHotkey", gryt_core::push_to_talk::KEY_STORE, gryt_core::push_to_talk::MUTE_KEY_STORE];
 
 pub fn load() {
     let store = crate::user_store_file::read();
@@ -32,7 +33,9 @@ pub fn load() {
 
 fn register() {
     let mut combos = BINDINGS.lock().expect("hotkeys").to_vec();
-    combos[PTT] = gryt_core::push_to_talk::binding(PTT_MODE.load(std::sync::atomic::Ordering::Relaxed), &combos[PTT]);
+    let ptt = PTT_MODE.load(std::sync::atomic::Ordering::Relaxed);
+    combos[PTT] = gryt_core::push_to_talk::binding(ptt, &combos[PTT]);
+    combos[PTM] = gryt_core::push_to_talk::binding(!ptt, &combos[PTM]);
     crate::global_hotkeys::set_bindings(&combos);
 }
 

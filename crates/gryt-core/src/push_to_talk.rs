@@ -6,6 +6,11 @@ pub const KEY_STORE: &str = "pushToTalkKey";
 pub const ROW_TITLE: &str = "Push to Talk Key";
 pub const ROW_TEXT: &str = "Hold this key or mouse button to transmit your microphone.";
 
+pub const MUTE_KEY_STORE: &str = "pushToMuteKey";
+
+pub const MUTE_ROW_TITLE: &str = "Push to mute";
+pub const MUTE_ROW_TEXT: &str = "Hold this key or mouse button to mute your microphone. Let go and it's back on.";
+
 pub const MODAL_TITLE: &str = "Bind push to talk";
 pub const MODAL_TEXT: &str = "Push to talk is on, but nothing is bound to it yet. Press a key, or the middle or a side mouse button.";
 pub const MODAL_WAITING: &str = "Press a key or button...";
