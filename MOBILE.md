@@ -353,6 +353,11 @@ emulator when it's given one of each.
   When the server refuses this seed's DM key as `other_identity` (the account's key is another seed's), the session
   tries once more as the account. If that's refused too it says `mls_other_identity` with `registered`: a device that
   never registered here stays out of MLS until it's linked (sends fail as `other_identity`), one that did carries on.
+  `dm_send` also takes `history`, `import` and `import_bundle`. `dm_devices` lists your own devices (`dm_devices` back),
+  `dm_device_remove` takes one off (`dm_device_removed`, with an `error` code and a `message` if it couldn't), and `dm_diagnose` answers what
+  this device knows about one DM. `dm_preview_sign` signs a push DM preview key (base64url) with this device's key, so the
+  app can register it (`dm_preview_signed`, with an `error` and no `sig` before the session is running). `dm_undecryptable`, `dm_lost` and `dm_joined` say what a DM can't read, and
+  `dm_devices_changed` comes when the server says your own device list changed.
   `connect` takes a `scope` for an app that derives its keys under a scope of its own: the React Native app uses the
   address, where a session with storage would move to `srv:<lineage>` once the server is pinned and join as somebody else.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
