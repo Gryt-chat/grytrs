@@ -320,6 +320,8 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
                 }
             }));
         }
+        let w = Arc::downgrade(&sfu);
+        let _ = sfu.audio.may_speak.set(Box::new(move |room, peer| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
     }
     let cfg = &sfu.cfg;
     if cfg.metrics_port > 0 {
