@@ -349,6 +349,9 @@ emulator when it's given one of each.
   reaction. Edits, deletes and reactions arrive as `dm_change`, and both events carry the `content`, its `device_id` and `at`.
   `dm_sent` carries the `content` and `at` too, so a message the outbox sends after the app started over can be kept.
   `dm_mode` (a `conversation_id` and the `peer`) answers whether that DM goes over `mls`, `sealed_v1` or is `refused`, and why.
+  When the server refuses this seed's DM key as `other_identity` (the account's key is another seed's), the session
+  tries once more as the account. If that's refused too it says `mls_other_identity` with `registered`: a device that
+  never registered here stays out of MLS until it's linked (sends fail as `other_identity`), one that did carries on.
   `connect` takes a `scope` for an app that derives its keys under a scope of its own: the React Native app uses the
   address, where a session with storage would move to `srv:<lineage>` once the server is pinned and join as somebody else.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
