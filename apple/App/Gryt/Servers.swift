@@ -145,6 +145,13 @@ final class Shell {
     var tab = Tab.server
     var switcherOpen = false
     var addServerOpen = false
+    var lanServers: [LanServer] = []
+    var looking = false
+    var lanBlocked = false
+    var lanNothing = false
+    private var lanTimeout: Task<Void, Never>?
+    private var lanSession: GrytSession?
+    private var lanListener: Task<Void, Never>?
     var membersOpen = false
     var menuFor: JoinedServer?
     var toast: Toast?
@@ -173,9 +180,47 @@ final class Shell {
         toast = Toast(title: title, detail: detail)
     }
 
+    func lookOnNetwork() {
+        stopLooking()
+        guard let session = try? GrytSession() else { lanBlocked = true; return }
+        lanSession = session
+        looking = true
+        do { try session.send(.lanScan(start: true)) } catch { stopLooking(); lanBlocked = true; return }
+        lanTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self, self.lanServers.isEmpty else { return }
+            self.looking = false
+            self.lanNothing = true
+        }
+        lanListener = Task { [weak self] in
+            for await event in session.events {
+                switch event {
+                case let .lanServer(found): if self?.lanServers.contains(found) == false { self?.lanServers.append(found) }
+                case let .lanServerGone(host, port): self?.lanServers.removeAll { $0.host == host && $0.port == port }
+                case let .error(message) where message.hasPrefix("lan_scan"):
+                    self?.stopLooking()
+                    self?.lanBlocked = true
+                case let .error(message): self?.show(message)
+                default: break
+                }
+            }
+        }
+    }
+
+    func stopLooking() {
+        lanListener?.cancel()
+        lanTimeout?.cancel()
+        lanBlocked = false
+        lanNothing = false
+        lanSession?.stop()
+        lanSession = nil
+        looking = false
+        lanServers = []
+    }
+
     func add(_ input: String) {
         var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        var secure = !(host.hasPrefix("localhost") || host.hasPrefix("127.0.0.1"))
+        var secure = !(host.hasPrefix("localhost") || host.split(separator: ":").first.map { $0.allSatisfy { $0.isNumber || $0 == "." } } == true)
         for (scheme, isSecure) in [("https://", true), ("http://", false)] where host.lowercased().hasPrefix(scheme) {
             host = String(host.dropFirst(scheme.count))
             secure = isSecure

@@ -386,6 +386,14 @@ emulator when it's given one of each.
   `secure` picks it the way the desktop does (remembered per host under `serverSchemeOverrides`, else probed), and
   `ready` says which. `connect` also takes the `invite` code and a `note` for servers that ask. `reconnect` tries
   again now instead of waiting out the backoff.
+- `lan_scan` with `action` `start` or `stop` browses `_gryt._tcp` through `gryt-session`'s `lan_scan.rs`, the code the
+  desktop's discovery pane runs. It answers `lan_scan` with `state`, then sends `lan_server` (`name`, `host`, `port`,
+  `addr`, `version`, `server_id`) and `lan_server_gone` as the network changes; `start` again asks once more. Android
+  holds a `WifiManager.MulticastLock` while the add sheet looks. iOS needs the `com.apple.developer.networking.multicast`
+  entitlement on a device, which isn't requested yet and so isn't in the app's entitlements: the simulator works
+  without it. If port 5353 can't be bound, `start` answers an `error` that starts with `lan_scan`, and iOS shows
+  "Gryt cannot see your network" with a link to Settings and Android "Gryt couldn't look on this network" with the
+  reason; both say so after 8 seconds with nothing found. A server already added stays tappable and says it is in the list. The React Native app uses `NWBrowser` and `NsdManager` for the same job, which need no entitlement.
 - A `sidebar` event follows every change to the channel list: the rows in drawn order with their `depth`, each
   channel's `unread`, `mentions` and who's in it in `voice` (core's `voice_seats`, which the desktop's sidebar uses), and
   each folder's rollup, plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
