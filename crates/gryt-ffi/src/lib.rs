@@ -198,7 +198,7 @@ impl GrytSession {
                             let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
-                            let phone = Phone { host, nickname, secret, seed, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone() };
+                            let phone = Phone { host, nickname, secret, seed, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -324,6 +324,7 @@ struct Phone {
     note: Option<String>,
     closing: Arc<AtomicBool>,
     events: Events,
+    call: voice::Calls,
 }
 
 impl connection::Host for Phone {
@@ -345,6 +346,7 @@ impl connection::Host for Phone {
         }
     }
     fn dropped(&mut self, d: Dropped<'_>) {
+        voice::offline(&self.call);
         push(&self.events, json!({ "type": "dropped", "error": d.error.to_string(), "misses": d.misses, "gave_up": d.gave_up }));
     }
     fn connecting(&mut self) {
@@ -363,7 +365,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
     let shared_pins = phone.pins.clone();
-    let call = voice::Calls::default();
+    let call = phone.call.clone();
     let in_call = call.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     std::thread::spawn(move || {
@@ -386,7 +388,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             match &event {
                 Event::VoiceGranted(g) => voice::granted(&in_call, &events, &tx, g.clone()),
-                Event::VoiceDropped { .. } => voice::stop(&in_call),
+                Event::VoiceDropped { .. } => voice::dropped(&in_call),
+                Event::Ready => voice::reconnected(&in_call, &events, &st, &tx),
+                Event::Refused(_, r) if r.voice_room => voice::refused(&in_call),
                 _ => {}
             }
             let redraw = sidebar::changes(&event);

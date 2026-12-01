@@ -372,7 +372,11 @@ emulator when it's given one of each.
   with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and
   `voice_report` comes 20 times a second with the mic's level and each person's level, buffer, round trip and concealed frames by user id.
   `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `voice_gains` a volume per user id, and
-  `voice_leave` hangs up. When the SFU answers, the session sends `voice:stream:set` as `gryt-voice:<session>`, so other
+  `voice_leave` hangs up. A call the server didn't end or refuse comes back on its own, as `@gryt/voice` does. When the
+  connection to the server is up again, a live SFU link is only announced again (`voice_resumed`); otherwise the seat is asked
+  for again. When the SFU drops it, up to five tries 1.5 s doubling to 10 s apart, none while the server is unreachable,
+  counted again from zero after each SFU join. `voice_reconnecting` comes before each try, `voice_failed` once it stops.
+  When the SFU answers, the session sends `voice:stream:set` as `gryt-voice:<session>`, so other
   apps draw a tile for it. On Android, `wss://` for the `/audio-ws` fallback goes through `TlsPipe.kt` in `android/core`. With
   `GRYT_VOICE_SRC` set and a server with an SFU, `tests/abi.sh` also runs `tests/voice.c`: two members on the test tone
   device, each hearing the other.

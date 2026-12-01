@@ -1644,7 +1644,7 @@ impl Session {
                 }
             }
             events::VOICE_ROOM_ERROR => {
-                let why = Refusal::from_value(&first);
+                let why = Refusal { voice_room: true, ..Refusal::from_value(&first) };
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
             events::DM_LIST => {
@@ -2594,6 +2594,16 @@ mod tests {
                 protocol::Refusal { error: Some("something".into()), ..Default::default() }
             )]
         );
+    }
+
+    #[test]
+    fn a_refused_voice_room_says_so_and_a_refused_connect_does_not() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let out = s.on_frame(r#"42["voice:room:error",{"error":"no_permission","message":"nope"}]"#);
+        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_room));
+        let out = session().on_frame(r#"44{"message":"busy"}"#);
+        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if !r.voice_room));
     }
 
     #[test]

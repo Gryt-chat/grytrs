@@ -927,6 +927,9 @@ pub struct Refusal {
     pub message: Option<String>,
     #[serde(default)]
     pub permission: Option<String>,
+    // Set by the session for `voice:room:error`, so a refused seat can be told from a lost connection.
+    #[serde(skip)]
+    pub voice_room: bool,
 }
 
 impl Refusal {

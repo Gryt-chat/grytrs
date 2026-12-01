@@ -22,6 +22,18 @@ pub(crate) struct Call {
     muted: bool,
     deafened: bool,
     quiet: bool,
+    wanted: Option<String>,
+    retries: u32,
+    asking: bool,
+    online: bool,
+    stream: Option<String>,
+}
+
+// As @gryt/voice's useSFU: five tries, 1.5 s doubling to at most 10 s, none spent while signalling is down.
+const RETRIES: u32 = 5;
+
+fn backoff(attempt: u32) -> std::time::Duration {
+    std::time::Duration::from_millis((1500u64 << (attempt.max(1) - 1).min(4)).min(10_000))
 }
 
 pub(crate) type Calls = Arc<Mutex<Call>>;
@@ -60,6 +72,9 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
         if c.engine.is_none() {
             c.engine = engine(events, &c.senders).map(Arc::new);
         }
+        if c.engine.is_some() {
+            (c.wanted, c.retries, c.asking) = (Some(channel.to_string()), 0, true);
+        }
         c.engine.clone()
     };
     let Some(engine) = engine else { return error("this build has no voice engine") };
@@ -73,6 +88,7 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
 
 pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<Command>, grant: VoiceGrant) {
     let mut c = call.lock().expect("call");
+    c.asking = false;
     let Some(engine) = c.engine.clone() else { return };
     if let Some(old) = c.sfu.take() {
         old.abort();
@@ -83,22 +99,109 @@ pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<
             match gryt_core::sfu::join(&grant).await {
                 Ok((udp, link)) => {
                     engine.command(&udp.start_line(PERIOD_FRAMES));
-                    let _ = commands.send(Command::VoiceStream(format!("gryt-voice:{}", udp.session)));
+                    let stream = format!("gryt-voice:{}", udp.session);
+                    let _ = commands.send(Command::VoiceStream(stream.clone()));
                     let (senders, after) = {
-                        let c = calls.lock().expect("call");
+                        let mut c = calls.lock().expect("call");
+                        (c.retries, c.stream) = (0, Some(stream));
                         (c.senders.clone(), levels(&c))
                     };
                     for line in after {
                         engine.command(&line);
                     }
                     link.keep_alive_with(|s| *senders.lock().expect("senders") = s).await;
-                    push(&events, json!({ "type": "voice_failed", "message": "the SFU closed the connection" }));
+                    calls.lock().expect("call").stream = None;
+                    lost(&calls, &events, &commands, "the SFU closed the connection".into()).await;
                 }
-                Err(e) => push(&events, json!({ "type": "voice_failed", "message": e.to_string() })),
+                Err(e) => lost(&calls, &events, &commands, e.to_string()).await,
             }
         })
         .abort_handle(),
     );
+}
+
+enum Next {
+    Fail,
+    GiveUp,
+    Wait,
+    Retry(std::time::Duration),
+}
+
+async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>, message: String) {
+    let next = {
+        let mut c = call.lock().expect("call");
+        match () {
+            _ if c.wanted.is_none() => Next::Fail,
+            _ if !c.online => Next::Wait,
+            _ if c.retries >= RETRIES => Next::GiveUp,
+            _ => {
+                c.retries += 1;
+                Next::Retry(backoff(c.retries))
+            }
+        }
+    };
+    let wait = match next {
+        Next::Fail => return push(events, json!({ "type": "voice_failed", "message": message })),
+        Next::GiveUp => {
+            // As @gryt/voice's cleanup: the engine stops, and the server drops us from the channel and our stream.
+            dropped(call);
+            let _ = commands.send(Command::VoiceJoined(false));
+            let _ = commands.send(Command::VoiceStream(String::new()));
+            return push(events, json!({ "type": "voice_failed", "message": message }));
+        }
+        Next::Wait => return push(events, json!({ "type": "voice_reconnecting", "message": message })),
+        Next::Retry(wait) => wait,
+    };
+    push(events, json!({ "type": "voice_reconnecting", "message": message }));
+    tokio::time::sleep(wait).await;
+    let channel = {
+        let mut c = call.lock().expect("call");
+        let channel = c.wanted.clone().filter(|_| c.online);
+        c.asking |= channel.is_some();
+        channel
+    };
+    if let Some(channel) = channel {
+        let _ = commands.send(Command::JoinVoice(channel));
+    }
+}
+
+pub(crate) fn offline(call: &Calls) {
+    call.lock().expect("call").online = false;
+}
+
+// A live SFU link only needs the server told again (the server keys us by socket); otherwise ask for the seat.
+pub(crate) fn reconnected(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>) {
+    let (channel, live) = {
+        let mut c = call.lock().expect("call");
+        c.online = true;
+        let live = c.stream.clone().filter(|_| c.sfu.as_ref().is_some_and(|s| !s.is_finished()));
+        c.asking |= c.wanted.is_some() && live.is_none();
+        (c.wanted.clone(), live)
+    };
+    let Some(channel) = channel else { return };
+    if let Some(stream) = live {
+        let _ = commands.send(Command::VoiceJoined(true));
+        let _ = commands.send(Command::VoiceStream(stream));
+        return push(events, json!({ "type": "voice_resumed" }));
+    }
+    state.lock().expect("state").in_voice = Some(channel.clone());
+    push(events, json!({ "type": "voice_reconnecting", "message": null }));
+    let _ = commands.send(Command::JoinVoice(channel));
+}
+
+// A refusal while asking for the seat ends the call for good, so a reconnect doesn't ask again.
+pub(crate) fn refused(call: &Calls) {
+    let asked = std::mem::take(&mut call.lock().expect("call").asking);
+    if asked {
+        dropped(call);
+    }
+}
+
+pub(crate) fn dropped(call: &Calls) {
+    let mut c = call.lock().expect("call");
+    (c.wanted, c.asking, c.stream) = (None, false, None);
+    drop(c);
+    stop(call);
 }
 
 pub(crate) fn stop(call: &Calls) {
@@ -116,7 +219,7 @@ pub(crate) fn stop(call: &Calls) {
 }
 
 pub(crate) fn leave(call: &Calls, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>) -> Option<Value> {
-    stop(call);
+    dropped(call);
     let status = state.lock().expect("state").hang_up("left");
     let _ = commands.send(Command::VoiceJoined(false));
     Some(json!({ "type": "voice_left", "status": status }))
@@ -165,6 +268,76 @@ mod tests {
             report_json(&r, &senders),
             json!({ "type": "voice_report", "route": 0, "mic_db": -30.0, "mic_speaking": true, "levels": { "kari": -20.0 }, "buffered": { "kari": 22.0 }, "rtt": { "kari": 18.0 }, "concealed": { "kari": 3.0 }, "speaking": ["kari"] })
         );
+    }
+
+    fn online(wanted: &str) -> Calls {
+        let call = Calls::default();
+        let mut c = call.lock().unwrap();
+        (c.wanted, c.online) = (Some(wanted.into()), true);
+        drop(c);
+        call
+    }
+
+    fn kinds(events: &Events) -> Vec<String> {
+        events.lock().unwrap().queue.drain(..).map(|e| e["type"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn a_lost_call_backs_off_like_use_sfu_then_gives_up() {
+        assert_eq!((1..=6).map(|n| backoff(n).as_millis()).collect::<Vec<_>>(), [1500, 3000, 6000, 10_000, 10_000, 10_000]);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
+        let (call, events) = (online("v"), Events::default());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for _ in 0..RETRIES {
+            rt.block_on(lost(&call, &events, &tx, "gone".into()));
+            assert_eq!(kinds(&events), ["voice_reconnecting"]);
+            assert!(matches!(rx.try_recv(), Ok(Command::JoinVoice(ch)) if ch == "v"));
+        }
+        rt.block_on(lost(&call, &events, &tx, "gone".into()));
+        assert_eq!(kinds(&events), ["voice_failed"]);
+        assert!(matches!(rx.try_recv(), Ok(Command::VoiceJoined(false))));
+        assert!(matches!(rx.try_recv(), Ok(Command::VoiceStream(s)) if s.is_empty()));
+        assert!(rx.try_recv().is_err() && call.lock().unwrap().wanted.is_none());
+    }
+
+    #[test]
+    fn no_try_is_spent_while_signalling_is_down_and_reconnecting_asks_again() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
+        let (call, events, state) = (online("v"), Events::default(), Mutex::new(ServerState::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        offline(&call);
+        rt.block_on(lost(&call, &events, &tx, "gone".into()));
+        assert_eq!((kinds(&events), call.lock().unwrap().retries), (vec!["voice_reconnecting".to_string()], 0));
+        assert!(rx.try_recv().is_err());
+        reconnected(&call, &events, &state, &tx);
+        assert!(matches!(rx.try_recv(), Ok(Command::JoinVoice(ch)) if ch == "v"));
+        assert_eq!(state.lock().unwrap().in_voice.as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn a_live_sfu_link_is_only_announced_again() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (call, events, state) = (online("v"), Events::default(), Mutex::new(ServerState::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _guard = rt.enter();
+        let link = tokio::spawn(std::future::pending::<()>());
+        (call.lock().unwrap().sfu, call.lock().unwrap().stream) = (Some(link.abort_handle()), Some("gryt-voice:7".into()));
+        reconnected(&call, &events, &state, &tx);
+        assert!(matches!(rx.try_recv(), Ok(Command::VoiceJoined(true))));
+        assert!(matches!(rx.try_recv(), Ok(Command::VoiceStream(s)) if s == "gryt-voice:7"));
+        assert!(kinds(&events) == ["voice_resumed"] && state.lock().unwrap().in_voice.is_none());
+    }
+
+    #[test]
+    fn a_refused_seat_is_not_asked_for_again() {
+        let (call, events, state) = (online("v"), Events::default(), Mutex::new(ServerState::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        refused(&call);
+        assert!(call.lock().unwrap().wanted.is_some(), "a refusal of something else leaves the call");
+        call.lock().unwrap().asking = true;
+        refused(&call);
+        reconnected(&call, &events, &state, &tx);
+        assert!(call.lock().unwrap().wanted.is_none() && rx.try_recv().is_err());
     }
 
     #[test]
