@@ -982,6 +982,7 @@ struct Client {
     esports_mode: bool,
     push_to_talk: bool,
     ptt_held: bool,
+    ptm_muted: bool,
     audio_select_open: bool,
     audio_device_open: Option<call_devices::Menu>,
     audio_devices_asked: bool,
@@ -1629,6 +1630,9 @@ impl Client {
                     let index = |name: &str| {
                         if name == "ptt" {
                             return Some(hotkeys::PTT);
+                        }
+                        if name == "ptm" {
+                            return Some(hotkeys::PTM);
                         }
                         gryt_core::hotkeys::ACTIONS.iter().position(|(a, _, _)| *a == name)
                     };
@@ -3979,12 +3983,25 @@ impl Client {
                 self.apply_sending();
                 cx.notify();
             }
+            if action == hotkeys::PTM && self.ptm_muted {
+                self.ptm_muted = false;
+                self.set_muted(false);
+                cx.notify();
+            }
         }
         for action in global_hotkeys::take() {
             if action == hotkeys::PTT {
                 if !self.ptt_held {
                     self.ptt_held = true;
                     self.apply_sending();
+                    cx.notify();
+                }
+                continue;
+            }
+            if action == hotkeys::PTM {
+                if !self.call_server().0.lock().expect("ui state").muted {
+                    self.ptm_muted = true;
+                    self.set_muted(true);
                     cx.notify();
                 }
                 continue;
@@ -12707,6 +12724,7 @@ fn main() {
                     esports_mode: user_store_file::switches().1,
                     push_to_talk: gryt_core::push_to_talk::is_push_to_talk(user_store_file::read().get(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::Value::Null).as_str().map(serde_json::Value::from).as_ref()),
                     ptt_held: false,
+                    ptm_muted: false,
                     audio_select_open: false,
                     audio_device_open: None,
                     audio_devices_asked: false,

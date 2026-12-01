@@ -3123,6 +3123,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       while a text field has focus, so typing the bound letter into a
       message doesn't toggle anything. Push to talk and a mouse binding
       still do.
+      Push to mute is in, as `useGlobalHotkeys`' `ptm`: in voice activity
+      its row takes push to talk's place, holding it mutes and letting go
+      unmutes, and a press while already muted does nothing, so letting go
+      doesn't unmute you. Stored as `pushToMuteKey`, and unbound while push
+      to talk is on.
       On macOS the hook is a listen-only CGEventTap. That needs Input
       Monitoring, where Gryt's uiohook tap needs Accessibility (GRYT-1286),
       and an Accessibility grant counts too. Setting a hotkey asks with the
