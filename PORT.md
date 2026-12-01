@@ -3260,10 +3260,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and apps switch with its answers, and Turn off. Not on Windows, where
       there is no socket yet. `profile presence log|how|edit <id>|type <text>|save`
       drives it on the debug socket.
-      Still open: the Windows pipe (GRYT-2497), the presence helper and game icons.
-- [ ] `presenceHelper`. Not ported. It registers `gryt-helper` as a login item
-      so a game started before Gryt still finds the socket, which needs the
-      helper binary and a startup entry written for real.
+      Still open: the Windows pipe (GRYT-2497) and game icons.
+- [ ] `presenceHelper`. `gryt-helper` is its own binary (`crates/gryt-helper`,
+      built beside the desktop one). It holds `discord-ipc-0`, or the next free
+      slot and moves down once that frees, answers games with Core's
+      `Connection` and passes their activity to the app over a private socket
+      (`helper.sock`, owner-only folder, same one-line JSON as `helperChannel.ts`).
+      The app uses it whenever it answers and takes the socket back when it
+      goes; with the switch on, the app waits 15 seconds for it before
+      opening its own. The Gryt helper box in the Rich Presence settings turns
+      it on: a LaunchAgent in `~/Library/LaunchAgents` on macOS (a plain
+      agent rather than SMAppService, which needs the helper inside a signed
+      bundle with its plist; it works unsandboxed and can be tested against
+      a scratch folder) and an autostart entry on Linux. Checked with a fake
+      game, a held slot and the helper killed and restarted under the app;
+      the entries only against a scratch folder, never registered for real.
+      Not on Windows yet (GRYT-2497, the Run key and the pipe), and `bundle-mac.sh`
+      copies the helper in but it hasn't been run.
 - [x] `watchedPrograms` and `howItWorks`, as `watched_programs.rs` in Core
       and on the Profile page under What you're playing. It asks first and
       reads nothing until you allow it. After that it reads the running
