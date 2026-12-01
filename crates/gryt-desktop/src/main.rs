@@ -3466,10 +3466,7 @@ impl Client {
         if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
             return ix;
         }
-        let contact_prefs = gryt_core::contact_prefs::Stored {
-            global: self.shared.lock().expect("ui state").contact_prefs.global,
-            servers: Default::default(),
-        };
+        let contact_prefs = local_store::contact_prefs();
         let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
         let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, dm_key_warnings_off, ..Default::default() }));
         let (tx, rx) = unbounded_channel();
@@ -6696,6 +6693,12 @@ impl Client {
 
     pub fn set_contact_global(&self, kind: gryt_core::contact_prefs::Kind, rule: gryt_core::contact_prefs::Rule) {
         use gryt_core::contact_prefs::Kind;
+        let mut stored = local_store::contact_prefs();
+        match kind {
+            Kind::Messages => stored.global.messages = rule,
+            Kind::Calls => stored.global.calls = rule,
+        }
+        local_store::save_contact_prefs(&stored);
         for server in &self.servers {
             {
                 let mut st = server.shared.lock().expect("ui state");
@@ -6709,6 +6712,9 @@ impl Client {
     }
 
     pub fn set_contact_override(&self, host: &str, kind: gryt_core::contact_prefs::Kind, rule: Option<gryt_core::contact_prefs::Rule>) {
+        let mut stored = local_store::contact_prefs();
+        gryt_core::contact_prefs::set_server_rule(&mut stored, host, kind, rule);
+        local_store::save_contact_prefs(&stored);
         if let Some(server) = self.servers.iter().find(|s| s.host == host) {
             gryt_core::contact_prefs::set_server_rule(&mut server.shared.lock().expect("ui state").contact_prefs, host, kind, rule);
             push_contact_prefs(server);
@@ -12088,8 +12094,10 @@ fn main() {
     let voice_grants = real_voice.then(|| grant_tx.clone());
 
     let mut servers: Vec<Server> = Vec::new();
+    let contact_prefs = local_store::contact_prefs();
     for (ix, host) in args.hosts.iter().enumerate() {
         let shared = Arc::new(Mutex::new(Shared {
+            contact_prefs: contact_prefs.clone(),
             dm_key_warnings_off: local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1"),
             status: "starting".into(),
             left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
@@ -12119,7 +12127,7 @@ fn main() {
         Some(first) => (first.shared.clone(), first.commands.clone()),
         None => {
             let off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
-            (Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off: off, ..Default::default() })), unbounded_channel().0)
+            (Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off: off, contact_prefs, ..Default::default() })), unbounded_channel().0)
         }
     };
     let target = Arc::new(Mutex::new(ActiveTarget {

@@ -1336,6 +1336,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       event reaches no listener — here it is one call at the top of the event
       loop, and `true` is returned either way so the event is dropped rather
       than the socket.
+      The answers are kept under `gryt_contact_prefs` in the local store, in
+      `contactPrefs.ts`'s own shape, and read before the first connect, so a
+      fresh start sends what you chose rather than Friends/Friends over it.
       `direct_conversation_id` is the server's own derivation, sha256 over
       the sorted pair joined by a `\0`, first 32 hex. Pinned in a test
       against values taken from `packages/server` through node, because it is
@@ -3001,9 +3004,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       always load from are listed, each with Forget. Checked the page with
       gryt.chat and youtube.com trusted, via
       `node scripts/gq.mjs embed trust <host>` and `usersettings chat-notifications/chat`.
-      `SmileySettings` under the divider has its own row. Like the rest of
-      the port's settings, these two live in memory for the server on
-      screen. Gryt saves them for every server.
+      `SmileySettings` under the divider has its own row. Both switches are
+      kept app-wide in the user store as `blurProfanity` and
+      `autoLoadEmbeds`, as Gryt keeps them. The trusted sites aren't stored
+      yet (GRYT-2575).
 - [x] `privacySettings`, with `@gryt/ui`'s `Toggle` and `ToggleGroup` as
       `ui::toggle` and `ui::toggle_group`, in `user_settings.rs`. Who can
       send me messages and Who can call me set the global rule in
@@ -3011,9 +3015,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for messages pins calls to Nobody and greys the other two out at 50%,
       the way `disabledState` does. Checked Friends and Nobody, with
       `node scripts/gq.mjs contact messages <rule>` and `usersettings account/privacy`.
-      The rule is still held in memory only. Gryt keeps it on the device.
-      It goes to every server now, on connect and on each change, as
-      `contact:prefs:set`.
+      The rule is kept on the device as Gryt keeps it, under
+      `gryt_contact_prefs`. It goes to every server on connect and on each
+      change, as `contact:prefs:set`.
 - [x] `supportSettings` in `user_settings.rs`. Three cards, for GitHub,
       GitHub Sponsors and Ko-fi, each with buttons that open the page in the
       browser and carry the out-arrow. The GitHub and Ko-fi marks aren't
