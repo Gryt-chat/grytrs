@@ -12359,7 +12359,7 @@ fn main() {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
                 let pairing_words = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), gryt_core::pairing::WORDS_PLACEHOLDER)
+                    composer::Composer::masked(cx, target.clone(), gryt_core::pairing::WORDS_PLACEHOLDER)
                 });
                 let report_reason = cx.new(|cx| {
                     let mut f = composer::Composer::field(
