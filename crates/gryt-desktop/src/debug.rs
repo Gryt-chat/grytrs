@@ -292,7 +292,7 @@ fn snapshot(st: &Shared) -> Value {
         "dmTab": if st.dm_friends_tab { "friends" } else { "chats" },
         "dmHiddenExpanded": st.dm_hidden_expanded,
         "dmOpen": st.dm_open,
-        "dmMessages": st.dm_open.as_ref().and_then(|id| st.dm_messages.get(id)).map(|l| l.iter().map(|m| json!({ "from": m.sender_id, "text": m.text })).collect::<Vec<_>>()),
+        "dmMessages": st.dm_open.as_ref().and_then(|id| st.dm_messages.get(id).or_else(|| st.state.cache.get(id))).map(|l| l.iter().map(|m| json!({ "from": m.sender_id, "text": m.text, "sealed": m.sealed_state.map(|s| format!("{s:?}")) })).collect::<Vec<_>>()),
         "mls": st.mls.is_some(),
         "dmPinned": st.dm_message_pins.len(),
         "dmReencrypt": st.dm_reencrypt.map(|(d, t)| format!("{d}/{t}")),
@@ -363,6 +363,7 @@ fn snapshot(st: &Shared) -> Value {
             "blocked": st.dm_blocked.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(),
             "peerInClear": st.dm_peer_in_clear,
             "warningsOff": st.dm_key_warnings_off,
+            "plaintextPrompt": st.group_plaintext.as_ref().map(|h| crate::group_dm::plaintext_description(&st, h)),
         }),
         "friends": json!({
             "incoming": books.0.len(),

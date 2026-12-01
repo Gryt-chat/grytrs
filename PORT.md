@@ -4090,6 +4090,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Files too: sealed per file as `@gryt/crypto` does (`sealed_attachment.rs`),
       uploaded as ciphertext, and opened by the image loader or into a temporary
       copy (`sealed_files.rs`). A send made offline waits for the reconnect.
+- [x] Group DMs sealed as Gryt seals them (GRYT-2582), in `group_dm.rs`. MLS is
+      one-to-one on the server, so a group goes over `chat:send` with a sealed v1
+      envelope for every member when each has a pinned key, file keys inside it,
+      and plain with "Send this without encryption?" when somebody can't be
+      sealed to, asked once per conversation and set of blockers as
+      `useChatSend` does. Rows come from the server's history and open where
+      they arrive; one sent before you joined says so, and one that won't open
+      says that. The header says Not encrypted while it's plain. Checked on a
+      throwaway server with two echo bots and a keyless member: the envelope
+      had a key for each of the three, the keyless member brought up the
+      prompt, and after a restart the history opened again. Gaps (GRYT-2584):
+      only the newest page of a group loads, and there's no Not encrypted
+      popover or per-message mark yet. A sealed message has no Edit until
+      GRYT-2583 settles how an edit is sealed.
 - [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)
       and `Flight::for_content` (client-rs#712): only a new message asks for the
       "Update Gryt" line, and the notification line is sealed to each phone whose

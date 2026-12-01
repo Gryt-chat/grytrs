@@ -575,6 +575,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         crate::wake();
                         continue;
                     }
+                    if let Ok(dm) = gryt_core::seed::dm_key_pair(&seed, &scope) {
+                        crate::group_dm::set_keys(&shared, &me, dm);
+                    }
                     if driver.is_none() {
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
