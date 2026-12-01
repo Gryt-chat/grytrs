@@ -13,6 +13,7 @@ pub struct Report {
     pub buffered: HashMap<u32, f32>,
     pub speaking: Vec<u32>,
     pub rtt: HashMap<u32, f32>,
+    pub concealed: HashMap<u32, f32>,
     pub raw_db: Option<f32>,
     pub gate_level: Option<f32>,
 }
@@ -70,6 +71,7 @@ pub fn parse(line: &str) -> Option<Line> {
             Some(("b", v)) => r.buffered = pairs(v),
             Some(("s", v)) => r.speaking = ids(v),
             Some(("t", v)) => r.rtt = pairs(v),
+            Some(("c", v)) => r.concealed = pairs(v),
             Some(("w", v)) => r.raw_db = v.parse().ok(),
             Some(("g", v)) => r.gate_level = v.parse().ok(),
             _ => {}
@@ -144,7 +146,7 @@ mod tests {
     #[test]
     fn parses_a_full_report() {
         let Some(Line::Report(r)) =
-            parse("r 2 -31.5 1 l=7:-20.0,9:-55.5 b=7:22.0 s=7 t=7:18.5,9:41.0\n")
+            parse("r 2 -31.5 1 l=7:-20.0,9:-55.5 b=7:22.0 s=7 t=7:18.5,9:41.0 w=-30.0 g=0.5 c=7:12\n")
         else {
             panic!("not a report");
         };
@@ -155,6 +157,7 @@ mod tests {
         assert_eq!(r.levels[&9], -55.5);
         assert_eq!(r.speaking, vec![7]);
         assert_eq!(r.rtt[&9], 41.0);
+        assert_eq!(r.concealed[&7], 12.0);
     }
 
     #[test]

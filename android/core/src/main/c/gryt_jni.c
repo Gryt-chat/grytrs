@@ -17,6 +17,8 @@ static char *nul_terminated(JNIEnv *env, jbyteArray bytes) {
 
 static JavaVM *vm;
 static pthread_key_t attached;
+static jclass tls_pipe;
+static jmethodID tls_open;
 
 static void detach(void *env) {
     (*vm)->DetachCurrentThread(vm);
@@ -25,6 +27,13 @@ static void detach(void *env) {
 JNIEXPORT jint JNI_OnLoad(JavaVM *loaded, void *reserved) {
     vm = loaded;
     if (pthread_key_create(&attached, detach) != 0) return JNI_ERR;
+    JNIEnv *env;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    /* Only here does FindClass see the app's classes. A missing TlsPipe costs wss://, not the library. */
+    jclass c = (*env)->FindClass(env, "chat/gryt/core/TlsPipe");
+    if (c) tls_open = (*env)->GetStaticMethodID(env, c, "open", "(Ljava/lang/String;II)I");
+    if (tls_open) tls_pipe = (*env)->NewGlobalRef(env, c);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     return JNI_VERSION_1_6;
 }
 
@@ -40,6 +49,17 @@ static JNIEnv *attach(void) {
         pthread_setspecific(attached, env);
     }
     return env;
+}
+
+/* The voice engine's tls_android.c asks for wss:// here, from its receive thread: our end of TlsPipe's socket pair, or -1. */
+int gv_android_tls_fd(const char *host, const char *port, int timeout_ms) {
+    JNIEnv *env = tls_pipe ? attach() : NULL;
+    if (env == NULL) return -1;
+    jstring h = (*env)->NewStringUTF(env, host);
+    int fd = h ? (*env)->CallStaticIntMethod(env, tls_pipe, tls_open, h, atoi(port), timeout_ms) : -1;
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), fd = -1;
+    if (h) (*env)->DeleteLocalRef(env, h);
+    return fd;
 }
 
 static void deliver(void *user_data, const char *event_json) {

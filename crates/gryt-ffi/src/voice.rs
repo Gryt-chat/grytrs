@@ -34,7 +34,7 @@ fn report_json(r: &Report, senders: &HashMap<u64, String>) -> Value {
     let user = |id: &u32| senders.get(&u64::from(*id)).cloned();
     let by_user = |m: &HashMap<u32, f32>| m.iter().filter_map(|(id, v)| Some((user(id)?, json!(v)))).collect::<Map<_, _>>();
     let speaking: Vec<String> = r.speaking.iter().filter_map(user).collect();
-    json!({ "type": "voice_report", "route": r.route, "mic_db": r.mic_db, "mic_speaking": r.mic_speaking, "levels": by_user(&r.levels), "buffered": by_user(&r.buffered), "rtt": by_user(&r.rtt), "speaking": speaking })
+    json!({ "type": "voice_report", "route": r.route, "mic_db": r.mic_db, "mic_speaking": r.mic_speaking, "levels": by_user(&r.levels), "buffered": by_user(&r.buffered), "rtt": by_user(&r.rtt), "concealed": by_user(&r.concealed), "speaking": speaking })
 }
 
 fn engine(events: &Events, senders: &Senders) -> Option<Linked> {
@@ -159,11 +159,11 @@ mod tests {
 
     #[test]
     fn a_report_names_people_by_user_and_leaves_out_senders_it_cannot_name() {
-        let Some(Line::Report(r)) = parse("r 0 -30.0 1 l=7:-20.0,9:-50.0 b=7:22.0 s=7,9 t=7:18.0") else { panic!("not a report") };
+        let Some(Line::Report(r)) = parse("r 0 -30.0 1 l=7:-20.0,9:-50.0 b=7:22.0 s=7,9 t=7:18.0 c=7:3,9:1") else { panic!("not a report") };
         let senders = HashMap::from([(7, "kari".to_string())]);
         assert_eq!(
             report_json(&r, &senders),
-            json!({ "type": "voice_report", "route": 0, "mic_db": -30.0, "mic_speaking": true, "levels": { "kari": -20.0 }, "buffered": { "kari": 22.0 }, "rtt": { "kari": 18.0 }, "speaking": ["kari"] })
+            json!({ "type": "voice_report", "route": 0, "mic_db": -30.0, "mic_speaking": true, "levels": { "kari": -20.0 }, "buffered": { "kari": 22.0 }, "rtt": { "kari": 18.0 }, "concealed": { "kari": 3.0 }, "speaking": ["kari"] })
         );
     }
 
