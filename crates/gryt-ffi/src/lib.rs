@@ -253,7 +253,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -286,8 +286,9 @@ impl GrytSession {
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
+            (Some("dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign"), Some(Link { mls: Some(mls), .. })) => dm::own(mls, &command),
             (Some("push_register"), Some(Link { mls: Some(mls), host, .. })) => dm::push_register(mls, host, &command),
-            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);

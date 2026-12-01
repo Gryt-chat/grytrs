@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::push_client::{self, Registration, Relay};
 use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
@@ -21,6 +21,10 @@ pub enum Input {
     History { conversation_id: String },
     PushRegister(PushRequest),
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<OwnDeviceAdd>, &'static str>> },
+    OwnDevices,
+    RemoveOwnDevice { device_id: String },
+    Diagnose { conversation_id: String },
+    SignDmPreview { key: [u8; 32] },
 }
 
 pub struct PushRequest {
@@ -50,12 +54,22 @@ pub enum DmEvent {
     Failed { conversation_id: String, id: String, error: String },
     GroupSent { conversation_id: String, id: String, sealed: bool },
     GroupPlaintext { conversation_id: String, id: String, blocked: Vec<(String, &'static str)> },
+    Undecryptable { conversation_id: String, seq: u64, reason: String },
+    Lost { conversation_id: String, reason: String },
+    Joined { conversation_id: String },
+    // Failures carry the driver's code and its message for the person.
+    OwnDevices(Result<Vec<OwnDevice>, (String, String)>),
+    OwnDeviceRemoved { device_id: String, error: Option<(String, String)> },
+    OwnDevicesChanged,
+    Diagnosis { conversation_id: String, details: serde_json::Value },
+    DmPreviewSigned { key: [u8; 32], signed: Result<(String, String), String> },
     Error(String),
 }
 
 enum Inbound {
     Message(Decrypted),
     DeviceRemoved,
+    Problem(DmEvent),
 }
 
 struct Inbox(UnboundedSender<Inbound>);
@@ -66,6 +80,15 @@ impl MlsEvents for Inbox {
     }
     fn on_device_removed(&mut self) {
         let _ = self.0.send(Inbound::DeviceRemoved);
+    }
+    fn on_undecryptable(&mut self, conversation_id: &str, seq: u64, reason: &str) {
+        let _ = self.0.send(Inbound::Problem(DmEvent::Undecryptable { conversation_id: conversation_id.into(), seq, reason: reason.into() }));
+    }
+    fn on_group_lost(&mut self, conversation_id: &str, reason: &str) {
+        let _ = self.0.send(Inbound::Problem(DmEvent::Lost { conversation_id: conversation_id.into(), reason: reason.into() }));
+    }
+    fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
+        let _ = self.0.send(Inbound::Problem(DmEvent::Joined { conversation_id: conversation_id.into() }));
     }
 }
 
@@ -283,6 +306,32 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let Some(r) = running.as_mut() else { out(DmEvent::Failed { conversation_id, id, error: "not_ready".into() }); continue };
                     out(group_send(r, &seed, &commands, conversation_id, id, text, reply_to, plaintext_ok));
                 }
+                Some(Input::OwnDevices) => {
+                    let Some(r) = running.as_mut() else { out(DmEvent::OwnDevices(Err(not_ready()))); continue };
+                    out(DmEvent::OwnDevices(r.driver.own_devices().await.map_err(|e| (e.code.into(), e.message))));
+                }
+                Some(Input::RemoveOwnDevice { device_id }) => {
+                    let error = match running.as_mut() {
+                        Some(r) => r.driver.remove_own_device(&device_id).await.err().map(|e| (e.code.to_string(), e.message)),
+                        None => Some(not_ready()),
+                    };
+                    out(DmEvent::OwnDeviceRemoved { device_id, error });
+                }
+                Some(Input::Diagnose { conversation_id }) => {
+                    let details = match running.as_mut() {
+                        Some(r) => r.driver.diagnose(&conversation_id).await,
+                        None => serde_json::Value::Null,
+                    };
+                    out(DmEvent::Diagnosis { conversation_id, details });
+                }
+                Some(Input::SignDmPreview { key }) => {
+                    let signed = running.as_ref().filter(|r| r.started).map(|r| {
+                        let (device_id, sign_key) = (r.driver.device_id().to_string(), r.driver.sign_key());
+                        let sig = gryt_core::dm_preview::sign_key(&sign_key, &device_id, &key);
+                        (device_id, sig)
+                    });
+                    out(DmEvent::DmPreviewSigned { key, signed: signed.ok_or_else(|| "not_ready".to_string()) });
+                }
                 Some(Input::Mode { conversation_id, peer }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Mode { conversation_id, peer, mode: "refused", reason: Some("not_ready") }); continue };
                     let started = r.started || r.other_identity.is_some();
@@ -295,8 +344,17 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     out(DmEvent::Mode { conversation_id, peer, mode, reason });
                 }
             },
-            Some(p) = pushes.recv() => if let Some(r) = running.as_mut() && let Err(e) = push(r, p, &commands).await { out(DmEvent::Error(e)) },
+            Some(p) = pushes.recv() => if let Some(r) = running.as_mut() {
+                let mine = p.name == "mls:devices:changed" && p.data.first().is_some_and(|v| v["serverUserId"] == r.people.me.as_str());
+                if let Err(e) = push(r, p, &commands).await {
+                    out(DmEvent::Error(e));
+                }
+                if mine {
+                    out(DmEvent::OwnDevicesChanged);
+                }
+            },
             Some(inbound) = inbox.recv() => match inbound {
+                Inbound::Problem(e) => out(e),
                 Inbound::DeviceRemoved => if let Some(r) = running.as_mut() {
                     r.wipe(&*store);
                     running = None;
@@ -304,7 +362,14 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 },
                 Inbound::Message(m) => {
                     let live = running.as_mut().is_some_and(|r| r.pushed.remove(&(m.conversation_id.clone(), m.seq)));
-                    let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { continue };
+                    let content = match dm_archive::read(&m.plaintext) {
+                        dm_archive::Read::Content(c) => c,
+                        dm_archive::Read::Newer => continue,
+                        dm_archive::Read::Junk => {
+                            out(DmEvent::Undecryptable { conversation_id: m.conversation_id, seq: m.seq, reason: "unreadable".into() });
+                            continue;
+                        }
+                    };
                     let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
                     if let Some(r) = running.as_mut() {
                         r.apply(&*store, &seed, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, content.clone(), at);
@@ -464,6 +529,10 @@ async fn push(r: &mut Running, p: Push, commands: &UnboundedSender<Command>) -> 
         "mls:devices:changed" => r.driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
         _ => Ok(()),
     }
+}
+
+fn not_ready() -> (String, String) {
+    ("not_ready".into(), "Encrypted messages aren't set up on this server yet.".into())
 }
 
 fn now_ms() -> i64 {
