@@ -80,7 +80,10 @@ pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNo
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let notice = for_server(view)?;
-    let text = gryt_core::security_notices::notice_text(&notice.fixed_in, false);
+    let urls: Vec<String> = crate::embedded_server::states().iter().map(|s| s.server_url()).collect();
+    let urls: Vec<Option<&str>> = urls.iter().map(|u| Some(u.as_str())).collect();
+    let hosted_here = gryt_core::hosted_servers::hosted_server_at(&view.host, &urls).is_some();
+    let text = gryt_core::security_notices::notice_text(&notice.fixed_in, hosted_here);
     let url = notice.url.clone();
     let ids = notice.ids.clone();
 
