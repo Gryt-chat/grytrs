@@ -115,6 +115,30 @@ pub fn day(iso: &str) -> String {
     MONTHS.get(m.wrapping_sub(1)).map_or_else(|| iso.to_string(), |mon| format!("{d} {mon}"))
 }
 
+pub async fn fetch_status(host: &str) -> Option<Status> {
+    if !is_cloud_host(host) {
+        return None;
+    }
+    let r = crate::http::send("GET", &status_url(host), 16 * 1024, None, None).await.ok()?;
+    ((200..300).contains(&r.status) || r.status == 404).then(|| serde_json::from_slice(&r.body).ok()).flatten()
+}
+
+pub fn status_line(s: Option<&Status>, fallback_name: &str) -> Option<String> {
+    let s = s?;
+    let name = s.name.as_deref().filter(|n| !n.is_empty()).unwrap_or(fallback_name);
+    let payment = s.reason.as_deref() == Some("payment");
+    match s.state.as_str() {
+        "deleted" => Some(format!("{name} was {}. It was deleted on {}.", if payment { "closed" } else { "closed by its owner" }, day(s.deleted_on.as_deref().unwrap_or_default()))),
+        "paused" => Some(format!("{name} is paused. {}", if payment { "Its plan wasn\u{2019}t renewed." } else { "Its owner cancelled it." })),
+        "down" => Some(format!("{name} is down on Gryt Cloud\u{2019}s side. It comes back by itself.")),
+        _ => None,
+    }
+}
+
+pub async fn status_line_for(host: &str) -> Option<String> {
+    status_line(fetch_status(host).await.as_ref(), host)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Away {
     Gone { title: String, line: String },
@@ -186,6 +210,18 @@ mod tests {
         assert_eq!(manage_url(&u), "https://cloud.gryt.chat/servers/a");
         assert_eq!(usage_url("a.gryt.host:443"), "https://cloud.gryt.chat/api/app/servers/a.gryt.host%3A443/usage");
         assert!(usage_from(br#"{"plan":{"id":"p","name":"S"}}"#).is_none());
+    }
+
+    #[test]
+    fn a_status_line_for_the_join_dialog() {
+        let s = |state: &str, reason: Option<&str>| Status { state: state.into(), reason: reason.map(str::to_string), deleted_on: Some("2026-12-03".into()), ..Default::default() };
+        assert_eq!(status_line(Some(&s("deleted", Some("payment"))), "h.gryt.host").as_deref(), Some("h.gryt.host was closed. It was deleted on 3 Dec."));
+        assert_eq!(status_line(Some(&Status { name: Some("Home".into()), ..s("deleted", None) }), "h").as_deref(), Some("Home was closed by its owner. It was deleted on 3 Dec."));
+        assert_eq!(status_line(Some(&s("paused", None)), "h").as_deref(), Some("h is paused. Its owner cancelled it."));
+        assert_eq!(status_line(Some(&s("paused", Some("payment"))), "h").as_deref(), Some("h is paused. Its plan wasn\u{2019}t renewed."));
+        assert_eq!(status_line(Some(&s("down", None)), "h").as_deref(), Some("h is down on Gryt Cloud\u{2019}s side. It comes back by itself."));
+        assert_eq!(status_line(Some(&s("live", None)), "h"), None);
+        assert_eq!(status_line(None, "h"), None);
     }
 
     #[test]

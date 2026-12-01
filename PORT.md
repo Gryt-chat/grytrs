@@ -2285,8 +2285,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       show, and whether the button is Accept Invite, Ask to join, Join, Sign
       in to join or Go to Server. It also reads `/info` and has every line
       both dialogs say. The invite dialog is 26.25rem and looks the server up
-      for real. It tries plain first, and the other scheme only when nothing
-      answered, with Gryt's 8 second ceiling. A 404 reads as private. It shows the
+      for real. It tries the scheme remembered for that host first (plain
+      when there's none), and the other scheme only when nothing answered,
+      with Gryt's 8 second ceiling, and remembers the one that answered, as
+      `useServerJoin` does. A 404 reads as private. A 410, or nothing
+      answering, asks Gryt Cloud about a `.gryt.host` address and says it
+      was closed, is paused or is down, with `cloudStatusLine`'s words. The
+      icon comes over the scheme that answered (GRYT-2565). It shows the
       96px server picture, round, with the generated planet when there's no
       icon. Under that come the name, the description, the address in mono
       and the member count. Go to Server switches to it when it's already in
