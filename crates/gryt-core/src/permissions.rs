@@ -23,6 +23,14 @@ pub fn can(held: Option<&[String]>, catalogue: &[String], permission: &str) -> b
     }
 }
 
+pub fn knows(catalogue: &[String], permission: &str) -> bool {
+    if catalogue.is_empty() {
+        BEFORE_CATALOGUE.contains(&permission)
+    } else {
+        catalogue.iter().any(|p| p == permission)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChannelAnswers {
     pub my_permissions: Option<Vec<String>>,
@@ -60,6 +68,13 @@ mod tests {
 
     fn v(xs: &[&str]) -> Vec<String> {
         xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_permission_is_known_from_the_catalogue_or_the_old_list() {
+        assert!(knows(&[], "send_messages") && !knows(&[], "mention_everyone"));
+        assert!(knows(&v(&["mention_everyone"]), "mention_everyone"));
+        assert!(!knows(&v(&["send_messages"]), "mention_everyone"));
     }
 
     #[test]

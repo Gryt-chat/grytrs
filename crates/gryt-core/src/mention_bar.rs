@@ -100,6 +100,48 @@ pub fn filter<'a>(list: &'a [Candidate], query: &str) -> Vec<&'a Candidate> {
     prefix
 }
 
+pub const EVERYONE_HINT: &str = "Everyone who can read this channel";
+pub const HERE_HINT: &str = "Everyone online right now";
+
+fn mentions_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back().is_none_or(char::is_whitespace);
+        let after = text[at + word.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+        before && after
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MassAsk {
+    pub here: bool,
+    pub all: usize,
+    pub online: usize,
+}
+
+impl MassAsk {
+    pub fn of(text: &str, all: usize, online: usize) -> Option<Self> {
+        let everyone = mentions_word(text, "@everyone");
+        let ask = Self { here: !everyone, all, online };
+        ((everyone || mentions_word(text, "@here")) && ask.reach() > 0).then_some(ask)
+    }
+
+    pub fn reach(&self) -> usize {
+        if self.here { self.online } else { self.all }
+    }
+
+    pub fn title(&self) -> String {
+        format!("Notify up to {} people?", self.reach())
+    }
+
+    pub fn description(&self) -> String {
+        if self.here {
+            "@here pings everyone who's online and can read this channel. Each of them gets a notification.".into()
+        } else {
+            format!("@everyone pings everyone who can read this channel, and {} of them are online right now. Each of them gets a notification.", self.online)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +224,18 @@ mod tests {
 
         c.kind = Kind::Everyone;
         assert_eq!(c.insert(), "@everyone ", "the server writes the link");
+    }
+
+    #[test]
+    fn a_mass_mention_asks_with_the_web_clients_words() {
+        assert_eq!(MassAsk::of("hi @everyone", 5, 2).map(|a| a.title()).as_deref(), Some("Notify up to 5 people?"));
+        let here = MassAsk::of("@here look", 5, 2).expect("asks");
+        assert_eq!((here.here, here.title()), (true, "Notify up to 2 people?".to_string()));
+        assert!(MassAsk::of("@everyone", 5, 2).unwrap().description().contains("2 of them are online"));
+        for quiet in ["mail@everyone.com", "@everyoneelse", "@here_now", "nobody here"] {
+            assert!(MassAsk::of(quiet, 5, 2).is_none(), "{quiet}");
+        }
+        assert!(MassAsk::of("@here", 5, 0).is_none(), "nobody online, nothing to ask");
+        assert!(MassAsk::of("@everyone", 0, 0).is_none());
     }
 }

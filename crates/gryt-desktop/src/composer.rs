@@ -122,6 +122,7 @@ pub struct Composer {
     disabled: bool,
     pub on_button: Option<Keyed>,
     pub staged: Vec<Staged>,
+    mass_ok: bool,
 }
 
 pub struct Staged {
@@ -300,6 +301,7 @@ impl Composer {
             disabled: false,
             on_button: None,
             staged: Vec::new(),
+            mass_ok: false,
         }
     }
 
@@ -356,20 +358,22 @@ impl Composer {
                 tag: m.tag.clone(),
             })
             .collect();
-        out.push(Candidate {
-            name: "everyone".into(),
-            id: "everyone".into(),
-            kind: Kind::Everyone,
-            hint: Some("Everyone here".into()),
-            tag: None,
-        });
-        out.push(Candidate {
-            name: "here".into(),
-            id: "here".into(),
-            kind: Kind::Here,
-            hint: Some("Everyone online".into()),
-            tag: None,
-        });
+        if st.may_mention_everyone() {
+            out.push(Candidate {
+                name: "everyone".into(),
+                id: "everyone".into(),
+                kind: Kind::Everyone,
+                hint: Some(gryt_core::mention_bar::EVERYONE_HINT.into()),
+                tag: None,
+            });
+            out.push(Candidate {
+                name: "here".into(),
+                id: "here".into(),
+                kind: Kind::Here,
+                hint: Some(gryt_core::mention_bar::HERE_HINT.into()),
+                tag: None,
+            });
+        }
         out
     }
 
@@ -593,6 +597,28 @@ impl Composer {
         }
     }
 
+    pub fn send_confirmed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mass_ok = true;
+        self.submit(&Submit, window, cx);
+        self.mass_ok = false;
+    }
+
+    fn asks_before_mass(&self, text: &str) -> bool {
+        let target = self.target.lock().expect("active target");
+        let mut st = target.shared.lock().expect("ui state");
+        if self.mass_ok || !st.may_mention_everyone() {
+            return false;
+        }
+        let others: Vec<&str> = st.members.iter().filter(|m| m.id != st.me).map(|m| m.presence.as_str()).collect();
+        let online = others.iter().filter(|p| **p != "offline").count();
+        let Some(ask) = gryt_core::mention_bar::MassAsk::of(text, others.len(), online) else {
+            return false;
+        };
+        st.mass_send = Some((ask, self.thread));
+        crate::wake();
+        true
+    }
+
     pub fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.submit(&Submit, window, cx);
     }
@@ -693,6 +719,9 @@ impl Composer {
             self.marked_range = None;
             window.notify_text_input_changed(&self.focus_handle);
             cx.notify();
+            return;
+        }
+        if self.asks_before_mass(&text) {
             return;
         }
         let command = {
@@ -1963,4 +1992,31 @@ impl Composer {
                 .into_any_element(),
         )
     }
+}
+
+pub fn mass_confirm(view: &crate::Shared, cx: &mut Context<crate::Client>) -> Option<gpui::AnyElement> {
+    use crate::confirm_dialog::{confirm, on_escape, Confirm};
+    let (ask, thread) = view.mass_send?;
+    let cancel = |weak: gpui::WeakEntity<crate::Client>| {
+        move |_: &mut Window, cx: &mut App| {
+            let _ = weak.update(cx, |this, cx| {
+                this.shared.lock().expect("ui state").mass_send = None;
+                cx.notify();
+            });
+        }
+    };
+    on_escape(cancel(cx.entity().downgrade()));
+    let (send, close) = (cx.entity().downgrade(), cancel(cx.entity().downgrade()));
+    let mut c = Confirm::new(
+        "mass-mention",
+        ask.title(),
+        "Send and notify",
+        Box::new(move |_, window, cx| {
+            let _ = send.update(cx, |this, cx| this.send_mass(thread, window, cx));
+        }),
+        Box::new(move |_, window, cx| close(window, cx)),
+    );
+    c.description = Some(crate::ui::lift(ask.description()).into_any_element());
+    c.tone = crate::ui::Tone::Primary;
+    Some(confirm(c))
 }
