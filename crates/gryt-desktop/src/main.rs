@@ -169,6 +169,7 @@ mod dm_info;
 mod dm_list;
 mod drag_list;
 mod dm_space;
+mod contact_store;
 mod filtered_contacts;
 mod device_switch;
 mod doctor;
@@ -577,6 +578,7 @@ pub struct Shared {
     pub contact_prefs: gryt_core::contact_prefs::Stored,
     pub filtered: Vec<gryt_core::contact_filter::Item>,
     pub filtered_expanded: bool,
+    pub friend_requests: gryt_core::contact_filter::FloodLimiter,
     pub pending_filtered: Option<(String, String)>,
     pub new_message_open: bool,
     pub new_message_mode: gryt_core::new_message::Mode,
@@ -4527,6 +4529,7 @@ impl Client {
     fn note_wrote(&self, conversation_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.contact.wrote(conversation_id);
+        contact_store::save_contact(&mut st);
     }
 
     fn note_opening(&self, target_server_user_id: &str) {
@@ -4553,7 +4556,7 @@ impl Client {
                 "text": "hello",
             }))
             .expect("a message");
-            if guard_lets_in(&mut st, &Event::Message(m)) {
+            if guard_lets_in(&mut st, &mut Event::Message(m)) {
                 println!("contact  let in");
             }
         }
@@ -4602,6 +4605,7 @@ impl Client {
     pub fn friend_action(&self, host: &str, action: &str, server_user_id: &str) {
         let event = format!("friend:{action}");
         friends::store().note_outbound(host, &event, server_user_id, now_ms());
+        contact_store::save_friends(host);
         let _ = self.commands.send(Command::Friend {
             action: action.to_string(),
             server_user_id: server_user_id.to_string(),
@@ -4613,6 +4617,7 @@ impl Client {
             return;
         };
         friends::store().confirm(host, &person, now_ms());
+        contact_store::save_friends(host);
         let mut st = self.shared.lock().expect("ui state");
         if st.host == host {
             st.contact.friends.ids = friends::store().ids_on(host).into_iter().collect();
@@ -6480,6 +6485,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.filtered.clear();
         st.filtered_expanded = false;
+        contact_store::save_contact(&mut st);
     }
 
     pub fn admit_filtered(&self, host: &str, conversation_id: &str) {
@@ -6490,6 +6496,7 @@ impl Client {
             }
             st.filtered =
                 gryt_core::contact_filter::dismiss(&st.filtered, host, conversation_id);
+            contact_store::save_contact(&mut st);
             dm_feeds::store()
                 .all()
                 .iter()
@@ -9629,72 +9636,82 @@ fn shown_message(st: &Shared, id: &str) -> Option<Message> {
     dm.unwrap_or(&st.messages).iter().find(|m| m.message_id == id).cloned()
 }
 
-fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
-    use gryt_core::contact_filter::{Judgement, Kind, Reason, ViewKind};
+fn guard_lets_in(st: &mut Shared, event: &mut Event) -> bool {
+    let mark = |st: &Shared| (st.contact.knowledge.known.len(), st.contact.knowledge.wrote_to.len(), st.contact.knowledge.baselined);
+    let before = mark(st);
+    let held = guard_holds(st, event);
+    if held > 0 || before != mark(st) {
+        contact_store::save_contact(st);
+    }
+    held == 0 || matches!(event, Event::DirectMessages { .. })
+}
+
+fn guard_holds(st: &mut Shared, event: &mut Event) -> usize {
+    use gryt_core::contact_filter::{Judgement, Kind};
 
     let now = now_ms();
     let prefs = gryt_core::contact_prefs::resolve(&st.contact_prefs, &st.host.clone());
-    let host = st.host.clone();
-
-    let (kind, verdict, id, from_id, from_name) = match event {
+    let mut held = Vec::new();
+    match event {
         Event::DirectMessages { conversations, .. } => {
-            for c in conversations {
+            for c in conversations.iter() {
                 remember_view(st, c);
             }
             let ids: Vec<String> =
                 conversations.iter().map(|c| c.conversation_id.clone()).collect();
-            st.contact.baseline(&ids);
-            return true;
+            if !st.contact.baseline(&ids) {
+                conversations.retain(|c| match judge_opened(st, c, &prefs, now) {
+                    (Judgement::Fail(reason), from_id, from_name) => {
+                        held.push((Kind::Conversation, reason, c.conversation_id.clone(), from_id, from_name));
+                        false
+                    }
+                    _ => true,
+                });
+            }
         }
         Event::DirectOpened(c) => {
             remember_view(st, c);
-            let kind = if c.is_group() { ViewKind::Group } else { ViewKind::Dm };
-            let verdict = st.contact.judge_opened(&c.conversation_id, kind, &prefs, now);
-            let other = st.contact.other_in(&c.conversation_id).map(str::to_string);
-            let name = c
-                .other
-                .as_ref()
-                .map(|o| o.nickname.clone())
-                .or_else(|| c.name.clone());
-            (
-                Kind::Conversation,
-                verdict,
-                c.conversation_id.clone(),
-                if c.is_group() { None } else { other },
-                name,
-            )
+            if let (Judgement::Fail(reason), from_id, from_name) = judge_opened(st, c, &prefs, now) {
+                held.push((Kind::Conversation, reason, c.conversation_id.clone(), from_id, from_name));
+            }
         }
         Event::Message(m) => {
             let sender = m.sender_id.clone();
-            let verdict =
-                st.contact
-                    .judge_message(&m.conversation_id, sender.as_deref(), &prefs, now);
-            (
-                Kind::Message,
-                verdict,
-                m.conversation_id.clone(),
-                sender,
-                m.sender_nickname.clone(),
-            )
+            if let Judgement::Fail(reason) =
+                st.contact.judge_message(&m.conversation_id, sender.as_deref(), &prefs, now)
+            {
+                held.push((Kind::Message, reason, m.conversation_id.clone(), sender, m.sender_nickname.clone()));
+            }
         }
-        _ => return true,
-    };
+        _ => {}
+    }
+    for (kind, reason, conversation_id, from_id, from_name) in &held {
+        let item = gryt_core::contact_filter::Event {
+            host: st.host.clone(),
+            conversation_id: conversation_id.clone(),
+            kind: *kind,
+            reason: *reason,
+            from_id: from_id.clone(),
+            from_name: from_name.clone(),
+            at: now,
+        };
+        st.filtered = gryt_core::contact_filter::record(&st.filtered, &item);
+    }
+    held.len()
+}
 
-    let Judgement::Fail(reason) = verdict else {
-        return true;
-    };
-    let _: Reason = reason;
-    let item = gryt_core::contact_filter::Event {
-        host,
-        conversation_id: id,
-        kind,
-        reason,
-        from_id,
-        from_name,
-        at: now,
-    };
-    st.filtered = gryt_core::contact_filter::record(&st.filtered, &item);
-    false
+fn judge_opened(
+    st: &mut Shared,
+    c: &gryt_core::dm::Conversation,
+    prefs: &gryt_core::contact_prefs::Prefs,
+    now: i64,
+) -> (gryt_core::contact_filter::Judgement, Option<String>, Option<String>) {
+    use gryt_core::contact_filter::ViewKind;
+    let kind = if c.is_group() { ViewKind::Group } else { ViewKind::Dm };
+    let verdict = st.contact.judge_opened(&c.conversation_id, kind, prefs, now);
+    let other = st.contact.other_in(&c.conversation_id).map(str::to_string);
+    let name = c.other.as_ref().map(|o| o.nickname.clone()).or_else(|| c.name.clone());
+    (verdict, if c.is_group() { None } else { other }, name)
 }
 
 fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
@@ -11253,15 +11270,15 @@ fn spawn_session(
             let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
             let pushes = mls.as_ref().map(|(_, pushes)| pushes.clone());
             let mut app = Connection { shared: shared.clone(), host: host.clone(), secret, seed, nickname, invite };
-                gryt_session::connection::run(&host, secure, &mut commands, &mut mls_requests_rx, pushes, &nudge, &mut app, |s, event, at| {
+                gryt_session::connection::run(&host, secure, &mut commands, &mut mls_requests_rx, pushes, &nudge, &mut app, |s, mut event, at| {
+                    if !guard_lets_in(&mut shared.lock().expect("ui state"), &mut event) {
+                        return true;
+                    }
                     if let Some(jobs) = &jobs {
                         mls_desktop::observe(jobs, s, &event);
                     }
                     let mut st = shared.lock().expect("ui state");
                     wake();
-                    if !guard_lets_in(&mut st, &event) {
-                        return true;
-                    }
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
@@ -11313,6 +11330,7 @@ fn spawn_session(
                             st.hidden = hidden_dms::load(&st.host, &st.me);
                             st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
                             st.contact.host = st.host.clone();
+                            contact_store::load(&mut st);
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
@@ -11713,6 +11731,7 @@ fn spawn_session(
                         Event::Friends(list) => {
                             let host = st.host.clone();
                             friends::store().reconcile(&host, list, now_ms());
+                            contact_store::save_friends(&host);
                             st.contact.friends.ids =
                                 friends::store().ids_on(&host).into_iter().collect();
                         }
@@ -11722,8 +11741,10 @@ fn spawn_session(
                                 &st.host.clone(),
                             );
                             if gryt_core::friend_list::request_allowed(&prefs)
+                                && st.friend_requests.admit(now_ms())
                                 && friends::store().first_notice(&st.host.clone(), &p.server_user_id)
                             {
+                                contact_store::save_friends(&st.host);
                                 let who = p
                                     .nickname
                                     .clone()

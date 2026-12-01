@@ -1340,6 +1340,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       One gap. Opening a row admits it and re-asks that server for its list,
       which is right, but the ring half has no caller: `call:incoming` is a
       debug verb here rather than an event.
+      What the guard knows and what it held back are saved under the web
+      client's keys and shapes, `gryt_contact_knowledge` per host and
+      `gryt_contact_filtered` across hosts (`contact_store.rs`). A later
+      `dm:list` goes through `judge_opened` item by item, so a re-list can't
+      bring back a refused stranger, and the guard runs before the MLS
+      worker sees the event.
 - [x] `FriendsPanel`, with `friendList.ts` as `friend_list.rs` in Core and
       `friends.rs` in the client. The friends tab the column left a hole for,
       and the protocol under it: `friend:list`, `friend:request`,
@@ -1372,6 +1378,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       fake asked for them first, and with `fakedms` running the two show
       "Online" and "Playing Factorio" against their presence dots —
       `findings/friends.md`.
+      The book and the requests already announced are saved per host under
+      `gryt_friends`, in `friendsStore.ts`'s shape. Incoming requests share
+      the guard's flood window: five in ten minutes, then quiet.
       Two gaps. The card opens from a row there through `MemberIdentityCard`
       in a popover; here the row opens the card this client already draws.
       And the right-click menu is a `ContextMenu` there, which this port has

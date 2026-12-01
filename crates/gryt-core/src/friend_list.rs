@@ -292,10 +292,61 @@ pub fn status_line(
     }
 }
 
+pub const BOOK_KEY: &str = "gryt_friends";
+pub const MAX_NOTIFIED: usize = 500;
+
+pub fn from_stored(v: &serde_json::Value) -> (Book, Vec<String>) {
+    let mut book = Book::default();
+    for (id, e) in v["friends"].as_object().into_iter().flatten() {
+        let since = e["since"].as_f64().unwrap_or(0.0) as i64;
+        book.friends.insert(id.clone(), Entry { nickname: e["nickname"].as_str().map(str::to_string), since });
+    }
+    for (id, at) in v["asked"].as_object().into_iter().flatten() {
+        book.asked.insert(id.clone(), at.as_f64().unwrap_or(0.0) as i64);
+    }
+    let notified = v["notified"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    (book, notified)
+}
+
+pub fn to_stored(book: &Book, notified: &[String]) -> serde_json::Value {
+    let friends: serde_json::Map<String, serde_json::Value> = book
+        .friends
+        .iter()
+        .map(|(id, e)| (id.clone(), serde_json::json!({ "nickname": e.nickname, "since": e.since })))
+        .collect();
+    serde_json::json!({
+        "friends": friends,
+        "asked": book.asked,
+        "notified": notified[notified.len().saturating_sub(MAX_NOTIFIED)..],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_book_is_stored_in_the_web_clients_shape() {
+        let saved = json!({
+            "friends": { "a": { "nickname": "Kari", "since": 5 }, "b": { "nickname": null, "since": "x" } },
+            "asked": { "c": 7 },
+            "notified": ["d", 3, "e"],
+        });
+        let (book, notified) = from_stored(&saved);
+        assert_eq!(book.friends["a"], Entry { nickname: Some("Kari".into()), since: 5 });
+        assert_eq!(book.friends["b"], Entry { nickname: None, since: 0 });
+        assert_eq!(book.asked["c"], 7);
+        assert_eq!(notified, ["d", "e"]);
+        let back = to_stored(&book, &notified);
+        assert_eq!(back["friends"]["a"], json!({ "nickname": "Kari", "since": 5 }));
+        assert_eq!(back["asked"], json!({ "c": 7 }));
+        assert_eq!(from_stored(&back), (book, notified));
+        assert_eq!(from_stored(&json!(null)).0, Book::default());
+        let many: Vec<String> = (0..600).map(|n| n.to_string()).collect();
+        let kept = to_stored(&Book::default(), &many)["notified"].as_array().unwrap().clone();
+        assert_eq!((kept.len(), kept[0].as_str()), (MAX_NOTIFIED, Some("100")));
+    }
 
     fn person(id: &str, nickname: Option<&str>) -> Person {
         Person {
