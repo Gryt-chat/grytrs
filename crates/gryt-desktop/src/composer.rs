@@ -107,6 +107,7 @@ pub struct Composer {
     last_bounds: Option<Bounds<Pixels>>,
     target: Arc<Mutex<crate::ActiveTarget>>,
     typing_sent: Option<std::time::Instant>,
+    typing_to: Option<(String, Option<String>)>,
     suggestion: (String, usize),
     dismissed: Option<String>,
     icon: Option<&'static str>,
@@ -286,6 +287,7 @@ impl Composer {
             target,
             role: Role::Composer,
             typing_sent: None,
+            typing_to: None,
             suggestion: (String::new(), 0),
             icon: None,
             roomy: false,
@@ -557,25 +559,37 @@ impl Composer {
         Some(laid.index_at(point(if end { px(1.0e6) } else { px(0.0) }, at.y + laid.line_height * 0.5)))
     }
 
+    fn typing_target(&self) -> Option<(String, Option<String>)> {
+        let target = self.target.lock().expect("active target");
+        let st = target.shared.lock().expect("ui state");
+        if self.thread {
+            return st.thread.as_ref().map(|o| (o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())));
+        }
+        match (st.panel, st.dm_open.clone(), st.mls.is_some()) {
+            (crate::Panel::Messages, Some(dm), true) => Some((dm, None)),
+            _ => st.open.clone().map(|c| (c, None)),
+        }
+    }
+
     fn announce_typing(&mut self) {
-        let fresh = self
-            .typing_sent
-            .is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2));
+        let Some(to) = self.typing_target() else {
+            return;
+        };
+        let fresh = self.typing_to.as_ref() != Some(&to)
+            || self.typing_sent.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2));
         if !fresh {
             return;
         }
-        let Some(conversation_id) = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone() else {
-            return;
-        };
-        let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: true });
+        let (conversation_id, thread_id) = to.clone();
+        let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, thread_id, typing: true });
         self.typing_sent = Some(std::time::Instant::now());
+        self.typing_to = Some(to);
     }
 
     fn stop_typing(&mut self) {
         self.typing_sent = None;
-        let open = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone();
-        if let Some(conversation_id) = open {
-            let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: false });
+        if let Some((conversation_id, thread_id)) = self.typing_to.take() {
+            let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, thread_id, typing: false });
         }
     }
 
