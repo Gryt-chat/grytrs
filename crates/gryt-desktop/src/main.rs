@@ -131,6 +131,8 @@ mod face;
 mod camera;
 #[cfg(target_os = "macos")]
 mod camera_synth;
+#[cfg(all(test, target_os = "macos"))]
+mod video_bench_mac;
 mod bots;
 mod bug_report;
 mod chat;

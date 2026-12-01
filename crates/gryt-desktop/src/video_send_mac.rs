@@ -12,6 +12,8 @@ use crate::h264::Encoder;
 pub const SCREEN_TRACK: u8 = 1;
 
 pub const MULTI: bool = true;
+// Two frames in VideoToolbox at once took 1080p from 219 to 257 fps; deeper added nothing.
+const IN_FLIGHT: usize = 2;
 static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
 static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
 static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
@@ -45,7 +47,7 @@ pub fn tracks() -> Vec<u8> {
     RUNNING.lock().unwrap().iter().map(|(t, _)| *t).collect()
 }
 
-struct Captured(objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>, u32);
+pub(crate) struct Captured(pub objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>, pub u32);
 // SAFETY: a CVImageBuffer is a CoreFoundation object, safe to retain, release and read from any thread.
 unsafe impl Send for Captured {}
 
@@ -71,82 +73,13 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
     UNWATCHED[track as usize].store(false, Ordering::Relaxed);
     if RUNNING.lock().unwrap().is_empty() {
-        for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
-            counter.store(0, Ordering::Relaxed);
-        }
-        *STARTED.lock().unwrap() = Some(Instant::now());
+        reset_stats();
     }
     if sound_too {
         SOUND_TRACK.store(track, Ordering::Relaxed);
         sound(source);
     }
-    std::thread::Builder::new()
-        .name("screen-encode".into())
-        .spawn(move || {
-            let mut encoder = match Encoder::new(width, height, fps, kbps) {
-                Ok(e) => e,
-                Err(e) => return eprintln!("video    share: {e}"),
-            };
-            let mut rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
-            let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
-            let (mut read, mut paused) = (epoch, false);
-            loop {
-                if stop_rx.try_recv().is_ok() {
-                    return;
-                }
-                let Captured(image, stamp) = match frames.recv_timeout(Duration::from_millis(200)) {
-                    Ok(f) => f,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-                };
-                if UNWATCHED[track as usize].load(Ordering::Relaxed) {
-                    paused = true;
-                    continue;
-                }
-                if std::mem::take(&mut paused) {
-                    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
-                }
-                let began = Instant::now();
-                if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
-                    let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer_report(track)) / 1000.0) as u32;
-                    if want != set_kbps && encoder.set_kbps(want).is_ok() {
-                        set_kbps = want;
-                        *TARGET_KBPS.lock().unwrap() = want;
-                    }
-                    read = began;
-                }
-                let key = take_keyframe(track);
-                // SAFETY: a CVImageBuffer from ScreenCaptureKit is a CVPixelBuffer.
-                let picture = unsafe { &*objc2_core_foundation::CFRetained::as_ptr(&image).as_ptr().cast::<objc2_core_video::CVPixelBuffer>() };
-                match encoder.encode(picture, key) {
-                    Ok(None) => {
-                        DROPPED.fetch_add(1, Ordering::Relaxed);
-                        if key {
-                            KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
-                        }
-                    }
-                    Ok(Some(e)) => {
-                        let head = Header {
-                            keyframe: e.keyframe,
-                            track,
-                            codec: Codec::H264 as u8,
-                            frame: FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16,
-                            piece: 0,
-                            pieces: 1,
-                            layer: 0,
-                            timestamp: stamp,
-                        };
-                        BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
-                        sent += e.data.len() as u64;
-                        SENT.fetch_add(1, Ordering::Relaxed);
-                        crate::video_receive::send(head, e.data);
-                    }
-                    Err(e) => eprintln!("video    share: {e}"),
-                }
-                ENCODE_US.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
-            }
-        })
-        .ok();
+    std::thread::Builder::new().name("screen-encode".into()).spawn(move || encode(track, width, height, fps, kbps, frames, stop_rx)).ok();
     let settings = gpui_macos::CaptureSettings { width, height, fps, pixel_format: u32::from_be_bytes(*b"420v"), shows_cursor: true };
     let ready = gpui_macos::capture(
         source.target(),
@@ -167,6 +100,94 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
             }
         })
         .ok();
+}
+
+pub(crate) fn reset_stats() {
+    for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
+        counter.store(0, Ordering::Relaxed);
+    }
+    *STARTED.lock().unwrap() = Some(Instant::now());
+}
+
+pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, frames: std::sync::mpsc::Receiver<Captured>, stop_rx: std::sync::mpsc::Receiver<()>) {
+    let mut encoder = match Encoder::new(width, height, fps, kbps) {
+        Ok(e) => e,
+        Err(e) => return eprintln!("video    share: {e}"),
+    };
+    let mut rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
+    let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
+    let (mut read, mut paused) = (epoch, false);
+    let mut submitted = std::collections::VecDeque::new();
+    loop {
+        if stop_rx.try_recv().is_ok() {
+            return;
+        }
+        let full = encoder.in_flight() >= IN_FLIGHT;
+        for done in encoder.take(full.then_some(Duration::from_millis(100))) {
+            if let Some(at) = submitted.pop_front() {
+                ENCODE_US.fetch_add(Instant::elapsed(&at).as_micros() as u64, Ordering::Relaxed);
+            }
+            match done.out {
+                Ok(None) => {
+                    DROPPED.fetch_add(1, Ordering::Relaxed);
+                    if done.asked_key {
+                        KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+                    }
+                }
+                Ok(Some(e)) => {
+                    let head = Header {
+                        keyframe: e.keyframe,
+                        track,
+                        codec: Codec::H264 as u8,
+                        frame: FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16,
+                        piece: 0,
+                        pieces: 1,
+                        layer: 0,
+                        timestamp: done.stamp,
+                    };
+                    BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                    sent += e.data.len() as u64;
+                    SENT.fetch_add(1, Ordering::Relaxed);
+                    crate::video_receive::send(head, e.data);
+                }
+                Err(e) => eprintln!("video    share: {e}"),
+            }
+        }
+        let wait = Duration::from_millis(if encoder.in_flight() > 0 { 2 } else { 200 });
+        let Captured(image, stamp) = match frames.recv_timeout(wait) {
+            Ok(f) => f,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        };
+        if UNWATCHED[track as usize].load(Ordering::Relaxed) {
+            paused = true;
+            continue;
+        }
+        if std::mem::take(&mut paused) {
+            KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+        }
+        let began = Instant::now();
+        if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
+            let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer_report(track)) / 1000.0) as u32;
+            if want != set_kbps && encoder.set_kbps(want).is_ok() {
+                set_kbps = want;
+                *TARGET_KBPS.lock().unwrap() = want;
+            }
+            read = began;
+        }
+        let key = take_keyframe(track);
+        // SAFETY: a CVImageBuffer from ScreenCaptureKit is a CVPixelBuffer.
+        let picture = unsafe { &*objc2_core_foundation::CFRetained::as_ptr(&image).as_ptr().cast::<objc2_core_video::CVPixelBuffer>() };
+        match encoder.submit(picture, key, stamp) {
+            Ok(()) => submitted.push_back(began),
+            Err(e) => {
+                eprintln!("video    share: {e}");
+                if key {
+                    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+                }
+            }
+        }
+    }
 }
 
 pub fn stop() {
