@@ -3278,6 +3278,9 @@ impl Client {
                 _ => {}
             }
         }
+        if self.sending_open() != SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+            self.apply_sending();
+        }
         self.tick_alone();
         self.tick_peer_sounds();
         self.tick_hang_ups();
@@ -3905,19 +3908,23 @@ impl Client {
     }
 
     fn tick_tray(&mut self, cx: &mut Context<Self>) {
-        let (state, muted, deafened) = {
+        let state = {
             let rail = self.shared.lock().expect("ui state").rail_servers.clone();
             let call = self.call_server().0;
             let st = call.lock().expect("ui state");
             let name = rail.iter().find(|(h, _)| *h == st.host).map(|(_, n)| n.clone());
-            let state = gryt_core::tray::VoiceState { in_voice: st.in_voice.is_some(), muted: st.muted, deafened: st.deafened, server_name: name };
-            (state, st.muted, st.deafened)
+            gryt_core::tray::VoiceState {
+                in_voice: st.in_voice.is_some(),
+                muted: st.muted || st.server_muted,
+                deafened: st.deafened || st.server_deafened,
+                server_name: name,
+            }
         };
         tray::show(state);
         for command in tray::take() {
             match command {
-                gryt_core::tray::Command::ToggleMute => self.set_muted(!muted),
-                gryt_core::tray::Command::ToggleDeafen => self.set_deafened(!deafened),
+                gryt_core::tray::Command::ToggleMute => self.press_mic(),
+                gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
                 gryt_core::tray::Command::Quit => {
                     tray::stop();
                     cx.quit();
@@ -3958,13 +3965,9 @@ impl Client {
                 continue;
             }
             println!("hotkeys  {}", gryt_core::hotkeys::ACTIONS.get(action).map_or("?", |a| a.0));
-            let (muted, deafened) = {
-                let st = self.shared.lock().expect("ui state");
-                (st.muted, st.deafened)
-            };
             match action {
-                0 => self.set_muted(!muted),
-                1 => self.set_deafened(!deafened),
+                0 => self.press_mic(),
+                1 => self.press_headset(),
                 _ => self.hang_up(),
             }
             cx.notify();
@@ -4468,7 +4471,8 @@ impl Client {
     pub fn press_mic(&mut self) {
         use gryt_core::call_controls::{blocked_reason, Which};
         let (blocked, muted) = {
-            let st = self.shared.lock().expect("ui state");
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
             (st.server_muted, st.muted)
         };
         if blocked {
@@ -4490,7 +4494,8 @@ impl Client {
     pub fn press_headset(&mut self) {
         use gryt_core::call_controls::{blocked_reason, Which};
         let (blocked, deafened) = {
-            let st = self.shared.lock().expect("ui state");
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
             (st.server_deafened, st.deafened)
         };
         if blocked {
@@ -8635,9 +8640,17 @@ impl Client {
         self.push_voice_state();
     }
 
+    fn sending_open(&self) -> bool {
+        let muted = {
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
+            st.muted || st.server_muted
+        };
+        gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held)
+    }
+
     fn apply_sending(&self) {
-        let muted = self.call_server().0.lock().expect("ui state").muted;
-        let open = gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held);
+        let open = self.sending_open();
         SEND_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
         self.engine.sending(open);
     }
@@ -10355,7 +10368,7 @@ fn voice_rail_controls(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.set_muted(!muted);
+                this.press_mic();
                 cx.notify();
             }),
         )
@@ -10378,7 +10391,7 @@ fn voice_rail_controls(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.set_deafened(!deafened);
+                this.press_headset();
                 cx.notify();
             }),
         )
@@ -10612,11 +10625,11 @@ impl Render for Client {
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
             let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
-            (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted, view.deafened, media)
+            (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted || view.server_muted, view.deafened || view.server_deafened, media)
         } else {
             let st = call.lock().expect("ui state");
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
-            (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened, media)
+            (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
         let dms_open = view.panel == Panel::Messages;
         let rail = server_rail(
@@ -10818,13 +10831,11 @@ impl Render for Client {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| {
-                let muted = this.shared.lock().expect("ui state").muted;
-                this.set_muted(!muted);
+                this.press_mic();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleDeafen, _, cx| {
-                let deafened = this.shared.lock().expect("ui state").deafened;
-                this.set_deafened(!deafened);
+                this.press_headset();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
