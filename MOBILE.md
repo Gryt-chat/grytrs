@@ -358,6 +358,16 @@ emulator when it's given one of each.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
+- A group DM isn't on MLS (the server only does one-to-one there), so it goes through `group_send` (`conversation_id`,
+  `text`, `reply_to`, an optional `id`). It's sealed v1 for every member when each has a pinned key, as the web client
+  does, and answers `group_sent` with `sealed`. When somebody can't be sealed to it sends nothing and answers
+  `group_plaintext` with `blocked` (`member_id` and `reason`: `no-key`, `changed` or `unusable`). Ask with Gryt's words,
+  "Send this without encryption?", "This conversation cannot be encrypted right now, so whoever runs this server will
+  be able to read what you send, in the clear." and per person "<name> has not published a key", "<name> changed their
+  key" or "<name>'s key did not check out", with Send unencrypted; then send again with `plaintext_ok`, which holds for
+  that conversation until the blockers change. A `message` or `history` row that was sealed carries `sealed` (`open`,
+  `locked`, `broken` or `opening`) and, unless it opened, `sealed_note`, the line to draw in place of the text. Files in
+  a group aren't sealed through the library yet (GRYT-2584).
 - A DM sent while the connection is down comes back as `dm_waiting` and is kept in the archive's outbox. It's sent on the
   next `mls_ready`, or comes back as `dm_failed` with `gave_up` five minutes after it was written. After the app starts
   over, the outbox is sent once the conversation list arrives. `dm_history` lists what's still waiting under `pending`.
