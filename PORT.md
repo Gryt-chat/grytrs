@@ -1031,7 +1031,17 @@ here, ahead of everything else, against the TSX.
       and the frame duration for that rate. So 720p at 60 opens a 720p30
       camera at 720p rather than 480p60; Native asks for the largest size. Before, the camera ran on its default format and the
       encoder only dropped frames above the rate. Not checked on a real
-      camera yet (GRYT-2276). Left: Windows (GRYT-2552).
+      camera yet (GRYT-2276). On Windows `camera_win.rs` captures through a
+      Media Foundation source reader in NV12, picks the device's format the
+      same way (`stream_quality::best_mode`), shows your own frames, encodes
+      them with the share's H.264 encoder and sends them on track 0. Flip
+      camera mirrors the frames before they're sent, and Mirror my own view
+      flips your own tile in the video processor. The camera button, its
+      menu, the preview and Settings > Camera are on for Windows. Type-checked
+      only; it needs the Windows PC. Left on Windows: Keep my face centered
+      (hidden there, since Vision is macOS only), camera tiles filling their
+      tile and following `voice:framing` (the presenter letterboxes), rate
+      control, and the synthetic camera.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

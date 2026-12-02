@@ -75,9 +75,9 @@ const CAMERA_TRACK: u8 = 0;
 
 fn camera_on(view: &Shared, id: &str) -> bool {
     if id == view.me {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         return crate::camera::running();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         return false;
     }
     view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled)
@@ -1560,11 +1560,11 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                     crate::call_devices::split(view, crate::call_devices::Menu::Speaker, headset, button, cx)
                 })
                 .children({
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(windows, target_os = "macos"))]
                     {
                         crate::camera_ui::button(view, view.may_here("share_video"), |id, glyph, state, click| bar_button(id, glyph, state, false, true, click), cx)
                     }
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(any(windows, target_os = "macos")))]
                     None::<AnyElement>
                 })
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))

@@ -12,6 +12,15 @@ use windows::core::Interface;
 use crate::h264::Nv12;
 
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
+static MIRRORED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub fn set_mirrored(id: u64, on: bool) {
+    let mut m = MIRRORED.lock().unwrap();
+    m.retain(|i| *i != id);
+    if on {
+        m.push(id);
+    }
+}
 
 pub fn second_view(_: u64) -> Option<u64> {
     None
@@ -112,7 +121,12 @@ impl Presenter {
         let want = tile_size(self.id).unwrap_or(self.out);
         if want != self.out {
             self.input = None;
-            unsafe { self.swap.ResizeBuffers(0, want.0, want.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))? };
+            // ResizeBuffers fails while a released output view still waits on deferred destruction.
+            unsafe {
+                self.context.ClearState();
+                self.context.Flush();
+                self.swap.ResizeBuffers(0, want.0, want.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0)).inspect_err(|e| eprintln!("video    resize to {want:?}: {e}"))?
+            };
             self.out = want;
         }
         let size = (frame.width, frame.height);
@@ -136,6 +150,10 @@ impl Presenter {
                 pInputSurface: std::mem::ManuallyDrop::new(Some(input.view.clone())),
                 ..Default::default()
             };
+            if let Ok(v1) = self.video_context.cast::<ID3D11VideoContext1>() {
+                let flip = MIRRORED.lock().unwrap().contains(&self.id);
+                v1.VideoProcessorSetStreamMirror(&input.processor, 0, flip, flip, false);
+            }
             let streams = [stream];
             let r = self.video_context.VideoProcessorBlt(&input.processor, view.as_ref().unwrap(), 0, &streams);
             let [mut stream] = streams;
