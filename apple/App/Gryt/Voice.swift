@@ -1,0 +1,255 @@
+import AVKit
+import Gryt
+import SwiftUI
+
+struct CallPerson: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var muted: Bool
+    var deafened: Bool
+    var speaking: Bool
+}
+
+extension ServerConnection {
+    func people(in call: VoiceCall) -> [CallPerson] {
+        let seats = voiceSeats[call.channelId] ?? []
+        let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? "You"
+        let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted)
+        return [mine] + seats.filter { $0.user != me }.map {
+            CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user))
+        }
+    }
+}
+
+func callClock(_ seconds: Int) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60)
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+}
+
+struct CallSheet: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let call: VoiceCall
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CallHeader(server: shell.servers.first { $0.host == connection.server.host } ?? connection.server, call: call) { shell.callOpen = false }
+            if let line {
+                Text(line.text).font(Theme.font(14, 600)).foregroundStyle(line.problem ? Theme.danger : Theme.muted)
+                    .multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            CallTiles(people: connection.people(in: call))
+            CallControls(connection: connection, call: call, onMute: { connection.setVoice(muted: !call.muted, deafened: call.deafened) },
+                         onDeafen: { connection.setVoice(muted: call.muted, deafened: !call.deafened) },
+                         onLeave: shell.leaveCall)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .gesture(DragGesture().onEnded { if $0.translation.height > 80 { shell.callOpen = false } })
+    }
+
+    private var line: (text: String, problem: Bool)? {
+        switch call.phase {
+        case .asking: ("Asking the server…", false)
+        case .connecting: ("Connecting…", false)
+        case .connected: nil
+        case let .failed(message): (message, true)
+        }
+    }
+}
+
+private struct CallHeader: View {
+    let server: JoinedServer
+    let call: VoiceCall
+    let shrink: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: shrink) {
+                IconView(.caretDownBold, size: 20).frame(width: 40, height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Shrink the call")
+            ServerIcon(server: server, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(call.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 0) {
+                        Text(server.name).foregroundStyle(Theme.muted)
+                        if let since = call.since {
+                            Text(" · \(callClock(max(0, Int(context.date.timeIntervalSince(since)))))").foregroundStyle(Theme.success).monospacedDigit()
+                        }
+                    }
+                    .font(Theme.font(12)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 8).padding(.trailing, 12).padding(.bottom, 12)
+    }
+}
+
+private struct CallTiles: View {
+    let people: [CallPerson]
+
+    var body: some View {
+        GeometryReader { geo in
+            let columns = people.count <= 2 && geo.size.height > geo.size.width ? 1 : people.count <= 4 ? 2 : 3
+            let rows = (people.count + columns - 1) / columns
+            let height = (geo.size.height - CGFloat(rows - 1) * 8) / CGFloat(max(rows, 1))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                ForEach(people) { CallTile(person: $0).frame(height: height) }
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
+private struct CallTile: View {
+    let person: CallPerson
+
+    var body: some View {
+        GeometryReader { geo in
+            let avatar = min(geo.size.width, geo.size.height) * 0.38
+            ZStack {
+                RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
+                Avatar(size: avatar)
+                    .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3).padding(-5).opacity(person.speaking ? 1 : 0))
+                    .animation(.easeOut(duration: 0.15), value: person.speaking)
+                Text(person.name).font(Theme.font(16, 500)).foregroundStyle(Theme.text).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(.leading, 12).padding(.bottom, 9).padding(.trailing, 34)
+                if person.deafened || person.muted {
+                    IconView(person.deafened ? .earSlashFill : .microphoneSlashFill, size: 13, color: .white)
+                        .frame(width: 22, height: 22).background(Color.black.opacity(0.35), in: Circle())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(8)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([person.name, person.speaking ? "speaking" : nil, person.deafened ? "deafened" : person.muted ? "muted" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+enum ControlState { case idle, off, blocked }
+
+struct ControlButton: View {
+    let icon: Icon
+    let label: String
+    var state = ControlState.idle
+    var size: CGFloat = 52
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            IconView(icon, size: 22, color: state == .idle ? Theme.text : Theme.danger)
+                .frame(width: size, height: size)
+                .background(state == .off ? Theme.danger.opacity(0.18) : Theme.surfaceRaised, in: Circle())
+                .overlay(alignment: .bottomTrailing) {
+                    if state == .blocked { IconView(.lockSimpleFill, size: size / 4.3, color: Theme.danger).padding(size * 0.16) }
+                }
+                .opacity(state == .blocked ? 0.6 : 1)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+    }
+}
+
+private struct CallControls: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let call: VoiceCall
+    let onMute: () -> Void
+    let onDeafen: () -> Void
+    let onLeave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            let (lockedMic, lockedEar) = (connection.serverMuted, connection.serverDeafened)
+            ControlButton(icon: call.muted || lockedMic ? .microphoneSlashFill : .microphoneFill, label: call.muted || lockedMic ? "Unmute" : "Mute", state: lockedMic ? .blocked : call.muted ? .off : .idle) {
+                if lockedMic { shell.show("You are server muted by an admin.") } else { onMute() }
+            }
+            ControlButton(icon: call.deafened || lockedEar ? .earSlashFill : .earFill, label: call.deafened || lockedEar ? "Undeafen" : "Deafen", state: lockedEar ? .blocked : call.deafened ? .off : .idle) {
+                if lockedEar { shell.show("You are server deafened by an admin.") } else { onDeafen() }
+            }
+            RouteButton()
+            Button(action: onLeave) {
+                IconView(.signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Leave")
+        }
+        .padding(.vertical, 12)
+    }
+}
+
+private struct RouteButton: View {
+    var body: some View {
+        IconView(.speakerHighFill, size: 22)
+            .frame(width: 52, height: 52)
+            .background(Theme.surfaceRaised, in: Circle())
+            .overlay { RoutePicker().clipShape(Circle()) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Choose output")
+    }
+}
+
+private struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        (picker.tintColor, picker.activeTintColor) = (.clear, .clear)
+        picker.prioritizesVideoDevices = false
+        return picker
+    }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+}
+
+struct CallButton: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let call: VoiceCall
+
+    var body: some View {
+        Button { shell.callOpen = true } label: {
+            ServerIcon(server: connection.server, size: 50)
+                .clipShape(Circle())
+                .padding(3)
+                .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3))
+                .overlay(alignment: .bottomTrailing) {
+                    IconView(.phoneFill, size: 11, color: Theme.bg)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.success, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2))
+                        .offset(x: 5, y: 5)
+                }
+        }
+        .buttonStyle(PressScale())
+        .contextMenu {
+            Button(call.muted ? "Unmute" : "Mute") { connection.setVoice(muted: !call.muted, deafened: call.deafened) }
+            Button(call.deafened ? "Undeafen" : "Deafen") { connection.setVoice(muted: call.muted, deafened: !call.deafened) }
+            Button("Leave", role: .destructive, action: shell.leaveCall)
+        }
+        .accessibilityLabel("Show the call, \(call.name)")
+        .accessibilityHint("Hold for mute, deafen and leave")
+    }
+}
+
+struct VoiceSeats: View {
+    let seats: [Seat]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(seats, id: \.user) { seat in
+                HStack(spacing: 8) {
+                    Avatar(size: 22)
+                    Text(seat.name).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if seat.deafened { IconView(.earSlashFill, size: 14, color: Theme.danger) } else if seat.muted { IconView(.microphoneSlashFill, size: 14, color: Theme.danger) }
+                }
+                .padding(.leading, 60).padding(.trailing, 14).frame(minHeight: 30)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.bottom, 6)
+    }
+}

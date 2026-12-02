@@ -10,7 +10,7 @@ let package = Package(
         .target(
             name: "Gryt",
             dependencies: ["GrytFFI"],
-            linkerSettings: [.linkedFramework("Security"), .linkedFramework("SystemConfiguration")]
+            linkerSettings: ["Security", "SystemConfiguration", "AudioToolbox", "CoreAudio", "AVFoundation", "Network"].map { .linkedFramework($0) }
         ),
         .testTarget(name: "GrytTests", dependencies: ["Gryt"]),
     ]

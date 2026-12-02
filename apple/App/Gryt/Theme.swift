@@ -13,6 +13,7 @@ enum Theme {
     static let accent = hex(0x968ff8)
     static let onAccent = hex(0x0c0a20)
     static let danger = hex(0xf87171)
+    static let onDanger = hex(0x2a0c0a)
     static let warning = hex(0xfbbf24)
     static let success = hex(0x4ade80)
     static let unread = hex(0xed756e)
