@@ -23,6 +23,8 @@ mod compare_codes;
 mod seed_store;
 #[cfg(target_os = "linux")]
 mod secret_service;
+#[cfg(windows)]
+mod dpapi;
 
 pub const APP_ID: &str = "chat.gryt.rs";
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
