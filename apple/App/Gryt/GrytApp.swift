@@ -66,6 +66,7 @@ struct ShellView: View {
             }
         }
         .overlay { if !shell.welcomeSeen { Welcome() } }
+        .overlay { if let m = shell.moderating, let c = shell.connection { ModerationSheet(connection: c, target: m) } }
         .overlay {
             if shell.callOpen, let c = shell.inCall, let call = c.call {
                 CallSheet(connection: c, call: call).transition(.move(edge: .bottom))
