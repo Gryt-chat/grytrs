@@ -32,6 +32,7 @@ pub fn open(item: String, title: String, cx: &mut Context<Client>) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(640.0), px(480.0)), cx))),
             titlebar: None,
+            app_id: Some(crate::APP_ID.into()),
             window_min_size: Some(size(px(320.0), px(180.0))),
             focus: true,
             ..Default::default()
