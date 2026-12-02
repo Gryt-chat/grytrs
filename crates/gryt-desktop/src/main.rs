@@ -88,6 +88,7 @@ mod attach_upload;
 mod avplayer;
 #[cfg(target_os = "macos")]
 mod cursor_hide;
+#[cfg(target_os = "macos")]
 mod media_player;
 mod account_menu;
 mod local_store;
