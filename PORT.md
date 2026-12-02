@@ -4206,9 +4206,14 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       the keyring with nothing to say which is right, is an error, never
       a new seed. The keyring is opened once per run, so a dismissed
       prompt isn't asked again until Try again. Checked
-      in Docker with gnome-keyring on a headless D-Bus. Not yet: wss voice when UDP is
-      blocked (GRYT-2604), video, screen share, camera, sounds,
-      tray, global hotkeys, packaging and CI. Nothing has
+      in Docker with gnome-keyring on a headless D-Bus. When UDP is
+      blocked (GRYT-2604) the engine can't do TLS on Linux, so the
+      desktop runs a relay on 127.0.0.1 (`ws_relay.rs`): the engine
+      speaks plain ws to it and it opens the wss to the SFU. In
+      Docker, with UDP to the SFU dropped by iptables, two clients
+      still heard each other over `/audio-ws`, and the relay's TLS
+      side reached a public wss endpoint. Not yet: video, screen
+      share, camera, sounds, tray, global hotkeys, packaging and CI. Nothing has
       run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's

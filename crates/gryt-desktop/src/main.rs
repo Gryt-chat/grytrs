@@ -11343,7 +11343,11 @@ fn spawn_voice_joiner(
             while let Some((grant, server, joined)) = next.take() {
                 while leaves.try_recv().is_ok() {}
                 match gryt_core::sfu::join(&grant).await {
-                    Ok((udp, link)) => {
+                    Ok((mut udp, link)) => {
+                        #[cfg(target_os = "linux")]
+                        if let Some(url) = udp.ws_url.take() {
+                            udp.ws_url = Some(gryt_core::ws_relay::local_url(&url).await.unwrap_or(url));
+                        }
                         *SFU_ALONE_SECONDS.lock().expect("alone") = link.alone_seconds;
                         while still_here.try_recv().is_ok() {}
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
