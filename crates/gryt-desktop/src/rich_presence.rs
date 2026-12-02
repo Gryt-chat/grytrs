@@ -112,14 +112,22 @@ fn new_board() -> Board {
     board
 }
 
+#[cfg(not(windows))]
 pub fn ipc_dir() -> String {
     ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_else(|| "/tmp".into())
 }
 
+#[cfg(not(windows))]
 fn slot_dir() -> String {
     std::env::var(IPC_DIR_ENV).ok().filter(|v| !v.is_empty()).unwrap_or_else(ipc_dir)
 }
 
+#[cfg(windows)]
+pub fn slot_path() -> String {
+    gryt_helper::platform::slot_zero_name(std::env::var_os(IPC_DIR_ENV).filter(|v| !v.is_empty()).map(Into::into))
+}
+
+#[cfg(not(windows))]
 pub fn slot_path() -> String {
     format!("{}/{}0", slot_dir().trim_end_matches('/'), gryt_core::discord_ipc::SLOT_NAME_PREFIX)
 }
@@ -171,29 +179,11 @@ pub fn helper_enabled_at() -> Option<String> {
     global_store::get(rp_page::HELPER_KEY).and_then(|v| v.as_str().map(String::from)).filter(|s| !s.is_empty())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use source::{helper_error, helper_needs_approval, helper_offered, turn_helper};
 
-#[cfg(not(unix))]
-pub fn helper_offered() -> bool {
-    false
-}
-
-#[cfg(not(unix))]
-pub fn helper_needs_approval() -> bool {
-    false
-}
-
-#[cfg(not(unix))]
-pub fn helper_error() -> Option<String> {
-    None
-}
-
-#[cfg(not(unix))]
-pub fn turn_helper(_: bool) {}
-
 pub fn start() {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     source::sync_helper_at_launch();
     if consent().is_none() || STOP.lock().expect("presence").is_some() {
         return;
@@ -207,13 +197,13 @@ pub fn start() {
         let stop = stop.clone();
         move || loop_ticks(&stop)
     });
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     std::thread::spawn(move || source::run_source(&stop));
 }
 
 pub fn stop_and_release() {
     stop();
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     host::wait_released();
 }
 
@@ -244,7 +234,7 @@ pub fn set_consent(allow: bool) {
     } else {
         global_store::set(rp::CONSENT_KEY, Value::Null);
         stop();
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         source::quit_helper();
     }
 }
@@ -449,7 +439,74 @@ mod host {
     }
 }
 
-#[cfg(unix)]
+#[cfg(windows)]
+mod host {
+    use gryt_helper::game::serve_game;
+    use gryt_helper::platform;
+
+    use super::*;
+
+    fn prefix() -> Option<std::path::PathBuf> {
+        std::env::var_os(IPC_DIR_ENV).filter(|v| !v.is_empty()).map(Into::into)
+    }
+
+    pub(super) fn holder_of(_: &str) -> Option<Holder> {
+        platform::discord_holder()
+    }
+
+    pub(super) fn wait_released() {
+        for _ in 0..40 {
+            if RELEASED.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub(super) fn run(stop: &Arc<AtomicBool>) {
+        while !stop.load(Ordering::Relaxed) {
+            if let Some(pipe) = platform::claim_slot_zero(prefix()) {
+                RELEASED.store(false, Ordering::Relaxed);
+                if !stop.load(Ordering::Relaxed) {
+                    set_status(HostState::Holding, None);
+                    let accepting = std::thread::spawn({
+                        let (pipe, stop) = (pipe.clone(), stop.clone());
+                        move || {
+                            while let Ok(Some(stream)) = pipe.accept() {
+                                if CONNECTIONS.load(Ordering::Relaxed) as usize >= MAX_CONNECTIONS {
+                                    continue;
+                                }
+                                CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+                                let stop = stop.clone();
+                                std::thread::spawn(move || {
+                                    serve_game(stream, &stop, &on_event);
+                                    CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
+                                });
+                            }
+                        }
+                    });
+                    while !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    pipe.release();
+                    let _ = accepting.join();
+                }
+                pipe.release();
+                RELEASED.store(true, Ordering::Relaxed);
+                return;
+            }
+            set_status(HostState::Yielded, platform::discord_holder());
+            for _ in 0..(RETRY_MS / 100) {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
+#[cfg(any(unix, windows))]
 mod source {
     use gryt_helper::channel::{self, Link, Message, Status};
     use gryt_helper::startup;

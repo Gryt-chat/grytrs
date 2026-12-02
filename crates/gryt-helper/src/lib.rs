@@ -1,15 +1,18 @@
-#[cfg(unix)]
 pub mod channel;
 pub mod duplex;
 pub mod game;
 pub mod hub;
 #[cfg(unix)]
 pub mod platform;
-#[cfg(unix)]
+#[cfg(windows)]
+#[path = "windows.rs"]
+pub mod platform;
 mod runner;
+pub mod slots;
 #[cfg(unix)]
 pub mod startup;
-pub mod slots;
+#[cfg(windows)]
+#[path = "startup_windows.rs"]
+pub mod startup;
 
-#[cfg(unix)]
 pub use runner::{RunError, run};

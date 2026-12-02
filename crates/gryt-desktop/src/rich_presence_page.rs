@@ -227,9 +227,6 @@ fn helper_box(cx: &mut Context<Client>) -> AnyElement {
 }
 
 pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if !cfg!(unix) {
-        return None;
-    }
     if rp::consent().is_none() {
         return Some(
             div()
