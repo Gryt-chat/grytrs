@@ -25,6 +25,10 @@ static SHOWN: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+static READS: AtomicU64 = AtomicU64::new(0);
+static READ_US: AtomicU64 = AtomicU64::new(0);
+static PRESENT_US: AtomicU64 = AtomicU64::new(0);
+static NATIVE: Mutex<String> = Mutex::new(String::new());
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static SIZE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 static CEILINGS: Mutex<Vec<(String, Mode)>> = Mutex::new(Vec::new());
@@ -32,6 +36,8 @@ static DEVICES: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(Non
 static ERROR: Mutex<Option<&str>> = Mutex::new(None);
 static LOST: Mutex<Option<&str>> = Mutex::new(None);
 static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
+static WANTED: AtomicBool = AtomicBool::new(false);
+static LATEST: Mutex<Option<Nv12>> = Mutex::new(None);
 static PRESENTER: Mutex<Option<crate::video_presenter::Presenter>> = Mutex::new(None);
 static SOURCE: Mutex<Option<(u64, Source)>> = Mutex::new(None);
 static HELD: (Mutex<u32>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
@@ -164,9 +170,10 @@ fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Devic
     unsafe {
         let source = Device(activate.ActivateObject().map_err(|_| BUSY)?, activate.clone());
         let mut attrs = None;
-        MFCreateAttributes(&mut attrs, 1).map_err(|_| FAILED)?;
+        MFCreateAttributes(&mut attrs, 2).map_err(|_| FAILED)?;
         let attrs = attrs.ok_or(FAILED)?;
         attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(|_| FAILED)?;
+        attrs.SetUINT32(&MF_LOW_LATENCY, 1).map_err(|_| FAILED)?;
         let reader = MFCreateSourceReaderFromMediaSource(&source.0, &attrs).map_err(|_| BUSY)?;
         let mut natives = Vec::new();
         while let Ok(t) = reader.GetNativeMediaType(stream, natives.len() as u32) {
@@ -186,6 +193,8 @@ fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Devic
         let picked = sq::best_mode(&modes, fit, fps);
         if let Some(i) = picked {
             reader.SetCurrentMediaType(stream, None, &natives[i]).map_err(|_| FAILED)?;
+            let sub = natives[i].GetGUID(&MF_MT_SUBTYPE).map(|g| format!("{g:?}")).unwrap_or_default();
+            *NATIVE.lock().unwrap() = format!("{sub} {:?}", modes[i]);
         }
         let native = picked.map_or((640, 480), |i| (modes[i].0, modes[i].1));
         let (w, h) = inside(native, fit);
@@ -268,7 +277,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     SENDING.store(send, Ordering::Relaxed);
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
     let flipped = crate::user_store_file::read().get("cameraFlipped", serde_json::json!(false)).as_bool().unwrap_or(false);
-    for counter in [&SHOWN, &SENT, &BYTES, &ENCODE_US] {
+    for counter in [&SHOWN, &SENT, &BYTES, &ENCODE_US, &READS, &READ_US, &PRESENT_US] {
         counter.store(0, Ordering::Relaxed);
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
@@ -365,52 +374,93 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
         // One presenter per run: GPUI keeps the first swap chain an on-screen tile drew.
         *presenter = crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK)).ok();
     }
-    let mut size = (w, h);
-    let mut encoder: Option<Encoder> = None;
+    // Reading and encoding on one thread falls behind the camera, and the reader then hands out a queued, stale frame.
+    let newest: (Mutex<(Option<Nv12>, bool)>, std::sync::Condvar) = (Mutex::new((None, false)), std::sync::Condvar::new());
     let every = Duration::from_secs_f64(0.9 / f64::from(fps.max(1)));
-    let mut last: Option<Instant> = None;
-    while GENERATION.load(Ordering::Relaxed) == generation {
-        let was = size;
-        let read = next(&mut size);
-        if size != was && GENERATION.load(Ordering::Relaxed) == generation {
-            *SIZE.lock().unwrap() = size;
-            encoder = None;
+    std::thread::scope(|s| {
+        s.spawn(|| work(generation, &newest, presenter, fps, kbps, flipped));
+        let mut size = (w, h);
+        let mut last: Option<Instant> = None;
+        while GENERATION.load(Ordering::Relaxed) == generation {
+            let was = size;
+            let asked = Instant::now();
+            let read = next(&mut size);
+            READS.fetch_add(1, Ordering::Relaxed);
+            READ_US.fetch_add(asked.elapsed().as_micros() as u64, Ordering::Relaxed);
+            if size != was && GENERATION.load(Ordering::Relaxed) == generation {
+                *SIZE.lock().unwrap() = size;
+            }
+            let frame = match read {
+                Ok(Some(f)) => f,
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("camera   {e}");
+                    failed(generation, lost(&e));
+                    break;
+                }
+            };
+            let now = Instant::now();
+            if last.is_some_and(|l| now - l < every) {
+                continue;
+            }
+            last = Some(now);
+            newest.0.lock().unwrap().0 = Some(frame);
+            newest.1.notify_one();
         }
-        let mut frame = match read {
-            Ok(Some(f)) => f,
-            Ok(None) => continue,
-            Err(e) => {
-                eprintln!("camera   {e}");
-                return failed(generation, lost(&e));
+        newest.0.lock().unwrap().1 = true;
+        newest.1.notify_one();
+    });
+    if GENERATION.load(Ordering::Relaxed) == generation {
+        RUNNING.store(false, Ordering::Relaxed);
+    }
+}
+
+fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condvar), presenter: &mut Option<crate::video_presenter::Presenter>, fps: u32, kbps: u32, flipped: bool) {
+    let (mut encoder, mut broken): (Option<(Encoder, (u32, u32))>, bool) = (None, false);
+    loop {
+        let mut frame = {
+            let mut slot = newest.0.lock().unwrap();
+            while slot.0.is_none() && !slot.1 {
+                slot = newest.1.wait(slot).unwrap();
+            }
+            match slot.0.take() {
+                Some(f) => f,
+                None => return,
             }
         };
-        let began = Instant::now();
-        if last.is_some_and(|l| began - l < every) {
-            continue;
+        if GENERATION.load(Ordering::Relaxed) != generation {
+            return;
         }
-        last = Some(began);
+        let began = Instant::now();
         if flipped {
             mirror(&mut frame);
         }
         SHOWN.fetch_add(1, Ordering::Relaxed);
+        if WANTED.swap(false, Ordering::Relaxed) {
+            *LATEST.lock().unwrap() = Some(crate::face::half(&frame));
+        }
         *LAST_FRAME.lock().unwrap() = Some(began);
         if let Some(p) = presenter.as_mut() {
+            let shown = Instant::now();
             let _ = p.present(&frame);
+            PRESENT_US.fetch_add(shown.elapsed().as_micros() as u64, Ordering::Relaxed);
         }
-        if !SENDING.load(Ordering::Relaxed) {
+        if broken || !SENDING.load(Ordering::Relaxed) {
             continue;
         }
-        if encoder.is_none() {
+        let size = (frame.width, frame.height);
+        if encoder.as_ref().is_none_or(|(_, s)| *s != size) {
             let bitrate = kbps.max(sq::share_kbps_floor(size.0, size.1, fps)).saturating_mul(1000);
             match Encoder::new(size.0, size.1, fps, bitrate) {
-                Ok(e) => encoder = Some(e),
+                Ok(e) => encoder = Some((e, size)),
                 Err(e) => {
                     eprintln!("camera   {e}");
-                    break;
+                    broken = true;
+                    continue;
                 }
             }
         }
-        let Some(enc) = encoder.as_mut() else { break };
+        let Some((enc, _)) = encoder.as_mut() else { continue };
         let key = KEYFRAME.swap(false, Ordering::Relaxed);
         match enc.encode(&frame, key) {
             Ok(out) => {
@@ -437,9 +487,6 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
         }
         ENCODE_US.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
     }
-    if GENERATION.load(Ordering::Relaxed) == generation {
-        RUNNING.store(false, Ordering::Relaxed);
-    }
 }
 
 pub fn stop() {
@@ -452,6 +499,19 @@ pub fn stop() {
             unsafe { let _ = source.0.Shutdown(); }
         });
     }
+}
+
+pub fn latest_half() -> Option<Nv12> {
+    LATEST.lock().unwrap().take();
+    WANTED.store(true, Ordering::Relaxed);
+    for _ in 0..200 {
+        if let Some(half) = LATEST.lock().unwrap().take() {
+            return Some(half);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    WANTED.store(false, Ordering::Relaxed);
+    None
 }
 
 pub fn running() -> bool {
@@ -486,6 +546,10 @@ pub fn stats() -> serde_json::Value {
         "fps": sent as f64 / secs,
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
         "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
+        "reads": READS.load(Ordering::Relaxed) as f64 / secs,
+        "readMs": READ_US.load(Ordering::Relaxed) as f64 / READS.load(Ordering::Relaxed).max(1) as f64 / 1000.0,
+        "presentMs": PRESENT_US.load(Ordering::Relaxed) as f64 / SHOWN.load(Ordering::Relaxed).max(1) as f64 / 1000.0,
+        "native": NATIVE.lock().unwrap().clone(),
     })
 }
 

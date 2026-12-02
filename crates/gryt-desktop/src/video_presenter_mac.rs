@@ -197,7 +197,8 @@ fn cover((w, h): (f64, f64), (vw, vh): (f64, f64), (fx, fy): (f64, f64)) -> Opti
     }
     let scale = (w / vw).max(h / vh);
     let (fw, fh) = (vw * scale, vh * scale);
-    Some(((w - fw) * fx, (h - fh) * (1.0 - fy), fw, fh))
+    let (sx, sy) = (gryt_core::face_framing::crop_start(fx, w / fw), gryt_core::face_framing::crop_start(fy, h / fh));
+    Some((-sx * fw, h - fh + sy * fh, fw, fh))
 }
 
 fn fit(stream: &Stream) {

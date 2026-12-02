@@ -138,8 +138,13 @@ mod approve_ask;
 mod account_key;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "face_mac.rs")]
-#[cfg_attr(any(windows, target_os = "linux"), path = "face_off.rs")]
+#[cfg_attr(windows, path = "face_win.rs")]
+#[cfg_attr(target_os = "linux", path = "face_off.rs")]
 mod face;
+#[cfg(windows)]
+mod face_debug;
+#[cfg(windows)]
+mod face_gpu;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "camera_mac.rs")]
 #[cfg_attr(windows, path = "camera_win.rs")]
@@ -10711,6 +10716,8 @@ impl Render for Client {
         google_fonts::sync(window, cx);
         #[cfg(any(target_os = "macos", windows))]
         media_player::sweep(window);
+        #[cfg(windows)]
+        face_debug::sweep(window);
         if (window.zoom() - display::ui_scale()).abs() > 0.001 {
             window.set_zoom(display::ui_scale(), cx);
         }
@@ -10759,6 +10766,8 @@ impl Render for Client {
         }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         let playing = playing || camera::previewing();
+        #[cfg(windows)]
+        let playing = playing || face::watching();
         if self.animating() || playing || lightbox::animating() {
             window.request_animation_frame();
         }

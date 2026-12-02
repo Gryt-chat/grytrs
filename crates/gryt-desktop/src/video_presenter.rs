@@ -9,18 +9,104 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::Interface;
 
+use gryt_core::face_framing as ff;
+use gryt_core::spring::Spring;
+use std::time::Instant;
+
 use crate::h264::Nv12;
 
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 static MIRRORED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
-static FRAMING: Mutex<Option<HashMap<u64, (f64, f64)>>> = Mutex::new(None);
+static FRAMING: Mutex<Option<HashMap<u64, Glide>>> = Mutex::new(None);
+static GLIDING: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+static PRESET: Mutex<Option<gryt_core::spring::Preset>> = Mutex::new(None);
+
+pub fn glide() -> gryt_core::spring::Preset {
+    *PRESET.lock().unwrap().get_or_insert_with(|| crate::camera_settings::face_tuning().glide())
+}
+
+pub fn set_glide(preset: gryt_core::spring::Preset) {
+    *PRESET.lock().unwrap() = Some(preset);
+}
+
+// Springs rest by absolute distance, so framing runs in thousandths to stop within a pixel.
+const SCALE: f64 = 1000.0;
+
+struct Glide {
+    x: Spring,
+    y: Spring,
+    at: Instant,
+}
+
+impl Glide {
+    fn now(&mut self) -> (f64, f64) {
+        let dt = self.at.elapsed().as_secs_f64();
+        self.at = Instant::now();
+        self.x.step(dt);
+        self.y.step(dt);
+        (self.x.value / SCALE, self.y.value / SCALE)
+    }
+
+    fn moving(&self) -> bool {
+        !self.x.is_settled() || !self.y.is_settled()
+    }
+}
 
 pub fn set_framing(id: u64, x: f64, y: f64) {
-    FRAMING.lock().unwrap().get_or_insert_with(Default::default).insert(id, (x, y));
+    let mut all = FRAMING.lock().unwrap();
+    let preset = glide();
+    let g = all.get_or_insert_with(Default::default).entry(id).or_insert_with(|| Glide { x: Spring::new(x * SCALE, preset), y: Spring::new(y * SCALE, preset), at: Instant::now() });
+    if g.x.target != x * SCALE || g.y.target != y * SCALE {
+        g.now();
+        (g.x.preset, g.y.preset) = (preset, preset);
+        g.x.set_target(x * SCALE);
+        g.y.set_target(y * SCALE);
+        drop(all);
+        start_gliding();
+    }
 }
 
 fn framing(id: u64) -> (f64, f64) {
-    FRAMING.lock().unwrap().as_ref().and_then(|m| m.get(&id).copied()).unwrap_or((0.5, 0.5))
+    FRAMING.lock().unwrap().as_mut().and_then(|m| m.get_mut(&id)).map_or((0.5, 0.5), Glide::now)
+}
+
+fn gliding() -> Vec<u64> {
+    FRAMING.lock().unwrap().as_ref().map(|m| m.iter().filter(|(_, g)| g.moving()).map(|(id, _)| *id).collect()).unwrap_or_default()
+}
+
+fn start_gliding() {
+    let mut on = GLIDING.0.lock().unwrap();
+    if !*on {
+        *on = true;
+        if std::thread::Builder::new().name("video-glide".into()).spawn(glide_loop).is_err() {
+            *on = false;
+        }
+    }
+}
+
+fn glide_loop() {
+    loop {
+        let ids = gliding();
+        if ids.is_empty() {
+            let mut on = GLIDING.0.lock().unwrap();
+            if gliding().is_empty() {
+                *on = false;
+                return;
+            }
+            continue;
+        }
+        if let Some(surfaces) = SURFACES.lock().unwrap().as_mut() {
+            for id in ids {
+                if let Some(s) = surfaces.get_mut(&id) {
+                    let _ = s.draw();
+                }
+            }
+        }
+        // SAFETY: DwmFlush takes no arguments and only blocks until the next composition.
+        if unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_err() {
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
 }
 
 pub fn set_mirrored(id: u64, on: bool) {
@@ -168,8 +254,14 @@ impl Surface {
             self.input = Some(self.input_for(size).inspect_err(|e| eprintln!("video    processor for {size:?} to {:?}: {e}", self.out))?);
         }
         let input = self.input.as_ref().unwrap();
+        unsafe { self.context.UpdateSubresource(&input.texture, 0, None, frame.data.as_ptr() as _, frame.width, 0) };
+        self.draw()
+    }
+
+    fn draw(&mut self) -> windows::core::Result<()> {
+        let Some(input) = self.input.as_ref() else { return Ok(()) };
+        let size = input.size;
         unsafe {
-            self.context.UpdateSubresource(&input.texture, 0, None, frame.data.as_ptr() as _, frame.width, 0);
             let back: ID3D11Texture2D = self.swap.GetBuffer(0)?;
             let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
                 ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
@@ -257,7 +349,7 @@ fn cover(picture: (u32, u32), tile: (u32, u32), (fx, fy): (f64, f64)) -> RECT {
     let (pw, ph) = (picture.0.max(1) as f64, picture.1.max(1) as f64);
     let k = (tile.0.max(1) as f64 / pw).max(tile.1.max(1) as f64 / ph);
     let (w, h) = (tile.0.max(1) as f64 / k, tile.1.max(1) as f64 / k);
-    let (x, y) = ((pw - w) * fx.clamp(0.0, 1.0), (ph - h) * fy.clamp(0.0, 1.0));
+    let (x, y) = (ff::crop_start(fx, w / pw) * pw, ff::crop_start(fy, h / ph) * ph);
     RECT { left: x.round() as i32, top: y.round() as i32, right: (x + w).round() as i32, bottom: (y + h).round() as i32 }
 }
 
@@ -280,6 +372,7 @@ mod tests {
         assert_eq!((r.left, r.top, r.right, r.bottom), (280, 0, 1000, 720));
         assert_eq!(cover((1280, 720), (300, 300), (0.0, 0.5)).left, 0);
         assert_eq!(cover((1280, 720), (300, 300), (1.0, 0.5)).right, 1280);
+        assert_eq!(cover((1280, 720), (300, 300), (0.33, 0.5)).left, 62);
         let r = cover((720, 1280), (400, 200), (0.5, 0.0));
         assert_eq!((r.top, r.bottom), (0, 360));
         assert_eq!(cover((720, 1280), (400, 200), (0.5, 1.0)).bottom, 1280);
