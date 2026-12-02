@@ -1,0 +1,272 @@
+package chat.gryt.app
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+
+@Composable
+private fun Page(shell: Shell, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(colors.bg).imePadding()) {
+        YouHeader(title) { shell.youPage = null }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
+            content()
+            Spacer(Modifier.height(Bar.space()))
+        }
+    }
+}
+
+@Composable
+private fun Line(text: String) = Txt(text, colors.muted, 15.sp, lineHeight = 21.sp)
+
+@Composable
+fun IdentityScreen(shell: Shell) {
+    val c = colors
+    val context = LocalContext.current
+    val shown = shell.tab == Tab.You
+    val words = shell.words.takeIf { shown }
+    var entry by remember { mutableStateOf("") }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val hide = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) shell.hideWords() }
+        lifecycle.addObserver(hide)
+        onDispose {
+            lifecycle.removeObserver(hide)
+            shell.hideWords()
+            shell.stopScan()
+        }
+    }
+    LaunchedEffect(shown) {
+        if (!shown) {
+            shell.hideWords()
+            shell.stopScan()
+        }
+    }
+    DisposableEffect(shown) {
+        val window = (context as? Activity)?.window
+        if (shown) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    LaunchedEffect(shell.scannedWords) {
+        shell.scannedWords?.let {
+            entry = it
+            shell.scannedWords = null
+        }
+    }
+    LaunchedEffect(shell.restores) { entry = "" }
+    Page(shell, "Your identity") {
+        Txt("Twenty-four words", c.text, 17.sp, weight = FontWeight.W600)
+        Line("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else.")
+        val shape = RoundedCornerShape(Radius.lg)
+        Column(Modifier.fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(space(3)), verticalArrangement = Arrangement.spacedBy(space(2))) {
+            (0 until 12).forEach { row ->
+                Row {
+                    listOf(row, row + 12).forEach { i ->
+                        val word = words?.getOrNull(i)
+                        Row(Modifier.weight(1f).semantics { contentDescription = word ?: "Hidden word ${i + 1}" }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Txt("${i + 1}.", c.muted, 13.sp)
+                            Txt(word ?: "••••••", c.text, 16.sp, weight = FontWeight.W600)
+                        }
+                    }
+                }
+            }
+        }
+        if (words != null) {
+            GrytButton("Hide my words", Tone.Neutral, Modifier.fillMaxWidth()) { shell.hideWords() }
+            GrytButton("Copy to clipboard", Tone.Neutral, Modifier.fillMaxWidth()) { shell.copyWords() }
+        } else {
+            GrytButton("Show my words", modifier = Modifier.fillMaxWidth()) { shell.revealWords() }
+        }
+        Spacer(Modifier.height(space(4)))
+        Txt("Restore from words", c.text, 17.sp, weight = FontWeight.W600)
+        Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
+            IconView(Icon.ShieldWarningFill, 20.dp, c.warning8)
+            Txt("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here.", c.text, 14.sp, lineHeight = 20.sp)
+        }
+        if (shell.scanning == "words") ScanBox(shell, "Point the camera at the code in Settings on a device that has your key.")
+        else GrytButton("Scan a code instead", Tone.Neutral, Modifier.fillMaxWidth()) { shell.startScan("words") }
+        val field = RoundedCornerShape(Radius.md)
+        BasicTextField(
+            entry,
+            {
+                entry = it
+                shell.restoreError = null
+            },
+            Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(field).background(c.surface)
+                .border(1.dp, if (shell.restoreError == null) c.border else c.danger, field)
+                .semantics { contentDescription = "Your twenty-four words" }.padding(space(3)),
+            textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
+            cursorBrush = SolidColor(c.accent),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+        )
+        shell.restoreError?.let { Txt(it, c.danger, 14.sp) }
+        GrytButton("Restore", Tone.Neutral, Modifier.fillMaxWidth()) { shell.restore(entry) }
+    }
+}
+
+@Composable
+fun DevicesScreen(shell: Shell) {
+    val c = colors
+    Page(shell, "Your devices") {
+        Line("Each app or browser you use for encrypted DMs is a device. Every server has its own list.")
+        if (shell.servers.isEmpty()) Line("No servers yet. Join one and it will show up here.")
+        shell.servers.forEach { server ->
+            val conn = shell.connections[server.host] ?: return@forEach
+            LaunchedEffect(conn.mlsReady) { if (conn.mlsReady) conn.listDevices() }
+            YouGroup(server.name) {
+                val note: String? = when {
+                    !conn.online -> "Connect to this server to see your devices there."
+                    !conn.mlsReady -> "This server doesn't have encrypted DMs."
+                    conn.ownDevicesError != null -> conn.ownDevicesError
+                    conn.ownDevices == null -> "Loading…"
+                    else -> null
+                }
+                if (note != null) Txt(note, c.muted, 14.sp, Modifier.padding(space(4)))
+                conn.ownDevices.orEmpty().sortedBy { !it.thisDevice }.takeIf { note == null }?.forEach { d ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(d.name ?: "Another device", c.text, 16.sp, weight = FontWeight.W500)
+                            if (d.thisDevice) Txt("This device", c.accent, 13.sp)
+                        }
+                        if (!d.thisDevice) GrytButton("Remove", Tone.Ghost, size = ButtonSize.Small) {
+                            shell.sheet = Sheet(
+                                "Remove this device?",
+                                "${d.name?.let { "“$it”" } ?: "That device"} won't get new encrypted DMs on ${server.name} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.",
+                                listOf(SheetOption("Remove", destructive = true) { conn.removeDevice(d.id) }),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LinkScreen(shell: Shell, role: LinkRole) {
+    val c = colors
+    var code by remember { mutableStateOf("") }
+    val shown = shell.tab == Tab.You
+    LaunchedEffect(shown) {
+        if (shown && role == LinkRole.NewDevice && shell.linkRole != LinkRole.NewDevice) shell.linkThisDevice()
+        if (!shown) {
+            shell.stopScan()
+            shell.leaveLink()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            shell.stopScan()
+            shell.leaveLink()
+        }
+    }
+    val state = shell.link.takeIf { shell.linkRole == role }
+    val device = state?.device ?: "The other device"
+    Page(shell, if (role == LinkRole.NewDevice) "Link this device" else "Link a device") {
+        when (role to state?.phase) {
+            LinkRole.Approver to null -> {
+                if (shell.scanning == "link") ScanBox(shell, "Point the camera at the code on the new device.")
+                else GrytButton("Scan the code", modifier = Modifier.fillMaxWidth()) { shell.startScan("link") }
+                Line("Or type the code the new device shows. It's on the new device under Link this device.")
+                val field = RoundedCornerShape(Radius.md)
+                BasicTextField(
+                    code,
+                    { code = it },
+                    Modifier.fillMaxWidth().clip(field).background(c.surface).border(1.dp, c.border, field).semantics { contentDescription = "Code" }.padding(space(3)),
+                    textStyle = TextStyle(color = c.text, fontSize = 22.sp, fontWeight = FontWeight.W700, fontFamily = Atkinson),
+                    singleLine = true,
+                    cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { shell.approveDevice(code) }),
+                )
+                GrytButton("Link", modifier = Modifier.fillMaxWidth()) { shell.approveDevice(code) }
+            }
+            LinkRole.NewDevice to null, LinkRole.NewDevice to "opening" -> Line("Asking for a code…")
+            LinkRole.NewDevice to "showing" -> {
+                if (shell.servers.isNotEmpty()) Line("This phone takes on the identity of the device that approves it. The servers you joined with the one it has now stop recognising you.")
+                shell.linkQr?.let {
+                    Image(it, "Linking code as a QR code", Modifier.size(220.dp).align(Alignment.CenterHorizontally), filterQuality = FilterQuality.None)
+                }
+                Txt(state?.code.orEmpty(), c.text, 32.sp, Modifier.fillMaxWidth().semantics { contentDescription = "Linking code ${state?.code.orEmpty()}" }, weight = FontWeight.W800, align = TextAlign.Center, letterSpacing = 4.sp)
+                Line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
+            }
+            role to "comparing", role to "confirming" -> {
+                Line(if (role == LinkRole.Approver) "$device wants to link. Check it shows these four, in this order." else "Check your other device shows these four, in this order. You confirm it there.")
+                if (role == LinkRole.Approver) state?.near?.let { Line(it) }
+                Row(Modifier.fillMaxWidth().padding(vertical = space(3))) {
+                    state?.emoji.orEmpty().forEach { (glyph, name) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Txt(glyph, c.text, 44.sp)
+                            Txt(name, c.muted, 13.sp)
+                        }
+                    }
+                }
+                if (role == LinkRole.Approver) {
+                    GrytButton("They match", modifier = Modifier.fillMaxWidth()) { shell.answerMatch(true) }
+                    GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.answerMatch(false) }
+                } else {
+                    GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.mismatch() }
+                }
+            }
+            LinkRole.Approver to "claiming", LinkRole.Approver to "waiting" -> Line("Waiting for the new device…")
+            LinkRole.Approver to "signing_in", LinkRole.Approver to "browser" -> Line("$device wants to sign in to your Gryt account, and this app can't do account sign-in yet.")
+            LinkRole.Approver to "waiting_ready", LinkRole.Approver to "adding", LinkRole.Approver to "sending" -> Line("Adding $device to your conversations…")
+            LinkRole.NewDevice to "signing_in" -> Line("Your other device is signing this one in…")
+            LinkRole.NewDevice to "joining" -> Line("Joining your servers…")
+            LinkRole.NewDevice to "linked" -> Line("Linked. Bringing your messages over…")
+            role to "done" -> {
+                Line(if (role == LinkRole.Approver) "$device is linked." else "This phone is linked to ${state?.from ?: "your other device"}.")
+                GrytButton("Done", modifier = Modifier.fillMaxWidth()) { shell.youPage = null }
+            }
+            role to "ended" -> {
+                Line(state?.text ?: "Linking stopped before it finished.")
+                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice() else shell.cancelPairing() }
+            }
+            else -> Line("Linking…")
+        }
+    }
+}
