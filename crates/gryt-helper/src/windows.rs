@@ -16,7 +16,7 @@ use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOK
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeServerProcessId, ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 
 use crate::duplex::{Claimed, Duplex, Out};
 use crate::slots::{Held, Platform};
@@ -241,6 +241,20 @@ pub fn listen_private(path: &Path) -> Result<Arc<dyn Claimed>, PrivateError> {
         Ok(pipe) => Ok(Arc::new(pipe)),
         Err(_) => Err(PrivateError::AlreadyRunning),
     }
+}
+
+pub fn process_path(pid: u32) -> Option<PathBuf> {
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    let process = Handle(process);
+    let mut buf = vec![0u16; 32_768];
+    let mut len = buf.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) } == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
 }
 
 pub fn connect_private(path: &Path) -> Option<Box<dyn Duplex>> {
