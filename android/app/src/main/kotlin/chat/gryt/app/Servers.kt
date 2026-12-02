@@ -29,6 +29,20 @@ data class Member(val id: String, val name: String, val presence: String)
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String)
 
+data class Person(val id: String, val nickname: String)
+
+data class Conversation(val id: String, val kind: String, val title: String, val lastMessageAt: String?, val other: Person?, val members: List<Person>)
+
+data class DmTarget(val host: String, val id: String)
+
+sealed interface DmState {
+    data object Sending : DmState
+    data object Waiting : DmState
+    data class Failed(val code: String?) : DmState
+}
+
+data class DmMode(val mode: String, val reason: String?)
+
 sealed interface ConnectionStatus {
     data object Connecting : ConnectionStatus
     data object Ready : ConnectionStatus
@@ -51,8 +65,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
     val pins = mutableStateMapOf<String, List<ChatMessage>>()
+    var conversations by mutableStateOf(emptyList<Conversation>())
+    val dms = mutableStateMapOf<String, List<ChatMessage>>()
+    val dmStates = mutableStateMapOf<String, DmState>()
+    val dmModes = mutableStateMapOf<String, DmMode>()
+    var reachable by mutableStateOf<Set<String>?>(null)
+    var mlsReady by mutableStateOf(false)
+    private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
+    var onOpenDm: (String) -> Unit = {}
     private var session: GrytSession? = null
     private var joined: String? = null
     private var listener: Job? = null
@@ -85,6 +107,28 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text)))
     }
 
+    fun openDm(c: Conversation) {
+        session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to c.id)))
+        c.other?.let { session?.send(JSONObject(mapOf("type" to "dm_mode", "conversation_id" to c.id, "peer" to it.id))) }
+    }
+
+    fun startDm(serverUserId: String) {
+        conversations.firstOrNull { it.kind != "group" && it.other?.id == serverUserId }?.let { return onOpenDm(it.id) }
+        dmWanted = serverUserId
+        session?.send(JSONObject(mapOf("type" to "dm_open", "server_user_id" to serverUserId)))
+    }
+
+    fun sendDm(conversation: String, text: String) {
+        val id = java.util.UUID.randomUUID().toString()
+        dms[conversation] = dms[conversation].orEmpty() + ChatMessage(id, conversation, me.orEmpty(), "", text)
+        dmStates[id] = DmState.Sending
+        session?.send(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text)))
+    }
+
+    fun askReachable() {
+        session?.send(JSONObject(mapOf("type" to "reachable", "ids" to JSONArray(members.map { it.id }))))
+    }
+
     fun reconnect() {
         stop()
         status = ConnectionStatus.Connecting
@@ -96,6 +140,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.close()
         session = null
         online = false
+        mlsReady = false
     }
 
     private fun apply(event: JSONObject) {
@@ -130,9 +175,45 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 online = false
                 if (status != ConnectionStatus.Ready || event.optBoolean("gave_up")) status = ConnectionStatus.Error(null, UNREACHABLE)
             }
-            "refused" -> status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
+            "refused" -> if (!event.optBoolean("fatal") && status == ConnectionStatus.Ready) {
+                dmWanted = null
+                onToast(event.optString("message"))
+            } else status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
             "identity_refused" -> status = ConnectionStatus.Error("identity_tier_refused", event.optString("message"))
             "error" -> status = ConnectionStatus.Error(null, event.optString("message"))
+            "dms" -> {
+                conversations = event.getJSONArray("conversations").objects().map(::conversation)
+                dmWanted?.let { wanted ->
+                    conversations.firstOrNull { it.kind != "group" && it.other?.id == wanted }?.let {
+                        dmWanted = null
+                        onOpenDm(it.id)
+                    }
+                }
+            }
+            "dm_history" -> {
+                val id = event.getString("conversation_id")
+                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text")) }
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text")) } + pending
+                pending.forEach { dmStates[it.id] = DmState.Waiting }
+            }
+            "dm_message" -> {
+                val id = event.getString("conversation_id")
+                val list = dms[id].orEmpty()
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"))
+            }
+            "dm_sent" -> {
+                val id = event.getString("conversation_id")
+                val mid = event.getString("id")
+                dmStates.remove(mid)
+                val text = event.optJSONObject("content")?.text("text")
+                val list = dms[id].orEmpty()
+                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text)
+            }
+            "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
+            "dm_failed" -> dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
+            "dm_mode" -> dmModes[event.getString("conversation_id")] = DmMode(event.optString("mode"), event.text("reason"))
+            "mls_ready" -> mlsReady = true
+            "reachable" -> reachable = event.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map(ids::getString).toSet() } ?: emptySet()
         }
     }
 }
@@ -141,6 +222,13 @@ private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"))
+
+private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.optString("nickname")) }
+
+private fun conversation(c: JSONObject) = Conversation(
+    c.getString("id"), c.optString("kind"), c.optString("title"), c.text("last_message_at"), person(c.optJSONObject("other")),
+    c.optJSONArray("members")?.objects()?.mapNotNull(::person).orEmpty(),
+)
 
 fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
@@ -193,6 +281,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var toast by mutableStateOf<Toast?>(null)
     var sheet by mutableStateOf<Sheet?>(null)
+    var openDm by mutableStateOf<DmTarget?>(null)
+    var newMessageOpen by mutableStateOf(false)
     val connections = mutableStateMapOf<String, ServerConnection>()
 
     init {
@@ -212,6 +302,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     val nickname: String? get() = dev.nickname
     val server: JoinedServer? get() = servers.firstOrNull { it.host == activeHost }
     val connection: ServerConnection? get() = activeHost?.let { connections[it] }
+
+    fun serverName(host: String): String = servers.firstOrNull { it.host == host }?.name?.ifEmpty { null } ?: host
 
     fun show(title: String, detail: String? = null) {
         toast = Toast(title, detail)
@@ -328,6 +420,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
+        connection.onOpenDm = { id ->
+            openDm = DmTarget(server.host, id)
+            tab = Tab.Messages
+        }
         connection.onName = { name ->
             val i = servers.indexOfFirst { it.host == server.host }
             if (name.isNotEmpty() && i >= 0 && servers[i].name != name) {
