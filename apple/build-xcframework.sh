@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds gryt-ffi for iOS, the iOS simulator and macOS (arm64) and packs build/GrytFFI.xcframework for Package.swift.
+# Voice needs GRYT_VOICE_SRC; GRYT_FFI_FEATURES=tone swaps the mic and speaker for test tones.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."
@@ -12,7 +13,7 @@ printf 'module GrytFFI {\n    header "gryt.h"\n    export *\n}\n' > "$headers/mo
 export IPHONEOS_DEPLOYMENT_TARGET=16.0 MACOSX_DEPLOYMENT_TARGET=14.0
 set --
 for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
-  cargo build -q -p gryt-ffi --target "$t"
+  cargo build -q -p gryt-ffi --target "$t" ${GRYT_FFI_FEATURES:+--features "$GRYT_FFI_FEATURES"}
   set -- "$@" -library "$target/$t/debug/libgryt_ffi.a" -headers "$headers"
 done
 xcodebuild -create-xcframework "$@" -output "$here/build/GrytFFI.xcframework" >/dev/null

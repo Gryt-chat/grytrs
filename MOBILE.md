@@ -485,6 +485,16 @@ emulator when it's given one of each.
   people or leave. Group messages go out through `group_send`, sealed for every member as on the desktop, and ask
   "Send this without encryption?" before one goes out plain. A row that won't open shows its `sealed_note`.
   `GroupsUITests` needs `TEST_RUNNER_GRYT_TEST_PEERS`, two such members, who answer in a group too.
+  Voice (step 15): tapping a voice channel joins it and opens the call over the tabs, with the server, a clock from
+  the moment it connected, a tile per person with a green ring while they're heard, and Mute, Deafen, the system's
+  output picker and Leave. Shrinking it leaves a button above the tab bar that opens it again, and holding that
+  button offers mute, deafen and leave. Who's in each voice channel is listed under it. Moving to another channel
+  keeps mute and deafen; leaving resets them. A server mute or deafen (`server_mute`) locks its button, and tapping it
+  says why. Joining asks for the microphone first and says "Gryt needs the microphone for voice." when refused. The
+  app has the `audio` background mode and a microphone prompt. For the simulator, build the XCFramework with `GRYT_VOICE_SRC` (a voice
+  checkout) and `GRYT_FFI_FEATURES=tone`, which swaps the mic and speaker for test tones, and launch with
+  `GRYT_DEV_MIC=tone:440`. `VoiceUITests` needs `TEST_RUNNER_GRYT_TEST_VOICE_PEER`, a member talking in the voice
+  channel (`tests/voice.c <host> 120 tone:660` is "Voice 1"), and `TEST_RUNNER_GRYT_TEST_MIC`.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

@@ -211,7 +211,9 @@ private struct ChannelList: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(connection.channels.enumerated()), id: \.element.id) { index, channel in
-                        ChannelRow(channel: channel, last: index == connection.channels.count - 1)
+                        let seats = connection.voiceSeats[channel.id] ?? []
+                        ChannelRow(channel: channel, last: index == connection.channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id)
+                        if !seats.isEmpty { VoiceSeats(seats: seats).overlay(alignment: .bottom) { if index < connection.channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
                     }
                 }
                 .background(Theme.surface)
@@ -235,13 +237,14 @@ private struct ChannelRow: View {
     @Environment(Shell.self) private var shell
     let channel: Channel
     let last: Bool
+    var live = false
 
     var body: some View {
         Button {
-            if voice { shell.show("Voice isn’t in this build yet") } else { shell.open(channel) }
+            if voice { shell.joinVoice(channel) } else { shell.open(channel) }
         } label: {
             HStack(spacing: 12) {
-                IconView(voice ? .speakerHighFill : .hashBold, size: 17, color: Theme.muted)
+                IconView(voice ? .speakerHighFill : .hashBold, size: 17, color: live ? Theme.success : Theme.muted)
                     .frame(width: 34, height: 34)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11))
                 HStack(spacing: 8) {

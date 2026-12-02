@@ -1,0 +1,53 @@
+import XCTest
+
+final class VoiceUITests: GrytUITestCase {
+    func testJoinMuteShrinkAndLeave() throws {
+        guard let peer = env["GRYT_TEST_VOICE_PEER"] else { throw XCTSkip("GRYT_TEST_VOICE_PEER names a member talking in the voice channel") }
+        let me = app.launchEnvironment["GRYT_DEV_NICKNAME"]!
+        let channel = env["GRYT_TEST_VOICE_CHANNEL"] ?? "Lounge"
+        app.buttons[channel].tap()
+        XCTAssert(app.buttons["Leave"].waitForExistence(timeout: 10), "the call never opened")
+        XCTAssert(app.descendants(matching: .any)["\(peer), speaking"].waitForExistence(timeout: 20), "\(peer) is never heard")
+        if env["GRYT_TEST_MIC"] != nil {
+            XCTAssert(app.descendants(matching: .any)["\(me), speaking"].waitForExistence(timeout: 10), "your own mic is never heard")
+        }
+        shot("call")
+        app.buttons["Mute"].tap()
+        XCTAssert(app.buttons["Unmute"].waitForExistence(timeout: 3))
+        XCTAssert(app.descendants(matching: .any)["\(me), muted"].waitForExistence(timeout: 5), "your tile doesn't say muted")
+        app.buttons["Shrink the call"].tap()
+        let back = app.buttons["Show the call, \(channel)"]
+        XCTAssert(back.waitForExistence(timeout: 3), "no way back into the call")
+        XCTAssert(app.staticTexts[me].waitForExistence(timeout: 5), "you aren't listed under the channel")
+        shot("call-shrunk")
+        back.tap()
+        app.buttons["Leave"].tap()
+        XCTAssert(back.waitForNonExistence(timeout: 3))
+        XCTAssert(app.staticTexts[me].waitForNonExistence(timeout: 10), "you're still listed under the channel")
+    }
+}
+
+final class VoiceSwitchUITests: GrytUITestCase {
+    func testMovingToAnotherChannelKeepsTheCallAndTheMute() throws {
+        guard let other = env["GRYT_TEST_OTHER_VOICE_CHANNEL"] else { throw XCTSkip("GRYT_TEST_OTHER_VOICE_CHANNEL names a second voice channel") }
+        let channel = env["GRYT_TEST_VOICE_CHANNEL"] ?? "Lounge"
+        app.buttons[channel].tap()
+        XCTAssert(app.buttons["Mute"].waitForExistence(timeout: 10))
+        app.buttons["Mute"].tap()
+        app.buttons["Shrink the call"].tap()
+        app.buttons[other].tap()
+        XCTAssert(app.staticTexts[other].waitForExistence(timeout: 5), "the call isn't showing the new channel")
+        XCTAssert(app.buttons["Unmute"].waitForExistence(timeout: 3), "moving unmuted the mic")
+        sleep(3)
+        XCTAssert(app.buttons["Leave"].exists, "the call disappeared after moving")
+        app.buttons["Leave"].tap()
+        XCTAssert(app.buttons["Show the call, \(other)"].waitForNonExistence(timeout: 3))
+    }
+
+    func testARefusedMicrophoneSaysSo() throws {
+        guard env["GRYT_TEST_MIC_REFUSED"] != nil else { throw XCTSkip("set GRYT_TEST_MIC_REFUSED after revoking the microphone for the app") }
+        app.buttons[env["GRYT_TEST_VOICE_CHANNEL"] ?? "Lounge"].tap()
+        XCTAssert(app.staticTexts["Gryt needs the microphone for voice."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Leave"].exists)
+    }
+}

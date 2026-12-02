@@ -44,6 +44,11 @@ struct ShellView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             if (shell.openChannel == nil || twoPane) && (shell.openDm == nil || shell.tab != .messages) { TabBar().ignoresSafeArea(.all, edges: .bottom) }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if !shell.callOpen, let c = shell.inCall, let call = c.call {
+                CallButton(connection: c, call: call).padding(.trailing, 21).padding(.bottom, TabBar.height + 21 + 12)
+            }
+        }
         .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
@@ -54,7 +59,13 @@ struct ShellView: View {
             }
         }
         .overlay { if !shell.welcomeSeen { Welcome() } }
+        .overlay {
+            if shell.callOpen, let c = shell.inCall, let call = c.call {
+                CallSheet(connection: c, call: call).transition(.move(edge: .bottom))
+            }
+        }
         .overlay(alignment: .top) { ToastView() }
+        .animation(.easeOut(duration: 0.25), value: shell.callOpen)
         .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
         .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
         .animation(.easeOut(duration: 0.2), value: shell.groupSettings)
