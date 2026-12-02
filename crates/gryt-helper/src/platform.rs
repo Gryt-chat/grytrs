@@ -158,6 +158,18 @@ pub fn listen_private(path: &Path) -> Result<Arc<dyn Claimed>, PrivateError> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn process_path(pid: u32) -> Option<PathBuf> {
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let n = unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    (n > 0).then(|| PathBuf::from(String::from_utf8_lossy(&buf[..n as usize]).into_owned()))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn process_path(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 pub fn connect_private(path: &Path) -> Option<Box<dyn Duplex>> {
     let meta = std::fs::symlink_metadata(path.parent()?).ok()?;
     if !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o077 != 0 {

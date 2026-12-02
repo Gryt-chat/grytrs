@@ -20,6 +20,7 @@ pub fn private_path() -> PathBuf {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Status {
     pub slot: Option<usize>,
+    pub pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +36,7 @@ pub fn parse_line(line: &str) -> Option<Message> {
     let kind = obj.get("type")?.as_str()?;
     let status = || {
         let slot = obj.get("slot").and_then(Value::as_u64).filter(|_| obj.get("state").and_then(Value::as_str) == Some("holding"));
-        Status { slot: slot.map(|s| s as usize) }
+        Status { slot: slot.map(|s| s as usize), pid: obj.get("pid").and_then(Value::as_u64).map(|p| p as u32) }
     };
     match kind {
         "hello" if obj.get("version").and_then(Value::as_u64) == Some(PROTOCOL_VERSION) => Some(Message::Hello(status())),
@@ -68,7 +69,7 @@ pub struct Closed;
 impl Link {
     pub fn connect(path: &std::path::Path, hello_wait: Duration) -> Option<Link> {
         let stream = crate::platform::connect_private(path)?;
-        let mut link = Link { stream, buffered: Vec::new(), queued: Vec::new(), status: Status { slot: None } };
+        let mut link = Link { stream, buffered: Vec::new(), queued: Vec::new(), status: Status { slot: None, pid: None } };
         let until = Instant::now() + hello_wait;
         while Instant::now() < until {
             let mut batch = link.read(Duration::from_millis(50)).ok()?.into_iter();
@@ -101,7 +102,7 @@ impl Link {
             let line: Vec<u8> = self.buffered.drain(..=end).collect();
             if let Some(msg) = std::str::from_utf8(&line[..end]).ok().and_then(parse_line) {
                 if let Message::State(status) = msg {
-                    self.status = status;
+                    self.status = Status { pid: self.status.pid, ..status };
                 }
                 out.push(msg);
             }
@@ -110,6 +111,11 @@ impl Link {
             return Err(Closed);
         }
         Ok(out)
+    }
+
+    pub fn served_by(&self, binary: &std::path::Path) -> bool {
+        let same = |a: &std::path::Path, b: &std::path::Path| std::fs::canonicalize(a).ok().is_some_and(|a| std::fs::canonicalize(b).ok() == Some(a));
+        self.status.pid.and_then(crate::platform::process_path).is_some_and(|p| same(&p, binary))
     }
 
     pub fn quit(&mut self) {
@@ -123,9 +129,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn finds_own_binary() {
+        let own = crate::platform::process_path(std::process::id()).unwrap();
+        assert_eq!(std::fs::canonicalize(own).unwrap(), std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap());
+    }
+
+    #[test]
     fn lines_parse_as_the_helper_writes_them() {
-        assert_eq!(parse_line(r#"{"type":"hello","version":1,"pid":3,"state":"holding","slot":2}"#), Some(Message::Hello(Status { slot: Some(2) })));
-        assert_eq!(parse_line(r#"{"type":"state","state":"yielded","slot":null}"#), Some(Message::State(Status { slot: None })));
+        assert_eq!(parse_line(r#"{"type":"hello","version":1,"pid":3,"state":"holding","slot":2}"#), Some(Message::Hello(Status { slot: Some(2), pid: Some(3) })));
+        assert_eq!(parse_line(r#"{"type":"state","state":"yielded","slot":null}"#), Some(Message::State(Status { slot: None, pid: None })));
         assert_eq!(parse_line(r#"{"type":"hello","version":2,"state":"holding","slot":0}"#), None);
         let Some(Message::Activity(e)) = parse_line(r#"{"type":"activity","connection":4,"clientId":"1234","pid":42,"activity":{"details":"Ranked"}}"#) else { panic!() };
         assert_eq!((e.connection, e.pid, e.activity.is_some()), (4, Some(42.0), true));

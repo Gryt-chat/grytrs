@@ -235,7 +235,9 @@ pub fn set_consent(allow: bool) {
         global_store::set(rp::CONSENT_KEY, Value::Null);
         stop();
         #[cfg(any(unix, windows))]
-        source::quit_helper();
+        if helper_enabled_at().is_some() {
+            source::quit_helper();
+        }
     }
 }
 
@@ -557,9 +559,13 @@ mod source {
                     }
                 }
             } else {
+                // Another Gryt app may serve the same pipe; only quit a helper we started.
+                let ours = helper_enabled_at().is_some();
                 global_store::set(rp_page::HELPER_KEY, Value::Null);
                 let _ = startup::unregister();
-                quit_helper();
+                if ours {
+                    quit_helper();
+                }
             }
             crate::wake();
         });
@@ -581,7 +587,8 @@ mod source {
     }
 
     pub fn quit_helper() {
-        if let Some(mut link) = Link::connect(&channel::private_path(), Duration::from_secs(1)) {
+        let Some(binary) = startup::helper_binary() else { return };
+        if let Some(mut link) = Link::connect(&channel::private_path(), Duration::from_secs(1)).filter(|l| l.served_by(&binary)) {
             link.quit();
         }
     }
