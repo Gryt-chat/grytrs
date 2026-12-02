@@ -21,6 +21,8 @@ mod linked_devices;
 mod history_asks;
 mod compare_codes;
 mod seed_store;
+
+pub const APP_ID: &str = "chat.gryt.rs";
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
 mod h264;
@@ -12318,6 +12320,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
+                app_id: Some(APP_ID.into()),
                 focus: activate,
                 // GPUI holds an inactive window to 30 fps. Electron doesn't, so animations and shares beside another app keep their rate.
                 inactive_frame_interval: None,
