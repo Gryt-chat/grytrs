@@ -392,7 +392,9 @@ emulator when it's given one of each.
 - `push_register` takes the OS push token, gets a capability from the relay and sends `push:register`, with a DM preview
   key signed by this MLS device unless `dm_text` is false. The push state, preview keys included, is the `push` key in
   `Storage`. `push_open` takes a push's `tag` and `blob` and needs no connection, so a notification extension can call it
-  on a session made with the same store. Sent DMs seal their line to the other person's phones. With a relay port,
+  on a session made with the same store. It answers `push_preview` with the server's `host`, the opened `preview` and
+  `open`, where a tap goes (core's `tap_target`: `friends`, `you`, or a `channel` or `conversation` `id`).
+  `push_presence` (`background`) tells the server whether the app is in the background, which is when it pushes. Sent DMs seal their line to the other person's phones. With a relay port,
   `tests/dm.c` checks a line Ada seals opens on Bo's store.
 - `voice_join` (a `channel_id`) asks the server for a seat. Once it's granted, the session joins the SFU and starts the C
   voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
