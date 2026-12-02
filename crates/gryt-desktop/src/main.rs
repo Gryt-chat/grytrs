@@ -144,7 +144,7 @@ mod face;
 #[cfg_attr(target_os = "macos", path = "camera_mac.rs")]
 #[cfg_attr(windows, path = "camera_win.rs")]
 mod camera;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 mod camera_synth;
 #[cfg(all(test, target_os = "macos"))]
 mod video_bench_mac;
