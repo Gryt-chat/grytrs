@@ -32,6 +32,13 @@ pub mod events {
     pub const SERVER_CLIENTS: &str = "server:clients";
     pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
     pub const VOICE_FRAMING: &str = "voice:framing";
+    pub const CALL_RING: &str = "call:ring";
+    pub const CALL_DECLINE: &str = "call:decline";
+    pub const CALL_CANCEL: &str = "call:cancel";
+    pub const CALL_INCOMING: &str = "call:incoming";
+    pub const CALL_RINGING: &str = "call:ringing";
+    pub const CALL_WITHDRAWN: &str = "call:withdrawn";
+    pub const CALL_ERROR: &str = "call:error";
     pub const SERVER_SETTINGS_GET: &str = "server:settings:get";
     pub const SERVER_SETTINGS_UPDATE: &str = "server:settings:update";
     pub const SERVER_SETTINGS: &str = "server:settings";

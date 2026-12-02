@@ -403,6 +403,17 @@ emulator when it's given one of each.
   apps draw a tile for it. On Android, `wss://` for the `/audio-ws` fallback goes through `TlsPipe.kt` in `android/core`. With
   `GRYT_VOICE_SRC` set and a server with an SFU, `tests/abi.sh` also runs `tests/voice.c`: two members on the test tone
   device, each hearing the other.
+- A DM or group call is a voice room named by the conversation id, so it's joined with `voice_join` too, and the join
+  answers the ring. `call_ring`, `call_decline` and `call_cancel` take a `conversation_id`. `call_incoming` (somebody is
+  ringing you) and `call_ringing` (you, or your other device, are ringing) carry the `conversation_id`, `from` (`id`,
+  `nickname`) and `expires_at` in ms; `call_withdrawn` ends one with a `reason` (`answered`, `declined`, `cancelled` or
+  `timeout`), `ended_by` and, for a decline or no answer, the `message` to show (none on the decliner's own devices). `call_error` is a refused ring, with the
+  server's `error` and `message`, or `not_joined` when one is sent before the session has joined. `call_members` lists
+  who's in a conversation's call by `ids`, and `people` with each one's `muted` and `deafened` from the server's client
+  list; it comes again when that list changes during your own call. `voice_join` takes `session` `system` when CallKit
+  owns the iOS audio session, so the engine doesn't activate it itself. A `refused` with `voice`
+  true is a refused seat, which ends the call. `tests/dm.c` has Ada ring
+  Bo twice, once declined and once cancelled.
 - Pairing runs in the session too, with or without storage or a connection. `link_start` (the identity service's
   `relay`, the device's `name`, `app` and `platform`, and `qr_relay` when the QR should name a relay of its own) links
   this phone as a new device; `link` events carry each `phase` of gryt-core's `pairing_new_device` (`showing` with the

@@ -49,6 +49,11 @@ unsafe extern "C" {
     fn gv_device_list(each: DeviceFn, user: *mut c_void) -> c_int;
 }
 
+#[cfg(gryt_voice_ios_session)]
+unsafe extern "C" {
+    fn gv_ios_session_managed(on: c_int);
+}
+
 const MAX_ADDRS: usize = 8;
 const MAX_IDS: usize = 64;
 const SENDER_AND_HEADER_BYTES: usize = 4 + 8;
@@ -223,6 +228,8 @@ impl State {
                 out.extend(found.iter().map(|(capture, name)| format!("device {} {name}", if *capture { "capture" } else { "playback" })));
                 out.push(format!("devices {n}"));
             }
+            #[cfg(gryt_voice_ios_session)]
+            "session" => unsafe { gv_ios_session_managed(c_int::from(rest.trim() == "system")) },
             "mic" => self.choose(false, rest),
             "speaker" => self.choose(true, rest),
             "share" => out.push("share 0".into()),

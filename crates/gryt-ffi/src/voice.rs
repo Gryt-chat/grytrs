@@ -81,6 +81,7 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
     if let Some(mic) = command.get("mic").and_then(Value::as_str) {
         engine.command(&format!("mic {mic}"));
     }
+    engine.command(&format!("session {}", command.get("session").and_then(Value::as_str).unwrap_or("own")));
     state.lock().expect("state").in_voice = Some(channel.to_string());
     let _ = commands.send(Command::JoinVoice(channel.to_string()));
     None

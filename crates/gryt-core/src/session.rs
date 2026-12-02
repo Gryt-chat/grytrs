@@ -145,6 +145,10 @@ pub enum Event {
     Clients(Vec<crate::protocol::PublicClient>),
     Roster(crate::held_presence::Roster),
     CallMembers { conversation_id: String, server_user_ids: Vec<String> },
+    CallIncoming(crate::dm_call::Ring),
+    CallRinging(crate::dm_call::Ring),
+    CallWithdrawn(crate::dm_call::Withdrawn),
+    CallError { error: Option<String>, message: Option<String> },
     Framing { client_id: String, x: f64, y: f64 },
     OwnClient(crate::protocol::PublicClient),
     ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
@@ -258,6 +262,9 @@ pub enum Command {
     ListDirectMessages,
     OpenDirectMessage { target_server_user_id: String },
     CreateGroup { member_ids: Vec<String> },
+    RingCall(String),
+    DeclineCall(String),
+    CancelCall(String),
     UpdateGroup {
         conversation_id: String,
         name: Option<String>,
@@ -909,6 +916,9 @@ impl Session {
                         "targetServerUserId": target_server_user_id,
                     }),
                 ),
+            Command::RingCall(id) => self.emit(events::CALL_RING, json!({ "conversationId": id })),
+            Command::DeclineCall(id) => self.emit(events::CALL_DECLINE, json!({ "conversationId": id })),
+            Command::CancelCall(id) => self.emit(events::CALL_CANCEL, json!({ "conversationId": id })),
             Command::LeaveGroup { conversation_id } => self.emit(
                 events::DM_GROUP_LEAVE,
                 json!({
@@ -2031,6 +2041,13 @@ impl Session {
                     _ => vec![],
                 }
             }
+            events::CALL_INCOMING => crate::dm_call::Ring::parse(&first).map(|r| Action::Event(Event::CallIncoming(r))).into_iter().collect(),
+            events::CALL_RINGING => crate::dm_call::Ring::parse(&first).map(|r| Action::Event(Event::CallRinging(r))).into_iter().collect(),
+            events::CALL_WITHDRAWN => vec![Action::Event(Event::CallWithdrawn(crate::dm_call::Withdrawn::parse(&first)))],
+            events::CALL_ERROR => {
+                let text = |k: &str| first.get(k).and_then(Value::as_str).map(str::to_string);
+                vec![Action::Event(Event::CallError { error: text("error"), message: text("message") })]
+            }
             events::VOICE_FRAMING => {
                 let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
                 match (first.get("clientId").and_then(Value::as_str), n("x"), n("y")) {
@@ -2864,6 +2881,25 @@ mod tests {
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a"}]"#)).is_empty());
         assert_eq!(events(&s.on_frame(r#"42["voice:framing",{"clientId":"c1","x":0.25,"y":0.4}]"#)), vec![Event::Framing { client_id: "c1".into(), x: 0.25, y: 0.4 }]);
         assert!(events(&s.on_frame(r#"42["voice:framing",{"clientId":"c1","x":0.25}]"#)).is_empty());
+    }
+
+    #[test]
+    fn rings_and_their_endings_arrive_and_the_answers_carry_the_token() {
+        let mut s = session();
+        let ring = r#"{"conversation_id":"dm_a","from":{"server_user_id":"u1","nickname":"Bo"},"expires_at":5}"#;
+        let r = crate::dm_call::Ring { conversation_id: "dm_a".into(), from_id: "u1".into(), from_nickname: "Bo".into(), expires_at: 5 };
+        assert_eq!(events(&s.on_frame(&format!(r#"42["call:incoming",{ring}]"#))), vec![Event::CallIncoming(r.clone())]);
+        assert_eq!(events(&s.on_frame(&format!(r#"42["call:ringing",{ring}]"#))), vec![Event::CallRinging(r)]);
+        assert!(events(&s.on_frame(r#"42["call:incoming",{"conversation_id":"dm_a"}]"#)).is_empty());
+        let w = crate::dm_call::Withdrawn { conversation_id: Some("dm_a".into()), reason: Some("declined".into()), ended_by: Some("u1".into()) };
+        assert_eq!(events(&s.on_frame(r#"42["call:withdrawn",{"conversation_id":"dm_a","reason":"declined","ended_by":"u1"}]"#)), vec![Event::CallWithdrawn(w)]);
+        assert_eq!(events(&s.on_frame(r#"42["call:error",{"error":"contact_refused","message":"No"}]"#)), vec![Event::CallError { error: Some("contact_refused".into()), message: Some("No".into()) }]);
+        assert!(s.apply(Command::RingCall("dm_a".into())).is_none(), "nothing goes before the join");
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        for (command, name) in [(Command::RingCall("dm_a".into()), "call:ring"), (Command::DeclineCall("dm_a".into()), "call:decline"), (Command::CancelCall("dm_a".into()), "call:cancel")] {
+            let Some(Action::Send(frame)) = s.apply(command) else { panic!("{name} sends nothing") };
+            assert!(frame.starts_with(&format!(r#"42["{name}""#)) && frame.contains(r#""conversationId":"dm_a""#) && frame.contains(r#""accessToken":"at""#), "{frame}");
+        }
     }
 
     #[test]

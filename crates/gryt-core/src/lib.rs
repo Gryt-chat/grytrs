@@ -44,6 +44,7 @@ pub mod discord_ipc;
 pub mod discord_import_job;
 pub mod discord_package;
 pub mod dm;
+pub mod dm_call;
 pub mod dm_archive;
 pub mod dm_binding;
 pub mod dm_info;

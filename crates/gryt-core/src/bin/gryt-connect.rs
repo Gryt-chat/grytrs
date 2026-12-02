@@ -351,6 +351,18 @@ async fn main() {
             println!("call     {conversation_id}: {}", server_user_ids.join(", "));
             true
         }
+        Event::CallIncoming(r) | Event::CallRinging(r) => {
+            println!("ring     {} from {}", r.conversation_id, r.from_nickname);
+            true
+        }
+        Event::CallWithdrawn(w) => {
+            println!("ring     {} ended: {}", w.conversation_id.unwrap_or_default(), w.reason.unwrap_or_default());
+            true
+        }
+        Event::CallError { message, .. } => {
+            println!("ring     refused: {}", message.unwrap_or_default());
+            true
+        }
         Event::Friends(list) => {
             println!(
                 "friends  {} friends, {} in, {} out",
