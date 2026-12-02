@@ -4182,9 +4182,15 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       server and SFU and each heard the other. A new default mic or
       speaker shows up through `pactl subscribe`, which is started again
       every 5 seconds while the sound server is down, and is handled as
-      on macOS. Not yet: wss voice when UDP is
+      on macOS. Notifications (GRYT-2601) go through
+      GPUI's XDG notifications as "GrytRS", and a click opens the
+      channel. In Docker under dunst a message from a second client showed
+      up and the click opened its channel. Unread messages set the urgency
+      hint on X11, where Windows flashes the taskbar. Wayland has no
+      attention yet (GPUI's is a no-op there), and no sender picture rides
+      along as it does on Windows. Not yet: wss voice when UDP is
       blocked (GRYT-2604), video, screen share, camera, sounds,
-      notifications, tray, global hotkeys, packaging and CI. Nothing has
+      tray, global hotkeys, packaging and CI. Nothing has
       run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's

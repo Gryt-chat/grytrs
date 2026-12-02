@@ -44,14 +44,14 @@ thread_local! {
     static SHOWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-pub fn tick() -> Option<(String, String)> {
+pub fn tick(window: &mut gpui::Window, cx: &mut gpui::App) -> Option<(String, String)> {
     let unread = UNREAD.load(Relaxed);
     if SHOWN.with(|s| s.replace(unread)) != unread {
-        platform::badge(unread);
+        platform::badge(unread, window);
     }
     let waiting = std::mem::take(&mut *WAITING.lock().expect("notes"));
     for note in waiting {
-        platform::show(&note);
+        platform::show(&note, cx);
     }
     platform::clicked()
 }
@@ -129,13 +129,13 @@ mod platform {
         center();
     }
 
-    pub fn badge(count: u32) {
+    pub fn badge(count: u32, _: &mut gpui::Window) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let label = (count > 0).then(|| NSString::from_str(&count.to_string()));
         NSApplication::sharedApplication(mtm).dockTile().setBadgeLabel(label.as_deref());
     }
 
-    pub fn show(note: &super::Note) {
+    pub fn show(note: &super::Note, _: &mut gpui::App) {
         let Some(center) = center() else { return };
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(&note.title));
@@ -161,9 +161,45 @@ mod platform;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
-    pub fn badge(_: u32) {}
-    pub fn show(_: &super::Note) {}
+    use std::sync::Mutex;
+
+    use gpui::{App, SystemNotification, Window};
+
+    const SEP: char = '\u{1f}';
+    static CLICKED: Mutex<Option<String>> = Mutex::new(None);
+
+    thread_local! {
+        static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    pub fn badge(count: u32, window: &mut Window) {
+        if count > 0 {
+            window.request_attention();
+        }
+    }
+
+    pub fn show(note: &super::Note, cx: &mut App) {
+        let n = COUNT.with(|c| c.replace(c.get() + 1));
+        if n == 0 {
+            cx.set_app_identity("chat.gryt.rs", "GrytRS");
+            cx.on_system_notification_response(|response, _| {
+                *CLICKED.lock().expect("clicked") = Some(response.tag.to_string());
+                crate::wake();
+            });
+        }
+        let (host, channel) = note.to.clone().unwrap_or_default();
+        cx.show_system_notification(SystemNotification {
+            tag: format!("{host}{SEP}{channel}{SEP}{n}").into(),
+            title: note.title.clone().into(),
+            body: note.body.clone().into(),
+            actions: Vec::new(),
+        });
+    }
+
     pub fn clicked() -> Option<(String, String)> {
-        None
+        let id = CLICKED.lock().expect("clicked").take()?;
+        let mut parts = id.split(SEP);
+        let (host, channel) = (parts.next()?, parts.next()?);
+        (!host.is_empty() && !channel.is_empty()).then(|| (host.to_string(), channel.to_string()))
     }
 }

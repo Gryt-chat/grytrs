@@ -10577,7 +10577,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 let ringing = client.servers.iter().any(|s| s.shared.lock().expect("ui state").ringing.is_some());
                 sounds::tick(ringing);
             });
-            if let Some((host, channel)) = os_notify::tick() {
+            if let Some((host, channel)) = handle.update(cx, |_, window, cx| os_notify::tick(window, cx)).ok().flatten() {
                 let _ = handle.update(cx, |_, window, cx| {
                     window.activate_window();
                     let _ = this.update(cx, |client, cx| {
