@@ -75,8 +75,8 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
     return Ok(security_framework::passwords::get_generic_password(SERVICE, item).ok());
     #[cfg(target_os = "linux")]
     return crate::secret_service::load(item, &file_path(item).ok_or("no folder for it")?);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    return Ok(file_path(item).and_then(|p| std::fs::read(p).ok()));
+    #[cfg(windows)]
+    return crate::dpapi::load(&file_path(item).ok_or("no folder for it")?);
 }
 
 fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
@@ -94,17 +94,8 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
     };
     #[cfg(target_os = "linux")]
     return crate::secret_service::save(item, &file_path(item).ok_or_else(|| fail("no folder for it".into()))?, bytes, true).map_err(fail);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let path = file_path(item).ok_or_else(|| fail("no folder for it".into()))?;
-        match bytes {
-            Some(b) => {
-                std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| fail(e.to_string()))?;
-                write_private(&path, b).map_err(|e| fail(e.to_string()))
-            }
-            None => std::fs::remove_file(path).or(Ok(())),
-        }
-    }
+    #[cfg(windows)]
+    return crate::dpapi::save(&file_path(item).ok_or_else(|| fail("no folder for it".into()))?, bytes, true).map_err(fail);
 }
 
 pub fn stored() -> Option<Stored> {

@@ -111,6 +111,10 @@ fn read_imported() -> Result<Option<String>, String> {
     if std::env::var_os(DEV_SEED_FILE).is_none() {
         return crate::secret_service::load(IMPORTED, &file(IMPORTED)?).map(|found| found.map(text));
     }
+    #[cfg(windows)]
+    if std::env::var_os(DEV_SEED_FILE).is_none() {
+        return crate::dpapi::load(&file(IMPORTED)?).map(|found| found.map(text));
+    }
     match std::fs::read(file(IMPORTED)?) {
         Ok(bytes) => Ok(Some(text(bytes))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -137,6 +141,10 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if std::env::var_os(DEV_SEED_FILE).is_none() {
         return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
+    }
+    #[cfg(windows)]
+    if std::env::var_os(DEV_SEED_FILE).is_none() {
+        return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
     }
     let path = file(IMPORTED)?;
     let Some(text) = text else {
@@ -170,8 +178,8 @@ pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         None => write(seed),
         #[cfg(target_os = "linux")]
         None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        None => replace_file(&path()?, seed),
+        #[cfg(windows)]
+        None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
     }
 }
 
@@ -264,14 +272,20 @@ fn write(seed: &[u8]) -> Result<(), String> {
     crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| format!("Couldn't save your identity: {e}"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
-    read_file(&path()?)
+    match crate::dpapi::load(&path()?) {
+        Ok(found) => found.map(|text| from_hex(&text)).transpose(),
+        Err(e) => {
+            eprintln!("seed     {e}");
+            Err(LOCKED.into())
+        }
+    }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
 fn write(seed: &[u8]) -> Result<(), String> {
-    write_file(&path()?, seed)
+    crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| format!("Couldn't save your identity: {e}"))
 }
 
 fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
