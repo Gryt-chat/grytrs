@@ -15,7 +15,7 @@ pub const SCREEN_TRACK: u8 = 1;
 const IN_FLIGHT: usize = 2;
 static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
 static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
-static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
+static SOUND: Mutex<(Option<u8>, Vec<(u32, u8)>)> = Mutex::new((None, Vec::new()));
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
@@ -59,10 +59,12 @@ unsafe impl<T> Send for Starting<T> {}
 
 pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     stop();
-    start_on(SCREEN_TRACK, source, fps, height, kbps, true);
+    start_on(SCREEN_TRACK, source, fps, height, kbps);
+    sound_tracks(Some(SCREEN_TRACK), pid_of(source).map(|p| vec![(p, SCREEN_TRACK)]).unwrap_or_default());
+    sound(source);
 }
 
-pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, sound_too: bool) {
+pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     let track = track.clamp(1, 63);
     stop_track(track);
     let (dw, dh) = source.pixels();
@@ -76,10 +78,6 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
     UNWATCHED[track as usize].store(false, Ordering::Relaxed);
     if RUNNING.lock().unwrap().is_empty() {
         reset_stats();
-    }
-    if sound_too {
-        SOUND_TRACK.store(track, Ordering::Relaxed);
-        sound(source);
     }
     std::thread::Builder::new().name("screen-encode".into()).spawn(move || encode(track, width, height, fps, kbps, frames, stop_rx)).ok();
     let settings = gpui_macos::CaptureSettings { width, height, fps, pixel_format: u32::from_be_bytes(*b"420v"), shows_cursor: true };
@@ -235,9 +233,6 @@ pub fn stop_track(track: u8) {
     if let Some(at) = running.iter().position(|(t, _)| *t == track) {
         HEVC_OK[track as usize].store(false, Ordering::Relaxed);
         let _ = running.remove(at).1.stop.try_send(());
-        if SOUND_TRACK.load(Ordering::Relaxed) == track {
-            crate::voice::command("share off".into());
-        }
     }
 }
 
@@ -275,13 +270,23 @@ fn window_pid(window: u32) -> Option<u32> {
     }
 }
 
-pub fn sound_to(track: u8, source: &Source) {
-    SOUND_TRACK.store(track, Ordering::Relaxed);
-    sound(source);
+pub fn sound_tracks(untagged: Option<u8>, by_pid: Vec<(u32, u8)>) {
+    *SOUND.lock().unwrap() = (untagged, by_pid);
 }
 
-pub fn sound_off() {
-    crate::voice::command("share off".into());
+fn route(pid: Option<u32>) -> Option<u8> {
+    let sound = SOUND.lock().unwrap();
+    match pid {
+        Some(pid) => sound.1.iter().find(|(p, _)| *p == pid).map(|(_, t)| *t),
+        None => sound.0,
+    }
+}
+
+pub fn pid_of(source: &Source) -> Option<u32> {
+    match source {
+        Source::Monitor { .. } => None,
+        Source::Window { id, .. } => window_pid(*id),
+    }
 }
 
 pub fn is_own(source: &Source) -> bool {
@@ -297,8 +302,8 @@ fn sound(source: &Source) {
     crate::voice::command(line.unwrap_or_else(|| "share off".into()));
 }
 
-pub fn share_audio(seq: u16, opus: &[u8]) {
-    let track = SOUND_TRACK.load(Ordering::Relaxed);
+pub fn share_audio(seq: u16, opus: &[u8], pid: Option<u32>) {
+    let Some(track) = route(pid) else { return };
     if !tracks().contains(&track) || opus.len() > gryt_core::video_wire::MAX_PIECE {
         return;
     }

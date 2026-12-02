@@ -467,7 +467,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
             *FOCUSED.lock().unwrap() = Some(full_id.clone());
             this.set_voice_fullscreen(true, window, cx);
             cx.notify();
-        }, &bar_id, crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id), cx)))
+        }, &bar_id, crate::video_receive::sender_of(&s.user).map(|id| gryt_core::video_wire::share_audio_id(id, s.track)), cx)))
         .when(!own, |d| d.child(
             div()
                 .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
@@ -614,7 +614,7 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
             title: share_title(s),
             underlay: share_underlay(s),
             stop: (!s.own).then(|| (s.user.clone(), s.track)),
-            audio: if s.own { None } else { crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id) },
+            audio: if s.own { None } else { crate::video_receive::sender_of(&s.user).map(|id| gryt_core::video_wire::share_audio_id(id, s.track)) },
         })
     });
     if found.is_none() {
@@ -631,7 +631,7 @@ pub fn popout_item(view: &Shared, item: &str) -> Option<(Option<u64>, Option<u32
         return Some((Some(camera_underlay(view, member)?), None));
     }
     let s = shares_here(view, channel, &present).into_iter().find(|s| s.id == item && shown(s))?;
-    let audio = if s.own { None } else { crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id) };
+    let audio = if s.own { None } else { crate::video_receive::sender_of(&s.user).map(|id| gryt_core::video_wire::share_audio_id(id, s.track)) };
     Some((share_underlay(&s), audio))
 }
 
@@ -1568,6 +1568,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                     None::<AnyElement>
                 })
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))
+                .children(crate::share_ui::audio_button(cx))
                 .child(bar_button(
                     "call-leave",
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },

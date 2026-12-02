@@ -36,17 +36,21 @@ pub fn command(line: String) {
     }
 }
 
+pub static SHARE_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn share_packet(line: &str) -> bool {
     let Some(rest) = line.strip_prefix("sp ") else { return false };
     use base64::Engine as _;
-    let mut parts = rest.trim_end().splitn(2, ' ');
-    if let (Some(Ok(seq)), Some(Ok(opus))) =
-        (parts.next().map(str::parse::<u16>), parts.next().map(|b| base64::engine::general_purpose::STANDARD.decode(b)))
-    {
+    let mut parts = rest.trim_end().split(' ');
+    if let (Some(Ok(seq)), Some(Ok(opus)), Ok(pid)) = (
+        parts.next().map(str::parse::<u16>),
+        parts.next().map(|b| base64::engine::general_purpose::STANDARD.decode(b)),
+        parts.next().map(str::parse::<u32>).transpose(),
+    ) {
         #[cfg(any(windows, target_os = "macos"))]
-        crate::video_send::share_audio(seq, &opus);
+        crate::video_send::share_audio(seq, &opus, pid);
         #[cfg(not(any(windows, target_os = "macos")))]
-        let _ = (seq, opus);
+        let _ = (seq, opus, pid);
     }
     true
 }
@@ -70,7 +74,11 @@ impl Engine {
                 return;
             }
             if let Some(on) = line.strip_prefix("share ") {
-                eprintln!("share    sound {}", if on.trim() == "1" { "on" } else { "off" });
+                let asked = SHARE_ASKED.load(std::sync::atomic::Ordering::Relaxed);
+                match on.trim().parse::<usize>() {
+                    Ok(got) if got < asked => eprintln!("share    sound from only {got} of {asked} captures"),
+                    _ => eprintln!("share    sound from {} captures", on.trim()),
+                }
                 return;
             }
             if let Some(parsed) = parse(line) {
