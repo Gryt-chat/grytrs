@@ -96,6 +96,7 @@ final class ServerConnection {
     var onRing: (Ring) -> Void = { _ in }
     var onRingEnded: (String, String?) -> Void = { _, _ in }
     var onCallConnected: (String) -> Void = { _ in }
+    var contact = ContactPrefs()
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -111,6 +112,7 @@ final class ServerConnection {
         self.session = session
         let env = ProcessInfo.processInfo.environment
         try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
+        setContactPrefs(contact)
         listener = Task { [weak self] in
             for await event in session.events {
                 self?.apply(event)
@@ -122,6 +124,15 @@ final class ServerConnection {
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
         fetchPins(channelId)
+    }
+
+    func setContactPrefs(_ prefs: ContactPrefs) {
+        contact = prefs
+        try? session?.send(.contactPrefs(messages: prefs.messages, calls: prefs.sentCalls))
+    }
+
+    func setNickname(_ name: String) {
+        try? session?.send(.setNickname(name))
     }
 
     func fetchPins(_ channelId: String) {
@@ -428,6 +439,12 @@ struct DmTarget: Equatable {
     var id: String
 }
 
+struct ContactPrefs: Codable, Equatable {
+    var messages = "friends"
+    var calls = "friends"
+    var sentCalls: String { messages == "nobody" ? "nobody" : calls }
+}
+
 struct Toast: Equatable, Identifiable {
     let id = UUID()
     var title: String
@@ -459,6 +476,11 @@ final class Shell {
     var groupSettings: DmTarget?
     var callOpen = false
     var foreground = true
+    var nickname: String?
+    var owl: UIImage?
+    var contact: ContactPrefs { didSet { save(contact, "gryt.contactPrefs"); connections.values.forEach { $0.setContactPrefs(contact) } } }
+    private var you: GrytSession?
+    private var youListener: Task<Void, Never>?
     let systemCalls = SystemCalls()
     private(set) var connections: [String: ServerConnection] = [:]
 
@@ -467,6 +489,7 @@ final class Shell {
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
+        contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
         case "add": addServerOpen = true
@@ -476,6 +499,37 @@ final class Shell {
         if activeHost == nil || !servers.contains(where: { $0.host == activeHost }) { activeHost = servers.first?.host }
         servers.forEach(connect)
         systemCalls.shell = self
+        startYou()
+    }
+
+    private func startYou() {
+        guard let session = try? GrytSession(storage: .app) else { return }
+        you = session
+        youListener = Task { [weak self] in
+            for await event in session.events { self?.applyYou(event) }
+        }
+        if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] { named(dev) } else { try? session.send(.profile) }
+    }
+
+    private func applyYou(_ event: Event) {
+        switch event {
+        case let .profile(name): named(name)
+        case let .art("owl", key, png?) where key == nickname: owl = UIImage(data: png)
+        case let .error(message): show(message)
+        default: break
+        }
+    }
+
+    private func named(_ name: String) {
+        nickname = name
+        try? you?.send(.owl(nickname: name, px: 192))
+    }
+
+    func setNickname(_ typed: String) {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != nickname else { return }
+        try? you?.send(.setNickname(name))
+        connections.values.forEach { $0.setNickname(name) }
     }
 
     var server: JoinedServer? { servers.first { $0.host == activeHost } }
@@ -672,6 +726,7 @@ final class Shell {
             self?.tab = .messages
         }
         connections[server.host] = connection
+        connection.contact = contact
         connection.start()
     }
 

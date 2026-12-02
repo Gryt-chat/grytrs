@@ -514,6 +514,12 @@ emulator when it's given one of each.
   in the app yet (GRYT-2592).
   `CallUITests` needs `TEST_RUNNER_GRYT_TEST_CALL_PEER` (a member who answers a call with a tone) or
   `TEST_RUNNER_GRYT_TEST_RINGING_PEER` (one who keeps ringing you and joins once answered).
+  You (step 16): your owl from `owl`, also in the tab bar, and the nickname, which saves when the field is left and
+  reaches every server through `set_nickname`. Privacy picks who can message and call you; the phone keeps it and
+  sends it to every server with `contact_prefs`, and a call choice looser than nobody-can-message says why in a toast.
+  The About links follow. `YouUITests` renames you and finds the new name in the member list, and picks privacy choices.
+  Not here yet: editing the card (colours, patterns, banner, bio), a picture avatar, per-server privacy and
+  notification settings.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
