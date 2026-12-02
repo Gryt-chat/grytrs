@@ -20,23 +20,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable
-fun MessagesScreen(shell: Shell) {
-    val c = colors
-    Column(Modifier.fillMaxSize().background(c.bg).padding(WindowInsets.statusBars.asPaddingValues())) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = space(4), end = space(4), top = space(2), bottom = space(3)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Txt("Messages", c.text, 28.sp, Modifier.weight(1f), weight = FontWeight.W700)
-            if (shell.server != null) {
-                GrytButton("New", size = ButtonSize.Small, icon = { IconView(Icon.Plus, 15.dp, c.onAccent) }) { shell.show("New messages aren’t in this build yet") }
-            }
-        }
-        Txt("No conversations yet. Start one with New, or from somebody in a member list.", c.muted, 14.sp, Modifier.padding(space(4)))
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(shell: Shell) {
