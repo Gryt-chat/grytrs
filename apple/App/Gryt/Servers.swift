@@ -47,6 +47,9 @@ final class ServerConnection {
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
+    var friends: [Person] = []
+    var unconfirmed: [Person] = []
+    var incoming: [Person] = []
     private var dmWanted: String?
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
@@ -110,6 +113,14 @@ final class ServerConnection {
         try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text))
     }
 
+    func friend(_ action: String, _ serverUserId: String) {
+        try? session?.send(.friend(action: action, serverUserId: serverUserId))
+    }
+
+    func confirmFriend(_ serverUserId: String) {
+        try? session?.send(.friendConfirm(serverUserId: serverUserId))
+    }
+
     func askReachable() {
         try? session?.send(.reachable(ids: members.map(\.id)))
     }
@@ -136,6 +147,7 @@ final class ServerConnection {
             status = .ready
             online = true
             self.me = me
+            try? session?.send(.friends)
             onName(name)
             if let openChannel { open(openChannel) }
         case let .channels(list):
@@ -190,6 +202,8 @@ final class ServerConnection {
             dmStates[id] = .failed(error)
         case let .dmMode(conversationId, mode, reason):
             dmModes[conversationId] = DmMode(mode: mode, reason: reason)
+        case let .friends(confirmed, unconfirmed, incoming):
+            (friends, self.unconfirmed, self.incoming) = (confirmed, unconfirmed, incoming)
         case .mlsReady:
             mlsReady = true
         case let .reachable(ids):
@@ -240,6 +254,7 @@ final class Shell {
     var openChannels: [String: String] = [:]
     var openDm: DmTarget?
     var newMessageOpen = false
+    var friendsTab = false
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {

@@ -30,6 +30,7 @@ struct MembersList: View {
     @Environment(Shell.self) private var shell
     let members: [Member]
     var inline = false
+    @State private var held: Member?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,11 +58,17 @@ struct MembersList: View {
                             .font(Theme.font(15)).foregroundStyle(Theme.muted)
                             .frame(maxWidth: .infinity).padding(32)
                     }
-                    ForEach(members, id: \.id) { MemberRow(member: $0) }
+                    ForEach(members, id: \.id) { member in
+                        MemberRow(member: member)
+                            .contentShape(Rectangle())
+                            .onLongPressGesture { held = member }
+                            .accessibilityAction(named: "Actions") { held = member }
+                    }
                 }
                 .padding(.bottom, 24)
             }
         }
+        .modifier(MemberMenu(held: $held))
     }
 }
 

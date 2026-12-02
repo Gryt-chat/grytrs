@@ -14,6 +14,9 @@ public enum Command: Encodable, Sendable {
     case dmMode(conversationId: String, peer: String)
     case dmSend(conversationId: String, id: String, text: String)
     case reachable(ids: [String])
+    case friends
+    case friend(action: String, serverUserId: String)
+    case friendConfirm(serverUserId: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -70,6 +73,15 @@ public enum Command: Encodable, Sendable {
         case let .reachable(ids):
             try c.encode("reachable", forKey: .type)
             try c.encode(ids, forKey: .ids)
+        case .friends:
+            try c.encode("friends", forKey: .type)
+        case let .friend(action, serverUserId):
+            try c.encode("friend", forKey: .type)
+            try c.encode(action, forKey: .action)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .friendConfirm(serverUserId):
+            try c.encode("friend_confirm", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
         }
     }
 }
@@ -110,7 +122,7 @@ public struct Message: Decodable, Sendable, Equatable {
 
 public struct Person: Decodable, Sendable, Equatable {
     public let id: String
-    public let nickname: String
+    public let nickname: String?
 }
 
 public struct Conversation: Decodable, Sendable, Equatable {
@@ -164,11 +176,12 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmMode(conversationId: String, mode: String, reason: String?)
     case reachable([String])
     case mlsReady
+    case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person])
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
-        case conversations, pending, content, mode, ids
+        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming
     }
 
     public init(from decoder: Decoder) throws {
@@ -228,6 +241,12 @@ public enum Event: Decodable, Sendable, Equatable {
         case "dm_mode":
             self = .dmMode(conversationId: try c.decode(String.self, forKey: .conversationId), mode: try c.decode(String.self, forKey: .mode), reason: try c.decodeIfPresent(String.self, forKey: .reason))
         case "mls_ready": self = .mlsReady
+        case "friends":
+            self = .friends(
+                confirmed: try c.decode([Person].self, forKey: .confirmed),
+                unconfirmed: try c.decode([Person].self, forKey: .unconfirmed),
+                incoming: try c.decode([Person].self, forKey: .incoming)
+            )
         case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
