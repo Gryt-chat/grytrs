@@ -9,11 +9,17 @@ public enum Command: Encodable, Sendable {
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
     case lanScan(start: Bool)
+    case dmOpen(serverUserId: String)
+    case dmHistory(conversationId: String)
+    case dmMode(conversationId: String, peer: String)
+    case dmSend(conversationId: String, id: String, text: String)
+    case reachable(ids: [String])
 
     private enum Key: String, CodingKey {
-        case type, id, host, secure, nickname, secret, text, pinned, action
+        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
         case conversationId = "conversation_id"
         case messageId = "message_id"
+        case serverUserId = "server_user_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -46,6 +52,24 @@ public enum Command: Encodable, Sendable {
         case let .lanScan(start):
             try c.encode("lan_scan", forKey: .type)
             try c.encode(start ? "start" : "stop", forKey: .action)
+        case let .dmOpen(serverUserId):
+            try c.encode("dm_open", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .dmHistory(conversationId):
+            try c.encode("dm_history", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+        case let .dmMode(conversationId, peer):
+            try c.encode("dm_mode", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(peer, forKey: .peer)
+        case let .dmSend(conversationId, id, text):
+            try c.encode("dm_send", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(id, forKey: .id)
+            try c.encode(text, forKey: .text)
+        case let .reachable(ids):
+            try c.encode("reachable", forKey: .type)
+            try c.encode(ids, forKey: .ids)
         }
     }
 }
@@ -78,6 +102,39 @@ public struct Message: Decodable, Sendable, Equatable {
     public let senderId: String?
     public let nickname: String?
     public let text: String
+
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text) = (conversationId, messageId, senderId, nickname, text)
+    }
+}
+
+public struct Person: Decodable, Sendable, Equatable {
+    public let id: String
+    public let nickname: String
+}
+
+public struct Conversation: Decodable, Sendable, Equatable {
+    public let id: String
+    public let kind: String
+    public let title: String
+    public let lastMessageAt: String?
+    public let other: Person?
+    public let members: [Person]
+}
+
+public struct DirectMessage: Decodable, Sendable, Equatable {
+    public let id: String
+    public let senderId: String
+    public let text: String
+}
+
+public struct WaitingMessage: Decodable, Sendable, Equatable {
+    public let id: String
+    public let text: String
+}
+
+private struct SentContent: Decodable {
+    let text: String?
 }
 
 public enum Event: Decodable, Sendable, Equatable {
@@ -98,10 +155,20 @@ public enum Event: Decodable, Sendable, Equatable {
     case chatError(String?)
     case refused(message: String, error: String?, fatal: Bool)
     case identityRefused(reason: String, message: String)
+    case dms([Conversation])
+    case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
+    case dmMessage(conversationId: String, message: DirectMessage)
+    case dmSent(conversationId: String, id: String, text: String?)
+    case dmWaiting(conversationId: String, id: String)
+    case dmFailed(conversationId: String, id: String, error: String?)
+    case dmMode(conversationId: String, mode: String, reason: String?)
+    case reachable([String])
+    case mlsReady
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
+        case conversations, pending, content, mode, ids
     }
 
     public init(from decoder: Decoder) throws {
@@ -141,6 +208,27 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "identity_refused":
             self = .identityRefused(reason: try c.decode(String.self, forKey: .reason), message: try c.decode(String.self, forKey: .message))
+        case "dms": self = .dms(try c.decode([Conversation].self, forKey: .conversations))
+        case "dm_history":
+            self = .dmHistory(
+                conversationId: try c.decode(String.self, forKey: .conversationId),
+                messages: try c.decode([DirectMessage].self, forKey: .messages),
+                pending: try c.decode([WaitingMessage].self, forKey: .pending)
+            )
+        case "dm_message": self = .dmMessage(conversationId: try c.decode(String.self, forKey: .conversationId), message: try DirectMessage(from: decoder))
+        case "dm_sent":
+            self = .dmSent(
+                conversationId: try c.decode(String.self, forKey: .conversationId),
+                id: try c.decode(String.self, forKey: .id),
+                text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text
+            )
+        case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
+        case "dm_failed":
+            self = .dmFailed(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "dm_mode":
+            self = .dmMode(conversationId: try c.decode(String.self, forKey: .conversationId), mode: try c.decode(String.self, forKey: .mode), reason: try c.decodeIfPresent(String.self, forKey: .reason))
+        case "mls_ready": self = .mlsReady
+        case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }

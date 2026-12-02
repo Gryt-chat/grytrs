@@ -17,6 +17,16 @@ enum ConnectionStatus: Equatable {
     case refused(String)
 }
 
+enum DmState: Equatable {
+    case sending, waiting
+    case failed(String?)
+}
+
+struct DmMode: Equatable {
+    var mode: String
+    var reason: String?
+}
+
 private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
 
 @MainActor @Observable
@@ -29,9 +39,19 @@ final class ServerConnection {
     var messages: [String: [Message]] = [:]
     var loaded: Set<String> = []
     var pins: [String: [Message]] = [:]
+    var me: String?
+    var conversations: [Conversation] = []
+    var dms: [String: [Message]] = [:]
+    var dmLoaded: Set<String> = []
+    var dmStates: [String: DmState] = [:]
+    var dmModes: [String: DmMode] = [:]
+    var reachable: Set<String>?
+    var mlsReady = false
+    private var dmWanted: String?
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     var onChatError: (String) -> Void = { _ in }
+    var onOpenDm: (String) -> Void = { _ in }
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -72,6 +92,28 @@ final class ServerConnection {
         try? session?.send(.send(conversationId: channelId, text: text))
     }
 
+    func openDm(_ conversation: Conversation) {
+        try? session?.send(.dmHistory(conversationId: conversation.id))
+        if let peer = conversation.other?.id { try? session?.send(.dmMode(conversationId: conversation.id, peer: peer)) }
+    }
+
+    func startDm(with serverUserId: String) {
+        if let existing = conversations.first(where: { $0.kind != "group" && $0.other?.id == serverUserId }) { return onOpenDm(existing.id) }
+        dmWanted = serverUserId
+        try? session?.send(.dmOpen(serverUserId: serverUserId))
+    }
+
+    func sendDm(_ text: String, to conversationId: String) {
+        let id = UUID().uuidString.lowercased()
+        dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+        dmStates[id] = .sending
+        try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text))
+    }
+
+    func askReachable() {
+        try? session?.send(.reachable(ids: members.map(\.id)))
+    }
+
     func reconnect() {
         stop()
         status = .connecting
@@ -83,15 +125,17 @@ final class ServerConnection {
         session?.stop()
         session = nil
         online = false
+        mlsReady = false
     }
 
     private func apply(_ event: Event) {
         switch event {
         case .connecting:
             if status != .ready { status = .connecting }
-        case let .ready(name, _):
+        case let .ready(name, me):
             status = .ready
             online = true
+            self.me = me
             onName(name)
             if let openChannel { open(openChannel) }
         case let .channels(list):
@@ -115,8 +159,41 @@ final class ServerConnection {
         case let .dropped(_, _, gaveUp):
             online = false
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+        case let .refused(message, _, false) where status == .ready:
+            dmWanted = nil
+            onChatError(message)
         case let .refused(message, code, _):
             status = .error(code: code ?? "refused", message: message)
+        case let .dms(list):
+            conversations = list
+            if let wanted = dmWanted, let match = list.first(where: { $0.kind != "group" && $0.other?.id == wanted }) {
+                dmWanted = nil
+                onOpenDm(match.id)
+            }
+        case let .dmHistory(conversationId, list, pending):
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text) }
+                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text) }
+            for waiting in pending { dmStates[waiting.id] = .waiting }
+            dmLoaded.insert(conversationId)
+        case let .dmMessage(conversationId, message):
+            if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text))
+            }
+        case let .dmSent(conversationId, id, text):
+            dmStates[id] = nil
+            if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+            }
+        case let .dmWaiting(_, id):
+            dmStates[id] = .waiting
+        case let .dmFailed(_, id, error):
+            dmStates[id] = .failed(error)
+        case let .dmMode(conversationId, mode, reason):
+            dmModes[conversationId] = DmMode(mode: mode, reason: reason)
+        case .mlsReady:
+            mlsReady = true
+        case let .reachable(ids):
+            reachable = Set(ids)
         case let .identityRefused(_, message):
             status = .refused(message)
         case let .error(message):
@@ -129,6 +206,11 @@ final class ServerConnection {
 
 enum Tab: String, CaseIterable {
     case server, messages, search, you
+}
+
+struct DmTarget: Equatable {
+    var host: String
+    var id: String
 }
 
 struct Toast: Equatable, Identifiable {
@@ -156,6 +238,8 @@ final class Shell {
     var menuFor: JoinedServer?
     var toast: Toast?
     var openChannels: [String: String] = [:]
+    var openDm: DmTarget?
+    var newMessageOpen = false
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {
@@ -271,6 +355,10 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
+        connection.onOpenDm = { [weak self] id in
+            self?.openDm = DmTarget(host: server.host, id: id)
+            self?.tab = .messages
+        }
         connections[server.host] = connection
         connection.start()
     }

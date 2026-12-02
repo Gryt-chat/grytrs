@@ -119,7 +119,7 @@ private struct ChannelHeader: View {
     }
 }
 
-private struct ConnectionNotice: View {
+struct ConnectionNotice: View {
     let connection: ServerConnection
 
     var body: some View {
@@ -146,7 +146,7 @@ private struct ConnectionNotice: View {
     }
 }
 
-private struct MessageRow: View {
+struct MessageRow: View {
     let message: Message
     let showHeader: Bool
 

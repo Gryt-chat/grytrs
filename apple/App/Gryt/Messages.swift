@@ -1,0 +1,402 @@
+import Gryt
+import SwiftUI
+import UIKit
+
+struct DmEntry: Identifiable {
+    let host: String
+    let connection: ServerConnection
+    let conversation: Conversation
+    var id: String { "\(host)/\(conversation.id)" }
+}
+
+extension Shell {
+    var dmEntries: [DmEntry] {
+        servers.flatMap { server in
+            connections[server.host].map { c in c.conversations.map { DmEntry(host: server.host, connection: c, conversation: $0) } } ?? []
+        }
+        .sorted { ($0.conversation.lastMessageAt ?? "") > ($1.conversation.lastMessageAt ?? "") }
+    }
+
+    func serverName(_ host: String) -> String { servers.first { $0.host == host }?.name ?? host }
+}
+
+struct MessagesTab: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        ZStack {
+            MessagesScreen()
+            if let target = shell.openDm, let connection = shell.connections[target.host],
+               let server = shell.servers.first(where: { $0.host == target.host }),
+               let conversation = connection.conversations.first(where: { $0.id == target.id }) {
+                DmScreen(server: server, connection: connection, conversation: conversation)
+                    .id("\(target.host) \(target.id)")
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: shell.openDm)
+    }
+}
+
+struct MessagesScreen: View {
+    @Environment(Shell.self) private var shell
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Messages").font(Theme.font(28, 700)).foregroundStyle(Theme.text)
+                Spacer()
+                if shell.server != nil {
+                    GrytButton(title: "New", size: .small, icon: .plus) { shell.newMessageOpen = true }
+                        .accessibilityLabel("New message")
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+            SearchField(text: $query, label: "Find a person").padding(.horizontal, 16).padding(.bottom, 4)
+            let all = shell.dmEntries
+            if all.isEmpty {
+                Text("No conversations yet. Start one with New, or from somebody in a member list.")
+                    .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                Spacer()
+            } else {
+                let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+                let shown = all.filter { needle.isEmpty || $0.conversation.title.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
+                let clashes = Dictionary(grouping: all.filter { $0.conversation.kind != "group" }, by: \.conversation.title).filter { $0.value.count > 1 }.keys
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        Text("Messages").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+                            .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
+                        ForEach(shown) { entry in
+                            ConversationRow(entry: entry, serverName: clashes.contains(entry.conversation.title) ? shell.serverName(entry.host) : nil)
+                        }
+                    }
+                    .padding(.bottom, TabBar.space + 24)
+                }
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+    }
+}
+
+struct SearchField: View {
+    @Binding var text: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            IconView(.magnifyingGlass, size: 16, color: Theme.muted)
+            TextField("", text: $text, prompt: Text(label).foregroundStyle(Theme.muted))
+                .font(Theme.font(15)).foregroundStyle(Theme.text)
+                .autocorrectionDisabled()
+                .accessibilityLabel(label)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 42)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
+    }
+}
+
+func shortWhen(_ iso: String?) -> String {
+    guard let iso, let at = ISO8601DateFormatter.lenient(iso) else { return "" }
+    let days = Date().timeIntervalSince(at) / 86_400
+    if days < 1 { return at.formatted(date: .omitted, time: .shortened) }
+    if days < 7 { return at.formatted(.dateTime.weekday(.abbreviated)) }
+    return at.formatted(.dateTime.day().month(.abbreviated))
+}
+
+extension ISO8601DateFormatter {
+    static func lenient(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: text) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: text)
+    }
+}
+
+private struct ConversationRow: View {
+    @Environment(Shell.self) private var shell
+    let entry: DmEntry
+    let serverName: String?
+
+    var body: some View {
+        let c = entry.conversation
+        Button { shell.openDm = DmTarget(host: entry.host, id: c.id) } label: {
+            HStack(spacing: 12) {
+                Avatar(size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(c.title).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                        if let serverName { Text("· \(serverName)").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1) }
+                        Spacer(minLength: 0)
+                        Text(shortWhen(c.lastMessageAt)).font(Theme.font(12)).monospacedDigit().foregroundStyle(Theme.muted)
+                    }
+                    Text(c.kind == "group" ? "\(c.members.count + 1) people" : " ").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityLabel(c.title)
+    }
+}
+
+struct NewMessageSheet: View {
+    @Environment(Shell.self) private var shell
+    @State private var query = ""
+    @State private var settled = false
+
+    var body: some View {
+        let people = everyone
+        ZStack(alignment: .bottom) {
+            Theme.scrim.ignoresSafeArea().onTapGesture { shell.newMessageOpen = false }.accessibilityLabel("Close")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("New message").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button { shell.newMessageOpen = false } label: {
+                        IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                SearchField(text: $query, label: "Search people")
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+                        let shown = people.filter { needle.isEmpty || $0.member.name.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
+                        if shown.isEmpty {
+                            Text(empty(people.isEmpty)).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.vertical, 8)
+                        }
+                        ForEach(shown, id: \.key) { person in
+                            Button {
+                                shell.newMessageOpen = false
+                                person.connection.startDm(with: person.member.id)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Avatar(size: 36)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(person.member.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text(place(person)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(RowPress())
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+                            .accessibilityLabel("Message \(person.member.name) on \(shell.serverName(person.host))")
+                        }
+                    }
+                }
+                .frame(maxHeight: 340)
+                Text("Somebody on any of your servers. When two people share a name, each shows where.")
+                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
+            }
+            .padding(20)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.border))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
+        }
+        .transition(.opacity)
+        .task {
+            for c in shell.connections.values where c.status == .ready { c.askReachable() }
+            try? await Task.sleep(for: .seconds(3))
+            settled = true
+        }
+    }
+
+    private struct Pick {
+        let host: String
+        let connection: ServerConnection
+        let member: Member
+        var key: String { "\(host)/\(member.id)" }
+    }
+
+    private var answered: Bool {
+        settled || shell.connections.values.filter { $0.status == .ready }.allSatisfy { $0.reachable != nil }
+    }
+
+    private var everyone: [Pick] {
+        guard answered else { return [] }
+        return shell.servers.compactMap { s in shell.connections[s.host].map { (s.host, $0) } }.flatMap { host, c in
+            c.members.filter { $0.id != c.me && c.me != nil && c.reachable?.contains($0.id) != false }.map { Pick(host: host, connection: c, member: $0) }
+        }
+        .sorted { ($0.member.name.lowercased(), $0.host) < ($1.member.name.lowercased(), $1.host) }
+    }
+
+    private func place(_ person: Pick) -> String {
+        let quiet = ["offline": "Offline", "afk": "AFK"][person.member.presence]
+        return [shell.serverName(person.host), quiet].compactMap { $0 }.joined(separator: " \u{00b7} ")
+    }
+
+    private func empty(_ nobody: Bool) -> String {
+        if !answered { return "Finding people…" }
+        if !nobody { return "Nobody matches “\(query)”." }
+        let others = shell.connections.values.contains { c in c.members.contains { $0.id != c.me } }
+        return others ? "Nobody on your servers takes messages from you yet. Add them as a friend first." : "There’s nobody else on your servers yet."
+    }
+}
+
+struct DmScreen: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    let connection: ServerConnection
+    let conversation: Conversation
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DmHeader(server: server, conversation: conversation)
+            ConnectionNotice(connection: connection)
+            if let notice { Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised) }
+            messages
+            DmComposer(server: server, connection: connection, conversation: conversation)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .task(id: "\(connection.status == .ready) \(connection.mlsReady) \(conversation.id)") { if connection.status == .ready { connection.openDm(conversation) } }
+    }
+
+    private var notice: String? { dmNotice(connection.dmModes[conversation.id], conversation) }
+
+    private func name(_ id: String?) -> String? {
+        ([conversation.other].compactMap { $0 } + conversation.members).first { $0.id == id }?.nickname
+            ?? connection.members.first { $0.id == id }?.name
+    }
+
+    @ViewBuilder private var messages: some View {
+        let list = connection.dms[conversation.id] ?? []
+        if !connection.dmLoaded.contains(conversation.id) && list.isEmpty {
+            ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if list.isEmpty {
+            Text("No messages yet. Say something.")
+                .font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
+                            let state = connection.dmStates[m.messageId]
+                            VStack(alignment: .leading, spacing: 2) {
+                                MessageRow(
+                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text),
+                                    showHeader: index == 0 || list[index - 1].senderId != m.senderId
+                                )
+                                .opacity(state == .sending || state == .waiting ? 0.5 : 1)
+                                if case let .failed(code) = state {
+                                    Text(sendFailure(code)).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.leading, 16 + 52)
+                                }
+                            }
+                            .id(m.messageId)
+                        }
+                    }
+                    .padding(.vertical, 12)
+                }
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: list.last?.messageId) { _, last in
+                    if let last { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                }
+            }
+        }
+    }
+}
+
+func dmNotice(_ mode: DmMode?, _ conversation: Conversation) -> String? {
+    guard let mode else { return nil }
+    let peer = conversation.other?.nickname ?? conversation.title
+    switch (mode.mode, mode.reason) {
+    case ("refused", "not_ready"): return nil
+    case ("refused", "peer_left_mls"): return "Can't send. \(peer)'s app stopped using end-to-end encryption here."
+    case ("refused", "server_dropped_mls"): return "Can't send. This server stopped supporting end-to-end encryption."
+    case ("refused", _): return "Can't send yet. This phone isn't set up for end-to-end encryption here."
+    case ("sealed_v1", _): return "Can't send yet. \(peer)'s app doesn't use end-to-end encryption here, and this app only sends encrypted."
+    default: return nil
+    }
+}
+
+func sendFailure(_ code: String?) -> String {
+    switch code {
+    case "peer_unverified": "Not sent. Their keys couldn't be checked."
+    case "other_identity": "Not sent. This phone needs to be linked to your account's key first."
+    case "waiting_for_welcome": "Not sent. This phone isn't in this conversation yet. It's asked to be added, so try again in a bit."
+    default: "Not sent."
+    }
+}
+
+private struct DmHeader: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    let conversation: Conversation
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { shell.openDm = nil } label: {
+                IconView(.caretLeftBold, size: 20)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.surfaceRaised, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.border))
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Back")
+            HStack(spacing: 10) {
+                Avatar(size: 32)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(conversation.title).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(server.name).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.top, 4).padding(.bottom, 8).padding(.leading, 8).padding(.trailing, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+}
+
+private struct DmComposer: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    let connection: ServerConnection
+    let conversation: Conversation
+    @State private var draft = ""
+
+    var body: some View {
+        let label = "Message \(conversation.title)"
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField("", text: $draft, prompt: Text(label).foregroundStyle(Theme.muted), axis: .vertical)
+                .font(Theme.font(16)).foregroundStyle(Theme.text)
+                .lineLimit(1...6)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .accessibilityLabel(label)
+            if !trimmed.isEmpty {
+                Button(action: send) {
+                    IconView(.arrowUpBold, size: 18, color: Theme.onAccent).frame(width: 32, height: 32).background(Theme.accent, in: Circle())
+                }
+                .buttonStyle(PressScale())
+                .padding(.bottom, 2)
+                .accessibilityLabel("Send")
+            }
+        }
+        .padding(6)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func send() {
+        if let notice = dmNotice(connection.dmModes[conversation.id], conversation) {
+            return shell.show(notice, "Your message is still in the box.")
+        }
+        connection.sendDm(trimmed, to: conversation.id)
+        draft = ""
+    }
+}
