@@ -120,6 +120,47 @@ mod mac {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+
+    fn defaults() -> Option<String> {
+        let out = Command::new("pactl").arg("info").env("LC_ALL", "C").output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        out.status.success().then(|| text.lines().filter(|l| l.starts_with("Default S")).collect::<Vec<_>>().join("\n"))
+    }
+
+    pub fn watch() {
+        std::thread::spawn(|| {
+            let mut last = defaults();
+            loop {
+                let mut child = match Command::new("pactl").arg("subscribe").env("LC_ALL", "C").stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+                    Ok(child) => child,
+                    Err(e) => return println!("devices  no pactl ({e}), so a new default mic or speaker goes unnoticed"),
+                };
+                let mut check = || {
+                    if let Some(now) = defaults().filter(|now| last.as_ref() != Some(now)) {
+                        last = Some(now);
+                        DEFAULT_CHANGED.store(true, Ordering::Relaxed);
+                        crate::wake();
+                    }
+                };
+                check();
+                let events = std::io::BufReader::new(child.stdout.take().expect("piped"));
+                for line in events.lines().map_while(Result::ok) {
+                    if line.contains("on server") {
+                        check();
+                    }
+                }
+                let _ = child.wait();
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+        });
+    }
+}
+
 pub fn list() -> Option<(Vec<String>, Vec<String>)> {
     #[cfg(target_os = "macos")]
     return Some(mac::list());
@@ -130,4 +171,6 @@ pub fn list() -> Option<(Vec<String>, Vec<String>)> {
 pub fn watch() {
     #[cfg(target_os = "macos")]
     mac::watch();
+    #[cfg(target_os = "linux")]
+    linux::watch();
 }
