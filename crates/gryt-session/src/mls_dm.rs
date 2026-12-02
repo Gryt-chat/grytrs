@@ -126,6 +126,16 @@ pub fn key(scope: &str, kind: &str) -> String {
     format!("mls/{safe}.{kind}")
 }
 
+pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
+    let mut first = Ok(());
+    for kind in ["state", "archive", "seen", "removed"] {
+        if let Err(e) = store.delete(&key(scope, kind)) {
+            first = first.and(Err(e));
+        }
+    }
+    first
+}
+
 impl Running {
     fn note(&self, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
         let Some((host, to)) = &self.noting else { return };

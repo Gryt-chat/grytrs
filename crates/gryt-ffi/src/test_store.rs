@@ -8,6 +8,8 @@ use gryt_session::storage::Storage;
 pub struct Memory {
     pub values: Mutex<HashMap<String, Vec<u8>>>,
     pub seed: Mutex<Option<[u8; SEED_BYTES]>>,
+    pub seed_fails: bool,
+    pub deletes_fail: std::sync::atomic::AtomicBool,
 }
 
 impl Storage for Memory {
@@ -19,6 +21,9 @@ impl Storage for Memory {
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<(), String> {
+        if self.deletes_fail.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("busy".into());
+        }
         self.values.lock().unwrap().remove(key);
         Ok(())
     }
@@ -26,6 +31,9 @@ impl Storage for Memory {
         Ok(*self.seed.lock().unwrap())
     }
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+        if self.seed_fails {
+            return Err("locked".into());
+        }
         *self.seed.lock().unwrap() = Some(*seed);
         Ok(())
     }

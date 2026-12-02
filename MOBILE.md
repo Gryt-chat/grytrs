@@ -363,6 +363,10 @@ emulator when it's given one of each.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
+  When `seed_restore` or a link's keep stores a different seed, those four keys go for every server the phone knows (the
+  `hosts` the app passes to `seed_restore` or `link_start`, plus the pinned ones), so the next connect registers a fresh
+  MLS device. `mls/reset-pending` is written before the seed and removed once every delete worked; a connect finishes a
+  reset that was cut short. The same seed again only clears `.removed`.
 - `dms` lists the server's conversations, each with its `other` person or its group `members` (`id` and `nickname`),
   and a group's own `name` when it has one.
   `friends` asks for the friend list, and the `friends` event answers with `confirmed`, `unconfirmed` (the server
