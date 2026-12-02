@@ -30,6 +30,77 @@ fn store(key: &'static str, value: serde_json::Value) -> Pick {
     })
 }
 
+#[cfg(windows)]
+fn stored(key: &str, default: f64) -> f64 {
+    crate::user_store_file::read().get(key, json!(default)).as_f64().unwrap_or(default)
+}
+
+#[cfg(windows)]
+pub fn face_tuning() -> gryt_core::face_framing::Tuning {
+    let d = gryt_core::face_framing::TUNING;
+    gryt_core::face_framing::Tuning {
+        strength: stored("faceStrength", d.strength * 100.0) / 100.0,
+        deadzone: stored("faceDeadzone", d.deadzone * 1000.0) / 1000.0,
+        speed: stored("faceGlideSpeed", d.speed),
+        damping: stored("faceGlideDamping", d.damping * 100.0) / 100.0,
+    }
+}
+
+#[cfg(windows)]
+fn tune(label: String, control: AnyElement) -> gpui::Div {
+    div().flex().flex_col().gap_1().child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(label)).child(control)
+}
+
+#[cfg(windows)]
+fn tuning(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let now = face_tuning();
+    let set = |key: &'static str, glide: bool| {
+        move |_: &mut Client, v: u32| {
+            crate::user_store_file::set(key, json!(v));
+            if glide {
+                crate::video_presenter::set_glide(face_tuning().glide());
+            }
+        }
+    };
+    let slider = |id, v: f64, min, max, step, key, glide, cx: &mut Context<Client>| crate::display::slider(id, v.round() as u32, min, max, step, set(key, glide), cx);
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(tune(format!("Strength: {:.0}%", now.strength * 100.0), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
+            .child(tune(format!("Deadzone: {:.1}% of the frame", now.deadzone * 100.0), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
+            .child(tune(format!("Speed: {:.0}", now.speed), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
+            .child(tune(format!("Damping: {:.0}%{}", now.damping * 100.0, if now.damping < 1.0 { ", overshoots a little" } else { "" }), slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Strength is how far toward your face the crop moves. Deadzone is how far you can move before it follows. Speed and damping set how crops glide on your screen, for everyone's camera."))
+            .into_any_element(),
+    )
+}
+
+#[cfg(not(windows))]
+fn tuning(_: &mut Context<Client>) -> Option<AnyElement> {
+    None
+}
+
+#[cfg(windows)]
+fn detection(has_picture: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let shown = crate::face_debug::shown();
+    let toggle = crate::user_settings::toggle(
+        "camera-face-debug",
+        "Show detection",
+        "Shows the frame face detection looks at, each face it finds and where it aims the crop. It runs while this is open even when centering is off.",
+        shown,
+        |_, on| crate::user_store_file::set("faceDebugShown", json!(on)),
+        cx,
+    );
+    Some(div().flex().flex_col().gap_4().child(toggle).children((shown && has_picture).then(crate::face_debug::view)).into_any_element())
+}
+
+#[cfg(not(windows))]
+fn detection(_: bool, _: &mut Context<Client>) -> Option<AnyElement> {
+    None
+}
+
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
     SHOWN_IN.store(crate::FRAMES.load(Ordering::Relaxed), Ordering::Relaxed);
     let live = crate::camera::running();
@@ -117,7 +188,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             },
             cx,
         ))
-        .children(cfg!(target_os = "macos").then(|| crate::user_settings::toggle(
+        .children(cfg!(any(target_os = "macos", windows)).then(|| crate::user_settings::toggle(
             "camera-face",
             "Keep my face centered",
             "Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video.",
@@ -125,6 +196,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
             cx,
         )))
+        .children(crate::face::enabled().then(|| tuning(cx)).flatten())
+        .children(detection(has_picture, cx))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
             "Mirror preview",
