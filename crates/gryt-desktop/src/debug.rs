@@ -526,9 +526,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             _ => json!({"ok": false, "error": "watch <user> <track>"}).to_string(),
         },
         "camera" => match rest.trim() {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             "stats" => crate::camera::stats().to_string(),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             "list" => json!({"devices": crate::camera::devices(), "error": crate::camera::error(), "running": crate::camera::running(), "previewing": crate::camera::previewing(), "frames": crate::camera::frames()}).to_string(),
             other => send(Request::Camera(other == "on")),
         },
