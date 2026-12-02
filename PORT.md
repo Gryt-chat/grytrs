@@ -4159,6 +4159,15 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 
 ## Known gaps that are not UI
 
+- [ ] Linux (GRYT-2588, under GRYT-2451). `gryt-desktop` builds on Linux
+      with GPUI's Wayland and X11 backends, and its tests pass there.
+      `scripts/linux-build/Dockerfile` has the libraries it needs. Under
+      Xvfb it opens a window and draws text in the bundled Atkinson faces.
+      Their family names are the names `theme.rs` asks for, so they load
+      on Linux as they are. Not yet: the titlebar (Segoe glyphs, and KDE
+      adds a bar of its own), video, screen share, camera, sounds,
+      notifications, tray, global hotkeys, the voice engine binary,
+      packaging and CI. Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old
