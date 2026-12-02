@@ -139,7 +139,7 @@ pub(crate) struct Limiter {
 fn steps_until_allowed(score: f64, per: f64, max: f64) -> i64 {
     let passes = |steps: f64| (score - steps).max(0.0) + per <= max;
     if per > max {
-        return score.ceil() as i64;
+        return (score + per).ceil() as i64;
     }
     let mut steps = (score + per - max).floor().max(0.0);
     while !passes(steps) {
@@ -167,12 +167,12 @@ impl Limiter {
             Some(_) => drop(self.bans.remove(&k)),
             None => {}
         }
+        let mut scored = None;
         if rule.max_score != 0.0 && rule.score_per_action != 0.0 {
             let decay = if rule.score_decay_ms == 0 { 1_000 } else { rule.score_decay_ms };
-            let mut score = self.scores.get(&k).map_or(0.0, |(s, at)| (s - ((now - at) / decay) as f64).max(0.0));
-            score += rule.score_per_action;
-            self.scores.insert(k.clone(), (score, now));
-            if score > rule.max_score {
+            let score = self.scores.get(&k).map_or(0.0, |(s, at)| (s - ((now - at) / decay) as f64).max(0.0));
+            // A refused call adds nothing, or callers retrying together keep each other out.
+            if score + rule.score_per_action > rule.max_score {
                 if let Some(ban) = rule.ban_ms.filter(|_| !self.bans.contains_key(&k)) {
                     self.bans.insert(k.clone(), now + ban);
                     eprintln!("Rate limit ban applied (score-based) event={event} user={}", user.unwrap_or("anonymous"));
@@ -181,6 +181,7 @@ impl Limiter {
                 let wait = (steps_until_allowed(score, rule.score_per_action, rule.max_score) * decay).max(ban_left).max(0);
                 return Verdict { allowed: false, retry_after_ms: Some(wait) };
             }
+            scored = Some(score + rule.score_per_action);
         }
         let q = self.buckets.entry(k.clone()).or_default();
         while q.front().is_some_and(|t| *t < now - rule.window_ms) {
@@ -196,6 +197,9 @@ impl Limiter {
             return Verdict { allowed: false, retry_after_ms: Some((first + rule.window_ms - now).max(ban_left).max(0)) };
         }
         q.push_back(now);
+        if let Some(score) = scored {
+            self.scores.insert(k, (score, now));
+        }
         Verdict { allowed: true, retry_after_ms: None }
     }
 }
@@ -333,8 +337,23 @@ mod tests {
                 }
             }
         }
-        assert_eq!(refuse(&mut Limiter::default(), &RULES[0].1, 0, 1_000_000), 4000);
+        assert_eq!(refuse(&mut Limiter::default(), &RULES[0].1, 0, 1_000_000), 2000);
         assert_eq!(refuse(&mut Limiter::default(), &rule(1000, 60_000, 2.5, 2.0, 1000), 0, 1_000_000), 3000);
+    }
+
+    #[test]
+    fn callers_retrying_together_get_through_in_turn() {
+        let own = &MLS_OWN_DEVICE;
+        let mut l = Limiter::default();
+        refuse(&mut l, own, 0, 1_000_000);
+        let mut callers = [(1_000_000, 0, false); 3];
+        while let Some(c) = callers.iter_mut().filter(|c| !c.2 && c.1 < 5).min_by_key(|c| c.0) {
+            let r = l.check("t", Some("u1"), Some("203.0.113.7"), own, c.0);
+            c.1 += 1;
+            c.2 = r.allowed;
+            c.0 += r.retry_after_ms.unwrap_or(0);
+        }
+        assert!(callers.iter().all(|c| c.2));
     }
 
     #[test]
