@@ -4154,8 +4154,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `identity-backup.ts` is `identity_backup.rs` (client-rs#718, file import
       in client-rs#810), and `openDeviceName` is `device_name::open`, which no
       TS app calls. `add_own_device` adds only the new device, in DM order with
-      progress (GRYT-2500), but one group at a time where Gryt runs 4
-      (GRYT-2549). `scripts/mls-interop.mjs` runs the web client's driver and
+      progress (GRYT-2500), 20 groups at once as Gryt does (GRYT-2549).
+      `scripts/mls-interop.mjs` runs the web client's driver and
       crypto against `--example mls_echo_bot` on a Rust server: both ways, a
       reaction, the placeholder line, the sealed preview, and a second device
       linked with `addOwnDevice`.
