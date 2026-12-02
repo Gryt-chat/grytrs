@@ -429,12 +429,20 @@ emulator when it's given one of each.
   archived plus what arrives while the link runs, through the first signed-in server that takes link history, with
   `approve_history` progress events. The new device fetches it with `link_history_progress` events; each batch comes to
   the app as `link_history` with its `records` (the history record format), and the core waits up to a minute for
-  `link_history_kept` with `ok`. `tests/pairing.c` links two sessions through `scripts/pairing-harness/relay.ts`
-  when `abi.sh` gets `GRYT_PAIRING_RELAY`.
+  `link_history_kept` with `ok`. An `ended` phase carries core's `text` for its reason. `tests/pairing.c` links two sessions through `scripts/pairing-harness/relay.ts`
+  when `abi.sh` gets `GRYT_PAIRING_RELAY`. On a session with storage, the new device sends `link_committing`, then keeps
+  the envelope's seed and adds the peer pins it doesn't have yet, before `link_commit`, which also lists the `servers`; the app stops its own connections and
+  answers `link_committed`. The approver can send `approve` with `servers` (`host`, `name`, `secure`) and a `name`
+  instead of an `envelope`, and the session builds it from the store's seed, server pins and peer pins.
 - `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the
   desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
   the phone's nickname, picked from core's name list the first time and kept under `profile` in `Storage`;
-  `set_nickname` changes it, and `connect` uses it when it isn't given one.
+  `set_nickname` changes it, tells the server when the session is connected, and `connect` uses it when it isn't given
+  one. `qr` (a `text`, maybe `px`) answers an `art` event with the code core draws, without the desktop's logo.
+- `seed_words` answers `seed_words` with the 24 words for the stored seed. `seed_restore` takes typed `words` and the
+  `hosts` the app has, stores the seed they make and clears those servers' MLS "removed" marks, as the desktop's restore
+  does; it answers `seed_restored` with `ok` and, when not, core's `message`. It refuses on a connected session, so the
+  app stops its connections first and starts them again afterwards.
 - `lookup` takes what was typed or pasted (an address or an invite link, read by core's `parse_server_input`) and
   answers with a `lookup` event: the `host`, the invite `code`, whether it's `https` (`secure`), and the server's `/info`
   (`status` `info`, `private` or `error`), fetched by the same `fetch_info` the desktop's dialog uses. `connect` without

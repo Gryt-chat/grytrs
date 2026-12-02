@@ -360,6 +360,27 @@ pub fn link_url(qr: &str) -> String {
     out
 }
 
+pub fn qr_from_link(text: &str) -> String {
+    let t = text.trim();
+    let Some(rest) = t.get(..14).filter(|h| h.eq_ignore_ascii_case("gryt://link?p=")).and_then(|_| t.get(14..)) else { return t.to_string() };
+    let enc = rest.split(['&', '#']).next().unwrap_or_default().as_bytes();
+    let mut out = Vec::with_capacity(enc.len());
+    let mut i = 0;
+    while i < enc.len() {
+        if enc[i] == b'%' {
+            match enc.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                Some(b) => out.push(b),
+                None => return t.to_string(),
+            }
+            i += 3;
+        } else {
+            out.push(enc[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| t.to_string())
+}
+
 pub fn seconds_left_text(seconds: i64) -> String {
     if seconds > 0 { format!("{seconds} seconds left to approve.") } else { "Time's up.".into() }
 }
@@ -466,6 +487,14 @@ mod dialog_tests {
     #[test]
     fn link_url_encodes_like_encode_uri_component() {
         assert_eq!(link_url("a b/c+d=_~"), "gryt://link?p=a%20b%2Fc%2Bd%3D_~");
+    }
+
+    #[test]
+    fn qr_from_link_undoes_link_url_and_passes_the_rest() {
+        assert_eq!(qr_from_link(&link_url("*GRYT*1*ab cd")), "*GRYT*1*ab cd");
+        assert_eq!(qr_from_link(" GRYT://LINK?p=a%2Fb&x=1 "), "a/b");
+        assert_eq!(qr_from_link(" *GRYT*1*x "), "*GRYT*1*x");
+        assert_eq!(qr_from_link("gryt://link?p=%zz"), "gryt://link?p=%zz");
     }
 
     #[test]

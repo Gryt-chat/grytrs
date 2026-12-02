@@ -1,6 +1,6 @@
 use base64::Engine as _;
 use gryt_core::owl_avatar::{face, Face};
-use gryt_core::{owl, planets};
+use gryt_core::{owl, planets, qr};
 use serde_json::{json, Value};
 
 const OWL_SIZE: u32 = 256;
@@ -23,6 +23,14 @@ pub fn owl(command: &Value) -> Value {
 pub fn planet(command: &Value) -> Value {
     let Some(name) = command.get("name").and_then(Value::as_str) else { return json!({ "type": "error", "message": "planet needs a name" }) };
     let mut out = json!({ "type": "art", "kind": "planet", "key": name, "svg": planets::svg(name) });
+    add_png(&mut out, command);
+    out
+}
+
+pub fn qr(command: &Value) -> Value {
+    let Some(text) = command.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) else { return json!({ "type": "error", "message": "qr needs a text" }) };
+    let svg = qr::encode(text, qr::Ecc::High).map(|q| qr::svg(&qr::art(&q, false), ""));
+    let mut out = json!({ "type": "art", "kind": "qr", "key": text, "svg": svg });
     add_png(&mut out, command);
     out
 }
@@ -74,5 +82,14 @@ mod tests {
         }
         assert!(planet(&json!({ "name": "x", "px": 5000 })).get("png").is_none());
         assert_eq!(planet(&json!({ "name": "Lan party" }))["svg"], planets::svg("Lan party"));
+    }
+
+    #[test]
+    fn a_qr_is_cores_code_without_the_logo() {
+        let art = qr(&json!({ "text": "gryt://link/abc", "px": 96 }));
+        let code = qr::encode("gryt://link/abc", qr::Ecc::High).unwrap();
+        assert_eq!(art["svg"], qr::svg(&qr::art(&code, false), ""));
+        assert_eq!(&decoded(&art)[1..4], b"PNG");
+        assert_eq!(qr(&json!({ "text": "" }))["type"], "error");
     }
 }

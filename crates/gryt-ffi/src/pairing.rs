@@ -10,6 +10,7 @@ use gryt_core::pairing::HistoryProgress;
 use gryt_core::pairing_history as ph;
 use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_session::mls_dm::Input;
+use gryt_session::storage::{load_peer_pins, load_pins, save_peer_pin_changes, seed_or_create, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
@@ -202,7 +203,7 @@ fn link_json(s: &pn::State) -> Value {
         S::Joining { servers: list, from } => json!({ "phase": "joining", "servers": servers(list), "from": from }),
         S::Linked { from } => json!({ "phase": "linked", "from": from }),
         S::Done { from } => json!({ "phase": "done", "from": from }),
-        S::Ended { reason } => json!({ "phase": "ended", "reason": reason }),
+        S::Ended { reason } => json!({ "phase": "ended", "reason": reason, "text": gryt_core::pairing::new_device_end_text(reason) }),
     };
     v["type"] = json!("link");
     v
@@ -218,7 +219,7 @@ fn approve_json(s: &pa::State) -> Value {
         S::Claiming => json!({ "phase": "claiming" }),
         S::Waiting => json!({ "phase": "waiting" }),
         S::Confirming { device, location, your_location, emoji: e, deadline_ms } => {
-            json!({ "phase": "confirming", "device": device_json(device), "location": location, "your_location": your_location, "emoji": emoji(e), "deadline": deadline_ms })
+            json!({ "phase": "confirming", "device": device_json(device), "location": location, "your_location": your_location, "near": gryt_core::pairing::near(location.as_deref(), your_location.as_deref()), "emoji": emoji(e), "deadline": deadline_ms })
         }
         S::SigningIn { device } => json!({ "phase": "signing_in", "device": device_json(device) }),
         S::Browser { device, url } => json!({ "phase": "browser", "device": device_json(device), "url": url }),
@@ -226,7 +227,7 @@ fn approve_json(s: &pa::State) -> Value {
         S::Adding { device, .. } => json!({ "phase": "adding", "device": device_json(device), "done": 0, "total": 0 }),
         S::Sending { device } => json!({ "phase": "sending", "device": device_json(device) }),
         S::Done { device } => json!({ "phase": "done", "device": device_json(device) }),
-        S::Ended { reason } => json!({ "phase": "ended", "reason": reason }),
+        S::Ended { reason } => json!({ "phase": "ended", "reason": reason, "text": gryt_core::pairing::approver_end_text(reason) }),
     };
     v["type"] = json!("approve");
     v
@@ -249,10 +250,43 @@ fn spawn(name: &str, run: impl std::future::Future<Output = ()> + Send + 'static
 
 fn commit_json(envelope: &Envelope, tokens: Option<&Tokens>) -> Result<Value, String> {
     let tokens = tokens.map(|t| json!({ "id_token": t.id_token, "access_token": t.access_token, "refresh_token": t.refresh_token, "expires_in": t.expires_in }));
-    Ok(json!({ "type": "link_commit", "envelope": b64(&pe::encode(envelope)?), "tokens": tokens }))
+    Ok(json!({ "type": "link_commit", "envelope": b64(&pe::encode(envelope)?), "tokens": tokens, "servers": servers(&envelope.servers) }))
 }
 
-pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Value> {
+fn keep(store: &dyn Storage, envelope: &Envelope) -> Result<(), String> {
+    store.put_seed(&envelope.seed)?;
+    let before = load_peer_pins(store);
+    let mut after = before.clone();
+    for (scope, members) in &envelope.pins {
+        for (member, pin) in members {
+            if let Ok(pin) = serde_json::from_value(pin.clone()) {
+                after.entry(format!("{scope} {member}")).or_insert(pin);
+            }
+        }
+    }
+    save_peer_pin_changes(store, &before, &after);
+    Ok(())
+}
+
+fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, String> {
+    let seed = seed_or_create(store)?.bytes;
+    let pins = load_pins(store);
+    let servers = command["servers"].as_array().into_iter().flatten().filter_map(|s| {
+        let host = s["host"].as_str()?.to_string();
+        let scope = gryt_core::seed::identity_scope_for(&host, pins.origin_key_id(&host).as_deref());
+        let scheme = if s["secure"].as_bool().unwrap_or(true) { "https" } else { "http" };
+        Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: None, scheme: Some(scheme.into()) })
+    });
+    let mut peer = std::collections::BTreeMap::<String, std::collections::BTreeMap<String, Value>>::new();
+    for (key, pin) in load_peer_pins(store) {
+        if let (Some((scope, member)), Ok(value)) = (key.rsplit_once(' '), serde_json::to_value(&pin)) {
+            peer.entry(scope.to_string()).or_default().insert(member.to_string(), value);
+        }
+    }
+    Ok(Envelope { seed, keys: Vec::new(), account: None, servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
+}
+
+pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Storage>>, command: &Value) -> Option<Value> {
     let mut runs = runs.lock().expect("pairing runs");
     match command["type"].as_str() {
         Some("link_start") => {
@@ -275,6 +309,10 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
                 approval_ms: pn::APPROVAL_MS,
                 commit: Box::new(move |envelope, tokens| {
                     named.lock().expect("schemes").extend(envelope.servers.iter().filter_map(|s| Some((s.host.clone(), s.scheme.clone()?))));
+                    push(&on_commit, json!({ "type": "link_committing" }));
+                    if let Some(store) = &storage {
+                        keep(&**store, envelope)?;
+                    }
                     push(&on_commit, commit_json(envelope, tokens)?);
                     answer.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the link".to_string())?
                 }),
@@ -347,8 +385,12 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
             None
         }
         Some("approve") => {
-            let Some(envelope) = text(command, "envelope").and_then(|e| unb64(&e)) else { return error("approve needs an envelope in base64url") };
-            let envelope = match pe::decode(&envelope) {
+            let envelope = match (text(command, "envelope"), storage.as_deref()) {
+                (Some(e), _) => unb64(&e).ok_or_else(|| "approve needs an envelope in base64url".to_string()).and_then(|e| pe::decode(&e)),
+                (None, Some(store)) => envelope_from(store, command),
+                (None, None) => Err("approve needs an envelope, or servers on a session with storage".to_string()),
+            };
+            let envelope = match envelope {
                 Ok(e) => e,
                 Err(message) => return error(&message),
             };
@@ -403,6 +445,33 @@ fn adder(events: Events, device: Arc<Mutex<Value>>) -> Box<dyn FnOnce(Vec<Server
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_store::Memory;
+    use gryt_core::peer_pins::PeerPin;
+
+    #[test]
+    fn the_approvers_store_becomes_the_new_devices() {
+        let approver = Memory::default();
+        let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None };
+        save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into());
+        let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false }]);
+        let envelope = envelope_from(&approver, &json!({ "servers": servers, "name": "Kari's phone" })).unwrap();
+        assert_eq!(envelope.from, "Kari's phone");
+        assert_eq!(envelope.servers[0].scope, gryt_core::seed::identity_scope_for("chat.example", None));
+        assert_eq!((envelope.servers[1].name.as_str(), envelope.servers[1].scheme.as_deref()), ("lan.example:5000", Some("http")));
+        let sent = pe::decode(&pe::encode(&envelope).unwrap()).unwrap();
+        let phone = Memory::default();
+        let mine = PeerPin { thumbprint: "mine".into(), ..pin.clone() };
+        save_peer_pin_changes(&phone, &Default::default(), &[("chat.example u1".to_string(), mine.clone())].into());
+        let mut more = sent.clone();
+        more.pins.get_mut("chat.example").unwrap().insert("u2".into(), serde_json::to_value(&pin).unwrap());
+        keep(&phone, &more).unwrap();
+        assert_eq!(*phone.seed.lock().unwrap(), *approver.seed.lock().unwrap());
+        assert_eq!(load_peer_pins(&phone).get("chat.example u1"), Some(&mine), "a pin the phone has stays");
+        assert_eq!(load_peer_pins(&phone).get("chat.example u2"), Some(&pin));
+        assert_eq!(commit_json(&sent, None).unwrap()["servers"][1]["host"], "lan.example:5000");
+        assert_eq!(link_json(&pn::State::Ended { reason: "expired".into() })["text"], gryt_core::pairing::new_device_end_text("expired"));
+        assert_eq!(approve_json(&pa::State::Ended { reason: "unknown_code".into() })["text"], gryt_core::pairing::approver_end_text("unknown_code"));
+    }
 
     #[test]
     fn history_reaches_the_app_and_waits_for_it_to_be_kept() {
