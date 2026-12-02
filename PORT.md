@@ -43,10 +43,10 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    - Blocked: the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
-5. **Voice and video.** Done on macOS (2026-11-25). Four rows stay open
-   for their Windows parts, which need the Windows PC: several windows
-   in one share, `ScreenAudioSourcesModal` (Gryt only offers it on
-   Windows), the camera, and 4K at 240 fps. Sound was first heard through the port on macOS on 2026-11-24.
+5. **Voice and video.** Done on macOS (2026-11-25). Two rows stay open
+   on Windows: the camera's rate control (#934, held for a frame rate
+   drop on the Mac), and 4K at 240 fps, which neither machine's encoder
+   reaches. Sound was first heard through the port on macOS on 2026-11-24.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
@@ -941,8 +941,8 @@ here, ahead of everything else, against the TSX.
       opened and drew, the main panel hid, and the call ending closed it and
       gave the width back. Not driven, since the debug pointer only reaches
       the main window: the pin, the close button and the resize.
-- [ ] Video on Gryt's own transport: built and checked on Windows and macOS (`video_link.rs`, `h264.rs`, `h264_mac.rs`, `video_send_mac.rs`). On macOS the share keeps two frames in VideoToolbox at once, which holds 1080p at 240 fps end to end (240 in, from 210-220 with one at a time). `video_bench_mac.rs` measures it from a synthetic source through a local SFU. A share goes out as HEVC when every viewer drawing it says it decodes HEVC (the CODECS control, `SFU.md`), and as H.264 otherwise, so an older client or the browser still gets H.264. On the Mac it was measured on, HEVC took 4K from about 70 fps to 128 for the first five seconds and 90 to 110 after that, as the media engine slows under sustained load; 1080p stays at 240. Windows still sends H.264, and decodes HEVC only where an HEVC decoder is installed (the Store's HEVC Video Extensions); it says so only then. Checked on Windows with the HEVC Video Extensions (GRYT-2551): the 160x90 test clip decodes one picture per frame, each matching the H.264 clip's. That decoder held every picture until the next frame's delimiter arrived, so a still share would sit one frame behind; each frame now ends with a delimiter of its own. Left: 4K at 240 fps, which this media engine doesn't reach in either codec.
-- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`: in, with `video_popout.rs`. Windows sends several windows too, one capture and encoder per track as on macOS, checked on Windows with two patterns, a window plus a screen, and removing and adding a pick.
+- [ ] Video on Gryt's own transport: built and checked on Windows and macOS (`video_link.rs`, `h264.rs`, `h264_mac.rs`, `video_send_mac.rs`). On macOS the share keeps two frames in VideoToolbox at once, which holds 1080p at 240 fps end to end (240 in, from 210-220 with one at a time). `video_bench_mac.rs` measures it from a synthetic source through a local SFU. A share goes out as HEVC when every viewer drawing it says it decodes HEVC (the CODECS control, `SFU.md`), and as H.264 otherwise, so an older client or the browser still gets H.264. On the Mac it was measured on, HEVC took 4K from about 70 fps to 128 for the first five seconds and 90 to 110 after that, as the media engine slows under sustained load; 1080p stays at 240. Windows still sends H.264, and decodes HEVC only where an HEVC decoder is installed (the Store's HEVC Video Extensions); it says so only then. Checked on Windows with the HEVC Video Extensions (GRYT-2551): the 160x90 test clip decodes one picture per frame, each matching the H.264 clip's. That decoder held every picture until the next frame's delimiter arrived, so a still share would sit one frame behind; each frame now ends with a delimiter of its own. Left: 4K at 240 fps, which this media engine doesn't reach in either codec. Nor does the Windows PC's AMD encoder: `share 240 2160 80000 pattern` holds about 203 fps at 3840x2160 through AMF, at 14 ms per frame with three in flight. A fourth in flight gave 202 fps at 18 ms, so the encoder is the limit. Media Foundation's wrapper, the fallback, reaches 87 fps at 4K from system memory.
+- [x] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`: in, with `video_popout.rs`. Windows sends several windows too, one capture and encoder per track as on macOS, checked on Windows with two patterns, a window plus a screen, and removing and adding a pick.
 - [x] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`: in. Each picked window has its own sound switch, as in Gryt, and each window's sound goes out on that window's track: the voice helper's `share include` takes several pids (voice#175) and tags each capture's packets. `ScreenAudioSourcesModal` is Windows only, as in Gryt: a sliders button next to Share while sound goes out. With window shares it lists only the shared windows, each one's switch. With a screen share it also has `Everything except Gryt` and the open windows, and the ticked apps go out on the screen's track. A window's sound never goes out on another window's track, and a viewer plays each shared window's sound as its own stream with its own volume, as Gryt does with one audio stream per share. `sharepicker audio open|whole|app <n>` drives it. Checked on macOS with `sharepicker fake` and unit tests. Checked on Windows (GRYT-2346) between two port windows, with two tone windows playing: two shared windows sent their sound on 0x81 and 0x82, and muting one left the other. A screen share showed the sliders button, and the modal listed `Everything except Gryt` and the open windows. With one tone window ticked, the viewer heard it and went silent when that app quit, while the other kept playing. A viewer only gets share sound while watching the share. `share stats` on Windows counts `audioOut` and `audioIn`, as on macOS.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields`. Under way on
       macOS. `camera_mac.rs` runs an AVCaptureSession whose data output
@@ -1055,8 +1055,10 @@ here, ahead of everything else, against the TSX.
       picture to the tile's shape around the sender's `voice:framing` point.
       Checked between two port windows: no letterbox, and `framing 0 0.5` /
       `framing 1 0.5` from the debug socket moved the other window's crop to
-      the picture's left and right edges. Left on Windows: Keep my face
-      centered (hidden there, since Vision is macOS only), and rate control.
+      the picture's left and right edges. Keep my face centered runs on
+      Windows too (#940): UltraFace through Windows ML on the GPU, 1.5 to
+      5 ms a look, with a second look around the last face when the whole
+      frame finds none. Left on Windows: rate control (#934).
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
