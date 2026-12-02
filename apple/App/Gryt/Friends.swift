@@ -105,9 +105,10 @@ struct FriendsList: View {
 struct MemberMenu: ViewModifier {
     @Environment(Shell.self) private var shell
     @Binding var held: Member?
+    @State private var shown: Member?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(held?.name ?? "", isPresented: Binding(get: { held != nil }, set: { if !$0 { held = nil } }), titleVisibility: .visible, presenting: held) { member in
+        content.confirmationDialog(shown?.name ?? "", isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil; held = nil } }), titleVisibility: .visible, presenting: shown) { member in
             if let c = shell.connection, member.id != c.me {
                 Button("Message") {
                     shell.membersOpen = false
@@ -121,8 +122,18 @@ struct MemberMenu: ViewModifier {
                 } else {
                     Button("Add friend") { c.friend("request", member.id) }
                 }
+                MemberModeration(connection: c, member: member)
             }
             Button("Cancel", role: .cancel) {}
         }
+        .onChange(of: held) {
+            guard let held else { return }
+            shell.connection?.ask(.memberActions(serverUserId: held.id))
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                if self.held == held, shown == nil { shown = held }
+            }
+        }
+        .onChange(of: shell.connection?.memberActions?.id) { if let held, held.id == shell.connection?.memberActions?.id { shown = held } }
     }
 }

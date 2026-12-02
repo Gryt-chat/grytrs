@@ -105,6 +105,8 @@ final class ServerConnection {
     var overview: ServerOverview?
     var inviteList: InviteList?
     var refusals = 0
+    var bans: (loaded: Bool, bans: [Ban])?
+    var memberActions: (id: String, items: [MemberAction], report: Bool)?
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -459,6 +461,12 @@ final class ServerConnection {
             overview = o
         case let .invites(list):
             inviteList = list
+        case let .bans(loaded, list):
+            bans = (loaded, list)
+        case let .memberActions(id, items, report):
+            memberActions = (id, items, report)
+        case let .moderationDone(message), let .reportUser(_, message):
+            onChatError(message)
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -508,6 +516,7 @@ final class Shell {
     var membersOpen = false
     var settingsOpen = false
     var settingsPath: [AdminPage] = []
+    var moderating: Moderating?
     var menuFor: JoinedServer?
     var toast: Toast?
     var openChannels: [String: String] = [:]

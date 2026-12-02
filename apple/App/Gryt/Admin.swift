@@ -7,7 +7,12 @@ enum AdminPage: Hashable {
 
     static let tabs: [String: (page: AdminPage, icon: Icon, hint: String)] = [
         "invites": (.invites, .linkFill, "Codes that let people in"),
+        "moderation": (.bans, .flagFill, "Who is banned, and unbanning"),
     ]
+
+    static func entry(_ tab: SettingsTab) -> (page: AdminPage, icon: Icon, hint: String)? {
+        tab.value == "moderation" && !tab.pages.contains { $0.value == "bans" } ? nil : tabs[tab.value]
+    }
 }
 
 extension Shell {
@@ -44,7 +49,8 @@ struct ServerSettingsScreen: View {
             .navigationDestination(for: AdminPage.self) { page in
                 switch page {
                 case .invites: InvitesScreen(connection: connection)
-                case .bans, .members: EmptyView()
+                case .bans: BansScreen(connection: connection)
+                case .members: EmptyView()
                 }
             }
         }
@@ -67,7 +73,7 @@ struct ServerSettingsScreen: View {
             if let count = connection.overview?.messageCount { stat("Messages", count.formatted()) }
             stat("Online", "\(connection.members.filter { $0.presence != "offline" }.count)")
         }
-        let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.tabs[tab.value].map { (tab.label, $0) } }
+        let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.entry(tab).map { (tab.label, $0) } }
         if tabs.isEmpty {
             Text("Your role does not include any of the permissions these settings need.").font(Theme.font(14)).foregroundStyle(Theme.muted)
         }
