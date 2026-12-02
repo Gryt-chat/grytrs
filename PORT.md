@@ -396,8 +396,8 @@ here, ahead of everything else, against the TSX.
       audio bar, with one saved volume (#250). DM files are opened into the
       temp folder first (#251), the keys work (#252), and so does
       fullscreen (#254). The cursor hides over a playing video once the controls
-      go, until the mouse moves (`cursor_hide.rs`, macOS only; Windows and
-      Linux need a hidden cursor style in the GPUI fork, GRYT-2265). On
+      go, until the mouse moves (`cursor_hide.rs`; on Windows it clears the cursor and GPUI's
+      WM_SETCURSOR brings it back on the next move, checked on 2026-12-02; Linux needs a hidden cursor style in the GPUI fork, GRYT-2265). On
       Windows `mf_player.rs` plays them through `IMFMediaEngine`, with the
       same `Player` calls as `avplayer.rs`. Video goes through
       `TransferVideoFrame` into a composition swap chain shown as an
