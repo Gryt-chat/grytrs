@@ -96,7 +96,7 @@ fn glide_loop() {
             continue;
         }
         if let Some(surfaces) = SURFACES.lock().unwrap().as_mut() {
-            for id in ids {
+            for id in ids.into_iter().flat_map(|id| [id, id | SECOND]) {
                 if let Some(s) = surfaces.get_mut(&id) {
                     let _ = s.draw();
                 }
@@ -117,8 +117,10 @@ pub fn set_mirrored(id: u64, on: bool) {
     }
 }
 
-pub fn second_view(_: u64) -> Option<u64> {
-    None
+const SECOND: u64 = 1 << 48;
+
+pub fn second_view(id: u64) -> Option<u64> {
+    Some(id | SECOND)
 }
 
 pub fn popout_view(id: u64) -> u64 {
@@ -169,7 +171,18 @@ impl Presenter {
     }
 
     pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
-        match SURFACES.lock().unwrap().as_mut().and_then(|s| s.get_mut(&self.id)) {
+        let mut surfaces = SURFACES.lock().unwrap();
+        let Some(surfaces) = surfaces.as_mut() else { return Ok(()) };
+        let second = self.id | SECOND;
+        if !surfaces.contains_key(&second) && tile_size(second).is_some() {
+            if let Ok(s) = Surface::new(second).inspect_err(|e| eprintln!("video    second view {second:x}: {e}")) {
+                surfaces.insert(second, s);
+            }
+        }
+        if let Some(s) = surfaces.get_mut(&second) {
+            let _ = s.present(frame);
+        }
+        match surfaces.get_mut(&self.id) {
             Some(surface) => surface.present(frame),
             None => Ok(()),
         }
@@ -270,7 +283,7 @@ impl Surface {
             let mut view = None;
             self.video.CreateVideoProcessorOutputView(&back, &input.enumerator, &desc, Some(&mut view)).inspect_err(|e| eprintln!("video    output view: {e}"))?;
             let whole = |(w, h): (u32, u32)| RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
-            let (source, dest) = if self.id & 0xff == 0 { (cover(size, self.out, framing(self.id)), whole(self.out)) } else { (whole(size), fit(size, self.out)) };
+            let (source, dest) = if self.id & 0xff == 0 { (cover(size, self.out, framing(self.id & !SECOND)), whole(self.out)) } else { (whole(size), fit(size, self.out)) };
             self.video_context.VideoProcessorSetStreamSourceRect(&input.processor, 0, true, Some(&source));
             self.video_context.VideoProcessorSetStreamDestRect(&input.processor, 0, true, Some(&dest));
             let stream = D3D11_VIDEO_PROCESSOR_STREAM {
@@ -279,7 +292,7 @@ impl Surface {
                 ..Default::default()
             };
             if let Ok(v1) = self.video_context.cast::<ID3D11VideoContext1>() {
-                let flip = MIRRORED.lock().unwrap().contains(&self.id);
+                let flip = MIRRORED.lock().unwrap().contains(&(self.id & !SECOND));
                 v1.VideoProcessorSetStreamMirror(&input.processor, 0, flip, flip, false);
             }
             let streams = [stream];
@@ -356,6 +369,13 @@ fn cover(picture: (u32, u32), tile: (u32, u32), (fx, fy): (f64, f64)) -> RECT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_view_never_lands_on_another_stream() {
+        let top = crate::video_receive::underlay_of(u32::MAX, 0xff);
+        assert_eq!(top & SECOND, 0);
+        assert_eq!(second_view(top).unwrap() & !SECOND, top);
+    }
 
     #[test]
     fn a_picture_fits_its_tile_centred() {
