@@ -184,6 +184,7 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, onHol
 private fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
     val c = colors
     var text by remember(channel.id) { mutableStateOf("") }
+    LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
     val label = "Message #${shortChannelName(channel.name)}"
     val send = {
         val body = text.trim()

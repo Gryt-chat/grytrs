@@ -587,6 +587,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var sheet by mutableStateOf<Sheet?>(null)
     var openDm by mutableStateOf<DmTarget?>(null)
     var newMessageOpen by mutableStateOf(false)
+    var share by mutableStateOf<IncomingShare?>(null)
     var friendsTab by mutableStateOf(false)
     var groupSettings by mutableStateOf<DmTarget?>(null)
     var callOpen by mutableStateOf(false)
@@ -990,6 +991,14 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         if (host != activeHost) channelId = null
         activeHost = host
         save()
+    }
+
+    fun shareTo(host: String, channelId: String) {
+        share?.text?.let { connections[host]?.returned?.set(channelId, it) }
+        share = null
+        select(host)
+        this.channelId = channelId
+        tab = Tab.Server
     }
 
     fun leave(host: String) {
