@@ -47,7 +47,7 @@ pub fn open_preview() {
 }
 
 pub fn preview_error() -> Option<&'static str> {
-    *PREVIEW_ERROR.lock().unwrap()
+    PREVIEW_ERROR.lock().unwrap().or_else(crate::camera::error)
 }
 
 pub fn start_page_preview() {
@@ -270,9 +270,11 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 cx.notify();
             }));
         let mut rows = fields(cx);
-        let mirror = rows.len() - 1;
-        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
-        let centre = (!crate::face::enabled()).then(|| {
+        if cfg!(target_os = "macos") {
+            let mirror = rows.len() - 1;
+            rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+        }
+        let centre = (cfg!(target_os = "macos") && !crate::face::enabled()).then(|| {
             div()
                 .id("camera-centre")
                 .px(px(10.0))
@@ -299,7 +301,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         return (330.0, body);
     }
     let has_picture = crate::camera::previewing() && crate::camera::frames() > 0;
-    let error = *PREVIEW_ERROR.lock().unwrap();
+    let error = preview_error();
     let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, crate::camera::CAMERA_TRACK);
     let picture = div()
         .relative()
@@ -350,8 +352,10 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         start.opacity(0.5)
     };
     let mut rows = fields(cx);
-    let mirror = rows.len() - 1;
-    rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+    if cfg!(target_os = "macos") {
+        let mirror = rows.len() - 1;
+        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+    }
     rows.push(switch_row("camera-preview-first", "Show this preview first", "cameraPreviewFirst", true, cx));
     (
         380.0,

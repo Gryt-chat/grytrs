@@ -218,7 +218,7 @@ pub async fn run(offer: VideoOffer) {
                     if track > 0 {
                         crate::video_send::keyframe_wanted_on(track);
                     }
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(windows, target_os = "macos"))]
                     if track == crate::camera::CAMERA_TRACK {
                         crate::camera::keyframe_wanted();
                     }
@@ -279,7 +279,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
                     asked.insert(id, Instant::now());
                     if f.sender == OWN_SENDER {
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(windows, target_os = "macos"))]
                         if f.track == crate::camera::CAMERA_TRACK {
                             crate::camera::keyframe_wanted();
                         }

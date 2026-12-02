@@ -117,9 +117,9 @@ mod titlebar;
 mod call_capsule;
 mod call_popout;
 mod video_popout;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 mod camera_ui;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 mod camera_settings;
 mod recovery_key;
 mod reencrypt_run;
@@ -130,11 +130,13 @@ mod updates_page;
 mod account;
 mod approve_ask;
 mod account_key;
-#[cfg(target_os = "macos")]
-#[path = "face_mac.rs"]
+#[cfg(any(windows, target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "face_mac.rs")]
+#[cfg_attr(windows, path = "face_off.rs")]
 mod face;
-#[cfg(target_os = "macos")]
-#[path = "camera_mac.rs"]
+#[cfg(any(windows, target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "camera_mac.rs")]
+#[cfg_attr(windows, path = "camera_win.rs")]
 mod camera;
 #[cfg(target_os = "macos")]
 mod camera_synth;
@@ -1576,9 +1578,9 @@ impl Client {
                     }
                 }
                 R::SharePicker(line) => share_ui::debug(self, &line),
-                #[cfg(target_os = "macos")]
+                #[cfg(any(windows, target_os = "macos"))]
                 R::Camera(on) => self.set_camera(on),
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(windows, target_os = "macos")))]
                 R::Camera(_) => {}
                 R::Animate(ms) => {
                     let ms: i64 = ms.trim().parse().unwrap_or(1000);
@@ -3785,7 +3787,7 @@ impl Client {
         };
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn set_camera(&mut self, on: bool) {
         let commands = self.call_server().1;
         self.shared.lock().expect("ui state").device_menu = None;
@@ -3808,7 +3810,7 @@ impl Client {
 
     pub fn choose_camera(&mut self, id: String) {
         user_store_file::set("cameraID", serde_json::json!(id));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let live = camera::running();
             if live || camera::previewing() {
@@ -8726,7 +8728,7 @@ impl Client {
 
     fn leave_voice(&mut self) {
         share_ui::stop(self);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             if camera::running() {
                 let _ = self.call_server().1.send(Command::CameraState(false));
@@ -10528,11 +10530,11 @@ fn voice_rail_controls(
     ]
     .into_iter()
     .chain({
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             camera_ui::rail_button(camera_allowed, cx)
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = camera_allowed;
             None
@@ -10675,8 +10677,13 @@ impl Render for Client {
                 updater::announce(&mut self.shared.lock().expect("ui state"));
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(e) = camera::take_failure() {
+            self.set_camera(false);
+            toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
+        }
         #[cfg(target_os = "macos")]
         let playing = media_player::any_playing();
         #[cfg(not(target_os = "macos"))]
@@ -10687,7 +10694,7 @@ impl Render for Client {
         if let Some(i) = lightbox::index() {
             self.shared.lock().expect("ui state").lightbox_at = i;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let playing = playing || camera::previewing();
         if self.animating() || playing || lightbox::animating() {
             window.request_animation_frame();
@@ -12308,6 +12315,8 @@ fn main() {
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
+        #[cfg(any(windows, target_os = "macos"))]
+        cx.on_app_quit(|_| async { camera::stop() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         #[cfg(target_os = "macos")]
