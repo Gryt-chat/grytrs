@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -231,6 +232,7 @@ pub struct Driver {
     records: Records,
     registered: bool,
     removed: bool,
+    lanes: HashMap<String, Arc<Lane>>,
     unjoinable: HashSet<String>,
     left: HashSet<String>,
     not_added: HashMap<String, std::time::Instant>,
@@ -238,6 +240,27 @@ pub struct Driver {
     reconciled: HashSet<String>,
     asked: HashMap<String, std::time::Instant>,
     joins: HashMap<String, HashMap<String, Join>>,
+}
+
+#[derive(Default)]
+struct Lane {
+    turn: tokio::sync::Mutex<()>,
+    queued: AtomicUsize,
+}
+
+struct Queued<'a>(&'a Lane);
+
+impl<'a> Queued<'a> {
+    fn join(lane: &'a Lane) -> Self {
+        lane.queued.fetch_add(1, SeqCst);
+        Self(lane)
+    }
+}
+
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.0.queued.fetch_sub(1, SeqCst);
+    }
 }
 
 type Shared<'a> = Mutex<&'a mut Driver>;
@@ -282,6 +305,7 @@ impl Driver {
             records,
             registered: false,
             removed: false,
+            lanes: HashMap::new(),
             unjoinable: HashSet::new(),
             left: HashSet::new(),
             not_added: HashMap::new(),
@@ -315,32 +339,57 @@ impl Driver {
     }
 
     async fn call_in(d: &Shared<'_>, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
-        let mut tries = 0;
-        loop {
-            let wire = {
-                let d = d.lock().expect("mls driver");
-                if d.removed {
-                    return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
-                }
-                d.wire.clone()
-            };
-            let r = wire.call(name, payload.clone(), attachments.clone()).await;
-            if let Err(e) = &r {
-                if e.error == "device_removed" {
-                    let mut d = d.lock().expect("mls driver");
-                    if !d.removed {
-                        d.removed = true;
-                        d.events.on_device_removed();
-                    }
-                }
-                if let Some(wait) = rate_limit_wait(name, e, tries) {
-                    tokio::time::sleep(wait).await;
-                    tries += 1;
-                    continue;
+        if !WAITS_OUT_RATE_LIMIT.contains(&name) {
+            return Self::once(d, name, payload, attachments).await;
+        }
+        let lane = d.lock().expect("mls driver").lanes.entry(name.to_string()).or_default().clone();
+        if lane.queued.load(SeqCst) > 0 {
+            return Self::in_turn(d, &lane, name, payload, attachments, None).await;
+        }
+        let r = Self::once(d, name, payload.clone(), attachments.clone()).await;
+        match r {
+            Err(e) if e.error == "rate_limited" => Self::in_turn(d, &lane, name, payload, attachments, Some(e)).await,
+            r => r,
+        }
+    }
+
+    // Once refused, calls go one at a time until the queue empties: retried in parallel, they take each other's turn.
+    async fn in_turn(d: &Shared<'_>, lane: &Lane, name: &str, payload: Value, attachments: Vec<Vec<u8>>, refusal: Option<Refusal>) -> Result<Answer, Refusal> {
+        let _queued = Queued::join(lane);
+        let _turn = lane.turn.lock().await;
+        
+        let mut r = match refusal {
+            Some(e) => Err(e),
+            None => Self::once(d, name, payload.clone(), attachments.clone()).await,
+        };
+        for tries in 0..RATE_LIMIT_RETRIES {
+            let Err(e) = &r else { break };
+            let Some(wait) = rate_limit_wait(name, e, tries) else { break };
+            tokio::time::sleep(wait).await;
+            r = Self::once(d, name, payload.clone(), attachments.clone()).await;
+        }
+        r
+    }
+
+    async fn once(d: &Shared<'_>, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
+        let wire = {
+            let d = d.lock().expect("mls driver");
+            if d.removed {
+                return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
+            }
+            d.wire.clone()
+        };
+        let r = wire.call(name, payload, attachments).await;
+        if let Err(e) = &r {
+            if e.error == "device_removed" {
+                let mut d = d.lock().expect("mls driver");
+                if !d.removed {
+                    d.removed = true;
+                    d.events.on_device_removed();
                 }
             }
-            return r;
         }
+        r
     }
 
     // Trust is set per conversation and shared by every group in flight, so each step sets it again.
@@ -1519,5 +1568,83 @@ mod rate_limit_wait {
         assert_eq!(wait("mls:commit", &limited(json!({})), 4), None);
         assert_eq!(wait("mls:send", &limited(json!({})), 0), None);
         assert_eq!(wait("mls:commit", &Refusal::new("timeout", "x"), 0), None);
+    }
+}
+
+#[cfg(test)]
+mod takes_turns {
+    use super::*;
+    use std::time::Instant;
+
+    struct NoPins;
+    impl MlsPins for NoPins {
+        fn person_of(&self, _: &str, _: &[u8; 32]) -> Option<String> {
+            None
+        }
+        fn seen_on_mls(&self, _: &str) -> bool {
+            false
+        }
+        fn mark_seen_on_mls(&self, _: &str) {}
+    }
+    struct NoEvents;
+    impl MlsEvents for NoEvents {
+        fn on_message(&mut self, _: Decrypted) {}
+    }
+
+    #[tokio::test]
+    async fn once_refused_calls_go_one_at_a_time_so_all_of_them_get_through() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        let (free, refusals) = (Arc::new(Mutex::new(Instant::now())), Arc::new(AtomicUsize::new(0)));
+        let seen = (free.clone(), refusals.clone());
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let now = Instant::now();
+                let mut free = seen.0.lock().unwrap();
+                let body = if now < *free {
+                    seen.1.fetch_add(1, SeqCst);
+                    json!({ "ok": false, "error": "rate_limited", "message": "Too fast.", "retryAfterMs": (*free - now).as_millis() as u64 + 1 })
+                } else {
+                    *free = now + Duration::from_millis(30);
+                    json!({ "ok": true })
+                };
+                let _ = r.reply.send(crate::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let mut d = Driver::open(None, std::array::from_fn(|i| i as u8 + 1), "srv:turns", "laptop", "me", Wire::new(tx), Arc::new(NoPins), Box::new(NoEvents), Box::new(|_| {})).unwrap();
+        let shared = Mutex::new(&mut d);
+        let calls = (0..8).map(|_| Driver::call_in(&shared, "mls:keypackages:claim", json!({}), vec![]));
+        let results = futures_util::future::join_all(calls).await;
+        assert!(refusals.load(SeqCst) > 0);
+        let failed: Vec<_> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_call_frees_its_place_so_later_calls_run_in_parallel_again() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        tokio::spawn(async move {
+            let mut first = true;
+            while let Some(r) = rx.recv().await {
+                let body = if std::mem::take(&mut first) {
+                    json!({ "ok": false, "error": "rate_limited", "message": "Too fast.", "retryAfterMs": 5000 })
+                } else {
+                    json!({ "ok": true })
+                };
+                tokio::spawn(async move {
+                    if body["ok"] == true {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    let _ = r.reply.send(crate::transport::Reply { data: vec![body], binary: vec![] });
+                });
+            }
+        });
+        let mut d = Driver::open(None, std::array::from_fn(|i| i as u8 + 1), "srv:cancel", "laptop", "me", Wire::new(tx), Arc::new(NoPins), Box::new(NoEvents), Box::new(|_| {})).unwrap();
+        let shared = Mutex::new(&mut d);
+        let waiting = Driver::call_in(&shared, "mls:keypackages:claim", json!({}), vec![]);
+        assert!(tokio::time::timeout(Duration::from_millis(50), waiting).await.is_err());
+        let started = Instant::now();
+        let calls = (0..3).map(|_| Driver::call_in(&shared, "mls:keypackages:claim", json!({}), vec![]));
+        assert!(futures_util::future::join_all(calls).await.iter().all(|r| r.is_ok()));
+        assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
     }
 }

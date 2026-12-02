@@ -144,7 +144,6 @@ fn tag(seed: &[u8; SEED_BYTES]) -> String {
     hkdf_sha256(seed, b"", b"gryt mls reset", 16).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Stores `seed`. When it's a new one, the MLS state of `scopes` is left for `finish_reset` to forget.
 pub fn change_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[String]) -> Result<(), String> {
     if store.seed()?.as_ref() == Some(seed) {
         store.put_seed(seed)?;
