@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gryt_core::seed::{hkdf_sha256, identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
+use gryt_core::seed::{identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
 use gryt_session::mls_dm;
 use gryt_session::storage::{load_pins, seed_or_create, Storage};
 use serde_json::{json, Value};
@@ -29,49 +29,22 @@ pub fn restore(store: &dyn Storage, command: &Value) -> Value {
     }
 }
 
-const RESET: &str = "mls/reset-pending";
-
-fn tag(seed: &[u8; SEED_BYTES]) -> String {
-    hkdf_sha256(seed, b"", b"gryt mls reset", 16).iter().map(|b| format!("{b:02x}")).collect()
-}
+pub use mls_dm::finish_reset;
 
 pub fn new_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], hosts: impl IntoIterator<Item = String>) -> Result<(), String> {
     let pins = load_pins(store);
     let hosts: BTreeSet<String> = hosts.into_iter().chain(pins.host_index.keys().cloned()).collect();
     let scopes: Vec<String> = hosts.iter().map(|h| identity_scope_for(h, pins.origin_key_id(h).as_deref())).collect();
-    if store.seed()?.as_ref() == Some(seed) {
-        store.put_seed(seed)?;
-        for scope in &scopes {
-            let _ = store.delete(&mls_dm::key(scope, "removed"));
-        }
-        return Ok(());
-    }
-    store.put(RESET, json!({ "seed": tag(seed), "scopes": scopes }).to_string().as_bytes())?;
-    if let Err(e) = store.put_seed(seed) {
-        let _ = store.delete(RESET);
-        return Err(e);
-    }
+    mls_dm::change_seed(store, seed, &scopes)?;
     finish_reset(store);
     Ok(())
-}
-
-pub fn finish_reset(store: &dyn Storage) {
-    let Ok(Some(bytes)) = store.get(RESET) else { return };
-    let marker: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    let Ok(stored) = store.seed() else { return };
-    if stored.map(|s| tag(&s)).as_deref() == marker["seed"].as_str() {
-        let scopes = marker["scopes"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        if !scopes.map(|scope| mls_dm::forget(store, scope)).fold(true, |ok, r| ok & r.is_ok()) {
-            return;
-        }
-    }
-    let _ = store.delete(RESET);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_store::Memory;
+    use mls_dm::RESET;
 
     #[test]
     fn the_words_restore_the_same_seed_on_another_store() {

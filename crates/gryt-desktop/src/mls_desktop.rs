@@ -125,6 +125,52 @@ pub fn clear_removed_everywhere() {
     }
 }
 
+struct Files;
+
+impl gryt_session::storage::Storage for Files {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(dir().ok_or("No folder for Gryt's files.")?.join(key)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+        let path = dir().ok_or("No folder for Gryt's files.")?.join(key);
+        std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
+        std::fs::write(path, value).map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        match std::fs::remove_file(dir().ok_or("No folder for Gryt's files.")?.join(key)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    fn seed(&self) -> Result<Option<[u8; 32]>, String> {
+        gryt_session::storage::Storage::seed(&crate::seed_store::Store)
+    }
+
+    fn put_seed(&self, seed: &[u8; 32]) -> Result<(), String> {
+        crate::seed_store::replace(seed)
+    }
+}
+
+// Only the next start forgets the old state: this run's drivers still hold the old seed and would save it again.
+pub fn new_seed(seed: &[u8; 32], scopes: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let kinds = ["state", "archive", "seen", "removed"];
+    let here = std::fs::read_dir(dir().map(|d| d.join("mls")).unwrap_or_default()).into_iter().flatten().flatten().map(|e| e.path());
+    let here = here.filter(|p| p.extension().is_some_and(|e| kinds.iter().any(|k| e == *k))).filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned()));
+    let scopes: std::collections::BTreeSet<String> = here.chain(scopes).collect();
+    gryt_session::mls_dm::change_seed(&Files, seed, &scopes.into_iter().collect::<Vec<_>>())
+}
+
+pub fn finish_reset() {
+    gryt_session::mls_dm::finish_reset(&Files);
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -1056,20 +1102,50 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
 
 #[cfg(test)]
 mod tests {
+    static APPDATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_restore_clears_every_removed_marker_and_nothing_else() {
+        let _held = APPDATA.lock().unwrap();
         let base = std::env::temp_dir().join(format!("gryt-removed-{}", std::process::id()));
         let mls = base.join("gryt-rs").join("mls");
         std::fs::create_dir_all(&mls).unwrap();
         for f in ["srv_a.removed", "srv_b.removed", "srv_a.state", "srv_a.archive"] {
             std::fs::write(mls.join(f), b"x").unwrap();
         }
-        // SAFETY: the only test that sets it; `config_base` reads APPDATA first on every platform.
+        // SAFETY: only the tests holding APPDATA set it; `config_base` reads APPDATA first on every platform.
         unsafe { std::env::set_var("APPDATA", &base) };
         super::clear_removed_everywhere();
         let mut left: Vec<String> = std::fs::read_dir(&mls).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         assert_eq!(left, ["srv_a.archive", "srv_a.state"]);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_new_seed_forgets_this_computers_mls_state_on_the_next_start() {
+        let _held = APPDATA.lock().unwrap();
+        let base = std::env::temp_dir().join(format!("gryt-new-seed-{}", std::process::id()));
+        let mls = base.join("gryt-rs").join("mls");
+        std::fs::create_dir_all(&mls).unwrap();
+        // SAFETY: as above; the seed file is the account test's path, so both set the same value.
+        unsafe { std::env::set_var("APPDATA", &base) };
+        unsafe { std::env::set_var("GRYT_RS_SEED_FILE", std::env::temp_dir().join(format!("gryt-account-{}", std::process::id())).join("seed")) };
+        let (old, new) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+        crate::seed_store::replace(&old).unwrap();
+        let files = ["srv_a.state", "srv_a.archive", "srv_a.seen", "srv_a.removed", "srv_b.state", "linked.archive"];
+        for f in &files[..5] {
+            std::fs::write(mls.join(f), b"sealed by the old seed").unwrap();
+        }
+        let left = || std::fs::read_dir(&mls).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|f| files.contains(&f.as_str())).count();
+
+        super::new_seed(&new, ["linked".to_string()]).unwrap();
+        std::fs::write(mls.join("linked.archive"), b"saved by this run, still on the old seed").unwrap();
+        assert_eq!(gryt_session::storage::Storage::seed(&crate::seed_store::Store).unwrap(), Some(new));
+        assert_eq!(left(), 6, "nothing goes while this run still holds the old seed");
+        super::finish_reset();
+        assert_eq!(left(), 0);
+        assert!(!mls.join("reset-pending").exists());
         let _ = std::fs::remove_dir_all(base);
     }
 
