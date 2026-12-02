@@ -11241,6 +11241,7 @@ impl Render for Client {
             .child(titlebar::bar(window))
             .child(app)
             .child(frame_timing::painted())
+            .children(titlebar::resize_edges(window))
             .into_any_element()
     }
 }
@@ -12315,6 +12316,8 @@ fn main() {
                 window_bounds: Some(resumed.unwrap_or(WindowBounds::Windowed(bounds))),
                 window_min_size: Some(size(px(300.0), px(300.0))),
                 titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(gpui::WindowDecorations::Client),
                 focus: activate,
                 // GPUI holds an inactive window to 30 fps. Electron doesn't, so animations and shares beside another app keep their rate.
                 inactive_frame_interval: None,
