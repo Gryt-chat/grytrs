@@ -254,7 +254,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -271,6 +271,18 @@ impl GrytSession {
             (Some("voice_leave"), Some(l)) => voice::leave(&l.call, &l.state, &l.commands),
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
             (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
+            (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
+                Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": "Not connected to the server yet" })),
+                Some(id) => {
+                    let _ = l.commands.send(match kind {
+                        "call_ring" => Command::RingCall(id),
+                        "call_decline" => Command::DeclineCall(id),
+                        _ => Command::CancelCall(id),
+                    });
+                    None
+                }
+                None => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id") })),
+            },
             (Some("dms"), Some(l)) => {
                 let _ = l.commands.send(Command::ListDirectMessages);
                 None
@@ -484,7 +496,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Roster(roster) => {
             st.apply_roster(&roster, &|_| false);
-            None
+            let call = st.in_voice.clone().filter(|v| st.call_members.iter().any(|(c, _)| c == v));
+            call.map(|c| call_members_json(st, &c))
         }
         Event::Members(ms) => {
             st.apply_members(ms);
@@ -532,6 +545,14 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "voice_granted", "room_id": g.room_id, "status": status }))
         }
         Event::VoiceDropped { reason, toast } => Some(json!({ "type": "voice_dropped", "reason": reason, "message": toast, "status": st.hang_up(reason) })),
+        Event::CallIncoming(r) => Some(ring_json("call_incoming", &r)),
+        Event::CallRinging(r) => Some(ring_json("call_ringing", &r)),
+        Event::CallWithdrawn(w) => Some(json!({ "type": "call_withdrawn", "conversation_id": w.conversation_id, "reason": w.reason, "ended_by": w.ended_by, "message": w.said().filter(|_| w.ended_by.as_deref() != Some(st.me.as_str())) })),
+        Event::CallError { error, message } => Some(json!({ "type": "call_error", "error": error, "message": message })),
+        Event::CallMembers { conversation_id, server_user_ids } => {
+            st.call_members = gryt_core::call_members::remember_call_members(&st.call_members, &conversation_id, &server_user_ids);
+            Some(call_members_json(st, &conversation_id))
+        }
         Event::DeviceSwitch { message, new_device } => {
             st.apply_device_switch(message.clone(), new_device.clone());
             Some(json!({ "type": "device_switch", "message": message, "new_device": new_device }))
@@ -561,7 +582,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
             send(shown.again);
-            Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": fatal }))
+            Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": fatal, "voice": refusal.voice_room }))
         }
         Event::PollUpdated(u) => {
             let (conversation_id, message_id) = (u.conversation_id.clone(), u.message_id.clone());
@@ -713,6 +734,17 @@ fn profile(store: &dyn Storage) -> Value {
     }
 }
 
+fn call_members_json(st: &ServerState, conversation: &str) -> Value {
+    let ids = st.call_members.iter().find(|(c, _)| c == conversation).map(|(_, ids)| ids.clone()).unwrap_or_default();
+    let flag = |id: &str, key: &str| st.roster.iter().any(|(_, c)| c.get("serverUserId").and_then(Value::as_str) == Some(id) && c.get(key).and_then(Value::as_bool) == Some(true));
+    let people: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "muted": flag(id, "isMuted"), "deafened": flag(id, "isDeafened") })).collect();
+    json!({ "type": "call_members", "conversation_id": conversation, "ids": ids, "people": people })
+}
+
+fn ring_json(kind: &str, r: &gryt_core::dm_call::Ring) -> Value {
+    json!({ "type": kind, "conversation_id": r.conversation_id, "from": { "id": r.from_id, "nickname": r.from_nickname }, "expires_at": r.expires_at })
+}
+
 fn unread_json(st: &ServerState) -> Value {
     json!({ "type": "unread", "unread": st.unread, "mentions": st.mentions })
 }
@@ -850,6 +882,15 @@ mod tests {
         let v = serde_json::from_str(unsafe { CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
         gryt_string_free(p);
         Some(v)
+    }
+
+    #[test]
+    fn call_members_carry_each_persons_mute_and_deafen_from_the_roster() {
+        let mut st = ServerState { call_members: vec![("dm_a".into(), vec!["u1".into(), "u2".into()])], ..Default::default() };
+        st.roster = vec![("c1".into(), json!({ "serverUserId": "u1", "isMuted": true })), ("c2".into(), json!({ "serverUserId": "u2", "isDeafened": true }))];
+        let out = call_members_json(&st, "dm_a");
+        assert_eq!(out["people"], json!([{ "id": "u1", "muted": true, "deafened": false }, { "id": "u2", "muted": false, "deafened": true }]));
+        assert_eq!(call_members_json(&st, "dm_b")["ids"], json!([]));
     }
 
     #[test]

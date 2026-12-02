@@ -1,5 +1,5 @@
 /* Two sessions in one process DM each other over MLS, are freed, come back on the same stores, read the earlier
-   conversation and keep going. With a relay port, Bo registers push through a fake relay on it (the server's
+   conversation and keep going, then ring each other. With a relay port, Bo registers push through a fake relay on it (the server's
    GRYT_PUSH_RELAY_URL) and opens the preview Ada sealed to him. Usage: dm <server host:port> [relay port]. */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -306,6 +306,29 @@ static int friends_both_ways(GrytSession *a, GrytSession *b, const char *a_id, c
     return 0;
 }
 
+static int rings_end_for_both(GrytSession *a, GrytSession *b, const char *a_id, const char *conversation) {
+    char command[256], from[160];
+    const char *answers[] = { "call_decline", "call_cancel" }, *reasons[] = { "\"reason\":\"declined\"", "\"reason\":\"cancelled\"" };
+    snprintf(from, sizeof from, "\"from\":{\"id\":\"%s\"", a_id);
+    for (int i = 0; i < 2; i++) {
+        snprintf(command, sizeof command, "{\"type\":\"call_ring\",\"conversation_id\":\"%s\"}", conversation);
+        CHECK(gryt_session_send_json(a, command) == 0);
+        char *e = wait_for(b, "\"type\":\"call_incoming\"", from, 10);
+        CHECK(e != NULL && strstr(e, conversation) != NULL);
+        gryt_string_free(e);
+        CHECK((e = wait_for(a, "\"type\":\"call_ringing\"", conversation, 10)) != NULL);
+        gryt_string_free(e);
+        snprintf(command, sizeof command, "{\"type\":\"%s\",\"conversation_id\":\"%s\"}", answers[i], conversation);
+        CHECK(gryt_session_send_json(i == 0 ? b : a, command) == 0);
+        CHECK((e = wait_for(a, "\"type\":\"call_withdrawn\"", reasons[i], 10)) != NULL);
+        CHECK(i == 1 || strstr(e, "\"message\":\"Call declined\"") != NULL);
+        gryt_string_free(e);
+        CHECK((e = wait_for(b, "\"type\":\"call_withdrawn\"", reasons[i], 10)) != NULL);
+        gryt_string_free(e);
+    }
+    return 0;
+}
+
 static pthread_mutex_t relay_lock = PTHREAD_MUTEX_INITIALIZER;
 static char relay_push[4096];
 
@@ -421,6 +444,7 @@ int main(int argc, char **argv) {
     CHECK(history_has(b, conversation, hello, reply2));
     CHECK(edits_replies_and_reactions(a, b, b_id, conversation) == 0);
     CHECK(friends_both_ways(a, b, a_id, b_id) == 0);
+    CHECK(rings_end_for_both(a, b, a_id, conversation) == 0);
     CHECK(a_given_scope_holds_after_the_pin(argv[1]) == 0);
 
     printf("Ada and Bo read each other over MLS in %s, and again after starting over on the same stores\n", conversation);
