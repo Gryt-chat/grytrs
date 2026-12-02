@@ -312,6 +312,11 @@ pub fn initial(name: &str) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
+pub fn initials(name: &str) -> String {
+    let out: String = name.split_whitespace().take(2).filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect();
+    if out.is_empty() { "?".into() } else { out }
+}
+
 pub fn presence_colour(status: &str) -> u32 {
     match status {
         "in_voice" => ACCENT_9,

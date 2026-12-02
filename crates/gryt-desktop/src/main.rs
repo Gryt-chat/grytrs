@@ -802,8 +802,16 @@ impl Shared {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
 
+    pub fn channel_icons(&self) -> bool {
+        gryt_core::narrow_layout::channel_icons(self.window_width(), true)
+    }
+
+    pub fn list_width(&self) -> f32 {
+        if self.channel_icons() { gryt_core::narrow_layout::CHANNEL_ICON_LIST_WIDTH as f32 } else { SIDEBAR_WIDTH }
+    }
+
     pub fn middle_left(&self) -> f32 {
-        if self.left_fold.open() { voice_view::MIDDLE_LEFT } else { voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + side_fold::HOVER_PX }
+        voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + if self.left_fold.open() { self.list_width() } else { side_fold::HOVER_PX }
     }
 
     pub fn voice_room(&self) -> i64 {
@@ -8896,7 +8904,7 @@ fn waiting(
     found
 }
 
-fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn unread_pill(above: bool, mentions: usize, icons: bool, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
     } else {
@@ -8920,9 +8928,8 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .px(px(14.0))
-        .py(px(6.0))
-        .rounded(px(t::radius_control()))
+        .when(icons, |d| d.size(px(32.0)).left(px(12.0)).rounded_full())
+        .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded(px(t::radius_control())))
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
@@ -8931,7 +8938,9 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
         .shadow_lg()
         .cursor_pointer();
     let pill = if above { pill.top(px(8.0)) } else { pill.bottom(px(8.0)) };
-    let pill = if above {
+    let pill = if icons {
+        pill.child(arrow)
+    } else if above {
         pill.child(arrow).child(body)
     } else {
         pill.child(body).child(arrow)
@@ -8994,6 +9003,7 @@ fn sidebar_row(
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
+    icons: bool,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -9054,15 +9064,15 @@ fn sidebar_row(
                 .line_height(px(16.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(
+                .children((!icons).then(|| {
                     div()
                         .min_w(px(0.0))
                         .flex_shrink(1.0)
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .child(ui::lift(emoji::shortcodes(&label).into_owned())),
-                )
+                        .child(ui::lift(emoji::shortcodes(&label).into_owned()))
+                }))
                 .child(
                     div()
                         .h(px(1.0))
@@ -9128,8 +9138,8 @@ fn sidebar_row(
                 if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
             )
-            .w_full()
-            .justify_start()
+            .when(!icons, |d| d.w_full().justify_start())
+            .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
             .overflow_hidden()
             .when(connected && !selected, |d| {
                 d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
@@ -9145,7 +9155,7 @@ fn sidebar_row(
                     if selected { t::ON_ACCENT } else { t::MUTED },
                 )),
             )
-            .child(
+            .children((!icons).then(|| {
                 div()
                     .flex_1()
                     .min_w(px(0.0))
@@ -9153,10 +9163,10 @@ fn sidebar_row(
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
-                    .child(ui::lift(emoji::shortcodes(&c.name).into_owned())),
-            )
-            .children(channel_badges(&c))
-            .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
+                    .child(ui::lift(emoji::shortcodes(&c.name).into_owned()))
+            }))
+            .children(channel_badges(&c).filter(|_| !icons))
+            .child(div().flex_none().when(icons, |d| d.absolute().top(px(2.0)).right(px(2.0))).children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -9183,7 +9193,7 @@ fn sidebar_row(
                 }),
             )
             .into_any_element();
-            if inset > 0.0 { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
+            if inset > 0.0 && !icons { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
         }
     }
 }
@@ -9237,8 +9247,9 @@ fn sidebar(
         })
         .collect();
 
-    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, cx));
-    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, cx));
+    let icons = view.channel_icons();
+    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, icons, cx));
+    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, icons, cx));
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
@@ -9253,6 +9264,7 @@ fn sidebar(
     } else {
         view.server.clone()
     };
+    let initials = t::initials(&name);
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
@@ -9261,14 +9273,14 @@ fn sidebar(
     let motion = channel_motion::plan(&entries);
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx);
         let voice_channel = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c && ch.kind == "voice"));
         let drawn = match voice_channel {
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
             None => drawn,
         };
         let drawn = match &thread_here {
-            Some((conversation, title, expanded)) if row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
+            Some((conversation, title, expanded)) if !icons && row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
                 .flex()
                 .flex_col()
                 .w_full()
@@ -9316,7 +9328,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx))
                 .into_any_element()
         })
         .collect();
@@ -9334,7 +9346,7 @@ fn sidebar(
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(SIDEBAR_WIDTH))
+        .w(px(view.list_width()))
         .h_full()
         .items_center()
         .gap_4()
@@ -9350,7 +9362,8 @@ fn sidebar(
                         .relative()
                         .flex()
                         .w_full()
-                        .p_4()
+                        .when(icons, |d| d.p_3().justify_center())
+                        .when(!icons, |d| d.p_4())
                         .items_center()
                         .gap_2()
                         .rounded(px(t::radius_lg()))
@@ -9369,7 +9382,15 @@ fn sidebar(
                                 cx.notify();
                             }),
                         )
-                        .child(
+                        .children(icons.then(|| {
+                            div()
+                                .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_size(px(t::TEXT_BASE))
+                                .line_height(px(24.0))
+                                .text_color(rgb(t::TEXT))
+                                .child(initials)
+                        }))
+                        .children((!icons).then(|| {
                             div()
                                 .flex()
                                 .flex_col()
@@ -9396,15 +9417,15 @@ fn sidebar(
                                         .text_color(rgb(t::WARNING_11))
                                         .child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9)))
                                         .child(status)
-                                })),
-                        )
-                        .child(
+                                }))
+                        }))
+                        .children((!icons).then(|| {
                             div()
                                 .flex_none()
                                 .text_color(rgb(t::MUTED))
                                 .opacity(0.7)
-                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED)),
-                        ),
+                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED))
+                        })),
                 ),
         )
         .child(
@@ -11038,7 +11059,7 @@ impl Render for Client {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, cx), dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), SIDEBAR_WIDTH)
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
                         };
                         side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx)
                     },

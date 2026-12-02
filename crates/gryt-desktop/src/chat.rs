@@ -3131,6 +3131,7 @@ fn welcome(view: &Shared) -> AnyElement {
         .flex()
         .flex_col()
         .w_full()
+        .min_w(px(0.0))
         .max_w(px(576.0))
         .px_6()
         .py(px(48.0))
@@ -3164,6 +3165,7 @@ fn welcome(view: &Shared) -> AnyElement {
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
                         .min_w(px(0.0))
                         .child(
                             div()

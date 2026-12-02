@@ -138,6 +138,10 @@ pub fn is_tiny_window(window_width: i64, pointer_fine: bool) -> bool {
     pointer_fine && window_width <= TINY_MAX_WIDTH
 }
 
+pub fn channel_icons(window_width: i64, pointer_fine: bool) -> bool {
+    window_width <= CHANNEL_ICONS_MAX_WIDTH && !is_tiny_window(window_width, pointer_fine)
+}
+
 pub const SERVER_SETTINGS_CHROME: i64 = 64 + 42 + 200 + 16;
 pub const USER_SETTINGS_CHROME: i64 = 48 + 42 + 220 + 16;
 const MIN_SETTINGS_CONTENT: i64 = 400;
@@ -149,6 +153,12 @@ pub fn has_room_for_settings_rail(window_width: i64, chrome: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_list_stops_at_the_tiny_window_with_a_mouse() {
+        assert!(channel_icons(960, true) && !channel_icons(961, true));
+        assert!(channel_icons(TINY_MAX_WIDTH, false) && !channel_icons(TINY_MAX_WIDTH, true));
+    }
 
     #[test]
     fn the_channel_list_folds_to_icons_at_960_and_under() {
