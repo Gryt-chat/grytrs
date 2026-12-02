@@ -71,7 +71,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .absolute()
                     .left(anchor.origin.x)
                     .w(anchor.size.width)
-                    .top(anchor.bottom() - px(crate::titlebar::HEIGHT) + px(8.0))
+                    .top(anchor.bottom() - px(crate::titlebar::height()) + px(8.0))
                     .flex()
                     .justify_center()
                     .child(

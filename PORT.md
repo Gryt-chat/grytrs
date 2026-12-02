@@ -3451,6 +3451,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       control areas on Linux, so the strip starts the move itself, a
       double click maximises, and a 6px band round the edge resizes.
       Checked under cage and Xvfb only, not on a real KDE desktop yet.
+      On a tiling desktop (Gryt's `drawsWindowButtons` list, read from
+      `XDG_CURRENT_DESKTOP`) there's no strip at all, as Gryt passes
+      `--gryt-no-window-chrome` there. `titlebar::height()` is 0 then, so
+      the menus and the tour still line up.
 - [x] `gryt://` links, from `handleDeepLink` and `parseLookLink` in Gryt's
       `electron/main.ts`. `deep_link.rs` in Core reads them by the same
       rules: an invite needs a host, a card or owl only passes plain, short
