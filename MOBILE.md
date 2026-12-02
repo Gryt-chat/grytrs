@@ -555,6 +555,9 @@ emulator when it's given one of each.
   unless a call keeps `CallService` running, so a ring reaches it only then until FCM pushes rings (GRYT-2592). New
   permissions: `MANAGE_OWN_CALLS`, `FOREGROUND_SERVICE_PHONE_CALL` and `USE_FULL_SCREEN_INTENT`, which Play only
   allows calling apps after a declaration; the notification permission is asked for after the microphone.
+  You (step 16) matches `apple/App`: the owl in the card and the tab bar, the nickname that saves when the field is left
+  (Done, Enter or another tab) and reaches every server, Privacy with the same toast, and the About links. Android has
+  no UI test target, so it was checked on the emulator by hand through `adb` (rename, then the member list; privacy).
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

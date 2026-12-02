@@ -4,7 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
+import android.util.Base64
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -13,6 +17,7 @@ import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -120,6 +125,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
+    var contact = ContactPrefs()
     private var session: GrytSession? = null
     private var joined: String? = null
     private var listener: Job? = null
@@ -132,6 +138,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         dev.nickname?.let { connect.put("nickname", it) }
         dev.seed?.let { connect.put("secret", it) }
         session.send(connect)
+        setContactPrefs(contact)
+    }
+
+    fun setContactPrefs(prefs: ContactPrefs) {
+        contact = prefs
+        session?.send(JSONObject(mapOf("type" to "contact_prefs", "messages" to prefs.messages, "calls" to prefs.sentCalls)))
+    }
+
+    fun setNickname(name: String) {
+        session?.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
     }
 
     fun open(conversation: String) {
@@ -462,6 +478,10 @@ private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?
 
 enum class Tab { Server, Messages, Search, You }
 
+data class ContactPrefs(val messages: String = "friends", val calls: String = "friends") {
+    val sentCalls get() = if (messages == "nobody") "nobody" else calls
+}
+
 data class Toast(val title: String, val detail: String? = null, val id: Long = System.nanoTime())
 
 class SheetOption(val label: String, val destructive: Boolean = false, val run: () -> Unit)
@@ -518,6 +538,14 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var askMic: (then: (Boolean) -> Unit) -> Unit = { it(true) }
     val audio = CallAudio(context)
     val connections = mutableStateMapOf<String, ServerConnection>()
+    var nickname by mutableStateOf(dev.nickname)
+        private set
+    var owl by mutableStateOf<ImageBitmap?>(null)
+        private set
+    var contact by mutableStateOf(prefs.getString("gryt.contactPrefs", null)?.let { JSONObject(it) }.let { ContactPrefs(it?.optString("messages")?.ifEmpty { null } ?: "friends", it?.optString("calls")?.ifEmpty { null } ?: "friends") })
+        private set
+    var youPage by mutableStateOf<YouPage?>(null)
+    private val you = GrytSession(storage = storage)
 
     init {
         JSONArray(prefs.getString("gryt.servers", "[]")).objects().forEach {
@@ -532,9 +560,38 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         }
         servers.forEach(::connect)
         GrytConnectionService.shell = this
+        // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
+        scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
+        dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
     }
 
-    val nickname: String? get() = dev.nickname
+    private fun applyYou(e: JSONObject) {
+        when (e.optString("type")) {
+            "profile" -> named(e.getString("nickname"))
+            "art" -> if (e.optString("kind") == "owl" && e.optString("key") == nickname) {
+                owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            }
+            "error" -> show(e.getString("message"))
+        }
+    }
+
+    private fun named(name: String) {
+        nickname = name
+        you.send(JSONObject(mapOf("type" to "owl", "nickname" to name, "px" to 192)))
+    }
+
+    fun rename(typed: String) {
+        val name = typed.trim()
+        if (name.isEmpty() || name == nickname) return
+        you.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
+        connections.values.forEach { it.setNickname(name) }
+    }
+
+    fun changeContact(next: ContactPrefs) {
+        contact = next
+        prefs.edit().putString("gryt.contactPrefs", JSONObject(mapOf("messages" to next.messages, "calls" to next.calls)).toString()).apply()
+        connections.values.forEach { it.setContactPrefs(next) }
+    }
     val server: JoinedServer? get() = servers.firstOrNull { it.host == activeHost }
     val connection: ServerConnection? get() = activeHost?.let { connections[it] }
 
@@ -757,6 +814,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             }
         }
         connections[server.host] = connection
+        connection.contact = contact
         connection.start()
     }
 
