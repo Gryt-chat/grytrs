@@ -1622,6 +1622,9 @@ impl Client {
                 R::Camera(on) => self.set_camera(on),
                 #[cfg(not(any(windows, target_os = "macos")))]
                 R::Camera(_) => {}
+                R::Framing(x, y) => {
+                    let _ = self.call_server().1.send(Command::Framing { x, y });
+                }
                 R::Animate(ms) => {
                     let ms: i64 = ms.trim().parse().unwrap_or(1000);
                     ANIMATE_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);

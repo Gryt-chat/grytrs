@@ -1051,10 +1051,13 @@ here, ahead of everything else, against the TSX.
       from `camera_synth::draw`. Checked on Windows with it between two port
       windows: your own tile moved (6% of its pixels between shots a second
       apart), was still with the camera off and moved again after off and
-      on, and the other window saw it move. Left on Windows: Keep my face
-      centered (hidden there, since Vision is macOS only), camera tiles
-      filling their tile and following `voice:framing` (the presenter
-      letterboxes), and rate control.
+      on, and the other window saw it move. A camera tile covers its tile
+      there as it does on macOS: the video processor's source rect crops the
+      picture to the tile's shape around the sender's `voice:framing` point.
+      Checked between two port windows: no letterbox, and `framing 0 0.5` /
+      `framing 1 0.5` from the debug socket moved the other window's crop to
+      the picture's left and right edges. Left on Windows: Keep my face
+      centered (hidden there, since Vision is macOS only), and rate control.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
