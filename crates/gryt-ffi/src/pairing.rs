@@ -5,6 +5,9 @@ use std::time::Duration;
 use gryt_core::pairing_approver::{self as pa, Approval, Claim};
 use gryt_core::pairing_envelope::{self as pe, Envelope, Server};
 use gryt_core::pairing_new_device::{self as pn, DeviceInfo, ServerDevice, Tokens};
+use gryt_core::history_chunks::Record;
+use gryt_core::pairing::HistoryProgress;
+use gryt_core::pairing_history as ph;
 use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_session::mls_dm::Input;
 use serde_json::{json, Value};
@@ -15,28 +18,132 @@ use crate::{push, Events};
 
 const COMMIT_WAIT: Duration = Duration::from_secs(60);
 
-static DRIVERS: Mutex<Option<HashMap<String, UnboundedSender<Input>>>> = Mutex::new(None);
+struct Joined {
+    mls: UnboundedSender<Input>,
+    base: Option<String>,
+    token: Option<String>,
+}
+
+static DRIVERS: Mutex<Option<HashMap<String, Joined>>> = Mutex::new(None);
 
 pub fn register(host: &str, mls: &UnboundedSender<Input>) {
-    DRIVERS.lock().expect("drivers").get_or_insert_default().insert(host.into(), mls.clone());
+    DRIVERS.lock().expect("drivers").get_or_insert_default().insert(host.into(), Joined { mls: mls.clone(), base: None, token: None });
 }
 
 pub fn unregister(host: &str, mls: &UnboundedSender<Input>) {
     if let Some(drivers) = DRIVERS.lock().expect("drivers").as_mut()
-        && drivers.get(host).is_some_and(|d| d.same_channel(mls))
+        && drivers.get(host).is_some_and(|d| d.mls.same_channel(mls))
     {
         drivers.remove(host);
     }
 }
 
+pub fn signed_in(host: &str, secure: bool, token: Option<&str>) {
+    if let Some(j) = DRIVERS.lock().expect("drivers").as_mut().and_then(|d| d.get_mut(host))
+        && (j.token.as_deref() != token || j.base.is_none())
+    {
+        j.base = Some(format!("{}://{host}", if secure { "https" } else { "http" }));
+        j.token = token.map(String::from);
+    }
+}
+
 fn driver(host: &str) -> Option<UnboundedSender<Input>> {
-    DRIVERS.lock().expect("drivers").as_ref()?.get(host).cloned()
+    DRIVERS.lock().expect("drivers").as_ref()?.get(host).map(|j| j.mls.clone())
+}
+
+fn joined() -> Vec<(String, UnboundedSender<Input>)> {
+    DRIVERS.lock().expect("drivers").as_ref().map(|d| d.iter().map(|(h, j)| (h.clone(), j.mls.clone())).collect()).unwrap_or_default()
+}
+
+fn token_for(host: &str) -> ph::TokenFor {
+    let host = host.to_string();
+    Arc::new(move || DRIVERS.lock().expect("drivers").as_ref()?.get(&host)?.token.clone())
+}
+
+async fn ask<T: Default>(tx: &UnboundedSender<Input>, input: impl FnOnce(oneshot::Sender<T>) -> Input) -> T {
+    let (done, answer) = oneshot::channel();
+    if tx.send(input(done)).is_err() {
+        return T::default();
+    }
+    answer.await.unwrap_or_default()
+}
+
+fn progress_json(kind: &str, p: &HistoryProgress) -> Value {
+    json!({ "type": kind, "messages": p.messages, "total": p.total, "complete": p.complete, "oldest": p.oldest, "truncated": p.truncated, "missing": p.missing, "refused": p.refused })
+}
+
+fn note_archived(to: Option<&std::sync::mpsc::Sender<ph::Noted>>) {
+    for (host, tx) in joined() {
+        let _ = tx.send(Input::NoteArchived { host, to: to.cloned() });
+    }
+}
+
+fn history_source(events: Events) -> pa::HistorySource {
+    let noted = Arc::new(Mutex::new(None::<std::sync::mpsc::Receiver<ph::Noted>>));
+    let (started, taken) = (noted.clone(), noted);
+    let positions = Box::new(move || {
+        Box::pin(async move {
+            let (to, from) = std::sync::mpsc::channel();
+            *started.lock().expect("noted") = Some(from);
+            note_archived(Some(&to));
+            let mut snap = ph::Snap::new();
+            for (host, tx) in joined() {
+                let at: Vec<_> = ask(&tx, |done| Input::GroupPositions { done }).await;
+                snap.insert(host, at.into_iter().map(|p| (p.conversation_id, p.seq)).collect());
+            }
+            snap
+        }) as pa::BoxFuture<ph::Snap>
+    });
+    let noted = Box::new(move || taken.lock().expect("noted").as_ref().map(|r| r.try_iter().collect()).unwrap_or_default());
+    let records = Box::new(|| {
+        Box::pin(async move {
+            let mut all = Vec::new();
+            for (_, tx) in joined() {
+                all.extend(ask(&tx, |done| Input::HistoryRecords { done }).await);
+            }
+            all
+        }) as pa::BoxFuture<Vec<Record>>
+    });
+    let choose = Box::new(|wanted: Vec<Server>| {
+        Box::pin(async move {
+            for w in wanted {
+                let base = DRIVERS.lock().expect("drivers").as_ref().and_then(|d| d.get(&w.host)).filter(|j| j.token.is_some()).and_then(|j| j.base.clone());
+                let Some(base) = base else { continue };
+                if ph::takes_link_history(&base).await {
+                    let token = token_for(&w.host);
+                    return Some((w.host, ph::ServerStore { base, transfer: ph::new_transfer(), token }));
+                }
+            }
+            None
+        }) as pa::BoxFuture<Option<(String, ph::ServerStore)>>
+    });
+    let on_progress = Box::new(move |p: &HistoryProgress| push(&events, progress_json("approve_history", p)));
+    pa::HistorySource { records, choose, on_progress, positions, noted }
+}
+
+fn history_needs(events: Events, schemes: Arc<Mutex<HashMap<String, String>>>, kept: mpsc::Receiver<Result<(), String>>) -> pn::HistoryNeeds {
+    let store_for = Box::new(move |host: &str, transfer: &str| {
+        let scheme = schemes.lock().expect("schemes").get(host).cloned().unwrap_or_else(|| "https".into());
+        ph::ServerStore { base: format!("{scheme}://{host}"), transfer: transfer.into(), token: token_for(host) }
+    });
+    let to_app = events.clone();
+    let sink = Box::new(move |records: Vec<Record>| {
+        for (_, tx) in joined() {
+            let (done, _) = oneshot::channel();
+            let _ = tx.send(Input::HistoryPut { records: records.clone(), done });
+        }
+        push(&to_app, json!({ "type": "link_history", "records": records }));
+        kept.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the history".to_string())?
+    });
+    let on_progress = Box::new(move |p: &HistoryProgress| push(&events, progress_json("link_history_progress", p)));
+    pn::HistoryNeeds { store_for, sink, on_progress }
 }
 
 struct NewDevice {
     stop: watch::Sender<Option<&'static str>>,
     ready: Option<oneshot::Sender<Vec<ServerDevice>>>,
     committed: mpsc::Sender<Result<(), String>>,
+    kept: mpsc::Sender<Result<(), String>>,
 }
 
 struct Approving {
@@ -154,7 +261,10 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
             let (stop, stop_rx) = watch::channel(None);
             let (ready, ready_rx) = oneshot::channel();
             let (committed, answer) = mpsc::channel();
-            runs.link = Some(NewDevice { stop, ready: Some(ready), committed });
+            let (kept, kept_rx) = mpsc::channel();
+            runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept });
+            let schemes = Arc::new(Mutex::new(HashMap::new()));
+            let named = schemes.clone();
             let device = DeviceInfo { name: text(command, "name").unwrap_or_else(|| "Phone".into()), app: text(command, "app").unwrap_or_default(), platform: text(command, "platform").unwrap_or_default() };
             let in_qr = command["qr_relay"].as_bool().unwrap_or(false).then(|| origin.clone());
             let (on_state, on_commit) = (events.clone(), events.clone());
@@ -164,13 +274,14 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
                 relay_origin: in_qr,
                 approval_ms: pn::APPROVAL_MS,
                 commit: Box::new(move |envelope, tokens| {
+                    named.lock().expect("schemes").extend(envelope.servers.iter().filter_map(|s| Some((s.host.clone(), s.scheme.clone()?))));
                     push(&on_commit, commit_json(envelope, tokens)?);
                     answer.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the link".to_string())?
                 }),
                 on_state: Box::new(move |s| push(&on_state, link_json(s))),
                 stop: stop_rx,
                 ready: ready_rx,
-                history: None,
+                history: Some(history_needs(events.clone(), schemes, kept_rx)),
             };
             spawn("link-device", async move {
                 pn::run(o).await;
@@ -181,6 +292,12 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
             let Some(ready) = runs.link.as_mut().and_then(|l| l.ready.take()) else { return error("no link is waiting to join") };
             let devices = command["devices"].as_array().into_iter().flatten();
             let _ = ready.send(devices.filter_map(|d| Some(ServerDevice { host: d["host"].as_str()?.into(), device_id: d["device_id"].as_str()?.into() })).collect());
+            None
+        }
+        Some("link_history_kept") => {
+            let Some(l) = runs.link.as_ref() else { return error("no link is running") };
+            let ok = command["ok"].as_bool().unwrap_or(false);
+            let _ = l.kept.send(if ok { Ok(()) } else { Err(text(command, "message").unwrap_or_default()) });
             None
         }
         Some("link_committed") => {
@@ -221,10 +338,11 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, command: &Value) -> Option<Va
                 stop: stop_rx,
                 approve: approve_rx,
                 add: adder(events.clone(), device),
-                history: None,
+                history: Some(history_source(events.clone())),
             };
             spawn("approve-device", async move {
                 pa::run(o).await;
+                note_archived(None);
             });
             None
         }
@@ -280,4 +398,24 @@ fn adder(events: Events, device: Arc<Mutex<Value>>) -> Box<dyn FnOnce(Vec<Server
             Ok(added)
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_reaches_the_app_and_waits_for_it_to_be_kept() {
+        let events = Events::default();
+        let (kept, kept_rx) = mpsc::channel();
+        let schemes = Arc::new(Mutex::new(HashMap::from([("lan.example".to_string(), "http".to_string())])));
+        let mut needs = history_needs(events.clone(), schemes, kept_rx);
+        assert_eq!((needs.store_for)("lan.example", "t1").base, "http://lan.example");
+        assert_eq!((needs.store_for)("chat.example", "t1").base, "https://chat.example");
+        let record = Record { scope: "s".into(), conversation_id: "dm_1".into(), message_id: "m1".into(), sent_at: 1, message: json!({ "senderId": "u", "text": "old", "attachments": {} }) };
+        kept.send(Err("full".into())).unwrap();
+        assert_eq!((needs.sink)(vec![record.clone()]), Err("full".into()));
+        let sent = events.lock().unwrap().queue.pop_front().unwrap();
+        assert_eq!(sent, json!({ "type": "link_history", "records": [{ "scope": "s", "conversationId": "dm_1", "messageId": "m1", "sentAt": 1, "message": record.message }] }));
+    }
 }

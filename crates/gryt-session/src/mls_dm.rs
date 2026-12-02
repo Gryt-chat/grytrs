@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
+use gryt_core::history_chunks::Record;
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
+use gryt_core::pairing_history::{self, Noted};
 use gryt_core::push_client::{self, Registration, Relay};
 use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
@@ -25,6 +27,11 @@ pub enum Input {
     RemoveOwnDevice { device_id: String },
     Diagnose { conversation_id: String },
     SignDmPreview { key: [u8; 32] },
+    GroupPositions { done: tokio::sync::oneshot::Sender<Vec<GroupPosition>> },
+    HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<Record>> },
+    HistoryPut { records: Vec<Record>, done: tokio::sync::oneshot::Sender<Result<(), String>> },
+    // While a link this device approves runs: every message it archives, for the history's tail.
+    NoteArchived { host: String, to: Option<std::sync::mpsc::Sender<Noted>> },
 }
 
 pub struct PushRequest {
@@ -107,6 +114,7 @@ struct Running {
     pushed: std::collections::HashSet<(String, u64)>,
     key_states: BTreeMap<String, member_keys::MemberKeyState>,
     plaintext_ok: HashSet<String>,
+    noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
 }
 
 fn message(o: &Outboxed) -> Content {
@@ -119,6 +127,13 @@ fn key(scope: &str, kind: &str) -> String {
 }
 
 impl Running {
+    fn note(&self, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
+        let Some((host, to)) = &self.noting else { return };
+        let Some(m) = self.archive.messages(conversation_id).iter().find(|m| m.message_id == id) else { return };
+        let record = pairing_history::to_record(&self.people.scope, conversation_id, m);
+        let _ = to.send(Noted { host: host.clone(), conversation_id: conversation_id.into(), seq, epoch, record });
+    }
+
     fn apply(&mut self, store: &dyn Storage, seed: &[u8; 32], conversation_id: &str, sender: &str, device: &str, content: Content, at: i64) {
         self.archive.apply(conversation_id, sender, Some(device), content, at);
         self.save(store, seed);
@@ -144,6 +159,7 @@ impl Running {
             Ok(seq) => {
                 let (me, device, at) = (self.people.me.clone(), self.driver.device_id().to_string(), now_ms());
                 self.apply(store, seed, &o.conversation_id, &me, &device, content.clone(), at);
+                self.note(&o.conversation_id, &o.id, seq, -1);
                 out(DmEvent::Sent { conversation_id: o.conversation_id, id: o.id, seq, at, content });
             }
             Err(e) if e.code == "offline" => {
@@ -273,6 +289,34 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     };
                     let _ = done.send(r);
                 }
+                Some(Input::GroupPositions { done }) => {
+                    let _ = done.send(running.as_mut().map(|r| r.driver.group_positions()).unwrap_or_default());
+                }
+                Some(Input::HistoryRecords { done }) => {
+                    let records = running.as_ref().map(|r| {
+                        r.archive.conversations.iter().flat_map(|(c, ms)| ms.iter().map(|m| pairing_history::to_record(&r.people.scope, c, m))).collect()
+                    });
+                    let _ = done.send(records.unwrap_or_default());
+                }
+                Some(Input::HistoryPut { records, done }) => {
+                    let Some(r) = running.as_mut() else { let _ = done.send(Err("not_ready".into())); continue };
+                    if r.archive_damaged {
+                        let _ = done.send(Err("This device's message archive isn't open.".into()));
+                        continue;
+                    }
+                    for rec in records.iter().filter(|rec| rec.scope == r.people.scope) {
+                        if let Some(m) = pairing_history::from_record(rec) {
+                            r.archive.adopt(&rec.conversation_id, m);
+                        }
+                    }
+                    r.save(&*store, &seed);
+                    let _ = done.send(Ok(()));
+                }
+                Some(Input::NoteArchived { host, to }) => {
+                    if let Some(r) = running.as_mut() {
+                        r.noting = to.map(|to| (host, to));
+                    }
+                }
                 Some(Input::History { conversation_id }) => {
                     let (messages, pending) = running.as_ref().map_or_else(Default::default, |r| {
                         let pending = r.archive.outbox.iter().filter(|o| o.conversation_id == conversation_id).cloned().collect();
@@ -373,6 +417,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
                     if let Some(r) = running.as_mut() {
                         r.apply(&*store, &seed, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, content.clone(), at);
+                        r.note(&m.conversation_id, content.id(), m.seq, m.epoch as i64);
                     }
                     out(DmEvent::Message { conversation_id: m.conversation_id, seq: m.seq, sender: m.sender_server_user_id, device: m.sender_device_id, at, content, live });
                 }
@@ -468,7 +513,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new() })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
