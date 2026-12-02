@@ -21,6 +21,8 @@ mod linked_devices;
 mod history_asks;
 mod compare_codes;
 mod seed_store;
+#[cfg(target_os = "linux")]
+mod secret_service;
 
 pub const APP_ID: &str = "chat.gryt.rs";
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
@@ -10915,6 +10917,10 @@ impl Render for Client {
                 cx,
             )
         };
+        #[cfg(target_os = "linux")]
+        let keyring_banner = secret_service::strip(cx);
+        #[cfg(not(target_os = "linux"))]
+        let keyring_banner: Option<gpui::AnyElement> = None;
         let app = div()
             .key_context("Gryt")
             .on_drag_move(cx.listener(
@@ -10977,13 +10983,13 @@ impl Render for Client {
             .w_full()
             .gap_4()
             .p_4()
-            .when(service_banner::shown(&view).is_some(), |d| d.pt(px(16.0 + service_banner::HEIGHT)))
+            .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(16.0 + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .font(t::font())
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
-            .children(service_banner::strip(&view, cx))
+            .children(service_banner::strip(&view, cx).or(keyring_banner))
             .child(rail)
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![nothing_here(cx)] } else { match states::pane(&view, cx) {
                 Some(state) => vec![state],
