@@ -316,7 +316,7 @@ struct DmScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DmHeader(server: server, conversation: conversation)
+            DmHeader(server: server, connection: connection, conversation: conversation)
             ConnectionNotice(connection: connection)
             if let notice { Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised) }
             messages
@@ -421,6 +421,7 @@ func sendFailure(_ code: String?) -> String {
 private struct DmHeader: View {
     @Environment(Shell.self) private var shell
     let server: JoinedServer
+    let connection: ServerConnection
     let conversation: Conversation
 
     var body: some View {
@@ -449,6 +450,14 @@ private struct DmHeader: View {
                 .buttonStyle(PressScale())
                 .accessibilityLabel("Group settings")
             }
+            let ringing = connection.calling?.conversationId == conversation.id
+            Button { shell.startCall(connection, conversation) } label: {
+                IconView(ringing ? .phoneDisconnectFill : .phoneFill, size: 20)
+                    .frame(width: 40, height: 40)
+                    .background(ringing ? Theme.accent : Theme.surfaceRaised, in: Circle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(ringing ? "Cancel the call" : "Start a call")
         }
         .padding(.top, 4).padding(.bottom, 8).padding(.leading, 8).padding(.trailing, 16)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }

@@ -43,6 +43,7 @@ enum CallPhase: Equatable {
 struct VoiceCall: Equatable {
     var channelId: String
     var name: String
+    var conversation = false
     var phase = CallPhase.asking
     var since: Date?
     var muted = false
@@ -80,13 +81,21 @@ final class ServerConnection {
     var call: VoiceCall?
     var serverMuted = false
     var serverDeafened = false
+    var ringing: Ring?
+    var calling: Ring?
+    var callMembers: [String: [CallSeat]] = [:]
+    private var audioWhenReady: Bool?
     private var echoes: Set<String> = []
     private var dmWanted: String?
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     var onChatError: (String) -> Void = { _ in }
     var onOpenDm: (String) -> Void = { _ in }
-    var onCallEnded: (String?) -> Void = { _ in }
+    var onCallEnded: (String, String?) -> Void = { _, _ in }
+    var onMuted: (String, Bool) -> Void = { _, _ in }
+    var onRing: (Ring) -> Void = { _ in }
+    var onRingEnded: (String, String?) -> Void = { _, _ in }
+    var onCallConnected: (String) -> Void = { _ in }
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -189,28 +198,66 @@ final class ServerConnection {
         try? session?.send(.groupLeave(conversationId: conversationId))
     }
 
-    func joinVoice(_ channelId: String, name: String, muted: Bool = false, deafened: Bool = false) {
-        call = VoiceCall(channelId: channelId, name: name, muted: muted, deafened: deafened)
-        try? session?.send(.voiceJoin(channelId: channelId, mic: ProcessInfo.processInfo.environment["GRYT_DEV_MIC"]))
-        try? session?.send(.voiceMute(muted: muted, deafened: deafened))
+    func joinVoice(_ channelId: String, name: String, conversation: Bool = false, muted: Bool = false, deafened: Bool = false, waitForAudio: Bool = false) {
+        call = VoiceCall(channelId: channelId, name: name, conversation: conversation, muted: muted, deafened: deafened)
+        if !waitForAudio { startAudio(system: false) }
+    }
+
+    func startAudio(system: Bool) {
+        guard let call else { return }
+        guard status == .ready, online else { return audioWhenReady = system }
+        try? session?.send(.voiceJoin(channelId: call.channelId, mic: ProcessInfo.processInfo.environment["GRYT_DEV_MIC"], session: system ? "system" : nil))
+        try? session?.send(.voiceMute(muted: call.muted, deafened: call.deafened))
     }
 
     func leaveVoice() {
+        if let id = call?.channelId, calling?.conversationId == id { cancel(id) }
         call = nil
+        audioWhenReady = nil
         try? session?.send(.voiceLeave)
     }
 
     func setVoice(muted: Bool, deafened: Bool) {
-        guard call != nil else { return }
+        guard let was = call else { return }
         call?.muted = muted
         call?.deafened = deafened
         try? session?.send(.voiceMute(muted: muted, deafened: deafened))
+        if was.conversation, was.muted != muted { onMuted(was.channelId, muted) }
     }
 
     private func callFailed(_ message: String) {
-        guard call != nil else { return }
-        call?.phase = .failed(message)
+        guard let failed = call else { return }
         try? session?.send(.voiceLeave)
+        guard failed.conversation else {
+            call?.phase = .failed(message)
+            return
+        }
+        if calling?.conversationId == failed.channelId { cancel(failed.channelId) }
+        call = nil
+        onCallEnded(failed.channelId, message)
+    }
+
+    func ring(_ conversationId: String) {
+        try? session?.send(.callRing(conversationId: conversationId))
+    }
+
+    func decline(_ conversationId: String) {
+        if ringing?.conversationId == conversationId { ringing = nil }
+        try? session?.send(.callDecline(conversationId: conversationId))
+    }
+
+    func cancel(_ conversationId: String) {
+        if calling?.conversationId == conversationId { calling = nil }
+        try? session?.send(.callCancel(conversationId: conversationId))
+    }
+
+    func answer(_ conversationId: String, name: String, waitForAudio: Bool) {
+        if ringing?.conversationId == conversationId { ringing = nil }
+        joinVoice(conversationId, name: name, conversation: true, waitForAudio: waitForAudio)
+    }
+
+    func title(of conversationId: String, or fallback: String) -> String {
+        conversations.first { $0.id == conversationId }?.title ?? fallback
     }
 
     func askReachable() {
@@ -229,7 +276,11 @@ final class ServerConnection {
         session = nil
         online = false
         mlsReady = false
+        if let r = ringing { onRingEnded(r.conversationId, nil) }
+        if let c = call { onCallEnded(c.channelId, nil) }
         call = nil
+        audioWhenReady = nil
+        (ringing, calling) = (nil, nil)
     }
 
     private func apply(_ event: Event) {
@@ -243,6 +294,10 @@ final class ServerConnection {
             try? session?.send(.friends)
             onName(name)
             if let openChannel { open(openChannel) }
+            if let system = audioWhenReady {
+                audioWhenReady = nil
+                startAudio(system: system)
+            }
         case let .channels(list):
             channels = list
         case let .members(list):
@@ -268,6 +323,10 @@ final class ServerConnection {
         case let .dropped(_, _, gaveUp):
             online = false
             if gaveUp { callFailed("Lost the connection to the server.") } else if call?.phase == .connected { call?.phase = .connecting }
+            if gaveUp, let r = ringing {
+                ringing = nil
+                onRingEnded(r.conversationId, nil)
+            }
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
         case let .refused(message, _, false, voice) where status == .ready:
             dmWanted = nil
@@ -332,11 +391,26 @@ final class ServerConnection {
         case let .voiceFailed(message):
             callFailed(message)
         case let .voiceDropped(message):
-            guard call != nil else { break }
+            guard let dropped = call else { break }
             call = nil
-            onCallEnded(message)
+            onCallEnded(dropped.channelId, message)
         case let .serverMute(muted, deafened):
             (serverMuted, serverDeafened) = (muted, deafened)
+        case let .callIncoming(ring):
+            ringing = ring
+            onRing(ring)
+        case let .callRinging(ring):
+            calling = ring
+        case let .callWithdrawn(conversationId, _, message):
+            guard let conversationId else { break }
+            if ringing?.conversationId == conversationId { ringing = nil }
+            if calling?.conversationId == conversationId { calling = nil }
+            onRingEnded(conversationId, message)
+        case let .callError(message?):
+            onChatError(message)
+        case let .callMembers(conversationId, people):
+            callMembers[conversationId] = people.isEmpty ? nil : people
+            if let call, call.conversation, call.channelId == conversationId, people.contains(where: { $0.id != me }) { onCallConnected(conversationId) }
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -384,6 +458,8 @@ final class Shell {
     var friendsTab = false
     var groupSettings: DmTarget?
     var callOpen = false
+    var foreground = true
+    let systemCalls = SystemCalls()
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {
@@ -399,6 +475,7 @@ final class Shell {
         }
         if activeHost == nil || !servers.contains(where: { $0.host == activeHost }) { activeHost = servers.first?.host }
         servers.forEach(connect)
+        systemCalls.shell = self
     }
 
     var server: JoinedServer? { servers.first { $0.host == activeHost } }
@@ -469,6 +546,53 @@ final class Shell {
 
     var inCall: ServerConnection? { connections.values.first { $0.call != nil } }
 
+    func startCall(_ connection: ServerConnection, _ conversation: Conversation) {
+        if connection.calling?.conversationId == conversation.id { return leaveCall() }
+        callOpen = true
+        guard connection.call?.channelId != conversation.id else { return }
+        withMic { [self] in
+            let was = inCall?.call
+            inCall?.leaveVoice()
+            connection.ring(conversation.id)
+            connection.joinVoice(conversation.id, name: conversation.title, conversation: true, muted: was?.muted ?? false, deafened: was?.deafened ?? false, waitForAudio: true)
+            systemCalls.startOutgoing(host: connection.server.host, conversationId: conversation.id, title: conversation.title) { connection.startAudio(system: false) }
+        }
+    }
+
+    func answer(host: String, conversationId: String) {
+        guard connections[host] != nil else { return }
+        callOpen = true
+        if systemCalls.answer(host: host, conversationId: conversationId) { return }
+        withMic { [self] in join(host: host, conversationId: conversationId, waitForAudio: false) }
+    }
+
+    func answered(host: String, conversationId: String) {
+        callOpen = true
+        join(host: host, conversationId: conversationId, waitForAudio: true)
+    }
+
+    func callAudioReady(host: String, conversationId: String) {
+        guard let connection = connections[host], connection.call?.channelId == conversationId else { return }
+        connection.startAudio(system: true)
+    }
+
+    private func join(host: String, conversationId: String, waitForAudio: Bool) {
+        guard let connection = connections[host], connection.call?.channelId != conversationId else { return }
+        inCall?.leaveVoice()
+        connection.answer(conversationId, name: connection.title(of: conversationId, or: connection.ringing?.from.nickname ?? "Call"), waitForAudio: waitForAudio)
+    }
+
+    func hangUp(host: String, conversationId: String, ringing: Bool) {
+        guard let connection = connections[host] else { return }
+        if ringing { return connection.decline(conversationId) }
+        if connection.call?.channelId == conversationId { leaveCall() }
+    }
+
+    func setMuted(host: String, conversationId: String, muted: Bool) {
+        guard let connection = connections[host], let call = connection.call, call.channelId == conversationId, call.muted != muted else { return }
+        connection.setVoice(muted: muted, deafened: call.deafened)
+    }
+
     func joinVoice(_ channel: Channel) {
         guard let connection else { return }
         callOpen = true
@@ -490,6 +614,7 @@ final class Shell {
     }
 
     func leaveCall() {
+        if let c = inCall, let id = c.call?.channelId { systemCalls.ended(host: c.server.host, conversationId: id, reason: .remoteEnded) }
         inCall?.leaveVoice()
         callOpen = false
     }
@@ -510,7 +635,6 @@ final class Shell {
     }
 
     func leave(_ host: String) {
-        if inCall?.server.host == host { callOpen = false }
         connections.removeValue(forKey: host)?.stop()
         servers.removeAll { $0.host == host }
         if activeHost == host { activeHost = servers.first?.host }
@@ -527,7 +651,19 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
-        connection.onCallEnded = { [weak self] message in
+        connection.onRing = { [weak self] ring in
+            guard let self, !self.foreground else { return }
+            systemCalls.reportIncoming(host: server.host, conversationId: ring.conversationId, title: connection.title(of: ring.conversationId, or: ring.from.nickname ?? "Gryt"), expiresAt: Date(timeIntervalSince1970: ring.expiresAt / 1000))
+        }
+        connection.onCallConnected = { [weak self] id in self?.systemCalls.connected(host: server.host, conversationId: id) }
+        connection.onRingEnded = { [weak self] id, message in
+            guard let self else { return }
+            if connection.call?.channelId != id { systemCalls.ended(host: server.host, conversationId: id, reason: .remoteEnded) }
+            if let message { show(message) }
+        }
+        connection.onMuted = { [weak self] id, muted in self?.systemCalls.setMuted(host: server.host, conversationId: id, muted: muted) }
+        connection.onCallEnded = { [weak self] id, message in
+            self?.systemCalls.ended(host: server.host, conversationId: id, reason: message == nil ? .remoteEnded : .failed)
             self?.callOpen = false
             if let message { self?.show(message) }
         }
