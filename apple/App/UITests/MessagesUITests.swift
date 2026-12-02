@@ -23,3 +23,28 @@ final class MessagesUITests: GrytUITestCase {
         shot("messages")
     }
 }
+
+final class FriendsUITests: GrytUITestCase {
+    func testAddAFriendFromTheMemberList() throws {
+        guard let peer = env["GRYT_TEST_PEER"] else { throw XCTSkip("GRYT_TEST_PEER names a member who accepts friend requests") }
+        if !wide { app.buttons["Who's about"].tap() }
+        let row = app.descendants(matching: .any)[peer].firstMatch
+        XCTAssert(row.waitForExistence(timeout: 5), "\(peer) isn't in the member list")
+        row.press(forDuration: 1)
+        app.buttons["Add friend"].tap()
+        XCTAssert(app.buttons["Add friend"].waitForNonExistence(timeout: 3))
+        if !wide {
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssert(app.staticTexts["Members"].waitForNonExistence(timeout: 3))
+        }
+        app.buttons["Messages"].tap()
+        let friends = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Friends'")).firstMatch
+        if !friends.waitForExistence(timeout: 5) { shot("no-friends-tab") }
+        XCTAssert(friends.exists, "the Friends tab isn't there")
+        friends.tap()
+        XCTAssert(app.buttons["Message \(peer)"].waitForExistence(timeout: 15), "\(peer) never became a friend")
+        shot("friends")
+        app.buttons["Message \(peer)"].tap()
+        XCTAssert(app.textFields["Message \(peer)"].waitForExistence(timeout: 10), "the conversation never opened")
+    }
+}

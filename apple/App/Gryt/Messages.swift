@@ -43,6 +43,7 @@ struct MessagesScreen: View {
     @State private var query = ""
 
     var body: some View {
+        @Bindable var shell = shell
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Messages").font(Theme.font(28, 700)).foregroundStyle(Theme.text)
@@ -53,29 +54,85 @@ struct MessagesScreen: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-            SearchField(text: $query, label: "Find a person").padding(.horizontal, 16).padding(.bottom, 4)
-            let all = shell.dmEntries
-            if all.isEmpty {
-                Text("No conversations yet. Start one with New, or from somebody in a member list.")
-                    .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
-                Spacer()
+            Segments(friends: $shell.friendsTab, waiting: shell.friendsWaiting).padding(.horizontal, 16).padding(.bottom, 10)
+            SearchField(text: $query, label: shell.friendsTab ? "Find a friend" : "Find a person").padding(.horizontal, 16).padding(.bottom, 4)
+            let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+            if shell.friendsTab {
+                FriendsList(needle: needle)
             } else {
-                let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-                let shown = all.filter { needle.isEmpty || $0.conversation.title.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
-                let clashes = Dictionary(grouping: all.filter { $0.conversation.kind != "group" }, by: \.conversation.title).filter { $0.value.count > 1 }.keys
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        Text("Messages").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
-                            .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
-                        ForEach(shown) { entry in
-                            ConversationRow(entry: entry, serverName: clashes.contains(entry.conversation.title) ? shell.serverName(entry.host) : nil)
-                        }
-                    }
-                    .padding(.bottom, TabBar.space + 24)
-                }
+                chats(needle)
             }
         }
         .background(Theme.bg.ignoresSafeArea())
+    }
+
+    @ViewBuilder private func chats(_ needle: String) -> some View {
+        let all = shell.dmEntries
+        if all.isEmpty {
+            Text("No conversations yet. Start one with New, or from somebody in a member list.")
+                .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+            Spacer()
+        } else {
+            let shown = all.filter { needle.isEmpty || $0.conversation.title.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
+            let clashes = Dictionary(grouping: all.filter { $0.conversation.kind != "group" }, by: \.conversation.title).filter { $0.value.count > 1 }.keys
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    SectionLabel(title: "Messages")
+                    ForEach(shown) { entry in
+                        ConversationRow(entry: entry, serverName: clashes.contains(entry.conversation.title) ? shell.serverName(entry.host) : nil)
+                    }
+                }
+                .padding(.bottom, TabBar.space + 24)
+            }
+        }
+    }
+}
+
+struct SectionLabel: View {
+    let title: String
+    var count: Int?
+
+    var body: some View {
+        HStack {
+            Text(title).font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+            Spacer()
+            if let count { Text("\(count)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+        }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
+    }
+}
+
+private struct Segments: View {
+    @Binding var friends: Bool
+    let waiting: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            segment("Chats", selected: !friends) { friends = false }
+            segment("Friends", selected: friends, count: waiting) { friends = true }
+        }
+        .padding(4)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.border))
+    }
+
+    private func segment(_ title: String, selected: Bool, count: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).font(Theme.font(14, 500)).foregroundStyle(selected ? Theme.onAccent : Theme.muted)
+                if count > 0 {
+                    Text("\(count)").font(Theme.font(11, 700)).foregroundStyle(selected ? Theme.accent : Theme.onAccent)
+                        .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                        .background(selected ? Theme.onAccent : Theme.accent, in: Capsule())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(selected ? Theme.accent : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count > 0 ? "\(title), \(count) waiting" : title)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
 
