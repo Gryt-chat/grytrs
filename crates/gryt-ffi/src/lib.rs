@@ -20,10 +20,14 @@ use tokio::sync::Notify;
 mod art;
 mod contacts;
 mod dm;
+mod identity;
 mod lan;
 mod lookup;
 mod pairing;
+mod scan;
 mod sidebar;
+#[cfg(test)]
+mod test_store;
 mod voice;
 
 type EventCallback = extern "C" fn(*mut c_void, *const c_char);
@@ -240,11 +244,27 @@ impl GrytSession {
             (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
                 (None, _) => json!({ "type": "error", "message": "that needs a session with storage" }),
                 (Some(store), _) if command["type"] == "profile" => profile(store),
-                (Some(store), Some(name)) => set_nickname(store, &name).map_or_else(|message| json!({ "type": "error", "message": message }), |()| profile(store)),
+                (Some(store), Some(name)) => set_nickname(store, &name).map_or_else(
+                    |message| json!({ "type": "error", "message": message }),
+                    |()| {
+                        if let Some(l) = link.as_ref() {
+                            let _ = l.commands.send(Command::Nickname(name.trim().to_string()));
+                        }
+                        profile(store)
+                    },
+                ),
                 (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
             }),
+            (Some("qr"), _) => Some(art::qr(&command)),
+            (Some("scan"), _) => Some(scan::judge(&command)),
+            (Some("seed_words" | "seed_restore"), _) => Some(match self.storage.as_deref() {
+                None => json!({ "type": "error", "message": "that needs a session with storage" }),
+                Some(_) if command["type"] == "seed_restore" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": "Disconnect before restoring an identity." }),
+                Some(store) if command["type"] == "seed_words" => identity::words(store),
+                Some(store) => identity::restore(store, &command),
+            }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
-            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, &command),
+            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();
