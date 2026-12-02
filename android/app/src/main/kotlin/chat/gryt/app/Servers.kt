@@ -1,10 +1,12 @@
 package chat.gryt.app
 
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -19,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -133,6 +136,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var ownDevices by mutableStateOf<List<OwnDevice>?>(null)
     var ownDevicesError by mutableStateOf<String?>(null)
     var onMlsReady: () -> Unit = {}
+    var onReady: () -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
@@ -158,6 +162,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun setContactPrefs(prefs: ContactPrefs) {
         contact = prefs
         session?.send(JSONObject(mapOf("type" to "contact_prefs", "messages" to prefs.messages, "calls" to prefs.sentCalls)))
+    }
+
+    fun registerPush(token: String, relay: String?) {
+        if (status != ConnectionStatus.Ready) return
+        session?.send(JSONObject(mapOf("type" to "push_register", "token" to token)).apply { relay?.let { put("relay", it) } })
+    }
+
+    fun setBackground(background: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "push_presence", "background" to background)))
     }
 
     fun setNickname(name: String) {
@@ -347,6 +360,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 online = true
                 me = event.text("me")
                 onName(event.optString("server"))
+                onReady()
                 session?.send(JSONObject(mapOf("type" to "unread")))
                 session?.send(JSONObject(mapOf("type" to "friends")))
                 joined?.let(::open)
@@ -544,17 +558,20 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?)
 
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
     private val storage = DeviceStorage(context)
+    private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val dev = DevSettings(
         intent.getStringExtra("GRYT_DEV_SEED"),
         intent.dev("GRYT_DEV_NICKNAME"),
         intent.getStringExtra("devOpen"),
         intent.getStringExtra("GRYT_DEV_MIC"),
         intent.getStringExtra("GRYT_DEV_RELAY"),
+        if (debuggable) intent.dev("GRYT_DEV_PUSH_TOKEN") else null,
+        if (debuggable) intent.dev("GRYT_DEV_PUSH_RELAY") else null,
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -592,6 +609,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var groupSettings by mutableStateOf<DmTarget?>(null)
     var callOpen by mutableStateOf(false)
     var foreground = true
+        set(value) {
+            field = value
+            connections.values.forEach { it.setBackground(!value) }
+        }
+    var askNotify: (then: (Boolean) -> Unit) -> Unit = { it(true) }
+    val pushAsks = mutableStateListOf<String>()
+    val pushAsking: JoinedServer? get() = pushAsks.firstNotNullOfOrNull { h -> servers.firstOrNull { it.host == h } }
+    var pushToken: String? = null
+        set(value) {
+            field = value
+            if (value != null && notificationsOn) connections.values.filter { pushChoice(it.server.host) == true }.forEach { it.registerPush(value, dev.pushRelay) }
+        }
     val calls = SystemCalls(context)
     var askMic: (then: (Boolean) -> Unit) -> Unit = { it(true) }
     var askCamera: (then: (Boolean) -> Unit) -> Unit = { it(false) }
@@ -1104,7 +1133,14 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
         connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null && activeHost == server.host }?.let { sheet = memberSheet(this, it) } }
-        connection.onMlsReady = { sendReady(false) }
+        connection.onMlsReady = {
+            sendReady(false)
+            pushReady(connection)
+        }
+        connection.onReady = {
+            connection.setBackground(!foreground)
+            pushReady(connection)
+        }
         connection.onRing = { ring ->
             if (!foreground) calls.reportIncoming(server.host, ring.conversationId, connection.title(ring.conversationId, ring.fromName), ring.expiresAt)
         }
@@ -1133,6 +1169,63 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         connections[server.host] = connection
         connection.contact = contact
         connection.start()
+    }
+
+    private val notificationsOn get() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    private fun pushChoices() = JSONObject(prefs.getString("gryt.pushChoice", null) ?: "{}")
+
+    private fun pushChoice(host: String): Boolean? = pushChoices().takeIf { it.has(host) }?.getBoolean(host)
+
+    private fun pushReady(connection: ServerConnection) {
+        val host = connection.server.host
+        when (pushChoice(host)) {
+            true -> pushToken?.takeIf { notificationsOn }?.let { connection.registerPush(it, dev.pushRelay) } ?: askForPushToken()
+            false -> {}
+            null -> if (foreground && host !in pushAsks) pushAsks.add(host)
+        }
+    }
+
+    fun answerPush(host: String, yes: Boolean) {
+        pushAsks.remove(host)
+        prefs.edit().putString("gryt.pushChoice", pushChoices().put(host, yes).toString()).apply()
+        if (yes) connections[host]?.let(::pushReady)
+    }
+
+    private fun askForPushToken() {
+        messagesChannel(context)
+        askNotify { allowed ->
+            when {
+                !allowed -> {}
+                dev.pushToken != null -> pushToken = dev.pushToken
+                else -> FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken = it }
+            }
+        }
+    }
+
+    fun openPushed(tag: String, blob: String) {
+        val opened = GrytSession.openPush(storage, tag, blob) ?: return
+        val host = opened.text("host")?.takeIf { h -> servers.any { it.host == h } } ?: return
+        select(host)
+        val open = opened.optJSONObject("open")
+        val to = open?.text("to")
+        val id = open?.text("id")
+        when {
+            to == "friends" -> {
+                tab = Tab.Messages
+                friendsTab = true
+            }
+            to == "you" -> tab = Tab.You
+            to == "conversation" && id != null -> {
+                openDm = DmTarget(host, id)
+                tab = Tab.Messages
+            }
+            to == "channel" && id != null -> {
+                channelId = id
+                tab = Tab.Server
+            }
+            else -> tab = Tab.Server
+        }
     }
 
     private fun save() {
