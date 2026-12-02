@@ -6,7 +6,7 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, 
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, MONITORINFOF_PRIMARY, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, MONITORINFOF_PRIMARY, GetWindow, GetWindowLongW, GetWindowTextW, IsWindowVisible,
     WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, Interface, Result};
@@ -102,11 +102,6 @@ unsafe fn pickable(h: HWND) -> Option<String> {
         let mut cloaked = 0u32;
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
         if cloaked != 0 {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        if pid == std::process::id() {
             return None;
         }
         let mut buf = [0u16; 256];

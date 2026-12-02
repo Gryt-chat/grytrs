@@ -36,9 +36,16 @@ struct Share {
     source: Source,
     name: String,
     preset: ShareChoice,
+    sound: bool,
 }
 
-static SOUND: Mutex<Option<u8>> = Mutex::new(None);
+struct Audio {
+    open: bool,
+    extra: Vec<Source>,
+    windows: Vec<Source>,
+}
+
+static AUDIO: Mutex<Audio> = Mutex::new(Audio { open: false, extra: Vec::new(), windows: Vec::new() });
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
 static LAST_SHOWN: Mutex<Option<Picker>> = Mutex::new(None);
@@ -141,8 +148,7 @@ fn toggle(p: &mut Picker, source: &Source) {
         p.picks.remove(at);
         return;
     }
-    let taken = p.picks.iter().any(|x| x.sound) || (p.adding && SOUND.lock().unwrap().is_some());
-    let sound = !taken && !crate::video_send::is_own(source);
+    let sound = !crate::video_send::is_own(source);
     p.picks.push(Pick { source: source.clone(), preset: remembered(source), sound });
 }
 
@@ -188,6 +194,17 @@ pub fn debug(c: &mut Client, line: &str) {
                 stop_one(c, track);
             }
         }
+        Some("audio") => match words.next() {
+            Some("open") => open_audio(),
+            Some("whole") => tick(None),
+            Some("app") => {
+                let window = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| AUDIO.lock().unwrap().windows.get(n).cloned());
+                if let Some(window) = window {
+                    tick(Some(&window));
+                }
+            }
+            _ => close_audio(),
+        },
         Some("cancel") => close_picker(),
         Some("menu") => {
             let mut open = MENU.lock().unwrap();
@@ -281,35 +298,76 @@ impl Start {
 }
 
 fn go(c: &mut Client, starts: Vec<Start>) {
-    let fresh = SHARING.lock().unwrap().is_empty();
-    let mut sound = None;
     for s in starts {
         remember(&s.source, s.preset);
         let mut out = SHARING.lock().unwrap();
         let track = (1..64).find(|t| !out.iter().any(|x| x.track == *t)).unwrap_or(63);
         start_track(track, &s.source, s.fps, s.height, s.kbps);
-        if s.sound && sound.is_none() {
-            sound = Some((track, s.source.clone()));
-        }
-        out.push(Share { track, source: s.source, name: s.name, preset: s.preset });
+        out.push(Share { track, source: s.source, name: s.name, preset: s.preset, sound: s.sound });
     }
-    match sound {
-        Some((track, source)) => {
-            if !dry() {
-                crate::video_send::sound_to(track, &source);
-            }
-            *SOUND.lock().unwrap() = Some(track);
-        }
-        None if fresh && !dry() => crate::video_send::sound_off(),
-        None => {}
-    }
+    sync_sound();
     announce(c);
+}
+
+const MAX_SOUNDS: usize = 8;
+const OWN_SOUND_TIP: &str = "Gryt can't share its own sound. Everyone would hear the call played back to them.";
+
+static LAST_SOUND: Mutex<Option<String>> = Mutex::new(None);
+
+fn sound_plan(own: u32, screen: Option<u8>, heard: &[(u8, u32)]) -> (String, Option<u8>, Vec<(u32, u8)>) {
+    if let Some(track) = screen {
+        return (format!("share exclude {own}"), Some(track), Vec::new());
+    }
+    let mut routes: Vec<(u32, u8)> = Vec::new();
+    for &(track, pid) in heard {
+        if pid != own && routes.len() < MAX_SOUNDS && !routes.iter().any(|(p, _)| *p == pid) {
+            routes.push((pid, track));
+        }
+    }
+    if routes.is_empty() {
+        return ("share off".into(), None, routes);
+    }
+    let line = format!("share include {}", routes.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>().join(" "));
+    (line, routes.first().map(|(_, t)| *t), routes)
+}
+
+fn sync_sound() {
+    let out = shares();
+    let mut audio = AUDIO.lock().unwrap();
+    let screen_track = screen(&out).map(|s| s.track);
+    if screen_track.is_none() {
+        audio.extra.clear();
+    }
+    let whole = screen(&out).filter(|s| s.sound).map(|s| s.track);
+    let heard: Vec<(u8, u32)> = out
+        .iter()
+        .filter(|s| s.sound && matches!(s.source, Source::Window { .. }))
+        .map(|s| (s.track, &s.source))
+        .chain(screen_track.into_iter().flat_map(|t| audio.extra.iter().map(move |w| (t, w))))
+        .filter_map(|(t, w)| Some((t, crate::video_send::pid_of(w)?)))
+        .collect();
+    drop(audio);
+    let (line, untagged, routes) = sound_plan(std::process::id(), whole, &heard);
+    let asked = if untagged.is_some() { routes.len().max(1) } else { 0 };
+    if !dry() {
+        crate::video_send::sound_tracks(untagged, routes);
+    }
+    let mut last = LAST_SOUND.lock().unwrap();
+    if last.as_deref() == Some(line.as_str()) {
+        return;
+    }
+    println!("share    {line}");
+    *last = Some(line.clone());
+    if !dry() {
+        crate::voice::SHARE_ASKED.store(asked, std::sync::atomic::Ordering::Relaxed);
+        crate::voice::command(line);
+    }
 }
 
 fn start_track(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     println!("share    track {track}: {fps} fps, height {}, {kbps} kbps", if height == u32::MAX { "native".into() } else { height.to_string() });
     if !dry() {
-        crate::video_send::start_on(track, source, fps, height, kbps, false);
+        crate::video_send::start_on(track, source, fps, height, kbps);
     }
 }
 
@@ -324,22 +382,13 @@ fn set_quality(track: u8, preset: ShareChoice) {
     remember(&share.source, preset);
     let start = Start::of(Pick { source: share.source.clone(), preset, sound: false }, share.name);
     start_track(track, &share.source, start.fps, start.height, start.kbps);
-    if *SOUND.lock().unwrap() == Some(track) && !dry() {
-        crate::video_send::sound_to(track, &share.source);
-    }
 }
 
 fn set_sound(track: u8, on: bool) {
-    let mut sound = SOUND.lock().unwrap();
-    if on {
-        if let Some(share) = shares().into_iter().find(|s| s.track == track) {
-            crate::video_send::sound_to(track, &share.source);
-            *sound = Some(track);
-        }
-    } else if *sound == Some(track) {
-        crate::video_send::sound_off();
-        *sound = None;
+    if let Some(share) = SHARING.lock().unwrap().iter_mut().find(|s| s.track == track) {
+        share.sound = on;
     }
+    sync_sound();
 }
 
 fn announce(c: &mut Client) {
@@ -353,16 +402,13 @@ fn stop_one(c: &mut Client, track: u8) {
     }
     crate::video_send::stop_track(track);
     SHARING.lock().unwrap().retain(|s| s.track != track);
-    let mut sound = SOUND.lock().unwrap();
-    if *sound == Some(track) {
-        *sound = None;
-    }
-    drop(sound);
+    sync_sound();
     announce(c);
 }
 
 pub fn stop(c: &mut Client) {
-    *SOUND.lock().unwrap() = None;
+    *LAST_SOUND.lock().unwrap() = None;
+    *AUDIO.lock().unwrap() = Audio { open: false, extra: Vec::new(), windows: Vec::new() };
     if !std::mem::take(&mut *SHARING.lock().unwrap()).is_empty() {
         crate::video_send::stop();
         let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: Vec::new() });
@@ -445,10 +491,9 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
 }
 
 fn live_menu(cx: &mut Context<Client>) -> AnyElement {
-    let sound = *SOUND.lock().unwrap();
     let rows: Vec<AnyElement> = shares().into_iter().enumerate().map(|(i, share)| {
         let track = share.track;
-        let on = sound == Some(track);
+        let on = share.sound;
         let own = crate::video_send::is_own(&share.source);
         let qualities = presets(share.preset)
             .into_iter()
@@ -472,7 +517,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             .child(icons::icon(if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 14.0, if on { t::ACCENT_11 } else { t::MUTED }))
             .child(
                 ui::switch(("share-sound", i), on)
-                    .when(own, |d| d.opacity(0.5))
+                    .when(own, |d| d.opacity(0.5).tooltip(ui::tip(OWN_SOUND_TIP)))
                     .when(!own, |d| {
                         d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                             set_sound(track, !on);
@@ -702,6 +747,8 @@ fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool,
         .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], current.name(), options, cx)))
         .child(if own {
             div()
+                .id(("share-pick-echo", index))
+                .tooltip(ui::tip(OWN_SOUND_TIP))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -720,10 +767,8 @@ fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool,
                 .gap_2()
                 .child(icons::icon(if sound { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, if sound { t::ACCENT_11 } else { t::MUTED }))
                 .child(ui::switch(("share-pick-sound", index), sound).cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                    if let Some(p) = PICKER.lock().unwrap().as_mut() {
-                        for (i, pick) in p.picks.iter_mut().enumerate() {
-                            pick.sound = if i == index { !sound } else { false };
-                        }
+                    if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
+                        pick.sound = !sound;
                     }
                     cx.notify();
                 })))
@@ -946,6 +991,184 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
     )
 }
 
+fn screen(out: &[Share]) -> Option<&Share> {
+    out.iter().find(|s| matches!(s.source, Source::Monitor { .. }))
+}
+
+fn heard(audio: &Audio, out: &[Share], window: &Source) -> bool {
+    match out.iter().find(|s| s.source.same(window)) {
+        Some(share) => share.sound,
+        None => !screen(out).is_some_and(|s| s.sound) && audio.extra.iter().any(|x| x.same(window)),
+    }
+}
+
+fn tick_window(audio: &mut Audio, out: &mut [Share], window: &Source, on: bool) {
+    if let Some(share) = out.iter_mut().find(|s| s.source.same(window)) {
+        share.sound = on;
+        return;
+    }
+    let Some(screen) = out.iter_mut().find(|s| matches!(s.source, Source::Monitor { .. })) else { return };
+    if on {
+        screen.sound = false;
+        audio.extra.push(window.clone());
+    } else {
+        audio.extra.retain(|x| !x.same(window));
+        screen.sound = audio.extra.is_empty();
+    }
+}
+
+fn tick_whole(audio: &mut Audio, out: &mut [Share]) {
+    if let Some(screen) = out.iter_mut().find(|s| matches!(s.source, Source::Monitor { .. })) {
+        screen.sound = true;
+        audio.extra.clear();
+    }
+}
+
+fn tick(window: Option<&Source>) {
+    let mut out = SHARING.lock().unwrap();
+    let mut audio = AUDIO.lock().unwrap();
+    match window {
+        Some(w) => {
+            let on = !heard(&audio, &out, w);
+            tick_window(&mut audio, &mut out, w, on);
+        }
+        None => tick_whole(&mut audio, &mut out),
+    }
+    drop((audio, out));
+    sync_sound();
+}
+
+fn open_audio() {
+    let mut audio = AUDIO.lock().unwrap();
+    let out = shares();
+    audio.windows = match screen(&out) {
+        Some(_) => capture_sources::list().into_iter().filter(|s| matches!(s, Source::Window { .. })).collect(),
+        None => out.into_iter().map(|s| s.source).filter(|s| matches!(s, Source::Window { .. })).collect(),
+    };
+    audio.open = true;
+}
+
+fn hearing() -> bool {
+    let out = shares();
+    let audio = AUDIO.lock().unwrap();
+    !out.is_empty() && (!audio.extra.is_empty() || out.iter().any(|s| s.sound))
+}
+
+pub fn audio_button(cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !cfg!(windows) || !hearing() {
+        return None;
+    }
+    let click = cx.listener(|_, _, _, cx| {
+        open_audio();
+        cx.notify();
+    });
+    let tip = "Choose which apps you're sharing audio from";
+    Some(div().id("call-share-audio-tip").tooltip(ui::tip(tip)).child(crate::voice_view::bar_button_pub("call-share-audio", icons::SLIDERS_HORIZONTAL_FILL, gryt_core::call_controls::State::Idle, click)).into_any_element())
+}
+
+fn close_audio() {
+    AUDIO.lock().unwrap().open = false;
+}
+
+pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let out = shares();
+    let audio = AUDIO.lock().unwrap();
+    if !audio.open {
+        return None;
+    }
+    let whole = screen(&out).map(|s| s.sound);
+    let row = |id: gpui::ElementId, on: bool| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py(px(6.0))
+            .rounded(px(t::radius_md()))
+            .bg(rgb(if on { t::ACCENT_3 } else { t::NEUTRAL_3 }))
+            .text_size(px(t::TEXT_SM))
+            .cursor_pointer()
+            .child(crate::bug_report::checkbox(on))
+    };
+    let apps: Vec<AnyElement> = audio
+        .windows
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let window = w.clone();
+            row(("share-audio-app", i).into(), heard(&audio, &out, w))
+                .child(icons::icon(icons::SQUARES_FOUR_FILL, 16.0, t::MUTED))
+                .child(div().flex_1().min_w(px(0.0)).truncate().child(w.label(i)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    tick(Some(&window));
+                    cx.notify();
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let none = apps.is_empty();
+    drop(audio);
+    let card = div()
+        .w(px(460.0))
+        .max_w_full()
+        .p_4()
+        .rounded(px(t::radius_popup()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child("Audio you're sharing"))
+        .child(div().mt_1().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("Pick the applications to send. Anything you leave out stays out of the share, including a voice app you're in."))
+        .child(
+            div()
+                .py_3()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(whole.map(|on| {
+                    row("share-audio-whole".into(), on).child("Everything except Gryt").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        tick(None);
+                        cx.notify();
+                    }))
+                }))
+                .child(
+                    div()
+                        .id("share-audio-apps")
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .max_h(px(260.0))
+                        .overflow_y_scroll()
+                        .children(apps)
+                        .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No open windows found"))),
+                ),
+        )
+        .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child("Done").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, _, _, cx| {
+                close_audio();
+                cx.notify();
+            }),
+        )));
+    Some(
+        div()
+            .id("share-audio-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::theme::rgba(0x06070ab8))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                close_audio();
+                cx.notify();
+            }))
+            .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(card))
+            .into_any_element(),
+    )
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
@@ -970,5 +1193,34 @@ mod tests {
         assert!(p.sources[1].1.is_none());
         assert_eq!(p.picks.len(), 1);
         assert_eq!(p.picks[0].source, window(1, "New title"));
+    }
+
+    #[test]
+    fn sound_comes_from_each_heard_app_once_or_from_everything_but_us() {
+        assert_eq!(sound_plan(9, None, &[(1, 40), (2, 41), (3, 40), (4, 9)]), ("share include 40 41".into(), Some(1), vec![(40, 1), (41, 2)]));
+        assert_eq!(sound_plan(9, Some(2), &[(1, 40)]), ("share exclude 9".into(), Some(2), vec![]));
+        assert_eq!(sound_plan(9, None, &[(1, 9)]).0, "share off");
+        let many: Vec<(u8, u32)> = (0..12).map(|i| (i as u8 + 1, 100 + i)).collect();
+        assert_eq!(sound_plan(9, None, &many).2.len(), MAX_SOUNDS);
+    }
+
+    #[test]
+    fn apps_go_with_the_screen_and_a_window_keeps_its_own_sound() {
+        let share = |track, source| Share { track, source, name: String::new(), preset: ShareChoice { height: 1080, fps: 30 }, sound: true };
+        let music = window(7, "Music");
+        let mut audio = Audio { open: true, extra: Vec::new(), windows: Vec::new() };
+        let mut windows_only = vec![share(1, window(1, "Shared"))];
+        tick_window(&mut audio, &mut windows_only, &music, true);
+        assert!(audio.extra.is_empty() && !heard(&audio, &windows_only, &music));
+        let mut out = vec![share(1, window(1, "Shared")), share(2, Source::Monitor { id: 5, width: 1920, height: 1080 })];
+        tick_window(&mut audio, &mut out, &music, true);
+        assert!(!out[1].sound && out[0].sound && heard(&audio, &out, &music));
+        tick_window(&mut audio, &mut out, &window(1, "Shared"), false);
+        assert!(!out[0].sound && heard(&audio, &out, &music));
+        tick_window(&mut audio, &mut out, &music, false);
+        assert!(out[1].sound && audio.extra.is_empty());
+        tick_window(&mut audio, &mut out, &music, true);
+        tick_whole(&mut audio, &mut out);
+        assert!(out[1].sound && audio.extra.is_empty() && !heard(&audio, &out, &music));
     }
 }

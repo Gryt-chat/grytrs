@@ -44,17 +44,25 @@ impl Codec {
 
 pub const AUDIO_TRACK: u8 = 0x80;
 
-pub fn share_audio_id(sender: u32) -> u32 {
-    sender | 0x8000_0000
+// The engine keys a stream by one u32: top bit apart from voice ids, then the window's track, then the sender's low 24 bits.
+pub fn share_audio_id(sender: u32, track: u8) -> u32 {
+    0x8000_0000 | u32::from(track & !AUDIO_TRACK) << 24 | sender & 0x00ff_ffff
 }
 
 pub fn unwrap_seq(last: Option<u32>, seq: u16) -> u32 {
     last.map_or(seq as u32, |n| n.wrapping_add(seq.wrapping_sub(n as u16) as i16 as i32 as u32))
 }
 
-pub fn share_audio_for_engine(sender: u32, n: u32, opus: &[u8]) -> Vec<u8> {
+pub fn share_audio_packet(last: &mut std::collections::HashMap<(u32, u8), u32>, sender: u32, track: u8, seq: u16, opus: &[u8]) -> Vec<u8> {
+    let key = (sender, track & !AUDIO_TRACK);
+    let n = unwrap_seq(last.get(&key).copied(), seq);
+    last.insert(key, n);
+    share_audio_for_engine(sender, track, n, opus)
+}
+
+pub fn share_audio_for_engine(sender: u32, track: u8, n: u32, opus: &[u8]) -> Vec<u8> {
     let mut b = Vec::with_capacity(12 + opus.len());
-    b.extend_from_slice(&share_audio_id(sender).to_be_bytes());
+    b.extend_from_slice(&share_audio_id(sender, track).to_be_bytes());
     b.extend_from_slice(&[1, 0]);
     b.extend_from_slice(&(n as u16).to_be_bytes());
     b.extend_from_slice(&n.wrapping_mul(120).to_be_bytes());
@@ -213,8 +221,8 @@ mod tests {
 
     #[test]
     fn share_audio_reaches_the_engine_as_a_forwarded_voice_packet() {
-        let b = share_audio_for_engine(7, 3, &[0xaa, 0xbb]);
-        assert_eq!(b, [0x80, 0, 0, 7, 1, 0, 0, 3, 0, 0, 1, 104, 0xaa, 0xbb]);
+        let b = share_audio_for_engine(7, 2 | AUDIO_TRACK, 3, &[0xaa, 0xbb]);
+        assert_eq!(b, [0x82, 0, 0, 7, 1, 0, 0, 3, 0, 0, 1, 104, 0xaa, 0xbb]);
         assert_eq!(Codec::from_byte(5), Some(Codec::Opus));
         assert_eq!(1 | AUDIO_TRACK, 0x81);
     }
@@ -224,8 +232,27 @@ mod tests {
         assert_eq!(unwrap_seq(None, 65535), 65535);
         assert_eq!(unwrap_seq(Some(65535), 0), 65536);
         assert_eq!(unwrap_seq(Some(65536), 65534), 65534);
-        let b = share_audio_for_engine(7, 65536, &[]);
+        let b = share_audio_for_engine(7, 1, 65536, &[]);
         assert_eq!(b[6..12], [0, 0, 0, 0x78, 0, 0]);
+    }
+
+    #[test]
+    fn two_windows_from_one_sender_play_as_two_streams() {
+        let mut last = std::collections::HashMap::new();
+        let mut streams: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+        for i in 0..400u16 {
+            for (track, seq) in [(1 | AUDIO_TRACK, i), (2 | AUDIO_TRACK, 65400u16.wrapping_add(i * 2 / 3))] {
+                let b = share_audio_packet(&mut last, 7, track, seq, &[0xaa]);
+                let id = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                streams.entry(id).or_default().push(u32::from_be_bytes([b[8], b[9], b[10], b[11]]) / 120);
+            }
+        }
+        assert_eq!(streams.len(), 2);
+        assert_eq!(streams[&share_audio_id(7, 1)], (0..400).collect::<Vec<_>>());
+        let two = &streams[&share_audio_id(7, 2 | AUDIO_TRACK)];
+        assert_eq!((two[0], two[399]), (65400, 65400 + 266));
+        assert!(two.windows(2).all(|w| w[1] - w[0] <= 1));
+        assert_ne!(share_audio_id(7, 1), share_audio_id(8, 1));
     }
 
     #[test]

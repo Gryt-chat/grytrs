@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ pub const SCREEN_TRACK: u8 = 1;
 static RUNNING: Mutex<Vec<(u8, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
 static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
-static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
+static SOUND: Mutex<(Option<u8>, Vec<(u32, u8)>)> = Mutex::new((None, Vec::new()));
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static WORK_US: AtomicU64 = AtomicU64::new(0);
@@ -40,12 +40,9 @@ fn take_keyframe(track: u8) -> bool {
     KEYFRAMES.fetch_and(!(1 << track), Ordering::Relaxed) & (1 << track) != 0
 }
 
-pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, sound_too: bool) {
+pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     PATTERN.store(false, Ordering::Relaxed);
     launch(track.clamp(1, 63), Some(source.clone()), fps, height, kbps);
-    if sound_too {
-        sound_to(track, source);
-    }
 }
 
 fn launch(track: u8, source: Option<Source>, fps: u32, height: u32, kbps: u32) {
@@ -95,9 +92,7 @@ pub fn stop() {
 }
 
 pub fn stop_track(track: u8) {
-    if stop_quietly(track) && SOUND_TRACK.load(Ordering::Relaxed) == track {
-        crate::voice::command("share off".into());
-    }
+    stop_quietly(track);
 }
 
 pub fn keyframe_wanted_on(track: u8) {
@@ -107,17 +102,27 @@ pub fn keyframe_wanted_on(track: u8) {
     }
 }
 
-pub fn sound_to(track: u8, source: &Source) {
-    SOUND_TRACK.store(track, Ordering::Relaxed);
-    sound(Some(source));
+pub fn sound_tracks(untagged: Option<u8>, by_pid: Vec<(u32, u8)>) {
+    *SOUND.lock().unwrap() = (untagged, by_pid);
 }
 
-pub fn sound_off() {
-    crate::voice::command("share off".into());
+fn route(pid: Option<u32>) -> Option<u8> {
+    let sound = SOUND.lock().unwrap();
+    match pid {
+        Some(pid) => sound.1.iter().find(|(p, _)| *p == pid).map(|(_, t)| *t),
+        None => sound.0,
+    }
 }
 
-pub fn is_own(_: &Source) -> bool {
-    false
+pub fn pid_of(source: &Source) -> Option<u32> {
+    let Source::Window { hwnd, .. } = source else { return None };
+    let mut pid = 0u32;
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(*hwnd as *mut _), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+pub fn is_own(source: &Source) -> bool {
+    pid_of(source) == Some(std::process::id())
 }
 
 fn sound(source: Option<&Source>) {
@@ -125,17 +130,13 @@ fn sound(source: Option<&Source>) {
     let line = match source {
         _ if PATTERN.load(Ordering::Relaxed) => None,
         None | Some(Source::Monitor { .. }) => Some(format!("share exclude {own}")),
-        Some(Source::Window { hwnd, .. }) => {
-            let mut pid = 0u32;
-            unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(*hwnd as *mut _), Some(&mut pid)) };
-            (pid != 0 && pid != own).then(|| format!("share include {pid}"))
-        }
+        Some(window) => pid_of(window).filter(|p| *p != own).map(|p| format!("share include {p}")),
     };
     crate::voice::command(line.unwrap_or_else(|| "share off".into()));
 }
 
-pub fn share_audio(seq: u16, opus: &[u8]) {
-    let track = SOUND_TRACK.load(Ordering::Relaxed);
+pub fn share_audio(seq: u16, opus: &[u8], pid: Option<u32>) {
+    let Some(track) = route(pid) else { return };
     if !tracks().contains(&track) || opus.len() > gryt_core::video_wire::MAX_PIECE {
         return;
     }
@@ -182,7 +183,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             PATTERN.store(pick == Some("pattern"), Ordering::Relaxed);
             let source = pick.and_then(|w| w.parse::<usize>().ok()).and_then(|i| crate::capture_sources::list().into_iter().nth(i));
             launch(track, source.clone(), fps, height, kbps);
-            SOUND_TRACK.store(track, Ordering::Relaxed);
+            sound_tracks(Some(track), source.as_ref().and_then(pid_of).map(|p| vec![(p, track)]).unwrap_or_default());
             sound(source.as_ref());
             serde_json::json!({ "share": { "track": track, "fps": fps, "height": height, "kbps": kbps } })
         }

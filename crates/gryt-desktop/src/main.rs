@@ -11198,6 +11198,7 @@ impl Render for Client {
             .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
             .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))
             .children(pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))))
+            .children(share_ui::audio_dialog(cx))
             .children(theme_editor::panel(self, window, cx))
             .children(pop("whats_new_dialog", &view, |view| whats_new::dialog(&view, cx)))
             .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
