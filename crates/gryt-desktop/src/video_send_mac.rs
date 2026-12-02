@@ -11,7 +11,6 @@ use crate::h264::Encoder;
 
 pub const SCREEN_TRACK: u8 = 1;
 
-pub const MULTI: bool = true;
 // Two frames in VideoToolbox at once took 1080p from 219 to 257 fps; deeper added nothing.
 const IN_FLIGHT: usize = 2;
 static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
