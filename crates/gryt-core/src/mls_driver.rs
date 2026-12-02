@@ -34,6 +34,10 @@ const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
 const RESEND_AFTER: Duration = Duration::from_secs(2);
 const SEND_GIVE_UP: Duration = Duration::from_secs(5 * 60);
 const MAX_PREVIEW_PHONES: usize = 20;
+const RATE_LIMIT_RETRIES: usize = 4;
+const RATE_LIMIT_MAX_WAIT_MS: f64 = 15_000.0;
+// A send fails at once on rate_limited, so a later message can't overtake one that's waiting.
+const WAITS_OUT_RATE_LIMIT: [&str; 7] = ["mls:keypackages:publish", "mls:keypackages:claim", "mls:commit", "mls:log:fetch", "mls:sync", "mls:welcome:ack", "mls:groupinfo:put"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
@@ -311,22 +315,32 @@ impl Driver {
     }
 
     async fn call_in(d: &Shared<'_>, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
-        let wire = {
-            let d = d.lock().expect("mls driver");
-            if d.removed {
-                return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
+        let mut tries = 0;
+        loop {
+            let wire = {
+                let d = d.lock().expect("mls driver");
+                if d.removed {
+                    return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
+                }
+                d.wire.clone()
+            };
+            let r = wire.call(name, payload.clone(), attachments.clone()).await;
+            if let Err(e) = &r {
+                if e.error == "device_removed" {
+                    let mut d = d.lock().expect("mls driver");
+                    if !d.removed {
+                        d.removed = true;
+                        d.events.on_device_removed();
+                    }
+                }
+                if let Some(wait) = rate_limit_wait(name, e, tries) {
+                    tokio::time::sleep(wait).await;
+                    tries += 1;
+                    continue;
+                }
             }
-            d.wire.clone()
-        };
-        let r = wire.call(name, payload, attachments).await;
-        if let Err(e) = &r {
-            let mut d = d.lock().expect("mls driver");
-            if e.error == "device_removed" && !d.removed {
-                d.removed = true;
-                d.events.on_device_removed();
-            }
+            return r;
         }
-        r
     }
 
     // Trust is set per conversation and shared by every group in flight, so each step sets it again.
@@ -699,6 +713,17 @@ pub enum OwnDeviceOutcome {
     Added,
     AddedByOther,
     Failed,
+}
+
+fn rate_limit_wait(name: &str, e: &Refusal, tries: usize) -> Option<Duration> {
+    if e.error != "rate_limited" || tries >= RATE_LIMIT_RETRIES || !WAITS_OUT_RATE_LIMIT.contains(&name) {
+        return None;
+    }
+    let ms = match &e.body["retryAfterMs"] {
+        Value::Null => 1_000.0,
+        v => v.as_f64()?,
+    };
+    (0.0..=RATE_LIMIT_MAX_WAIT_MS).contains(&ms).then(|| Duration::from_millis(ms as u64))
 }
 
 fn first_in(order: &[String], mut ids: Vec<String>) -> Vec<String> {
@@ -1469,5 +1494,30 @@ mod own_device_order {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(super::first_in(&s(&["c", "gone", "a"]), s(&["a", "b", "c", "d"])), s(&["c", "a", "b", "d"]));
         assert_eq!(super::first_in(&[], s(&["b", "a"])), s(&["b", "a"]));
+    }
+}
+
+#[cfg(test)]
+mod rate_limit_wait {
+    use super::*;
+
+    #[test]
+    fn the_link_path_waits_what_the_server_says_up_to_four_times_and_a_send_never_waits() {
+        let limited = |extra: Value| {
+            let mut body = json!({ "ok": false, "error": "rate_limited", "message": "Too fast." });
+            body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            Refusal { error: "rate_limited".into(), message: "Too fast.".into(), body }
+        };
+        let wait = |name, e: &Refusal, tries| super::rate_limit_wait(name, e, tries);
+        assert_eq!(wait("mls:keypackages:claim", &limited(json!({ "retryAfterMs": 2500 })), 0), Some(Duration::from_millis(2500)));
+        assert_eq!(wait("mls:commit", &limited(json!({ "retryAfterMs": null })), 3), Some(Duration::from_secs(1)));
+        assert_eq!(wait("mls:sync", &limited(json!({})), 0), Some(Duration::from_secs(1)));
+        assert_eq!(wait("mls:commit", &limited(json!({ "retryAfterMs": 15_000 })), 0), Some(Duration::from_secs(15)));
+        assert_eq!(wait("mls:commit", &limited(json!({ "retryAfterMs": 15_001 })), 0), None);
+        assert_eq!(wait("mls:commit", &limited(json!({ "retryAfterMs": -1 })), 0), None);
+        assert_eq!(wait("mls:commit", &limited(json!({ "retryAfterMs": "soon" })), 0), None);
+        assert_eq!(wait("mls:commit", &limited(json!({})), 4), None);
+        assert_eq!(wait("mls:send", &limited(json!({})), 0), None);
+        assert_eq!(wait("mls:commit", &Refusal::new("timeout", "x"), 0), None);
     }
 }

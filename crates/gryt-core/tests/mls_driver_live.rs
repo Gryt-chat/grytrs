@@ -289,6 +289,7 @@ struct Watch {
     armed: std::sync::atomic::AtomicBool,
     claims: std::sync::atomic::AtomicUsize,
     most: std::sync::atomic::AtomicUsize,
+    limited: std::sync::atomic::AtomicUsize,
     refuse: Mutex<String>,
 }
 
@@ -312,7 +313,12 @@ fn watched(wire: Wire, watch: Arc<Watch>) -> Wire {
                 }
                 let reply = match wire.call(&r.name, r.payload, r.attachments).await {
                     Ok(a) => transport::Reply { data: vec![a.body], binary: a.binary },
-                    Err(e) => transport::Reply { data: vec![e.body], binary: vec![] },
+                    Err(e) => {
+                        if e.error == "rate_limited" {
+                            watch.limited.fetch_add(1, SeqCst);
+                        }
+                        transport::Reply { data: vec![e.body], binary: vec![] }
+                    }
                 };
                 let _ = r.reply.send(reply);
             });
@@ -364,4 +370,34 @@ async fn a_new_own_device_goes_into_four_dms_at_once_and_one_refusal_stops_only_
         assert_eq!(adds[i].outcome, gryt_core::mls_driver::OwnDeviceOutcome::Added, "{adds:?}");
         assert!(adds[i].add.is_some());
     }
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server with open joins and rate limits on in GRYT_TEST_SERVER"]
+async fn a_link_waits_out_the_servers_own_device_limit_and_still_adds_the_device() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let b = connect(seed_b, "Bo").await;
+    let mut a = connect_as(gryt_core::seed::local_identity(&seed_a, &b.scope).unwrap(), seed_a, "Ada").await;
+    let a2 = connect_as(gryt_core::seed::local_identity(&seed_a, &b.scope).unwrap(), seed_a, "Ada").await;
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+    let conversation = dm(&mut a, &b).await;
+    let watch = Arc::new(Watch::default());
+    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, watched(a.wire.clone(), watch.clone()), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    da.start().await.unwrap();
+    db.start().await.unwrap();
+    da.send(&conversation, &b.me, b"hei Bo", &[]).await.unwrap();
+    let mut da2 = Driver::open(None, seed_a, &a2.scope, "Ada's phone", &a2.me, a2.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    da2.start().await.unwrap();
+
+    let nobody = json!({ "conversationId": conversation, "deviceId": da.device_id(), "devices": [{ "serverUserId": a.me, "deviceId": "nobody" }] });
+    for _ in 0..60 {
+        let _ = a.wire.call("mls:keypackages:claim", nobody.clone(), vec![]).await;
+    }
+    let adds = da.add_own_device(da2.device_id(), &[conversation.clone()], |_, _| {}).await.unwrap();
+    assert!(watch.limited.load(std::sync::atomic::Ordering::SeqCst) > 0, "the server never said rate_limited");
+    assert_eq!(adds[0].outcome, gryt_core::mls_driver::OwnDeviceOutcome::Added, "{adds:?}");
 }
