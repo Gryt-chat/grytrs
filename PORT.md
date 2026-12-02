@@ -4227,9 +4227,14 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       running `pw-play`, or `paplay` when there's no `pw-play`; with
       neither, one log line and no sound. In Docker the ringtone and
       the message sound played to a PulseAudio sink, and the ringtone
-      to a PipeWire one. Not yet: video, screen share, camera,
-      tray, global hotkeys, packaging and CI. Nothing has
-      run on a real Linux desktop yet.
+      to a PipeWire one. The tray (GRYT-2626) is a StatusNotifierItem
+      on D-Bus with the macOS and Windows menu, icon and tooltip. In
+      Docker it registered with a stub StatusNotifierWatcher, again
+      after the watcher restarted, and its menu read back over D-Bus.
+      GPUI can't hide a window on Linux, so Hide minimizes it and Show
+      activates it. With no watcher on the bus, closing the window
+      quits. Not yet: video, screen share, camera, global hotkeys,
+      packaging and CI. Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old

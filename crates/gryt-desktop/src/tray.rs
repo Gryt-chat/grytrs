@@ -63,6 +63,10 @@ pub fn set_config(key: &str, on: bool) {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod sni;
+
 #[cfg(windows)]
 pub(crate) mod win {
     use std::ffi::c_void;
@@ -327,10 +331,22 @@ pub fn hide_window() -> bool {
             return true;
         }
     }
+    #[cfg(target_os = "linux")]
+    if running() {
+        sni::hide();
+        return true;
+    }
     false
 }
 
+#[cfg(target_os = "linux")]
+pub fn apply(window: &mut gpui::Window) {
+    sni::apply(window);
+}
+
 pub fn toggle_window() {
+    #[cfg(target_os = "linux")]
+    sni::toggle();
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {
         let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
@@ -363,7 +379,7 @@ pub fn toggle_window() {
 }
 
 fn window_visible() -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     return VISIBLE.load(Ordering::Relaxed);
     #[cfg(windows)]
     {
@@ -385,6 +401,9 @@ pub fn show(state: VoiceState) {
     #[cfg(target_os = "macos")]
     mac::show(&state);
     *held = Some(state);
+    drop(held);
+    #[cfg(target_os = "linux")]
+    sni::changed();
     #[cfg(windows)]
     {
         let tray = TRAY.load(Ordering::Relaxed);
@@ -579,6 +598,8 @@ unsafe extern "system" fn window_proc(hwnd: isize, msg: u32, wparam: usize, lpar
 }
 
 pub fn start() {
+    #[cfg(target_os = "linux")]
+    sni::start();
     #[cfg(windows)]
     std::thread::spawn(|| {
         use win::*;
@@ -636,7 +657,7 @@ static HIDE_ASKED: AtomicBool = AtomicBool::new(false);
 static CLOSE_ASKED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 static MENU_ASKED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 
 #[cfg(target_os = "macos")]
