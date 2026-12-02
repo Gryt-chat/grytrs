@@ -747,8 +747,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         return session
     }
 
-    fun linkThisDevice() {
-        openPairing(LinkRole.NewDevice)?.send(JSONObject(mapOf("type" to "link_start", "relay" to relay, "name" to android.os.Build.MODEL, "app" to "Gryt", "platform" to "android", "hosts" to JSONArray(servers.map { it.host }))))
+    fun linkThisDevice(anyway: Boolean = false) {
+        openPairing(LinkRole.NewDevice)?.send(JSONObject(mapOf("type" to "link_start", "relay" to relay, "name" to android.os.Build.MODEL, "app" to "Gryt", "platform" to "android", "hosts" to JSONArray(servers.map { it.host }), "anyway" to anyway)))
     }
 
     fun approveDevice(code: String) {

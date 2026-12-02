@@ -222,10 +222,11 @@ struct LinkScreen: View {
             GrytButton(title: "Link", wide: true) { shell.approveDevice(code: code) }
         case (.newDevice, nil), (.newDevice, "opening"):
             line("Asking for a code…")
+        case (.newDevice, "warn"):
+            line(state?.text ?? "")
+            GrytButton(title: "Link anyway", wide: true) { shell.linkThisDevice(anyway: true) }
+            GrytButton(title: "Cancel", tone: .neutral, wide: true) { shell.youPath.removeLast() }
         case (.newDevice, "showing"):
-            if !shell.servers.isEmpty {
-                line("This phone takes on the identity of the device that approves it. The servers you joined with the one it has now stop recognising you.")
-            }
             if let qr = shell.linkQr {
                 Image(uiImage: qr).interpolation(.none).resizable().frame(width: 220, height: 220).frame(maxWidth: .infinity)
                     .accessibilityLabel("Linking code as a QR code")
@@ -261,7 +262,7 @@ struct LinkScreen: View {
             GrytButton(title: "Done", wide: true) { shell.youPath.removeLast() }
         case (_, "ended"):
             line(state?.text ?? "Linking stopped before it finished.")
-            GrytButton(title: "Try again", wide: true) { role == .newDevice ? shell.linkThisDevice() : shell.cancelPairing() }
+            GrytButton(title: "Try again", wide: true) { role == .newDevice ? shell.linkThisDevice(anyway: true) : shell.cancelPairing() }
         default:
             line("Linking…")
         }

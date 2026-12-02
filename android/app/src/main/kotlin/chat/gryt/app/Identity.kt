@@ -226,8 +226,12 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                 GrytButton("Link", modifier = Modifier.fillMaxWidth()) { shell.approveDevice(code) }
             }
             LinkRole.NewDevice to null, LinkRole.NewDevice to "opening" -> Line("Asking for a code…")
+            LinkRole.NewDevice to "warn" -> {
+                Line(state?.text.orEmpty())
+                GrytButton("Link anyway", modifier = Modifier.fillMaxWidth()) { shell.linkThisDevice(anyway = true) }
+                GrytButton("Cancel", Tone.Neutral, Modifier.fillMaxWidth()) { shell.youPage = null }
+            }
             LinkRole.NewDevice to "showing" -> {
-                if (shell.servers.isNotEmpty()) Line("This phone takes on the identity of the device that approves it. The servers you joined with the one it has now stop recognising you.")
                 shell.linkQr?.let {
                     Image(it, "Linking code as a QR code", Modifier.size(220.dp).align(Alignment.CenterHorizontally), filterQuality = FilterQuality.None)
                 }
@@ -264,7 +268,7 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
             }
             role to "ended" -> {
                 Line(state?.text ?: "Linking stopped before it finished.")
-                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice() else shell.cancelPairing() }
+                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice(anyway = true) else shell.cancelPairing() }
             }
             else -> Line("Linking…")
         }

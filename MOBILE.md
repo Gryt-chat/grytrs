@@ -529,9 +529,11 @@ emulator when it's given one of each.
   hands the words to `seed_restore` and connects again; a wrong phrase shows core's reason. `DeviceStorage` now replaces
   a seed already in the Keychain instead of failing. Your devices lists `dm_devices` per server and removes one after
   asking. Link a device takes the code a new device shows, shows its four emoji, and sends `approve` with the app's
-  servers so the session builds the envelope. Link this device (also on the empty server screen) shows the code and its
-  QR from `qr`, keeps the linked servers and connects them, and sends `link_ready` once each has its MLS device, or after
-  30 seconds. `GRYT_DEV_RELAY` points both at a test relay. `IdentityUITests` reveals, hides, copies and restores the
+  servers so the session builds the envelope. On a phone that already has a seed, `link_start` first answers with a
+  `warn` phase and core's text, and Link anyway sends it again with `anyway`. Link this device (also on the empty server
+  screen) shows the code and its QR from `qr`, keeps the linked servers and connects them, and sends `link_ready` once
+  each has its MLS device, or after 30 seconds. `GRYT_DEV_RELAY` points both at a test relay. `IdentityUITests`
+  reveals, hides, copies and restores the
   words without reading them, and lists your devices. `LinkUITests` links a fresh install from a test approver and
   approves a test device, given `TEST_RUNNER_GRYT_TEST_RELAY` (`scripts/pairing-harness/relay.ts`) and
   `TEST_RUNNER_GRYT_TEST_LINK_CODE_FILE` or `TEST_RUNNER_GRYT_TEST_APPROVE_CODE_FILE`, a file the test and a C peer

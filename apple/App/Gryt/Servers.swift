@@ -658,8 +658,8 @@ final class Shell {
         return session
     }
 
-    func linkThisDevice() {
-        try? openPairing(.newDevice)?.send(.linkStart(relay: relay, name: UIDevice.current.name, app: "Gryt", platform: "ios", hosts: servers.map(\.host)))
+    func linkThisDevice(anyway: Bool = false) {
+        try? openPairing(.newDevice)?.send(.linkStart(relay: relay, name: UIDevice.current.name, app: "Gryt", platform: "ios", hosts: servers.map(\.host), anyway: anyway))
     }
 
     func approveDevice(code: String) {
