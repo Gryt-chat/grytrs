@@ -11804,7 +11804,7 @@ fn spawn_session(
                             let live = |c: &serde_json::Value| in_voice && c.get("serverUserId").and_then(serde_json::Value::as_str) == Some(me.as_str());
                             st.state.apply_roster(&roster, &live);
                         }
-                        Event::CallMembers { .. } => {}
+                        Event::CallMembers { .. } | Event::CallIncoming(_) | Event::CallRinging(_) | Event::CallWithdrawn(_) | Event::CallError { .. } => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();

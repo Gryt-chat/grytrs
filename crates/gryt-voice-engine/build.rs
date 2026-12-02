@@ -13,6 +13,7 @@ fn c_files(dir: &Path) -> Vec<PathBuf> {
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(gryt_voice_linked)");
+    println!("cargo::rustc-check-cfg=cfg(gryt_voice_ios_session)");
     println!("cargo::rerun-if-env-changed=GRYT_VOICE_SRC");
     let Some(root) = std::env::var_os("GRYT_VOICE_SRC").map(PathBuf::from) else { return };
     let opus = root.join("native/build/opus-src");
@@ -47,6 +48,7 @@ fn main() {
     match os.as_str() {
         _ if tone => {}
         "ios" => {
+            println!("cargo::rustc-cfg=gryt_voice_ios_session");
             cc::Build::new().file(root.join("ios/device_ios.m")).includes(&includes).flag("-fobjc-arc").warnings(false).compile("gryt_voice_device");
         }
         "macos" => {
