@@ -1,0 +1,241 @@
+package chat.gryt.app
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class YouPage { Privacy }
+
+@Composable
+fun YouScreen(shell: Shell) {
+    when (shell.youPage) {
+        YouPage.Privacy -> PrivacyScreen(shell)
+        null -> YouHome(shell)
+    }
+}
+
+@Composable
+private fun YouHome(shell: Shell) {
+    val c = colors
+    Column(
+        Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState())
+            .padding(WindowInsets.statusBars.asPaddingValues()).padding(space(4)),
+        verticalArrangement = Arrangement.spacedBy(space(5)),
+    ) {
+        CardHeader(shell)
+        YouGroup("Privacy") {
+            YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
+        }
+        YouGroup("About") {
+            LinkRow("Gryt.chat", "https://gryt.chat")
+            LinkRow("Documentation", "https://docs.gryt.chat")
+            LinkRow("Terms of use", "https://gryt.chat/terms")
+            LinkRow("Privacy policy", "https://gryt.chat/privacy")
+        }
+        Txt("© 2022–2026 Sivert Gullberg Hansen · AGPL-3.0-or-later", c.muted, 12.sp, Modifier.fillMaxWidth(), align = TextAlign.Center)
+        Spacer(Modifier.height(Bar.space()))
+    }
+}
+
+@Composable
+private fun CardHeader(shell: Shell) {
+    val c = colors
+    val focus = LocalFocusManager.current
+    var draft by remember { mutableStateOf(shell.nickname.orEmpty()) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(shell.nickname) { if (!editing) draft = shell.nickname.orEmpty() }
+    LaunchedEffect(shell.tab) { if (shell.tab != Tab.You) focus.clearFocus() }
+    val shape = RoundedCornerShape(Radius.lg)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(vertical = space(6)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        Avatar(96.dp, image = shell.owl)
+        BasicTextField(
+            draft,
+            { draft = it },
+            Modifier.fillMaxWidth().padding(horizontal = space(4)).semantics { contentDescription = "Nickname" }
+                .onPreviewKeyEvent { if (it.key == Key.Enter) focus.clearFocus(); it.key == Key.Enter }
+                .onFocusChanged {
+                    if (editing && !it.isFocused) shell.rename(draft)
+                    editing = it.isFocused
+                },
+            textStyle = TextStyle(color = c.text, fontSize = 22.sp, fontWeight = FontWeight.W700, fontFamily = Atkinson, textAlign = TextAlign.Center),
+            singleLine = true,
+            cursorBrush = SolidColor(c.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        )
+        val n = shell.servers.size
+        Txt(if (n == 0) "Not on a server yet" else if (n == 1) "On 1 server" else "On $n servers", c.muted, 14.sp)
+    }
+}
+
+@Composable
+fun YouGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val c = colors
+    val shape = RoundedCornerShape(Radius.lg)
+    Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
+        Txt(title.uppercase(), c.muted, 13.sp, Modifier.padding(horizontal = space(1)), weight = FontWeight.W600, letterSpacing = 0.6.sp)
+        Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape), content = content)
+    }
+}
+
+@Composable
+fun YouRow(label: String, detail: String? = null, icon: Icon? = null, onClick: () -> Unit) {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = space(4), vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { IconView(it, 22.dp, c.text) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(label, c.text, 16.sp, weight = FontWeight.W500)
+            detail?.let { Txt(it, c.muted, 13.sp) }
+        }
+        IconView(Icon.CaretRightBold, 14.dp, c.muted)
+    }
+}
+
+@Composable
+private fun LinkRow(label: String, url: String) {
+    val context = LocalContext.current
+    YouRow(label, url.removePrefix("https://")) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+@Composable
+fun YouHeader(title: String, onBack: () -> Unit) {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = space(4)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space(2)),
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
+                .semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
+        Txt(title, c.text, 18.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
+    }
+}
+
+enum class ContactChoice(val title: String) {
+    Messages("Who can send me messages"),
+    Calls("Who can call me");
+
+    val choices: List<Triple<String, String, String>>
+        get() {
+            val friends = "People you've added on that server. Until you add one, anybody you've written to counts."
+            return if (this == Messages) listOf(
+                Triple("everyone", "Anyone on the server", "Anybody who shares the server with you."),
+                Triple("friends", "Friends", friends),
+                Triple("nobody", "Nobody", "Conversations you already have stop taking messages too, and nobody can send you a friend request."),
+            ) else listOf(
+                Triple("everyone", "Anyone who can message me", "Whoever your message setting lets through."),
+                Triple("friends", "Friends", friends),
+                Triple("nobody", "Nobody", "Nothing rings."),
+            )
+        }
+
+    companion object {
+        fun label(kind: ContactChoice, value: String) = kind.choices.firstOrNull { it.first == value }?.second ?: value
+    }
+}
+
+@Composable
+private fun PrivacyScreen(shell: Shell) {
+    val c = colors
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        YouHeader("Privacy") { shell.youPage = null }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
+            ContactChoice.entries.forEach { kind ->
+                YouGroup(kind.title) {
+                    val current = if (kind == ContactChoice.Messages) shell.contact.messages else shell.contact.sentCalls
+                    kind.choices.forEach { (value, label, hint) ->
+                        ChoiceRow(label, hint, current == value) {
+                            when {
+                                kind == ContactChoice.Messages -> shell.changeContact(shell.contact.copy(messages = value))
+                                shell.contact.messages == "nobody" && value != "nobody" ->
+                                    shell.show("Nobody can message you, so nobody can call", "A call rings inside a conversation. Let somebody message you first.")
+                                else -> shell.changeContact(shell.contact.copy(calls = value))
+                            }
+                        }
+                    }
+                }
+            }
+            Txt("Every server you're on gets these.", c.muted, 13.sp, Modifier.padding(horizontal = space(1)))
+            Spacer(Modifier.height(Bar.space()))
+        }
+    }
+}
+
+@Composable
+fun ChoiceRow(label: String, hint: String, chosen: Boolean, onClick: () -> Unit) {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().semantics { selected = chosen }.clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = space(4), vertical = space(3)),
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(label, c.text, 16.sp, weight = FontWeight.W500)
+            Txt(hint, c.muted, 13.sp, lineHeight = 18.sp)
+        }
+        Box(Modifier.size(22.dp).clip(CircleShape).border(if (chosen) 7.dp else 2.dp, if (chosen) c.accent else c.border, CircleShape))
+    }
+}

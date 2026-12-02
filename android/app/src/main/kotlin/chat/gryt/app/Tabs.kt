@@ -50,16 +50,3 @@ fun SearchScreen(shell: Shell) {
         }
     }
 }
-
-@Composable
-fun YouScreen(shell: Shell) {
-    val c = colors
-    Column(
-        Modifier.fillMaxSize().background(c.bg),
-        verticalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Avatar(64.dp)
-        Txt(shell.nickname ?: "Gryt", c.text, 22.sp, weight = FontWeight.W700)
-    }
-}
