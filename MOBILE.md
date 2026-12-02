@@ -414,7 +414,11 @@ emulator when it's given one of each.
   `access_token` when it has an account. The approver adds the new device to the DMs of every session in the process
   with MLS on that host; each `adding` event names the host and the new `device_id`, and a driver that can't add it
   ends the link as `approve:<code>`. `link_stop` and `approve_stop` end either, with `reason` `mismatch` or `cancelled`. Message
-  history isn't sent or taken yet (GRYT-2547). `tests/pairing.c` links two sessions through `scripts/pairing-harness/relay.ts`
+  history goes both ways, from and into the core's own archive (GRYT-2547). The approver sends what its sessions have
+  archived plus what arrives while the link runs, through the first signed-in server that takes link history, with
+  `approve_history` progress events. The new device fetches it with `link_history_progress` events; each batch comes to
+  the app as `link_history` with its `records` (the history record format), and the core waits up to a minute for
+  `link_history_kept` with `ok`. `tests/pairing.c` links two sessions through `scripts/pairing-harness/relay.ts`
   when `abi.sh` gets `GRYT_PAIRING_RELAY`.
 - `owl` (a `nickname`, maybe `worn`) and `planet` (a server's `name`) answer with an `art` event holding the SVG the
   desktop draws, and a base64 PNG when `px` is set, since neither SwiftUI nor Compose draws SVG. `profile` answers with
