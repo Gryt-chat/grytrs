@@ -41,7 +41,7 @@ thread_local! {
     static TASKBAR: std::cell::OnceCell<Option<ITaskbarList3>> = const { std::cell::OnceCell::new() };
 }
 
-pub fn badge(count: u32) {
+pub fn badge(count: u32, _: &mut gpui::Window) {
     let hwnd = HWND(crate::tray::main_window() as *mut _);
     if hwnd.0.is_null() {
         return;
@@ -56,7 +56,7 @@ pub fn badge(count: u32) {
     }
 }
 
-pub fn show(note: &super::Note) {
+pub fn show(note: &super::Note, _: &mut gpui::App) {
     let (title, body, to, face) = (note.title.clone(), note.body.clone(), note.to.clone(), note.face.clone());
     std::thread::spawn(move || {
         let picture = face.as_ref().and_then(face_png);
