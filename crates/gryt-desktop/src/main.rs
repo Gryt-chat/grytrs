@@ -3933,6 +3933,7 @@ impl Client {
             st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
             st.status = "voice engine stopped".into();
         }
+        share_ui::unwatch_all();
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
         let _ = commands.send(Command::VoiceStream(String::new()));
@@ -8800,6 +8801,7 @@ impl Client {
         }
         self.routed = false;
         self.engine.send("stop");
+        share_ui::unwatch_all();
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
         let _ = commands.send(Command::VoiceStream(String::new()));
