@@ -363,6 +363,14 @@ emulator when it's given one of each.
   It keeps what the desktop keeps per identity scope, under `Storage` keys `mls/<scope>.state`, `.archive`, `.seen` and
   `.removed`, plus `peer-pins`. Given a server, `tests/abi.sh` also runs `tests/dm.c`, where two sessions in one process DM
   each other, are freed, come back on the same stores with the same MLS device, read the earlier messages and keep going.
+- `dms` lists the server's conversations, each with its `other` person or its group `members` (`id` and `nickname`),
+  and a group's own `name` when it has one.
+  `friends` asks for the friend list, and the `friends` event answers with `confirmed`, `unconfirmed` (the server
+  lists them, this device never agreed) and `incoming`. `friend` takes an `action` (request, accept, decline, cancel
+  or remove) and a `server_user_id`; `friend_confirm` keeps an unconfirmed one. `reachable` (`ids`) answers with who
+  takes a DM from you. `group_create` (`member_ids`), `group_update` (`name`, `icon_file_id`), `group_add` and
+  `group_leave` are the server's group calls. A refusal comes back as `refused` with `fatal` false. `tests/dm.c` has
+  Ada ask Bo to be friends and Bo accept.
 - A group DM isn't on MLS (the server only does one-to-one there), so it goes through `group_send` (`conversation_id`,
   `text`, `reply_to`, an optional `id`). It's sealed v1 for every member when each has a pinned key, as the web client
   does, and answers `group_sent` with `sealed`. When somebody can't be sealed to it sends nothing and answers
