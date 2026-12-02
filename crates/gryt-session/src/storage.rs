@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
+use gryt_core::identity::Identity;
+use gryt_core::identity_backup::{self, Key};
 use gryt_core::peer_pins::Pins as PeerPins;
 use gryt_core::push_rules::PushState;
 use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
@@ -11,10 +13,12 @@ pub const PUSH_KEY: &str = "push";
 pub const INSTALL_ID_KEY: &str = "push-install-id";
 pub const PROFILE_KEY: &str = "profile";
 pub const PEER_PINS_KEY: &str = "peer-pins";
+pub const IMPORTED_KEY: &str = "imported-identities";
+const IMPORTED_LABEL: &str = "gryt-rs-imported-identities-v1";
 
 static SHARED_KEYS: Mutex<()> = Mutex::new(());
 
-fn shared_keys() -> MutexGuard<'static, ()> {
+pub fn shared_keys() -> MutexGuard<'static, ()> {
     SHARED_KEYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -43,6 +47,28 @@ pub fn seed_or_create(store: &dyn Storage) -> Result<Seed, String> {
     };
     assert_usable_seed(&seed.bytes)?;
     Ok(seed)
+}
+
+pub fn imported_keys(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Result<Vec<Key>, String> {
+    let Some(sealed) = store.get(IMPORTED_KEY)? else { return Ok(Vec::new()) };
+    // Sealed to the seed, so keys kept under an earlier seed don't open and go with it.
+    let Ok(plain) = gryt_core::mls_store::open_as(IMPORTED_LABEL, seed, "", &sealed) else { return Ok(Vec::new()) };
+    Ok(identity_backup::restore(&String::from_utf8_lossy(&plain))?.keys)
+}
+
+pub fn put_imported_keys(store: &dyn Storage, seed: &[u8; SEED_BYTES], keys: &[Key]) -> Result<(), String> {
+    let _held = shared_keys();
+    if keys.is_empty() {
+        return store.delete(IMPORTED_KEY);
+    }
+    store.put(IMPORTED_KEY, &gryt_core::mls_store::seal_as(IMPORTED_LABEL, seed, "", identity_backup::export(None, keys, 0).as_bytes()))
+}
+
+pub fn identity_for(store: &dyn Storage, seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, String> {
+    match imported_keys(store, seed)?.into_iter().find(|k| k.scope == scope) {
+        Some(k) => Ok(k.identity),
+        None => gryt_core::seed::local_identity(seed, scope),
+    }
 }
 
 fn read_pins(store: &dyn Storage) -> Pins {
@@ -213,6 +239,22 @@ mod tests {
         *store.seed.lock().unwrap() = Some([7; SEED_BYTES]);
         assert!(seed_or_create(&store).is_err());
         assert_eq!(*store.seed.lock().unwrap(), Some([7; SEED_BYTES]));
+    }
+
+    #[test]
+    fn imported_keys_are_used_for_their_scope_and_dropped_with_the_seed() {
+        let store = Memory::default();
+        let seed = seed_or_create(&store).unwrap().bytes;
+        let key = Key { scope: "srv:abc".into(), host: Some("chat.example".into()), identity: Identity::generate() };
+        let subject = key.identity.subject().to_string();
+        put_imported_keys(&store, &seed, &[key]).unwrap();
+        assert!(!String::from_utf8_lossy(&store.get(IMPORTED_KEY).unwrap().unwrap()).contains("privateJwk"), "kept sealed");
+        assert_eq!(identity_for(&store, &seed, "srv:abc").unwrap().subject(), subject);
+        assert_eq!(identity_for(&store, &seed, "other.example").unwrap().subject(), gryt_core::seed::local_identity(&seed, "other.example").unwrap().subject());
+        assert!(imported_keys(&store, &generate_seed()).unwrap().is_empty());
+        assert!(imported_keys(&Locked, &seed).is_err());
+        put_imported_keys(&store, &seed, &[]).unwrap();
+        assert!(store.get(IMPORTED_KEY).unwrap().is_none());
     }
 
     #[test]

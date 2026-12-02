@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,7 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::{dm_feeds, friends};
 use gryt_session::state::ServerState;
-use gryt_session::storage::{load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
+use gryt_session::storage::{imported_keys, load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -198,20 +198,24 @@ fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES]) {
 }
 
 impl GrytSession {
-    fn identity(&self, host: &str, secret: Option<Vec<u8>>, pins: Option<&Arc<Mutex<Pins>>>, scope: Option<String>) -> Result<(Vec<u8>, Option<[u8; SEED_BYTES]>), String> {
+    fn identity(&self, host: &str, secret: Option<Vec<u8>>, pins: Option<&Arc<Mutex<Pins>>>, scope: Option<String>) -> Result<(Vec<u8>, Option<[u8; SEED_BYTES]>, BTreeMap<String, Vec<u8>>), String> {
         if let Some(secret) = secret {
             return match Identity::from_secret(&secret, SELF_ISSUER) {
-                Ok(_) => Ok((secret, None)),
+                Ok(_) => Ok((secret, None, BTreeMap::new())),
                 Err(_) => Err("secret isn't a P-256 key".into()),
             };
         }
-        let Some(storage) = self.storage.as_deref() else { return Ok((Identity::generate().secret_bytes().to_vec(), None)) };
+        let Some(storage) = self.storage.as_deref() else { return Ok((Identity::generate().secret_bytes().to_vec(), None, BTreeMap::new())) };
         identity::finish_reset(storage);
         let seed = seed_or_create(storage)?.bytes;
+        let imported: BTreeMap<String, Vec<u8>> = imported_keys(storage, &seed)?.into_iter().map(|k| (k.scope, k.identity.secret_bytes().to_vec())).collect();
         let origin = pins.and_then(|p| p.lock().expect("pins").origin_key_id(host));
         let scope = scope.unwrap_or_else(|| identity_scope_for(host, origin.as_deref()));
-        let identity = local_identity(&seed, &scope)?;
-        Ok((identity.secret_bytes().to_vec(), Some(seed)))
+        let secret = match imported.get(&scope) {
+            Some(secret) => secret.clone(),
+            None => local_identity(&seed, &scope)?.secret_bytes().to_vec(),
+        };
+        Ok((secret, Some(seed), imported))
     }
 
     fn handle(&self, command: Value) {
@@ -227,11 +231,11 @@ impl GrytSession {
                     let scope = text("scope").filter(|s| !s.is_empty());
                     let scope_fixed = scope.is_some();
                     match self.identity(&host, secret.flatten(), pins.as_ref(), scope) {
-                        Ok((secret, seed)) => {
+                        Ok((secret, seed, imported)) => {
                             let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
-                            let phone = Phone { host, nickname, secret, seed, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
+                            let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -383,6 +387,7 @@ struct Phone {
     nickname: String,
     secret: Vec<u8>,
     seed: Option<[u8; SEED_BYTES]>,
+    imported: BTreeMap<String, Vec<u8>>,
     scope_fixed: bool,
     pins: Option<Arc<Mutex<Pins>>>,
     invite: Option<String>,
@@ -406,7 +411,7 @@ impl connection::Host for Phone {
             session = session.with_note(note);
         }
         match self.seed {
-            Some(seed) if !self.scope_fixed => session.with_seed(seed),
+            Some(seed) if !self.scope_fixed => session.with_seed(seed).with_imported(self.imported.clone()),
             _ => session,
         }
     }
@@ -988,7 +993,7 @@ mod tests {
         let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) };
         let s = gryt_session_new(c"{}".as_ptr(), &storage);
         let session = unsafe { &*s };
-        let (one, seed) = session.identity("one.example", None, None, None).unwrap();
+        let (one, seed, _) = session.identity("one.example", None, None, None).unwrap();
         assert_eq!(session.identity("one.example", None, None, None).unwrap().0, one);
         assert_ne!(session.identity("two.example", None, None, None).unwrap().0, one);
         let pinned = Arc::new(Mutex::new(Pins::default()));
