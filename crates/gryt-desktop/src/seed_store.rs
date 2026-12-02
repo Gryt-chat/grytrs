@@ -15,6 +15,7 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
         return Ok(*seed);
     }
     let _first_launch = one_at_a_time();
+    crate::mls_desktop::finish_reset();
     let seed = gryt_session::storage::seed_or_create(&Store)?;
     if seed.created {
         crate::account_key::set_words_unsaved(true);
