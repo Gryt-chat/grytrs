@@ -462,7 +462,10 @@ emulator when it's given one of each.
   Text channels (step 13) open from the channel list, or beside it on a wide screen: history, new messages, sending, and pinning from the hold menu.
   Messages (step 14) lists every server's DMs and opens one over the tab: its history, new messages, and sending with
   the line it's waiting or wasn't sent. New message picks somebody from any server. `MessagesUITests` needs
-  `TEST_RUNNER_GRYT_TEST_PEER`, the nickname of a member who answers a DM with "<name> got: <text>".
+  `TEST_RUNNER_GRYT_TEST_PEER`, the nickname of a member who answers a DM with "<name> got: <text>"
+  and accepts friend requests.
+  The Friends tab has requests to accept, ones the server lists that this phone hasn't agreed to, and friends with
+  a Message button. Holding somebody in the member list offers Message and the friend step.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
