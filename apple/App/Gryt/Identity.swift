@@ -1,0 +1,288 @@
+import Gryt
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct IdentityScreen: View {
+    @Environment(Shell.self) private var shell
+    @Environment(\.scenePhase) private var phase
+    @State private var entry = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YouHeader(title: "Your identity")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Twenty-four words").font(Theme.font(17, 600)).foregroundStyle(Theme.text)
+                    Text("These words are your identity, not a password for it. Anyone who reads them is you on every server you've joined, and if you lose them you lose those memberships. The key is worked out from the words and isn't stored anywhere else.")
+                        .font(Theme.font(15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    words
+                    if let words = shell.words {
+                        GrytButton(title: "Hide my words", tone: .neutral, wide: true) { shell.hideWords() }
+                        GrytButton(title: "Copy to clipboard", tone: .neutral, wide: true) { copy(words) }
+                    } else {
+                        GrytButton(title: "Show my words", wide: true) { shell.revealWords() }
+                    }
+                    restore.padding(.top, 16)
+                }
+                .padding(16)
+                .padding(.bottom, TabBar.space + 40)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay { if phase != .active { Theme.bg.ignoresSafeArea() } }
+        .onChange(of: phase) { if phase != .active { shell.hideWords() } }
+        .onChange(of: shell.scannedWords) {
+            guard let scanned = shell.scannedWords else { return }
+            (entry, shell.scannedWords) = (scanned, nil)
+        }
+        .onChange(of: shell.restores) { entry = "" }
+        .onDisappear {
+            shell.hideWords()
+            shell.stopScan()
+        }
+    }
+
+    private var words: some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
+            ForEach(0..<24, id: \.self) { i in
+                HStack(spacing: 4) {
+                    Text("\(i + 1).").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                    Text(shell.words?[safe: i] ?? "••••••").font(Theme.font(16, 600)).foregroundStyle(Theme.text)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(shell.words?[safe: i] ?? "Hidden word \(i + 1)")
+                .accessibilityIdentifier("recovery-word")
+            }
+        }
+        .padding(12)
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+        .privacySensitive()
+    }
+
+    private var restore: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Restore from words").font(Theme.font(17, 600)).foregroundStyle(Theme.text)
+            HStack(alignment: .top, spacing: 8) {
+                IconView(.shieldWarningFill, size: 20, color: Theme.warning)
+                Text("This replaces the identity on this phone. Every server you joined with the current one stops recognising you. Those memberships aren't deleted, they just can't be reached from here.")
+                    .font(Theme.font(14)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            }
+            if shell.scanning == "words" {
+                ScanBox(prompt: "Point the camera at the code in Settings on a device that has your key.")
+            } else {
+                GrytButton(title: "Scan a code instead", tone: .neutral, wide: true) { shell.startScan("words") }
+            }
+            TextField("Your twenty-four words, separated by spaces", text: $entry, axis: .vertical)
+                .font(Theme.font(15)).foregroundStyle(Theme.text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .lineLimit(3...6)
+                .padding(12)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(shell.restoreError == nil ? Theme.border : Theme.danger))
+                .privacySensitive()
+                .accessibilityLabel("Your twenty-four words")
+                .onChange(of: entry) { shell.restoreError = nil }
+            if let error = shell.restoreError {
+                Text(error).font(Theme.font(14)).foregroundStyle(Theme.danger)
+            }
+            GrytButton(title: "Restore", tone: .neutral, wide: true) { shell.restore(entry) }
+        }
+    }
+
+    private func copy(_ words: [String]) {
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: words.joined(separator: " ")]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(60)])
+        shell.show("Copied", "It stays on this phone and clears from the clipboard in a minute.")
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+struct DevicesScreen: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YouHeader(title: "Your devices")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Each app or browser you use for encrypted DMs is a device. Every server has its own list.")
+                        .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                    if shell.servers.isEmpty {
+                        Text("No servers yet. Join one and it will show up here.").font(Theme.font(15)).foregroundStyle(Theme.muted)
+                    }
+                    ForEach(shell.servers) { server in
+                        if let c = shell.connections[server.host] { ServerDevices(server: server, connection: c) }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, TabBar.space + 40)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+private struct ServerDevices: View {
+    let server: JoinedServer
+    let connection: ServerConnection
+    @State private var removing: OwnDevice?
+
+    var body: some View {
+        YouGroup(server.name) {
+            if !connection.online {
+                note("Connect to this server to see your devices there.")
+            } else if !connection.mlsReady {
+                note("This server doesn't have encrypted DMs.")
+            } else if let error = connection.ownDevicesError {
+                note(error)
+            } else if let list = connection.ownDevices {
+                ForEach(list.filter(\.thisDevice) + list.filter { !$0.thisDevice }) { row($0) }
+            } else {
+                note("Loading…")
+            }
+        }
+        .task(id: connection.mlsReady) { if connection.mlsReady { connection.listDevices() } }
+        .confirmationDialog("Remove this device?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { device in
+            Button("Remove", role: .destructive) { connection.removeDevice(device.deviceId) }
+        } message: { device in
+            Text("\(device.name.map { "“\($0)”" } ?? "That device") won't get new encrypted DMs on \(server.name) anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.")
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.font(14)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+    }
+
+    private func row(_ device: OwnDevice) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.name ?? "Another device").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                if device.thisDevice { Text("This device").font(Theme.font(13)).foregroundStyle(Theme.accent) }
+            }
+            Spacer(minLength: 0)
+            if !device.thisDevice {
+                GrytButton(title: "Remove", tone: .ghost, size: .small) { removing = device }
+                    .accessibilityLabel("Remove \(device.name ?? "Another device")")
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+}
+
+struct LinkScreen: View {
+    @Environment(Shell.self) private var shell
+    let role: LinkRole
+    @State private var code = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YouHeader(title: role == .newDevice ? "Link this device" : "Link a device")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) { content }
+                    .padding(16)
+                    .padding(.bottom, TabBar.space + 40)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { if role == .newDevice, shell.linkRole != .newDevice { shell.linkThisDevice() } }
+        .onDisappear {
+            shell.stopScan()
+            shell.leaveLink()
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let state = shell.linkRole == role ? shell.link : nil
+        let device = state?.device?.name ?? "The other device"
+        switch (role, state?.phase) {
+        case (.approver, nil):
+            if shell.scanning == "link" {
+                ScanBox(prompt: "Point the camera at the code on the new device.")
+            } else {
+                GrytButton(title: "Scan the code", wide: true) { shell.startScan("link") }
+            }
+            line("Or type the code the new device shows. It's on the new device under Link this device.")
+            TextField("Code", text: $code)
+                .font(Theme.font(22, 700)).foregroundStyle(Theme.text)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .padding(12)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
+                .submitLabel(.go)
+                .onSubmit { shell.approveDevice(code: code) }
+                .accessibilityLabel("Code")
+            GrytButton(title: "Link", wide: true) { shell.approveDevice(code: code) }
+        case (.newDevice, nil), (.newDevice, "opening"):
+            line("Asking for a code…")
+        case (.newDevice, "showing"):
+            if !shell.servers.isEmpty {
+                line("This phone takes on the identity of the device that approves it. The servers you joined with the one it has now stop recognising you.")
+            }
+            if let qr = shell.linkQr {
+                Image(uiImage: qr).interpolation(.none).resizable().frame(width: 220, height: 220).frame(maxWidth: .infinity)
+                    .accessibilityLabel("Linking code as a QR code")
+            }
+            Text(state?.code ?? "").font(Theme.font(32, 800)).tracking(4).foregroundStyle(Theme.text).frame(maxWidth: .infinity)
+                .accessibilityLabel("Linking code \(state?.code ?? "")")
+                .accessibilityIdentifier("link-code")
+            line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
+        case (_, "comparing"), (_, "confirming"):
+            if role == .approver { line("\(device) wants to link. Check it shows these four, in this order.") } else { line("Check your other device shows these four, in this order. You confirm it there.") }
+            if role == .approver, let near = state?.near { line(near) }
+            emoji(state?.emoji ?? [])
+            if role == .approver {
+                GrytButton(title: "They match", wide: true) { shell.answerMatch(true) }
+                GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.answerMatch(false) }
+            } else {
+                GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.mismatch() }
+            }
+        case (.approver, "claiming"), (.approver, "waiting"):
+            line("Waiting for the new device…")
+        case (.approver, "signing_in"), (.approver, "browser"):
+            line("\(device) wants to sign in to your Gryt account, and this app can't do account sign-in yet.")
+        case (.approver, "waiting_ready"), (.approver, "adding"), (.approver, "sending"):
+            line("Adding \(device) to your conversations…")
+        case (.newDevice, "signing_in"):
+            line("Your other device is signing this one in…")
+        case (.newDevice, "joining"):
+            line("Joining your servers…")
+        case (.newDevice, "linked"):
+            line("Linked. Bringing your messages over…")
+        case (_, "done"):
+            line(role == .approver ? "\(device) is linked." : "This phone is linked to \(state?.from ?? "your other device").")
+            GrytButton(title: "Done", wide: true) { shell.youPath.removeLast() }
+        case (_, "ended"):
+            line(state?.text ?? "Linking stopped before it finished.")
+            GrytButton(title: "Try again", wide: true) { role == .newDevice ? shell.linkThisDevice() : shell.cancelPairing() }
+        default:
+            line("Linking…")
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(Theme.font(15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func emoji(_ list: [PairingEmoji]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, e in
+                VStack(spacing: 4) {
+                    Text(e.emoji).font(.system(size: 44))
+                    Text(e.name).font(Theme.font(13)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("link-emoji")
+    }
+}

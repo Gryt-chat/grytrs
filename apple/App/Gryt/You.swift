@@ -1,20 +1,26 @@
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy
+    case privacy, identity, devices, linkThis, linkOther
 }
 
 struct YouScreen: View {
     @Environment(Shell.self) private var shell
-    @State private var path: [YouPage] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
+        @Bindable var shell = shell
+        NavigationStack(path: $shell.youPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CardHeader()
+                    YouGroup("Account & security") {
+                        YouRow(.fingerprintFill, "Your identity") { shell.youPath.append(.identity) }
+                        YouRow(.devicesFill, "Your devices") { shell.youPath.append(.devices) }
+                        YouRow(.qrCodeFill, "Link a device") { shell.youPath.append(.linkOther) }
+                        YouRow(nil, "Link this device") { shell.youPath.append(.linkThis) }
+                    }
                     YouGroup("Privacy") {
-                        YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { path.append(.privacy) }
+                        YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { shell.youPath.append(.privacy) }
                     }
                     YouGroup("About") {
                         LinkRow(label: "Gryt.chat", url: "https://gryt.chat")
@@ -33,6 +39,10 @@ struct YouScreen: View {
             .navigationDestination(for: YouPage.self) { page in
                 switch page {
                 case .privacy: PrivacyScreen()
+                case .identity: IdentityScreen()
+                case .devices: DevicesScreen()
+                case .linkThis: LinkScreen(role: .newDevice)
+                case .linkOther: LinkScreen(role: .approver)
                 }
             }
         }
