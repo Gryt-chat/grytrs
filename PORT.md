@@ -1235,7 +1235,7 @@ here, ahead of everything else, against the TSX.
       retried like `useSFU`'s recovery: five tries, 1.5 s doubling to a 10 s
       cap, each one a fresh `voice:join`. After the fifth the call is left
       with `reconnect-failed`, which says Gryt's words and plays
-      `voice-failed.mp3` on the disconnect sound's setting, as
+      `voice-failed.wav` on the disconnect sound's setting, as
       `useVoiceSounds` does. Any server's call is reported, not only the one
       on screen. The toast is still plain text, not `ServerErrorToast`.
 
@@ -3019,8 +3019,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       quality, and a share asks for Bitrate when it's set, otherwise the
       estimate with gaming mode's half again (Core's `share_kbps`).
       Checked: Bitrate at 4 Mbps sent a share out with a 4000 kbps target.
-      Someone else joining or leaving your call plays `peer-join.mp3` or
-      `peer-leave.mp3`, on your connect and disconnect switches and volumes,
+      Someone else joining or leaving your call plays `peer-join.wav` or
+      `peer-leave.wav`, on your connect and disconnect switches and volumes,
       as `usePeerVoiceSounds` does. The people already there when you join
       don't count, and an arrival wins when both happen. Core's
       `peer_change` and `peers_in_channel` have the rules, with tests. Only
@@ -4212,8 +4212,13 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       speaks plain ws to it and it opens the wss to the SFU. In
       Docker, with UDP to the SFU dropped by iptables, two clients
       still heard each other over `/audio-ws`, and the relay's TLS
-      side reached a public wss endpoint. Not yet: video, screen
-      share, camera, sounds, tray, global hotkeys, packaging and CI. Nothing has
+      side reached a public wss endpoint. Sounds
+      (GRYT-2616) are WAV on every platform and play on Linux by
+      running `pw-play`, or `paplay` when there's no `pw-play`; with
+      neither, one log line and no sound. In Docker the ringtone and
+      the message sound played to a PulseAudio sink, and the ringtone
+      to a PipeWire one. Not yet: video, screen share, camera,
+      tray, global hotkeys, packaging and CI. Nothing has
       run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
