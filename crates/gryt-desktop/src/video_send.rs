@@ -1,5 +1,5 @@
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gryt_core::video_wire::{Codec, Header};
@@ -7,50 +7,16 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{Interface, Result};
 
+use crate::capture_sources::Source;
 use crate::h264::Encoder;
 use crate::screen_capture::{Capture, video_device};
 
 pub const SCREEN_TRACK: u8 = 1;
-pub const MULTI: bool = false;
 
-pub fn start_on(track: u8, source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32, _sound: bool) {
-    if track == SCREEN_TRACK {
-        start(source, fps, height, kbps);
-    }
-}
-
-pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
-
-pub fn codecs(_: u8, _: u8) {}
-
-pub fn stop_track(track: u8) {
-    if track == SCREEN_TRACK {
-        stop();
-    }
-}
-
-pub fn keyframe_wanted_on(track: u8) {
-    if track == SCREEN_TRACK {
-        keyframe_wanted();
-    }
-}
-
-pub fn sound_to(track: u8, source: &crate::capture_sources::Source) {
-    if track == SCREEN_TRACK {
-        sound(Some(source));
-    }
-}
-
-pub fn sound_off() {
-    crate::voice::command("share off".into());
-}
-
-pub fn is_own(_: &crate::capture_sources::Source) -> bool {
-    false
-}
-
-static SHARING: AtomicBool = AtomicBool::new(false);
-static KEYFRAME: AtomicBool = AtomicBool::new(false);
+static RUNNING: Mutex<Vec<(u8, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
+static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
+static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static WORK_US: AtomicU64 = AtomicU64::new(0);
@@ -59,7 +25,6 @@ static CONVERT_US: AtomicU64 = AtomicU64::new(0);
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static CAPTURED: AtomicU64 = AtomicU64::new(0);
 static PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
-static FRAME_NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static KEYS: AtomicU64 = AtomicU64::new(0);
 static KEY_BYTES: AtomicU64 = AtomicU64::new(0);
 static KEY_MAX: AtomicU64 = AtomicU64::new(0);
@@ -67,36 +32,95 @@ static KEY_ASKS: AtomicU64 = AtomicU64::new(0);
 static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
-pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32) {
+pub fn tracks() -> Vec<u8> {
+    RUNNING.lock().unwrap().iter().map(|(t, _)| *t).collect()
+}
+
+fn take_keyframe(track: u8) -> bool {
+    KEYFRAMES.fetch_and(!(1 << track), Ordering::Relaxed) & (1 << track) != 0
+}
+
+pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, sound_too: bool) {
     PATTERN.store(false, Ordering::Relaxed);
-    let source = source.clone();
-    SHARING.store(false, Ordering::Relaxed);
-    std::thread::sleep(Duration::from_millis(150));
-    for c in [&SENT, &BYTES, &WORK_US, &ENCODE_US, &CONVERT_US, &SKIPPED, &CAPTURED, &KEYS, &KEY_BYTES, &KEY_MAX, &KEY_ASKS] {
-        c.store(0, Ordering::Relaxed);
+    launch(track.clamp(1, 63), Some(source.clone()), fps, height, kbps);
+    if sound_too {
+        sound_to(track, source);
     }
-    *STARTED.lock().unwrap() = Some(Instant::now());
-    SHARING.store(true, Ordering::Relaxed);
-    sound(Some(&source));
+}
+
+fn launch(track: u8, source: Option<Source>, fps: u32, height: u32, kbps: u32) {
+    if stop_quietly(track) {
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    let running = Arc::new(AtomicBool::new(true));
+    {
+        let mut all = RUNNING.lock().unwrap();
+        if all.is_empty() {
+            for c in [&SENT, &BYTES, &WORK_US, &ENCODE_US, &CONVERT_US, &SKIPPED, &CAPTURED, &KEYS, &KEY_BYTES, &KEY_MAX, &KEY_ASKS] {
+                c.store(0, Ordering::Relaxed);
+            }
+            *STARTED.lock().unwrap() = Some(Instant::now());
+        }
+        all.push((track, running.clone()));
+    }
     std::thread::Builder::new()
         .name("screen-share".into())
         .spawn(move || {
-            if let Err(e) = share(fps, height, kbps, Some(source)) {
-                eprintln!("share    {e}");
-                *INFO.lock().unwrap() = Some(serde_json::json!({ "error": e.to_string() }));
+            if let Err(e) = share(track, &running, fps, height, kbps, source) {
+                eprintln!("share    track {track}: {e}");
+                *INFO.lock().unwrap() = Some(serde_json::json!({ "track": track, "error": e.to_string() }));
             }
-            SHARING.store(false, Ordering::Relaxed);
+            running.store(false, Ordering::Relaxed);
+            RUNNING.lock().unwrap().retain(|(_, r)| !Arc::ptr_eq(r, &running));
         })
         .ok();
 }
 
+fn stop_quietly(track: u8) -> bool {
+    let mut all = RUNNING.lock().unwrap();
+    let Some(at) = all.iter().position(|(t, _)| *t == track) else { return false };
+    all.remove(at).1.store(false, Ordering::Relaxed);
+    true
+}
+
+pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
+
+pub fn codecs(_: u8, _: u8) {}
+
 pub fn stop() {
-    SHARING.store(false, Ordering::Relaxed);
+    for (_, running) in RUNNING.lock().unwrap().drain(..) {
+        running.store(false, Ordering::Relaxed);
+    }
     crate::voice::command("share off".into());
 }
 
-fn sound(source: Option<&crate::capture_sources::Source>) {
-    use crate::capture_sources::Source;
+pub fn stop_track(track: u8) {
+    if stop_quietly(track) && SOUND_TRACK.load(Ordering::Relaxed) == track {
+        crate::voice::command("share off".into());
+    }
+}
+
+pub fn keyframe_wanted_on(track: u8) {
+    if track < 64 {
+        KEY_ASKS.fetch_add(1, Ordering::Relaxed);
+        KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    }
+}
+
+pub fn sound_to(track: u8, source: &Source) {
+    SOUND_TRACK.store(track, Ordering::Relaxed);
+    sound(Some(source));
+}
+
+pub fn sound_off() {
+    crate::voice::command("share off".into());
+}
+
+pub fn is_own(_: &Source) -> bool {
+    false
+}
+
+fn sound(source: Option<&Source>) {
     let own = std::process::id();
     let line = match source {
         _ if PATTERN.load(Ordering::Relaxed) => None,
@@ -111,12 +135,13 @@ fn sound(source: Option<&crate::capture_sources::Source>) {
 }
 
 pub fn share_audio(seq: u16, opus: &[u8]) {
-    if !SHARING.load(Ordering::Relaxed) || opus.len() > gryt_core::video_wire::MAX_PIECE {
+    let track = SOUND_TRACK.load(Ordering::Relaxed);
+    if !tracks().contains(&track) || opus.len() > gryt_core::video_wire::MAX_PIECE {
         return;
     }
     let head = Header {
         keyframe: true,
-        track: SCREEN_TRACK | gryt_core::video_wire::AUDIO_TRACK,
+        track: track | gryt_core::video_wire::AUDIO_TRACK,
         codec: Codec::Opus as u8,
         frame: seq,
         piece: 0,
@@ -125,11 +150,6 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
         timestamp: crate::video_receive::server_now_us(),
     };
     crate::video_receive::send(head, opus.to_vec());
-}
-
-pub fn keyframe_wanted() {
-    KEY_ASKS.fetch_add(1, Ordering::Relaxed);
-    KEYFRAME.store(true, Ordering::Relaxed);
 }
 
 pub fn verb(line: &str) -> serde_json::Value {
@@ -158,27 +178,13 @@ pub fn verb(line: &str) -> serde_json::Value {
             let height: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(1080);
             let kbps: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(8000);
             let pick = words.next();
+            let track = words.next().and_then(|w| w.parse::<u8>().ok()).unwrap_or(SCREEN_TRACK).clamp(1, 63);
             PATTERN.store(pick == Some("pattern"), Ordering::Relaxed);
             let source = pick.and_then(|w| w.parse::<usize>().ok()).and_then(|i| crate::capture_sources::list().into_iter().nth(i));
-            SHARING.store(false, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(150));
-            for c in [&SENT, &BYTES, &WORK_US] {
-                c.store(0, Ordering::Relaxed);
-            }
-            *STARTED.lock().unwrap() = Some(Instant::now());
-            SHARING.store(true, Ordering::Relaxed);
+            launch(track, source.clone(), fps, height, kbps);
+            SOUND_TRACK.store(track, Ordering::Relaxed);
             sound(source.as_ref());
-            std::thread::Builder::new()
-                .name("screen-share".into())
-                .spawn(move || {
-                    if let Err(e) = share(fps, height, kbps, source) {
-                        eprintln!("share    {e}");
-                        *INFO.lock().unwrap() = Some(serde_json::json!({ "error": e.to_string() }));
-                    }
-                    SHARING.store(false, Ordering::Relaxed);
-                })
-                .ok();
-            serde_json::json!({ "share": { "fps": fps, "height": height, "kbps": kbps } })
+            serde_json::json!({ "share": { "track": track, "fps": fps, "height": height, "kbps": kbps } })
         }
     }
 }
@@ -187,7 +193,8 @@ fn stats() -> serde_json::Value {
     let secs = STARTED.lock().unwrap().map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
     let n = SENT.load(Ordering::Relaxed);
     serde_json::json!({
-        "sharing": SHARING.load(Ordering::Relaxed),
+        "sharing": !tracks().is_empty(),
+        "tracks": tracks(),
         "info": INFO.lock().unwrap().clone(),
         "seconds": secs,
         "frames": n,
@@ -315,7 +322,7 @@ const MAX_IN_FLIGHT: usize = 3;
 struct Gpu<T>(T);
 unsafe impl<T> Send for Gpu<T> {}
 
-fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources::Source>) -> Result<()> {
+fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
     let (device, _context) = video_device()?;
     let mut capture = match &source {
         _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps)?),
@@ -377,11 +384,11 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
-                let frame = FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16;
-                crate::video_receive::show_own(SCREEN_TRACK, e.keyframe, frame, stamp, &e.data);
+                let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
+                crate::video_receive::show_own(track, e.keyframe, frame, stamp, &e.data);
                 let head = Header {
                     keyframe: e.keyframe,
-                    track: SCREEN_TRACK,
+                    track,
                     codec: Codec::H264 as u8,
                     frame,
                     piece: 0,
@@ -421,11 +428,11 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
                         None
                     };
                     if let Some((slot, arrived, stamp)) = got {
-                        let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
+                        let keyframe = take_keyframe(track);
                         if amf.submit(&textures[slot], keyframe)? {
                             waiting.push_back((arrived, Instant::now(), stamp));
                         } else {
-                            KEYFRAME.fetch_or(keyframe, Ordering::Relaxed);
+                            KEYFRAMES.fetch_or((keyframe as u64) << track, Ordering::Relaxed);
                             SKIPPED.fetch_add(1, Ordering::Relaxed);
                         }
                     }
@@ -441,7 +448,7 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
             while let Ok((slot, arrived, stamp)) = frames.recv() {
-                let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
+                let keyframe = take_keyframe(track);
                 let started = Instant::now();
                 let out = encoder.encode_texture(&textures[slot], keyframe)?;
                 ENCODE_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -454,8 +461,8 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
     let (mut last, mut slot) = (None::<Instant>, 0usize);
-    KEYFRAME.store(true, Ordering::Relaxed);
-    while SHARING.load(Ordering::Relaxed) && !encoder.is_finished() {
+    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    while running.load(Ordering::Relaxed) && !encoder.is_finished() {
         let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
         if PAUSED_UNTIL.lock().unwrap().is_some_and(|u| Instant::now() < u) {
             continue;
