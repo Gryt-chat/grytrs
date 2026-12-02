@@ -134,9 +134,52 @@ pub fn gpui_keystroke(combo: &str) -> Option<String> {
     Some(out.join("-"))
 }
 
+// The XDG shortcuts format the GlobalShortcuts portal takes: modifiers, then an xkb keysym name.
+pub fn xdg_trigger(combo: &str) -> Option<String> {
+    let parts: Vec<&str> = combo.split('+').filter(|p| !p.is_empty()).collect();
+    let (base, mods) = parts.split_last()?;
+    let mut out: Vec<String> = mods
+        .iter()
+        .map(|m| match *m {
+            "Ctrl" => "CTRL".to_string(),
+            "Meta" => "LOGO".to_string(),
+            other => other.to_uppercase(),
+        })
+        .collect();
+    let key = match *base {
+        "Ctrl" | "Shift" | "Alt" | "Meta" => return None,
+        b if is_mouse_token(b) => return None,
+        b if b.starts_with("Key") => b[3..].to_lowercase(),
+        b if b.starts_with("Digit") => b[5..].to_string(),
+        b if b.starts_with("Numpad") => format!("KP_{}", &b[6..]),
+        "Space" => "space".into(),
+        "Enter" => "Return".into(),
+        "Backspace" => "BackSpace".into(),
+        "ArrowUp" => "Up".into(),
+        "ArrowDown" => "Down".into(),
+        "ArrowLeft" => "Left".into(),
+        "ArrowRight" => "Right".into(),
+        "PageUp" => "Page_Up".into(),
+        "PageDown" => "Page_Down".into(),
+        "PrintScreen" => "Print".into(),
+        "CapsLock" => "Caps_Lock".into(),
+        "ScrollLock" => "Scroll_Lock".into(),
+        "NumLock" => "Num_Lock".into(),
+        "BracketLeft" => "bracketleft".into(),
+        "BracketRight" => "bracketright".into(),
+        "Quote" => "apostrophe".into(),
+        "Backquote" => "grave".into(),
+        "Minus" | "Equal" | "Backslash" | "Semicolon" | "Comma" | "Period" | "Slash" => base.to_lowercase(),
+        b => b.to_string(),
+    };
+    out.push(key);
+    Some(out.join("+"))
+}
+
 pub const TITLE: &str = "Hotkeys";
 pub const SHORTCUTS: &str = "Shortcuts";
 pub const SHORTCUTS_TEXT: &str = "Bind a key, or the middle or a side mouse button. In the desktop app they work while Gryt is in the background. Press Escape to cancel binding.";
+pub const NO_PORTAL: &str = "Your desktop has no global shortcuts portal. Mute, deafen and disconnect only work while Gryt is in front, and push to talk doesn't work at all. KDE Plasma 6 and Hyprland have it.";
 pub const LISTENING: &str = "Press a key or button...";
 pub const EDIT: &str = "Edit";
 pub const CANCEL: &str = "Cancel";
@@ -151,6 +194,17 @@ pub const ACTIONS: [(&str, &str, &str); 3] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combos_become_xdg_triggers() {
+        assert_eq!(xdg_trigger("Ctrl+Shift+KeyM").as_deref(), Some("CTRL+SHIFT+m"));
+        assert_eq!(xdg_trigger("Meta+Alt+F12").as_deref(), Some("LOGO+ALT+F12"));
+        assert_eq!(xdg_trigger("Numpad5").as_deref(), Some("KP_5"));
+        assert_eq!(xdg_trigger("Ctrl+Backquote").as_deref(), Some("CTRL+grave"));
+        assert_eq!(xdg_trigger("Mouse4"), None);
+        assert_eq!(xdg_trigger("Ctrl+Shift"), None);
+        assert_eq!(xdg_trigger(""), None);
+    }
 
     #[test]
     fn keys_become_dom_codes() {
