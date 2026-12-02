@@ -192,6 +192,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         });
     let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
+    let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     div()
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
@@ -211,13 +212,14 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                 .flex()
                 .gap_2()
                 .items_center()
-                .px_3()
+                .when(icons, |d| d.justify_center().px_0())
+                .when(!icons, |d| d.px_3())
                 .py_2()
                 .w_full()
                 .child(
                     div()
                         .flex()
-                        .flex_1()
+                        .when(!icons, |d| d.flex_1())
                         .min_w(px(0.0))
                         .gap_2()
                         .items_center()
@@ -235,17 +237,17 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                                     None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),
                                 }),
                         )
-                        .child(
+                        .children((!icons).then(|| {
                             div()
                                 .min_w(px(0.0))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .text_size(px(t::TEXT_SM))
-                                .child(crate::ui::lift(seat.name.clone())),
-                        ),
+                                .child(crate::ui::lift(seat.name.clone()))
+                        })),
                 )
-                .child(status),
+                .children((!icons).then_some(status)),
         )
         .child(crate::probe::probe(format!("seat-row:{}", seat.client)))
         .children(peek.zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(text, at)| {
