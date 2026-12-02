@@ -92,10 +92,12 @@ mod plus_menu;
 mod attach_upload;
 #[cfg(target_os = "macos")]
 mod avplayer;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod cursor_hide;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod media_player;
+#[cfg(windows)]
+mod mf_player;
 mod account_menu;
 mod local_store;
 mod prefs;
@@ -10701,7 +10703,7 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         google_fonts::sync(window, cx);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         media_player::sweep(window);
         if (window.zoom() - display::ui_scale()).abs() > 0.001 {
             window.set_zoom(display::ui_scale(), cx);
@@ -10739,9 +10741,9 @@ impl Render for Client {
             self.set_camera(false);
             toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let playing = media_player::any_playing();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let playing = false;
         if lightbox::take_finished() {
             self.close_lightbox();
@@ -11224,9 +11226,9 @@ impl Render for Client {
             .children(pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)))
             .children(pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)))
             .children({
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 let full = media_player::fullscreen(cx);
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", windows)))]
                 let full: Option<gpui::AnyElement> = None;
                 full
             })
