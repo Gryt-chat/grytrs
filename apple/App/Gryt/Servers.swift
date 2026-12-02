@@ -97,6 +97,10 @@ final class ServerConnection {
     var onRingEnded: (String, String?) -> Void = { _, _ in }
     var onCallConnected: (String) -> Void = { _ in }
     var contact = ContactPrefs()
+    var mlsDevice: String?
+    var ownDevices: [OwnDevice]?
+    var ownDevicesError: String?
+    var onMlsReady: () -> Void = {}
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -133,6 +137,14 @@ final class ServerConnection {
 
     func setNickname(_ name: String) {
         try? session?.send(.setNickname(name))
+    }
+
+    func listDevices() {
+        try? session?.send(.dmDevices)
+    }
+
+    func removeDevice(_ id: String) {
+        try? session?.send(.dmDeviceRemove(deviceId: id))
     }
 
     func fetchPins(_ channelId: String) {
@@ -287,6 +299,7 @@ final class ServerConnection {
         session = nil
         online = false
         mlsReady = false
+        mlsDevice = nil
         if let r = ringing { onRingEnded(r.conversationId, nil) }
         if let c = call { onCallEnded(c.channelId, nil) }
         call = nil
@@ -378,8 +391,17 @@ final class ServerConnection {
             dmModes[conversationId] = DmMode(mode: mode, reason: reason)
         case let .friends(confirmed, unconfirmed, incoming):
             (friends, self.unconfirmed, self.incoming) = (confirmed, unconfirmed, incoming)
-        case .mlsReady:
+        case let .mlsReady(deviceId):
             mlsReady = true
+            mlsDevice = deviceId
+            onMlsReady()
+        case let .dmDevices(list, message):
+            (ownDevices, ownDevicesError) = (list, message)
+        case let .dmDeviceRemoved(_, message):
+            onChatError(message ?? "Device removed")
+            listDevices()
+        case .dmDevicesChanged:
+            if ownDevices != nil { listDevices() }
         case let .reachable(ids):
             reachable = Set(ids)
         case let .identityRefused(_, message):
@@ -439,6 +461,8 @@ struct DmTarget: Equatable {
     var id: String
 }
 
+enum LinkRole { case newDevice, approver }
+
 struct ContactPrefs: Codable, Equatable {
     var messages = "friends"
     var calls = "friends"
@@ -481,6 +505,26 @@ final class Shell {
     var contact: ContactPrefs { didSet { save(contact, "gryt.contactPrefs"); connections.values.forEach { $0.setContactPrefs(contact) } } }
     private var you: GrytSession?
     private var youListener: Task<Void, Never>?
+    var youPath: [YouPage] = []
+    var words: [String]?
+    private var revealing = false
+    var restoreError: String?
+    var restores = 0
+    var scanning: String?
+    var scanHint: String?
+    var cameraBlocked = false
+    var scannedWords: String?
+    private var scanPending: String?
+    private var scanRefused: String?
+    private var linkCommitted = false
+    private var scanTurn = 0
+    private var approving = false
+    var link: Pairing?
+    var linkRole: LinkRole?
+    var linkQr: UIImage?
+    private var linkHosts: [String] = []
+    private var pairing: GrytSession?
+    private var pairingListener: Task<Void, Never>?
     let systemCalls = SystemCalls()
     private(set) var connections: [String: ServerConnection] = [:]
 
@@ -515,9 +559,185 @@ final class Shell {
         switch event {
         case let .profile(name): named(name)
         case let .art("owl", key, png?) where key == nickname: owl = UIImage(data: png)
+        case let .seedWords(list) where revealing:
+            revealing = false
+            words = list.split(separator: " ").map(String.init)
+        case let .seedRestored(ok, message):
+            restoreError = ok ? nil : message
+            connections.values.forEach { $0.reconnect() }
+            if ok {
+                restores += 1
+                show("Restored", "Gryt is joining your servers with it now.")
+            }
+        case let .scanned(want, ok, text):
+            guard let pending = scanPending, want == scanning else { return }
+            scanPending = nil
+            guard ok else { scanRefused = pending; scanHint = text; return }
+            scanning = nil
+            scanHint = nil
+            if want == "words" { scannedWords = pending } else { try? openPairing(.approver)?.send(.approveStart(relay: relay, qr: pending)) }
         case let .error(message): show(message)
         default: break
         }
+    }
+
+    func revealWords() {
+        revealing = true
+        try? you?.send(.seedWords)
+    }
+
+    func hideWords() {
+        revealing = false
+        words = nil
+    }
+
+    func restore(_ entry: String) {
+        if inCall != nil { return show("Leave the call first", "Restoring reconnects to every server.") }
+        guard let you else { return show("Gryt couldn’t open your identity on this phone.") }
+        connections.values.forEach { $0.stop() }
+        do { try you.send(.seedRestore(words: entry, hosts: servers.map(\.host))) } catch {
+            connections.values.forEach { $0.reconnect() }
+            show("Gryt couldn’t restore from those words.")
+        }
+    }
+
+    func startScan(_ want: String) {
+        scanTurn += 1
+        #if DEBUG
+        if let fake = ProcessInfo.processInfo.environment["GRYT_TEST_SCAN"] {
+            (scanning, scanHint) = (want, nil)
+            return scanned(fake)
+        }
+        #endif
+        let turn = scanTurn
+        Camera.ask { [weak self] allowed in
+            guard let self, turn == scanTurn else { return }
+            switch allowed {
+            case .yes: (scanning, scanHint, scanPending, scanRefused, cameraBlocked) = (want, nil, nil, nil, false)
+            case .no:
+                (scanning, cameraBlocked) = (want, true)
+                show("Gryt can’t use the camera", "Allow it for Gryt in Settings, or type it instead.")
+            case .noCamera: show("This phone has no camera Gryt can use", "Type it instead.")
+            }
+        }
+    }
+
+    func scanned(_ text: String) {
+        guard let want = scanning, scanPending == nil, text != scanRefused else { return }
+        guard let you else {
+            stopScan()
+            return show("Gryt couldn’t read that code.")
+        }
+        scanPending = text
+        try? you.send(.scan(text: text, want: want))
+    }
+
+    func stopScan() {
+        scanTurn += 1
+        (scanning, scanHint, scanPending, scanRefused) = (nil, nil, nil, nil)
+    }
+
+    private var relay: String {
+        #if DEBUG
+        if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_RELAY"] { return dev }
+        #endif
+        return "https://id.gryt.chat"
+    }
+
+    private func openPairing(_ role: LinkRole) -> GrytSession? {
+        if pairing != nil, linkCommitted, !["done", "ended"].contains(link?.phase ?? "") {
+            show("Linking is still finishing", "Try again once it’s done.")
+            return nil
+        }
+        cancelPairing()
+        guard let session = try? GrytSession(storage: .app) else { show("Gryt couldn’t start linking."); return nil }
+        (pairing, linkRole, link, linkQr, linkCommitted, approving) = (session, role, nil, nil, false, false)
+        pairingListener = Task { [weak self] in
+            for await event in session.events { self?.applyPairing(event) }
+        }
+        return session
+    }
+
+    func linkThisDevice() {
+        try? openPairing(.newDevice)?.send(.linkStart(relay: relay, name: UIDevice.current.name, app: "Gryt", platform: "ios"))
+    }
+
+    func approveDevice(code: String) {
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return show("Type the code from the other device first") }
+        try? openPairing(.approver)?.send(.approveStart(relay: relay, code: code))
+    }
+
+    func answerMatch(_ match: Bool) {
+        guard link?.phase == "confirming", !approving else { return }
+        guard match else { try? pairing?.send(.approveStop(reason: "mismatch")); return }
+        approving = true
+        let session = pairing
+        OwnerCheck.ask("Link \(link?.device?.name ?? "this device")") { [weak self] ok in
+            guard let self, session === pairing, link?.phase == "confirming" else { return }
+            approving = false
+            guard ok else { return show("Not linked yet", "Unlock to approve it, or tap They don't match.") }
+            linkCommitted = true
+            let servers = servers.map { ApprovedServer(host: $0.host, name: $0.name, secure: $0.secure) }
+            try? pairing?.send(.approve(servers: servers, name: UIDevice.current.name))
+        }
+    }
+
+    func mismatch() {
+        guard link?.phase == "comparing" else { return }
+        try? pairing?.send(.linkStop(reason: "mismatch"))
+    }
+
+    func leaveLink() {
+        if !linkCommitted || ["done", "ended"].contains(link?.phase ?? "") { cancelPairing() }
+    }
+
+    func cancelPairing() {
+        if let ended = link?.phase, ["done", "ended"].contains(ended) {} else {
+            try? pairing?.send(linkRole == .approver ? .approveStop(reason: "cancelled") : .linkStop(reason: "cancelled"))
+        }
+        pairingListener?.cancel()
+        pairing?.stop()
+        (pairing, linkRole, link, linkQr, linkHosts) = (nil, nil, nil, nil, [])
+    }
+
+    private func applyPairing(_ event: Event) {
+        switch event {
+        case let .link(state), let .approve(state):
+            link = state
+            if state.phase == "showing", let qr = state.qr { try? pairing?.send(.qr(text: qr, px: 512)) }
+            if state.phase == "joining" { sendReady(force: false) }
+            if state.phase == "joining" {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(30))
+                    self?.sendReady(force: true)
+                }
+            }
+        case let .art("qr", _, png?): linkQr = UIImage(data: png)
+        case .linkCommitting: linkCommitted = true
+        case let .linkCommit(linked):
+            linkCommitted = true
+            linkHosts = linked.map(\.host)
+            connections.values.forEach { $0.reconnect() }
+            for s in linked where !servers.contains(where: { $0.host == s.host }) {
+                let server = JoinedServer(host: s.host, name: s.name, secure: s.scheme != "http")
+                servers.append(server)
+                connect(server)
+            }
+            if activeHost == nil { activeHost = servers.first?.host }
+            try? pairing?.send(.linkCommitted(ok: true))
+        case .linkHistory: try? pairing?.send(.linkHistoryKept(ok: true))
+        case let .error(message): show(message)
+        default: break
+        }
+    }
+
+    private func sendReady(force: Bool) {
+        guard link?.phase == "joining", !linkHosts.isEmpty else { return }
+        let devices = linkHosts.compactMap { host in connections[host]?.mlsDevice.map { LinkedDevice(host: host, deviceId: $0) } }
+        guard force || devices.count == linkHosts.count else { return }
+        linkHosts = []
+        try? pairing?.send(.linkReady(devices: devices))
     }
 
     private func named(_ name: String) {
@@ -705,6 +925,7 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
+        connection.onMlsReady = { [weak self] in self?.sendReady(force: false) }
         connection.onRing = { [weak self] ring in
             guard let self, !self.foreground else { return }
             systemCalls.reportIncoming(host: server.host, conversationId: ring.conversationId, title: connection.title(of: ring.conversationId, or: ring.from.nickname ?? "Gryt"), expiresAt: Date(timeIntervalSince1970: ring.expiresAt / 1000))

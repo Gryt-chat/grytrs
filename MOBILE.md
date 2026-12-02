@@ -520,6 +520,25 @@ emulator when it's given one of each.
   The About links follow. `YouUITests` renames you and finds the new name in the member list, and picks privacy choices.
   Not here yet: editing the card (colours, patterns, banner, bio), a picture avatar, per-server privacy and
   notification settings.
+  Your identity shows the 24 words as dots until Show my words, hides them again when the app leaves the screen or the
+  foreground, and copies them only to this phone's clipboard for a minute. Restore from words stops every connection,
+  hands the words to `seed_restore` and connects again; a wrong phrase shows core's reason. `DeviceStorage` now replaces
+  a seed already in the Keychain instead of failing. Your devices lists `dm_devices` per server and removes one after
+  asking. Link a device takes the code a new device shows, shows its four emoji, and sends `approve` with the app's
+  servers so the session builds the envelope. Link this device (also on the empty server screen) shows the code and its
+  QR from `qr`, keeps the linked servers and connects them, and sends `link_ready` once each has its MLS device, or after
+  30 seconds. `GRYT_DEV_RELAY` points both at a test relay. `IdentityUITests` reveals, hides, copies and restores the
+  words without reading them, and lists your devices. `LinkUITests` links a fresh install from a test approver and
+  approves a test device, given `TEST_RUNNER_GRYT_TEST_RELAY` (`scripts/pairing-harness/relay.ts`) and
+  `TEST_RUNNER_GRYT_TEST_LINK_CODE_FILE` or `TEST_RUNNER_GRYT_TEST_APPROVE_CODE_FILE`, a file the test and a C peer
+  (`link_start` or `approve_start`, as in `tests/pairing.c`) pass the code through.
+  Restore and Link a device can scan a QR with AVFoundation (`Scanner.swift`). The camera is asked for at scan time; a
+  refusal shows why with a Settings button and the field stays. The scanned text goes to core's `scan`, which judges it
+  without echoing it: words only fill the entry, a link code goes as-is to `approve_start {qr}`, anything else starts
+  nothing. They match asks for Face ID or the passcode first, and a refusal stays on the match step. Leaving the screen
+  cancels the link until it's committed. The entry is covered when the app isn't active. `ScanUITests` feeds codes
+  through `GRYT_TEST_SCAN` and refuses the camera; `LinkUITests` approves by typed and scanned code, and refuses the
+  passcode with `TEST_RUNNER_GRYT_TEST_OWNER_REFUSE=1` (the simulator takes any passcode).
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

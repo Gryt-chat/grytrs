@@ -69,7 +69,9 @@ public final class DeviceStorage: @unchecked Sendable {
         var item = seedItem
         item[kSecValueData] = seed
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil)
+        let added = SecItemAdd(item as CFDictionary, nil)
+        guard added == errSecDuplicateItem else { return added }
+        return SecItemUpdate(seedItem as CFDictionary, [kSecValueData: seed] as CFDictionary)
     }
 
     static func callbacks(_ storage: DeviceStorage) -> GrytFFI.GrytStorage {
