@@ -249,7 +249,8 @@ mod tests {
 
     #[test]
     fn extracts_the_binary_from_a_tar_gz() {
-        let mut tar = [entry("LICENSE", b'0', b"agpl"), entry("bin/gryt", b'5', b""), entry("bin/gryt", b'0', b"\x7fELF")].concat();
+        let path = format!("bin/{BINARY}");
+        let mut tar = [entry("LICENSE", b'0', b"agpl"), entry(&path, b'5', b""), entry(&path, b'0', b"\x7fELF")].concat();
         tar.extend_from_slice(&[0u8; 1024]);
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         std::io::Write::write_all(&mut gz, &tar).unwrap();
