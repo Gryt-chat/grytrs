@@ -4,6 +4,7 @@ use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
 use gryt_core::push_client::PUSH_RELAY;
+use gryt_core::push_rules::{tap_target, Tap};
 use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
 use gryt_session::storage::{load_push, Storage};
 use base64::Engine as _;
@@ -131,9 +132,17 @@ pub fn push_register(inputs: &UnboundedSender<Input>, host: &str, command: &Valu
 
 pub fn push_open(store: &dyn Storage, command: &Value) -> Value {
     let text = |key: &str| command.get(key).and_then(Value::as_str).unwrap_or_default();
-    let preview = load_push(store).open_push_preview(text("tag"), text("blob"));
+    let state = load_push(store);
+    let preview = state.open_push_preview(text("tag"), text("blob"));
+    let open = match tap_target(preview.as_ref()) {
+        Some(Tap::Friends) => json!({ "to": "friends" }),
+        Some(Tap::You) => json!({ "to": "you" }),
+        Some(Tap::Conversation { id, at }) => json!({ "to": "conversation", "id": id, "at": at }),
+        Some(Tap::Channel { id, at }) => json!({ "to": "channel", "id": id, "at": at }),
+        None => Value::Null,
+    };
     let preview = preview.map(|p| json!({ "t": p.t, "s": p.s, "b": p.b, "o": p.o, "m": p.m, "dm": p.dm }));
-    json!({ "type": "push_preview", "tag": text("tag"), "preview": preview })
+    json!({ "type": "push_preview", "tag": text("tag"), "host": state.host_for_tag(text("tag")), "preview": preview, "open": open })
 }
 
 pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
@@ -231,6 +240,23 @@ mod tests {
     fn a_preview_key_the_core_cant_sign_yet_still_gets_an_answer() {
         let e = event_json(DmEvent::DmPreviewSigned { key: [0; 32], signed: Err("not_ready".into()) });
         assert_eq!((e["type"].clone(), e["sig"].clone(), e["error"].clone()), (json!("dm_preview_signed"), Value::Null, json!("not_ready")));
+    }
+
+    #[test]
+    fn a_push_opens_with_its_server_and_where_a_tap_goes() {
+        let rows: Vec<Value> = include_str!("../../gryt-core/tests/push_fixtures.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).filter(|r: &Value| r["kind"] == "openPush").collect();
+        let opened = |r: &Value| {
+            let store = crate::test_store::Memory::default();
+            store.put("push", r["state"].to_string().as_bytes()).unwrap();
+            push_open(&store, &json!({ "tag": r["tag"], "blob": r["blob"] }))
+        };
+        let channel = rows.iter().find(|r| r["out"]["o"] == "ch1").unwrap();
+        let e = opened(channel);
+        assert_eq!((e["host"].clone(), e["preview"]["t"].clone(), e["open"].clone()), (json!("a"), json!("Ann"), json!({ "to": "channel", "id": "ch1", "at": null })));
+        let dm = rows.iter().find(|r| r["out"]["d"] == 1).unwrap();
+        assert_eq!(opened(dm)["open"], json!({ "to": "conversation", "id": "dm_1", "at": null }));
+        let wrong_key = opened(rows.iter().find(|r| r["out"].is_null() && r["tag"] == "03f2962a5a881cf9").unwrap());
+        assert_eq!((wrong_key["host"].clone(), wrong_key["preview"].clone(), wrong_key["open"].clone()), (json!("b"), Value::Null, Value::Null));
     }
 
     #[test]
