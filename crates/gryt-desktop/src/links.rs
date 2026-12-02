@@ -29,6 +29,7 @@ pub fn listen() {
 
 pub fn queue(url: &str) {
     match deep_link::parse(url) {
+        Some(DeepLink::Auth(_)) => println!("link     ignored a sign-in callback, which is the Electron app's (GrytRS signs in over loopback)"),
         Some(link) => {
             println!("link     {link:?}");
             WAITING.lock().expect("links").push(link);
@@ -69,6 +70,7 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     cx.notify();
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn register() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let key = format!(r"HKCU\Software\Classes\{}", deep_link::PROTOCOL);
@@ -86,4 +88,54 @@ pub fn register() -> Result<String, String> {
         }
     }
     Ok(command)
+}
+
+#[cfg(target_os = "linux")]
+pub fn register() -> Result<String, String> {
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).map_or_else(std::env::current_exe, Ok).map_err(|e| e.to_string())?;
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
+    let data = data.or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share"))).ok_or("no HOME")?;
+    let icons = data.join("icons/hicolor/scalable/apps");
+    let _ = std::fs::create_dir_all(&icons).and_then(|()| std::fs::write(icons.join(format!("{}.svg", crate::APP_ID)), include_bytes!("../assets/logo.svg")));
+    let apps = data.join("applications");
+    let desktop_file = format!("{}.desktop", crate::APP_ID);
+    let file = apps.join(&desktop_file);
+    std::fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
+    std::fs::write(&file, desktop_entry(&exe.to_string_lossy())).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("update-desktop-database").arg(&apps).output();
+    let scheme = format!("x-scheme-handler/{}", deep_link::PROTOCOL);
+    let done = std::process::Command::new("xdg-mime").args(["default", &desktop_file, &scheme]).output().map_err(|e| format!("xdg-mime: {e}"))?;
+    if !done.status.success() {
+        return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
+    }
+    Ok(format!("{} through {}", exe.display(), file.display()))
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_entry(exe: &str) -> String {
+    let mut escaped = String::new();
+    for c in exe.chars() {
+        match c {
+            '"' | '`' | '$' => escaped.extend(['\\', '\\', c]),
+            '\\' => escaped.push_str(r"\\\\"),
+            '%' => escaped.push_str("%%"),
+            c => escaped.push(c),
+        }
+    }
+    // xdg-open without a desktop environment runs the first word as is, quotes and all.
+    let plain = !exe.contains(|c| " \t\n\"'\\><~|&;$*?#()`".contains(c));
+    let exec = if plain { escaped } else { format!("\"{escaped}\"") };
+    let lines = ["[Desktop Entry]", "Type=Application", "Name=GrytRS", &format!("Exec={exec} %U"), &format!("Icon={}", crate::APP_ID), "Terminal=false", "Categories=Network;", &format!("MimeType=x-scheme-handler/{};", deep_link::PROTOCOL), "NoDisplay=true"];
+    lines.join("\n") + "\n"
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn exec_line_quotes_and_escapes_the_path_twice() {
+        let entry = super::desktop_entry(r#"/opt/My Apps/50% "gryt"\$x"#);
+        assert!(entry.contains(r#"Exec="/opt/My Apps/50%% \\"gryt\\"\\\\\\$x" %U"#), "{entry}");
+        assert!(entry.contains("MimeType=x-scheme-handler/gryt;"));
+        assert!(super::desktop_entry("/opt/gryt/gryt-desktop").contains("Exec=/opt/gryt/gryt-desktop %U"));
+    }
 }

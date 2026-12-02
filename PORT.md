@@ -4188,7 +4188,14 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       up and the click opened its channel. Unread messages set the urgency
       hint on X11, where Windows flashes the taskbar. Wayland has no
       attention yet (GPUI's is a no-op there), and no sender picture rides
-      along as it does on Windows. Not yet: wss voice when UDP is
+      along as it does on Windows. `--register-protocol` (GRYT-2602)
+      writes `chat.gryt.rs.desktop` (the app id, also the Wayland app_id)
+      and the owl as its icon under `$XDG_DATA_HOME`, and makes it the
+      `gryt://` handler with `xdg-mime`, as Gryt's AppImage does. Inside
+      an AppImage it points at `$APPIMAGE`. In Docker
+      `xdg-open gryt://owl?...` started a second copy, which handed the
+      link to the running one. A sign-in callback is the Electron app's,
+      so it's logged and dropped. Not yet: wss voice when UDP is
       blocked (GRYT-2604), video, screen share, camera, sounds,
       tray, global hotkeys, packaging and CI. Nothing has
       run on a real Linux desktop yet.
