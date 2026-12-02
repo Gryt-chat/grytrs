@@ -473,6 +473,8 @@ emulator when it's given one of each.
   A text channel (step 13) opens over the tabs, or beside the list when wide. It shows the history page `join` fetches
   and live messages, and sends once the terms prompt has been agreed to. Holding a message offers Copy text and Pin or Unpin,
   and the header's pins button lists the channel's pins.
+  Messages (step 14) lists every server's DMs and opens one over the tabs, with the same history, sending and
+  waiting or not-sent lines as `apple/App`, and New message offers anybody on any server who takes a DM from you.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

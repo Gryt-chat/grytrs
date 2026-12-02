@@ -122,7 +122,9 @@ fun ShellView(shell: Shell) {
         val connection = shell.connection
         val beside = twoPane(shell)
         val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId } }
-        if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
+        val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
+        if (dm != null) DmScreen(shell, dm.first, dm.second)
+        else if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
         else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
         MembersDrawer(shell)
         if (connection != null && channel != null) {
@@ -131,6 +133,7 @@ fun ShellView(shell: Shell) {
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
+        if (shell.newMessageOpen) NewMessageSheet(shell)
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
         TermsPrompt(shell)
