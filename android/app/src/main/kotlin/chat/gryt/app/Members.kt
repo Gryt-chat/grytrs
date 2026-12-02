@@ -119,7 +119,7 @@ private fun MembersList(shell: Shell, inline: Boolean) {
                 Txt(group.title.uppercase(), c.muted, 11.5.sp, weight = FontWeight.W700, letterSpacing = 0.6.sp)
                 Txt("${group.members.size}", c.muted, 11.5.sp)
             }
-            for (member in group.members) MemberRow(member, faded = group.key == "offline") { shell.sheet = memberSheet(shell, member) }
+            for (member in group.members) MemberRow(member, faded = group.key == "offline") { shell.openMember(member) }
         }
     }
 }
