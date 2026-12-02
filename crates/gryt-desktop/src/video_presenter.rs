@@ -13,6 +13,15 @@ use crate::h264::Nv12;
 
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 static MIRRORED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+static FRAMING: Mutex<Option<HashMap<u64, (f64, f64)>>> = Mutex::new(None);
+
+pub fn set_framing(id: u64, x: f64, y: f64) {
+    FRAMING.lock().unwrap().get_or_insert_with(Default::default).insert(id, (x, y));
+}
+
+fn framing(id: u64) -> (f64, f64) {
+    FRAMING.lock().unwrap().as_ref().and_then(|m| m.get(&id).copied()).unwrap_or((0.5, 0.5))
+}
 
 pub fn set_mirrored(id: u64, on: bool) {
     let mut m = MIRRORED.lock().unwrap();
@@ -168,8 +177,10 @@ impl Surface {
             };
             let mut view = None;
             self.video.CreateVideoProcessorOutputView(&back, &input.enumerator, &desc, Some(&mut view)).inspect_err(|e| eprintln!("video    output view: {e}"))?;
-            let fit = fit(size, self.out);
-            self.video_context.VideoProcessorSetStreamDestRect(&input.processor, 0, true, Some(&fit));
+            let whole = |(w, h): (u32, u32)| RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+            let (source, dest) = if self.id & 0xff == 0 { (cover(size, self.out, framing(self.id)), whole(self.out)) } else { (whole(size), fit(size, self.out)) };
+            self.video_context.VideoProcessorSetStreamSourceRect(&input.processor, 0, true, Some(&source));
+            self.video_context.VideoProcessorSetStreamDestRect(&input.processor, 0, true, Some(&dest));
             let stream = D3D11_VIDEO_PROCESSOR_STREAM {
                 Enable: true.into(),
                 pInputSurface: std::mem::ManuallyDrop::new(Some(input.view.clone())),
@@ -242,6 +253,14 @@ pub(crate) fn fit(picture: (u32, u32), tile: (u32, u32)) -> RECT {
     RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
+fn cover(picture: (u32, u32), tile: (u32, u32), (fx, fy): (f64, f64)) -> RECT {
+    let (pw, ph) = (picture.0.max(1) as f64, picture.1.max(1) as f64);
+    let k = (tile.0.max(1) as f64 / pw).max(tile.1.max(1) as f64 / ph);
+    let (w, h) = (tile.0.max(1) as f64 / k, tile.1.max(1) as f64 / k);
+    let (x, y) = ((pw - w) * fx.clamp(0.0, 1.0), (ph - h) * fy.clamp(0.0, 1.0));
+    RECT { left: x.round() as i32, top: y.round() as i32, right: (x + w).round() as i32, bottom: (y + h).round() as i32 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +272,16 @@ mod tests {
         let r = fit((1080, 1920), (640, 480));
         assert_eq!((r.right - r.left, r.bottom - r.top), (270, 480));
         assert_eq!(r.left, 185);
+    }
+
+    #[test]
+    fn a_camera_covers_its_tile_where_framing_points() {
+        let r = cover((1280, 720), (300, 300), (0.5, 0.5));
+        assert_eq!((r.left, r.top, r.right, r.bottom), (280, 0, 1000, 720));
+        assert_eq!(cover((1280, 720), (300, 300), (0.0, 0.5)).left, 0);
+        assert_eq!(cover((1280, 720), (300, 300), (1.0, 0.5)).right, 1280);
+        let r = cover((720, 1280), (400, 200), (0.5, 0.0));
+        assert_eq!((r.top, r.bottom), (0, 360));
+        assert_eq!(cover((720, 1280), (400, 200), (0.5, 1.0)).bottom, 1280);
     }
 }
