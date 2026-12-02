@@ -620,6 +620,9 @@ emulator when it's given one of each.
   Server settings (step 17) match `apple/App`: Server settings in the server menu, the overview and Invites, with the role
   to give picked from an action sheet. Checked through `adb` as an owner: create with a custom code, copy, revoke, Back
   and the system back.
+  Moderation matches `apple/App`: the member sheet gains core's items once `member_actions` answers, the same
+  disconnect, kick, ban and report sheets (the ban duration is an action sheet), and the Bans page. Checked through
+  `adb` as an admin: banning a member for a day, the Bans page, Unban, and reporting the owner.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

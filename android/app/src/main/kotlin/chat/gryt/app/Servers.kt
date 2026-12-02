@@ -137,6 +137,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
+    var bans by mutableStateOf<BanList?>(null)
+    var memberActions by mutableStateOf<MemberActions?>(null)
+    var onMemberActions: (String) -> Unit = {}
     private var session: GrytSession? = null
     private var joined: String? = null
     private var listener: Job? = null
@@ -369,6 +372,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "rights" -> rights = rightsTabs(event)
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
+            "bans" -> bans = banListOf(event)
+            "member_actions" -> memberActionsOf(event).let {
+                memberActions = it
+                onMemberActions(it.id)
+            }
+            "moderation_done", "report_user" -> event.text("message")?.let(onToast)
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
@@ -597,6 +606,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var youPage by mutableStateOf<YouPage?>(null)
     var settingsOpen by mutableStateOf(false)
     var settingsPage by mutableStateOf<AdminPage?>(null)
+    var moderating by mutableStateOf<Moderating?>(null)
+    private var sheetMember: Member? = null
     private val you = GrytSession(storage = storage)
     var words by mutableStateOf<List<String>?>(null)
         private set
@@ -1059,6 +1070,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         audio.stop()
     }
 
+    fun openMember(member: Member) {
+        sheetMember = member
+        sheet = memberSheet(this, member)
+        connection?.ask(JSONObject(mapOf("type" to "member_actions", "server_user_id" to member.id)))
+    }
+
     fun openSettings() {
         settingsPage = null
         settingsOpen = true
@@ -1077,6 +1094,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
+        connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null && activeHost == server.host }?.let { sheet = memberSheet(this, it) } }
         connection.onMlsReady = { sendReady(false) }
         connection.onRing = { ring ->
             if (!foreground) calls.reportIncoming(server.host, ring.conversationId, connection.title(ring.conversationId, ring.fromName), ring.expiresAt)

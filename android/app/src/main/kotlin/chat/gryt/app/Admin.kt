@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
-data class SettingsTab(val value: String, val label: String)
+data class SettingsTab(val value: String, val label: String, val pages: List<String>)
 
 data class ServerOverview(val messageCount: Long?, val join: String, val link: String)
 
@@ -74,9 +74,10 @@ data class InviteDraft(
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
+    Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
 }
 
-fun rightsTabs(e: JSONObject) = e.getJSONArray("tabs").objects().map { SettingsTab(it.getString("value"), it.getString("label")) }
+fun rightsTabs(e: JSONObject) = e.getJSONArray("tabs").objects().map { SettingsTab(it.getString("value"), it.getString("label"), it.getJSONArray("pages").objects().map { p -> p.getString("value") }) }
 
 fun serverOverview(e: JSONObject) = ServerOverview(if (e.isNull("message_count")) null else e.getLong("message_count"), e.optString("join"), e.optString("link"))
 
@@ -86,12 +87,13 @@ fun inviteListOf(e: JSONObject) = InviteList(
     e.getJSONArray("roles").objects().map { RoleName(it.getString("id"), it.getString("name")) },
 )
 
-fun pagesFor(tabs: List<SettingsTab>) = tabs.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { tab.label to it } }
+fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" || "bans" in it.pages }.mapNotNull { tab -> AdminPage.entries.firstOrNull { it.tab == tab.value }?.let { tab.label to it } }
 
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
         AdminPage.Invites -> InvitesScreen(shell, connection)
+        AdminPage.Bans -> BansScreen(shell, connection)
         null -> AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
             LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
             Overview(shell, server, connection)
@@ -100,7 +102,7 @@ fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerC
 }
 
 @Composable
-private fun AdminPageFrame(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun AdminPageFrame(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.imePadding()) {
         YouHeader(title, back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {

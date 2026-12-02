@@ -115,5 +115,5 @@ fun memberSheet(shell: Shell, member: Member): Sheet? {
         (conn.friends + conn.unconfirmed).any { it.id == member.id } -> listOf(SheetOption("Remove friend", destructive = true) { conn.friend("remove", member.id) })
         else -> listOf(SheetOption("Add friend") { conn.friend("request", member.id) })
     }
-    return Sheet(member.name, null, listOf(message) + friend)
+    return Sheet(member.name, null, listOf(message) + friend + moderationOptions(shell, conn, member))
 }
