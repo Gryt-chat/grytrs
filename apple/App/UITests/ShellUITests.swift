@@ -11,6 +11,7 @@ class GrytUITestCase: XCTestCase {
         guard let host = env["GRYT_TEST_HOST"] else { throw XCTSkip("GRYT_TEST_HOST isn't set") }
         app = XCUIApplication()
         app.launchEnvironment["GRYT_DEV_NICKNAME"] = env["GRYT_TEST_NICKNAME"] ?? "Juno"
+        app.launchEnvironment["GRYT_DEV_MIC"] = env["GRYT_TEST_MIC"]
         app.launch()
         if app.buttons["Get started"].waitForExistence(timeout: 3) { app.buttons["Get started"].tap() }
         if app.buttons["Add a server"].waitForExistence(timeout: 3), !app.buttons["general"].exists {

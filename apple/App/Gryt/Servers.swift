@@ -1,3 +1,4 @@
+import AVFAudio
 import Foundation
 import Gryt
 import Observation
@@ -34,6 +35,22 @@ struct DmMode: Equatable {
     var reason: String?
 }
 
+enum CallPhase: Equatable {
+    case asking, connecting, connected
+    case failed(String)
+}
+
+struct VoiceCall: Equatable {
+    var channelId: String
+    var name: String
+    var phase = CallPhase.asking
+    var since: Date?
+    var muted = false
+    var deafened = false
+    var speaking: Set<String> = []
+    var micSpeaking = false
+}
+
 private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
 
 @MainActor @Observable
@@ -59,12 +76,17 @@ final class ServerConnection {
     var incoming: [Person] = []
     var held: HeldSend?
     var returned: [String: String] = [:]
+    var voiceSeats: [String: [Seat]] = [:]
+    var call: VoiceCall?
+    var serverMuted = false
+    var serverDeafened = false
     private var echoes: Set<String> = []
     private var dmWanted: String?
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     var onChatError: (String) -> Void = { _ in }
     var onOpenDm: (String) -> Void = { _ in }
+    var onCallEnded: (String?) -> Void = { _ in }
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -167,6 +189,30 @@ final class ServerConnection {
         try? session?.send(.groupLeave(conversationId: conversationId))
     }
 
+    func joinVoice(_ channelId: String, name: String, muted: Bool = false, deafened: Bool = false) {
+        call = VoiceCall(channelId: channelId, name: name, muted: muted, deafened: deafened)
+        try? session?.send(.voiceJoin(channelId: channelId, mic: ProcessInfo.processInfo.environment["GRYT_DEV_MIC"]))
+        try? session?.send(.voiceMute(muted: muted, deafened: deafened))
+    }
+
+    func leaveVoice() {
+        call = nil
+        try? session?.send(.voiceLeave)
+    }
+
+    func setVoice(muted: Bool, deafened: Bool) {
+        guard call != nil else { return }
+        call?.muted = muted
+        call?.deafened = deafened
+        try? session?.send(.voiceMute(muted: muted, deafened: deafened))
+    }
+
+    private func callFailed(_ message: String) {
+        guard call != nil else { return }
+        call?.phase = .failed(message)
+        try? session?.send(.voiceLeave)
+    }
+
     func askReachable() {
         try? session?.send(.reachable(ids: members.map(\.id)))
     }
@@ -183,6 +229,7 @@ final class ServerConnection {
         session = nil
         online = false
         mlsReady = false
+        call = nil
     }
 
     private func apply(_ event: Event) {
@@ -220,11 +267,12 @@ final class ServerConnection {
             onChatError(message)
         case let .dropped(_, _, gaveUp):
             online = false
+            if gaveUp { callFailed("Lost the connection to the server.") } else if call?.phase == .connected { call?.phase = .connecting }
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
-        case let .refused(message, _, false) where status == .ready:
+        case let .refused(message, _, false, voice) where status == .ready:
             dmWanted = nil
-            onChatError(message)
-        case let .refused(message, code, _):
+            if voice, let phase = call?.phase, phase == .asking || phase == .connecting { callFailed(message) } else { onChatError(message) }
+        case let .refused(message, code, _, _):
             status = .error(code: code ?? "refused", message: message)
         case let .dms(list):
             conversations = list
@@ -266,6 +314,29 @@ final class ServerConnection {
             reachable = Set(ids)
         case let .identityRefused(_, message):
             status = .refused(message)
+        case let .sidebar(voice):
+            voiceSeats = voice
+        case .voiceGranted:
+            if call?.phase == .asking { call?.phase = .connecting }
+        case let .voiceStarted(ok):
+            if ok { call?.phase = .connected } else { callFailed("The voice engine didn’t start.") }
+            if ok, call?.since == nil { call?.since = .now }
+        case let .voiceReport(speaking, micSpeaking):
+            guard call != nil else { break }
+            if call?.speaking != Set(speaking) { call?.speaking = Set(speaking) }
+            if call?.micSpeaking != micSpeaking { call?.micSpeaking = micSpeaking }
+        case .voiceReconnecting:
+            if call != nil { call?.phase = .connecting }
+        case .voiceResumed:
+            if call?.phase == .connecting { call?.phase = .connected }
+        case let .voiceFailed(message):
+            callFailed(message)
+        case let .voiceDropped(message):
+            guard call != nil else { break }
+            call = nil
+            onCallEnded(message)
+        case let .serverMute(muted, deafened):
+            (serverMuted, serverDeafened) = (muted, deafened)
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -312,6 +383,7 @@ final class Shell {
     var newMessageOpen = false
     var friendsTab = false
     var groupSettings: DmTarget?
+    var callOpen = false
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {
@@ -395,6 +467,33 @@ final class Shell {
 
     var openChannel: String? { activeHost.flatMap { openChannels[$0] } }
 
+    var inCall: ServerConnection? { connections.values.first { $0.call != nil } }
+
+    func joinVoice(_ channel: Channel) {
+        guard let connection else { return }
+        callOpen = true
+        guard connection.call?.channelId != channel.id else { return }
+        withMic { [self] in
+            let was = inCall?.call
+            inCall?.leaveVoice()
+            connection.joinVoice(channel.id, name: channel.name, muted: was?.muted ?? false, deafened: was?.deafened ?? false)
+        }
+    }
+
+    private func withMic(_ then: @escaping () -> Void) {
+        if ProcessInfo.processInfo.environment["GRYT_DEV_MIC"] != nil { return then() }
+        Task {
+            if await AVAudioApplication.requestRecordPermission() { return then() }
+            callOpen = false
+            show("Gryt needs the microphone for voice.")
+        }
+    }
+
+    func leaveCall() {
+        inCall?.leaveVoice()
+        callOpen = false
+    }
+
     func open(_ channel: Channel) {
         guard let activeHost else { return }
         openChannels[activeHost] = channel.id
@@ -411,6 +510,7 @@ final class Shell {
     }
 
     func leave(_ host: String) {
+        if inCall?.server.host == host { callOpen = false }
         connections.removeValue(forKey: host)?.stop()
         servers.removeAll { $0.host == host }
         if activeHost == host { activeHost = servers.first?.host }
@@ -427,6 +527,10 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
+        connection.onCallEnded = { [weak self] message in
+            self?.callOpen = false
+            if let message { self?.show(message) }
+        }
         connection.onOpenDm = { [weak self] id in
             self?.openDm = DmTarget(host: server.host, id: id)
             self?.tab = .messages
