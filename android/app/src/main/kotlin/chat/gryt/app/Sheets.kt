@@ -151,7 +151,9 @@ fun serverMenu(shell: Shell, server: JoinedServer) {
         )
     }
     val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, copy, leave))
+    val settings = SheetOption("Server settings") { shell.openSettings() }
+        .takeIf { server.host == shell.activeHost && pagesFor(shell.connection?.rights.orEmpty()).isNotEmpty() }
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, copy, leave))
 }
 
 @Composable

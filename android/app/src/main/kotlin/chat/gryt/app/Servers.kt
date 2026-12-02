@@ -133,6 +133,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var ownDevices by mutableStateOf<List<OwnDevice>?>(null)
     var ownDevicesError by mutableStateOf<String?>(null)
     var onMlsReady: () -> Unit = {}
+    var rights by mutableStateOf(emptyList<SettingsTab>())
+    var overview by mutableStateOf<ServerOverview?>(null)
+    var inviteList by mutableStateOf<InviteList?>(null)
+    var refusals by mutableStateOf(0)
     private var session: GrytSession? = null
     private var joined: String? = null
     private var listener: Job? = null
@@ -155,6 +159,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun setNickname(name: String) {
         session?.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
+    }
+
+    fun ask(command: JSONObject) {
+        session?.send(command)
     }
 
     fun listDevices() {
@@ -358,6 +366,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "pinned" -> fetchPins(event.getString("conversation_id"))
             "chat_error" -> event.text("message")?.let(onToast)
+            "rights" -> rights = rightsTabs(event)
+            "server_settings" -> overview = serverOverview(event)
+            "invites" -> inviteList = inviteListOf(event)
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
@@ -375,6 +386,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "refused" -> if (!event.optBoolean("fatal") && status == ConnectionStatus.Ready) {
                 dmWanted = null
+                refusals++
                 val asking = call?.phase.let { it == CallPhase.Asking || it == CallPhase.Connecting }
                 if (event.optBoolean("voice") && asking) callFailed(event.optString("message")) else onToast(event.optString("message"))
             } else status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
@@ -485,7 +497,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 }
 
-private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"))
@@ -583,6 +595,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var contact by mutableStateOf(prefs.getString("gryt.contactPrefs", null)?.let { JSONObject(it) }.let { ContactPrefs(it?.optString("messages")?.ifEmpty { null } ?: "friends", it?.optString("calls")?.ifEmpty { null } ?: "friends") })
         private set
     var youPage by mutableStateOf<YouPage?>(null)
+    var settingsOpen by mutableStateOf(false)
+    var settingsPage by mutableStateOf<AdminPage?>(null)
     private val you = GrytSession(storage = storage)
     var words by mutableStateOf<List<String>?>(null)
         private set
@@ -1043,6 +1057,17 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         inCall?.leaveVoice()
         callOpen = false
         audio.stop()
+    }
+
+    fun openSettings() {
+        settingsPage = null
+        settingsOpen = true
+        switcherOpen = false
+    }
+
+    fun copyInvite(link: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Invite link", link))
+        show("Copied invite link")
     }
 
     fun copyAddress(host: String) {
