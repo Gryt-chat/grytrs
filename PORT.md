@@ -4195,7 +4195,18 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       an AppImage it points at `$APPIMAGE`. In Docker
       `xdg-open gryt://owl?...` started a second copy, which handed the
       link to the running one. A sign-in callback is the Electron app's,
-      so it's logged and dropped. Not yet: wss voice when UDP is
+      so it's logged and dropped. The seed, imported
+      identities and the sign-in (GRYT-2603) live in the Secret Service
+      (GNOME Keyring, KWallet) under service `gryt-rs`, as keytar files
+      them. An old 0600 file is moved in and only deleted once the keyring
+      gives the same bytes back. With no Secret Service on the bus at all
+      the keys stay in (or a new seed goes to) a 0600 file, and a banner
+      with Try again says so until the keyring takes them. Any other
+      keyring error, a second matching item, or a file that differs from
+      the keyring with nothing to say which is right, is an error, never
+      a new seed. The keyring is opened once per run, so a dismissed
+      prompt isn't asked again until Try again. Checked
+      in Docker with gnome-keyring on a headless D-Bus. Not yet: wss voice when UDP is
       blocked (GRYT-2604), video, screen share, camera, sounds,
       tray, global hotkeys, packaging and CI. Nothing has
       run on a real Linux desktop yet.

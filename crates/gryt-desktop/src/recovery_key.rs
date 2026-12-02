@@ -50,7 +50,7 @@ fn import(text: &str) -> Result<usize, String> {
     }
     let none = restored.restored_names().err();
     let count = restored.keys.len();
-    let mut keys = crate::seed_store::imported_keys();
+    let mut keys = crate::seed_store::imported_keys()?;
     for k in restored.keys {
         keys.retain(|o| o.scope != k.scope);
         keys.push(k);
