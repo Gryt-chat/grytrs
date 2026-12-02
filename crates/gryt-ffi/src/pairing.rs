@@ -253,8 +253,8 @@ fn commit_json(envelope: &Envelope, tokens: Option<&Tokens>) -> Result<Value, St
     Ok(json!({ "type": "link_commit", "envelope": b64(&pe::encode(envelope)?), "tokens": tokens, "servers": servers(&envelope.servers) }))
 }
 
-fn keep(store: &dyn Storage, envelope: &Envelope) -> Result<(), String> {
-    store.put_seed(&envelope.seed)?;
+fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Result<(), String> {
+    crate::identity::new_seed(store, &envelope.seed, envelope.servers.iter().map(|s| s.host.clone()).chain(own_hosts.iter().cloned()))?;
     let before = load_peer_pins(store);
     let mut after = before.clone();
     for (scope, members) in &envelope.pins {
@@ -299,6 +299,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept });
             let schemes = Arc::new(Mutex::new(HashMap::new()));
             let named = schemes.clone();
+            let own_hosts: Vec<String> = command["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
             let device = DeviceInfo { name: text(command, "name").unwrap_or_else(|| "Phone".into()), app: text(command, "app").unwrap_or_default(), platform: text(command, "platform").unwrap_or_default() };
             let in_qr = command["qr_relay"].as_bool().unwrap_or(false).then(|| origin.clone());
             let (on_state, on_commit) = (events.clone(), events.clone());
@@ -311,7 +312,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                     named.lock().expect("schemes").extend(envelope.servers.iter().filter_map(|s| Some((s.host.clone(), s.scheme.clone()?))));
                     push(&on_commit, json!({ "type": "link_committing" }));
                     if let Some(store) = &storage {
-                        keep(&**store, envelope)?;
+                        keep(&**store, envelope, &own_hosts)?;
                     }
                     push(&on_commit, commit_json(envelope, tokens)?);
                     answer.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the link".to_string())?
@@ -462,10 +463,16 @@ mod tests {
         let phone = Memory::default();
         let mine = PeerPin { thumbprint: "mine".into(), ..pin.clone() };
         save_peer_pin_changes(&phone, &Default::default(), &[("chat.example u1".to_string(), mine.clone())].into());
+        let old_state = gryt_session::mls_dm::key(&envelope.servers[0].scope, "state");
+        phone.put(&old_state, b"sealed by the old seed").unwrap();
         let mut more = sent.clone();
         more.pins.get_mut("chat.example").unwrap().insert("u2".into(), serde_json::to_value(&pin).unwrap());
-        keep(&phone, &more).unwrap();
+        let own_state = gryt_session::mls_dm::key("own.example", "state");
+        phone.put(&own_state, b"sealed by the old seed").unwrap();
+        keep(&phone, &more, &["own.example".to_string()]).unwrap();
+        assert!(phone.get(&own_state).unwrap().is_none(), "the phone's own servers reset too");
         assert_eq!(*phone.seed.lock().unwrap(), *approver.seed.lock().unwrap());
+        assert!(phone.get(&old_state).unwrap().is_none());
         assert_eq!(load_peer_pins(&phone).get("chat.example u1"), Some(&mine), "a pin the phone has stays");
         assert_eq!(load_peer_pins(&phone).get("chat.example u2"), Some(&pin));
         assert_eq!(commit_json(&sent, None).unwrap()["servers"][1]["host"], "lan.example:5000");

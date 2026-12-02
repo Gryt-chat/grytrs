@@ -206,6 +206,7 @@ impl GrytSession {
             };
         }
         let Some(storage) = self.storage.as_deref() else { return Ok((Identity::generate().secret_bytes().to_vec(), None)) };
+        identity::finish_reset(storage);
         let seed = seed_or_create(storage)?.bytes;
         let origin = pins.and_then(|p| p.lock().expect("pins").origin_key_id(host));
         let scope = scope.unwrap_or_else(|| identity_scope_for(host, origin.as_deref()));

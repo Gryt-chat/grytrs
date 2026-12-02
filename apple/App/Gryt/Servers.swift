@@ -659,7 +659,7 @@ final class Shell {
     }
 
     func linkThisDevice() {
-        try? openPairing(.newDevice)?.send(.linkStart(relay: relay, name: UIDevice.current.name, app: "Gryt", platform: "ios"))
+        try? openPairing(.newDevice)?.send(.linkStart(relay: relay, name: UIDevice.current.name, app: "Gryt", platform: "ios", hosts: servers.map(\.host)))
     }
 
     func approveDevice(code: String) {
