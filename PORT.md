@@ -46,8 +46,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 5. **Voice and video.** Done on macOS (2026-11-25). Four rows stay open
    for their Windows parts, which need the Windows PC: several windows
    in one share, `ScreenAudioSourcesModal` (Gryt only offers it on
-   Windows), the camera, a second layer per stream (GRYT-2287), and 4K at
-   240 fps. Sound was first heard through the port on macOS on 2026-11-24.
+   Windows), the camera, and 4K at 240 fps. Sound was first heard through the port on macOS on 2026-11-24.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
@@ -252,7 +251,7 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
-- [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. On macOS the dot and the card both show the camera, through a second layer for the stream; Windows has one layer per stream, so there the dot shows the avatar while the card is open (GRYT-2287).
+- [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. The dot and the card both show the camera, through a second layer for the stream. Windows got its second layer in GRYT-2287.
 - [x] `MemberSidebar` — and `.member-row` in `style.css`
 - [x] `MemberIdentityCard` — and `memberCard.css`
 - [x] `MessageRow` — the message row
