@@ -3310,11 +3310,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       (the copy, the socket line, the held notice, local names) and the desktop
       crate: Turn on with its how-it-works note, the socket line, Showing now,
       the apps seen with Hide and Name it, What Gryt receives, the Spot games
-      and apps switch with its answers, and Turn off. Not on Windows, where
-      there is no socket yet. `profile presence log|how|edit <id>|type <text>|save`
+      and apps switch with its answers, and Turn off. `profile presence log|how|edit <id>|type <text>|save`
       drives it on the debug socket.
-      Still open: the Windows pipe (GRYT-2497) and game icons.
-- [ ] `presenceHelper`. `gryt-helper` is its own binary (`crates/gryt-helper`,
+      Still open: game icons. On Windows the socket is the pipe
+      `\\.\pipe\discord-ipc-0` (first instance exclusive, so nothing is
+      ever joined), and who holds it is the first Discord-family process in a
+      Toolhelp snapshot, as `tasklist` does in TS. Written on the Mac and
+      type-checked only (needs Windows test, GRYT-2497).
+- [x] `presenceHelper`. `gryt-helper` is its own binary (`crates/gryt-helper`,
       built beside the desktop one). It holds `discord-ipc-0`, or the next free
       slot and moves down once that frees, answers games with Core's
       `Connection` and passes their activity to the app over a private socket
@@ -3328,8 +3331,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a scratch folder) and an autostart entry on Linux. Checked with a fake
       game, a held slot and the helper killed and restarted under the app;
       the entries only against a scratch folder, never registered for real.
-      Not on Windows yet (GRYT-2497, the Run key and the pipe), and `bundle-mac.sh`
-      copies the helper in but it hasn't been run.
+      On Windows it's a Run value (`reg.exe`, as TS) and the helper holds the
+      pipe; type-checked only (needs Windows test). `bundle-mac.sh` copies the
+      helper in but hasn't been run.
 - [x] `watchedPrograms` and `howItWorks`, as `watched_programs.rs` in Core
       and on the Profile page under What you're playing. It asks first and
       reads nothing until you allow it. After that it reads the running

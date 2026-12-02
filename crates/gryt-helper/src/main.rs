@@ -1,14 +1,13 @@
-#[cfg(unix)]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 #[cfg(unix)]
-use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(unix)]
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-#[cfg(unix)]
 use gryt_helper::{RunError, channel, platform};
 
-#[cfg(unix)]
 const IPC_DIR_ENV: &str = "GRYT_RS_DISCORD_IPC_DIR";
 
 #[cfg(unix)]
@@ -19,12 +18,6 @@ extern "C" fn on_signal(_: libc::c_int) {
     SIGNALLED.store(true, Ordering::Relaxed);
 }
 
-#[cfg(not(unix))]
-fn main() {
-    eprintln!("gryt-helper: not supported on this platform yet");
-}
-
-#[cfg(unix)]
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("{}", env!("CARGO_PKG_VERSION"));
