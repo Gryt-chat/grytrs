@@ -199,6 +199,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/wifi-slash-fill.svg", include_bytes!("../assets/icons/wifi-slash-fill.svg")),
     ("icons/x-bold.svg", include_bytes!("../assets/icons/x-bold.svg")),
     ("icons/x-regular.svg", include_bytes!("../assets/icons/x-regular.svg")),
+    ("icons/minus-regular.svg", include_bytes!("../assets/icons/minus-regular.svg")),
+    ("icons/square-regular.svg", include_bytes!("../assets/icons/square-regular.svg")),
     ("icons/xcircle-fill.svg", include_bytes!("../assets/icons/xcircle-fill.svg")),
 ];
 
@@ -394,6 +396,8 @@ pub const WEBHOOKS_LOGO_FILL: &str = "icons/webhooks-logo-fill.svg";
 pub const WIFI_SLASH_FILL: &str = "icons/wifi-slash-fill.svg";
 pub const X_BOLD: &str = "icons/x-bold.svg";
 pub const X_REGULAR: &str = "icons/x-regular.svg";
+pub const MINUS_REGULAR: &str = "icons/minus-regular.svg";
+pub const SQUARE_REGULAR: &str = "icons/square-regular.svg";
 pub const XCIRCLE_FILL: &str = "icons/xcircle-fill.svg";
 
 pub const BRANDS: &[(&str, &[u8])] = &[

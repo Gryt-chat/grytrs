@@ -3445,6 +3445,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       It isn't checked side by side yet. The button width, the hover colour
       and the glyphs are guesses at what Electron draws. The 0.5px letter
       spacing isn't there, since GPUI has none.
+      On Linux the buttons are Phosphor's regular minus, square, copy and
+      x, since Segoe isn't there. The window asks for client-side
+      decorations, so KDE doesn't add a bar of its own. GPUI ignores
+      control areas on Linux, so the strip starts the move itself, a
+      double click maximises, and a 6px band round the edge resizes.
+      Checked under cage and Xvfb only, not on a real KDE desktop yet.
 - [x] `gryt://` links, from `handleDeepLink` and `parseLookLink` in Gryt's
       `electron/main.ts`. `deep_link.rs` in Core reads them by the same
       rules: an invite needs a host, a card or owl only passes plain, short
@@ -4164,8 +4170,8 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       `scripts/linux-build/Dockerfile` has the libraries it needs. Under
       Xvfb it opens a window and draws text in the bundled Atkinson faces.
       Their family names are the names `theme.rs` asks for, so they load
-      on Linux as they are. Not yet: the titlebar (Segoe glyphs, and KDE
-      adds a bar of its own), video, screen share, camera, sounds,
+      on Linux as they are. The titlebar is under `titlebar` above. Not
+      yet: video, screen share, camera, sounds,
       notifications, tray, global hotkeys, the voice engine binary,
       packaging and CI. Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
