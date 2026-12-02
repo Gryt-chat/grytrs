@@ -37,19 +37,21 @@ struct ShellView: View {
             Theme.bg.ignoresSafeArea()
             TabView(selection: tab) {
                 ServerTab().tag(Tab.server)
-                MessagesScreen().tag(Tab.messages)
+                MessagesTab().tag(Tab.messages)
                 SearchScreen().tag(Tab.search)
                 YouScreen().tag(Tab.you)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            if shell.openChannel == nil || twoPane { TabBar().ignoresSafeArea(.all, edges: .bottom) }
+            if (shell.openChannel == nil || twoPane) && (shell.openDm == nil || shell.tab != .messages) { TabBar().ignoresSafeArea(.all, edges: .bottom) }
         }
         .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
+        .overlay { if shell.newMessageOpen { NewMessageSheet() } }
         .overlay { if !shell.welcomeSeen { Welcome() } }
         .overlay(alignment: .top) { ToastView() }
         .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
+        .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
         .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
         .modifier(ServerMenu())
     }

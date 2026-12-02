@@ -460,6 +460,9 @@ emulator when it's given one of each.
   given `TEST_RUNNER_GRYT_TEST_HOST=127.0.0.1:<port>` for a gryt-server with `GRYT_IDENTITY_TIERS=local` and `lan_open` set,
   and saves screenshots to `TEST_RUNNER_GRYT_SHOT_DIR` when that's set.
   Text channels (step 13) open from the channel list, or beside it on a wide screen: history, new messages, sending, and pinning from the hold menu.
+  Messages (step 14) lists every server's DMs and opens one over the tab: its history, new messages, and sending with
+  the line it's waiting or wasn't sent. New message picks somebody from any server. `MessagesUITests` needs
+  `TEST_RUNNER_GRYT_TEST_PEER`, the nickname of a member who answers a DM with "<name> got: <text>".
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
