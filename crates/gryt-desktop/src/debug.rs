@@ -91,6 +91,7 @@ pub enum Request {
     Animate(String),
     SharePicker(String),
     Camera(bool),
+    Framing(f64, f64),
     AddServer(String),
     AddServerDialog(String),
     MessageStyle(String),
@@ -531,6 +532,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             "list" => json!({"devices": crate::camera::devices(), "error": crate::camera::error(), "running": crate::camera::running(), "previewing": crate::camera::previewing(), "frames": crate::camera::frames()}).to_string(),
             other => send(Request::Camera(other == "on")),
         },
+        "framing" => {
+            let mut n = rest.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
+            match (n.next(), n.next()) {
+                (Some(x), Some(y)) => send(Request::Framing(x, y)),
+                _ => json!({"error": "framing <x> <y>"}).to_string(),
+            }
+        }
         "bounds" => crate::probe::dump(rest.trim()).to_string(),
         "messages" => {
             let n = rest.parse().unwrap_or(20);
