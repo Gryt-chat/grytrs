@@ -67,14 +67,16 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     f.write_all(bytes)
 }
 
-fn read_raw(item: &str) -> Option<Vec<u8>> {
+fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
     if let Some(p) = dev_path(item) {
-        return std::fs::read(p).ok();
+        return Ok(std::fs::read(p).ok());
     }
     #[cfg(target_os = "macos")]
-    return security_framework::passwords::get_generic_password(SERVICE, item).ok();
-    #[cfg(not(target_os = "macos"))]
-    return std::fs::read(file_path(item)?).ok();
+    return Ok(security_framework::passwords::get_generic_password(SERVICE, item).ok());
+    #[cfg(target_os = "linux")]
+    return crate::secret_service::load(item, &file_path(item).ok_or("no folder for it")?);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    return Ok(file_path(item).and_then(|p| std::fs::read(p).ok()));
 }
 
 fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
@@ -90,7 +92,9 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
         Some(b) => security_framework::passwords::set_generic_password(SERVICE, item, b).map_err(|e| fail(e.to_string())),
         None => security_framework::passwords::delete_generic_password(SERVICE, item).or(Ok(())),
     };
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return crate::secret_service::save(item, &file_path(item).ok_or_else(|| fail("no folder for it".into()))?, bytes, true).map_err(fail);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let path = file_path(item).ok_or_else(|| fail("no folder for it".into()))?;
         match bytes {
@@ -104,8 +108,12 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
 }
 
 pub fn stored() -> Option<Stored> {
-    let mut slot = ACCOUNT.lock().unwrap();
-    slot.get_or_insert_with(|| read_raw(ITEM).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v))).clone()
+    if let Some(s) = ACCOUNT.lock().unwrap().clone() {
+        return s;
+    }
+    let read = read_raw(ITEM).inspect_err(|e| eprintln!("account  {e}")).ok()?;
+    let s = read.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v));
+    ACCOUNT.lock().unwrap().get_or_insert(s).clone()
 }
 
 fn save(s: Option<Stored>) -> Result<(), String> {
@@ -172,7 +180,7 @@ const APPROVAL: &str = "This sign-in needs approving from one of your devices.";
 
 pub fn pending() -> Option<Pending> {
     let read = || {
-        let v: Value = serde_json::from_slice(&read_raw(PENDING_ITEM)?).ok()?;
+        let v: Value = serde_json::from_slice(&read_raw(PENDING_ITEM).ok()??).ok()?;
         Some((serde_json::from_value(v["tokens"].clone()).ok()?, v["resetAt"].as_i64()))
     };
     PENDING.lock().unwrap().get_or_insert_with(read).clone()

@@ -320,7 +320,7 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
             pins.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
     }
-    let keys = identity_backup::parse(&identity_backup::export(None, &crate::seed_store::imported_keys(), 0)).map_or_else(|_| Vec::new(), |p| p.identities);
+    let keys = identity_backup::parse(&identity_backup::export(None, &crate::seed_store::imported_keys()?, 0)).map_or_else(|_| Vec::new(), |p| p.identities);
     Ok(Envelope { seed, keys, account, servers, pins, history: None, from: this_device().name })
 }
 
