@@ -140,11 +140,12 @@ mod account_key;
 #[cfg_attr(target_os = "macos", path = "face_mac.rs")]
 #[cfg_attr(windows, path = "face_off.rs")]
 mod face;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "camera_mac.rs")]
 #[cfg_attr(windows, path = "camera_win.rs")]
+#[cfg_attr(target_os = "linux", path = "camera_linux.rs")]
 mod camera;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod camera_synth;
 #[cfg(all(test, target_os = "macos"))]
 mod video_bench_mac;
