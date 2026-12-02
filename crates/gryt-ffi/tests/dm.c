@@ -287,6 +287,25 @@ static int edits_replies_and_reactions(GrytSession *a, GrytSession *b, const cha
 #define CAPABILITY "p_ccccccccccccccccccccccccccccccccccccccccccc"
 #define CAPABILITY_TAG "fb643c9bd9fe1937"
 
+static int friends_both_ways(GrytSession *a, GrytSession *b, const char *a_id, const char *b_id) {
+    char command[256], who[160];
+    snprintf(command, sizeof command, "{\"type\":\"friend\",\"action\":\"request\",\"server_user_id\":\"%s\"}", b_id);
+    CHECK(gryt_session_send_json(a, command) == 0);
+    snprintf(who, sizeof who, "\"incoming\":[{\"id\":\"%s\"", a_id);
+    char *e = wait_for(b, "\"type\":\"friends\"", who, 10);
+    CHECK(e != NULL);
+    gryt_string_free(e);
+    snprintf(command, sizeof command, "{\"type\":\"friend\",\"action\":\"accept\",\"server_user_id\":\"%s\"}", a_id);
+    CHECK(gryt_session_send_json(b, command) == 0);
+    snprintf(who, sizeof who, "\"confirmed\":[{\"id\":\"%s\"", b_id);
+    CHECK((e = wait_for(a, "\"type\":\"friends\"", who, 10)) != NULL);
+    gryt_string_free(e);
+    snprintf(who, sizeof who, "\"confirmed\":[{\"id\":\"%s\"", a_id);
+    CHECK((e = wait_for(b, "\"type\":\"friends\"", who, 10)) != NULL);
+    gryt_string_free(e);
+    return 0;
+}
+
 static pthread_mutex_t relay_lock = PTHREAD_MUTEX_INITIALIZER;
 static char relay_push[4096];
 
@@ -382,6 +401,8 @@ int main(int argc, char **argv) {
     CHECK(gryt_session_send_json(a, command) == 0);
     char *e = wait_for(a, "\"type\":\"dms\"", "\"id\":\"", 10);
     CHECK(e != NULL && field(e, "id", conversation, sizeof conversation));
+    snprintf(command, sizeof command, "\"other\":{\"id\":\"%s\"", b_id);
+    CHECK(strstr(e, command) != NULL);
     gryt_string_free(e);
     CHECK(exchange(a, b, a_id, b_id, conversation, "1", hello, reply, sizeof hello));
 
@@ -399,6 +420,7 @@ int main(int argc, char **argv) {
     CHECK(exchange(a, b, a_id, b_id, conversation, "2", hello2, reply2, sizeof hello2));
     CHECK(history_has(b, conversation, hello, reply2));
     CHECK(edits_replies_and_reactions(a, b, b_id, conversation) == 0);
+    CHECK(friends_both_ways(a, b, a_id, b_id) == 0);
     CHECK(a_given_scope_holds_after_the_pin(argv[1]) == 0);
 
     printf("Ada and Bo read each other over MLS in %s, and again after starting over on the same stores\n", conversation);

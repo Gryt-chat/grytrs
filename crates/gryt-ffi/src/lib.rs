@@ -18,6 +18,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
 mod art;
+mod contacts;
 mod dm;
 mod lan;
 mod lookup;
@@ -253,7 +254,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -281,6 +282,7 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "dm_open needs a server_user_id" })),
             },
+            (Some("friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave"), Some(l)) => contacts::handle(&l.commands, &l.host, &command),
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
@@ -507,7 +509,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Friends(list) => {
             friends::store().reconcile(host, list, now_ms());
-            Some(json!({ "type": "friends", "friends": friends::store().ids_on(host) }))
+            Some(contacts::friends_json(host))
         }
         Event::FriendRequest(p) => friends::store()
             .first_notice(host, &p.server_user_id)
@@ -741,7 +743,18 @@ fn dms_json(host: &str) -> Value {
     let conversations: Vec<Value> = feeds
         .for_host(host)
         .iter()
-        .map(|c| json!({ "id": c.conversation_id, "kind": c.kind, "title": gryt_core::dm::conversation_title(c), "last_message_at": c.last_message_at }))
+        .map(|c| {
+            let person = |p: &gryt_core::dm::Participant| json!({ "id": p.server_user_id, "nickname": p.nickname });
+            json!({
+                "id": c.conversation_id,
+                "kind": c.kind,
+                "title": gryt_core::dm::conversation_title(c),
+                "name": c.name,
+                "last_message_at": c.last_message_at,
+                "other": c.other.as_ref().map(person),
+                "members": c.members.iter().map(person).collect::<Vec<_>>(),
+            })
+        })
         .collect();
     json!({ "type": "dms", "conversations": conversations, "dms_off": feeds.dms_off(host) })
 }
