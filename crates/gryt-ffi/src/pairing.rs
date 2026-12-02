@@ -291,6 +291,9 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
     match command["type"].as_str() {
         Some("link_start") => {
             let Some(origin) = text(command, "relay") else { return error("link_start needs a relay") };
+            if command["anyway"] != true && storage.as_ref().is_some_and(|s| !matches!(s.seed(), Ok(None))) {
+                return Some(json!({ "type": "link", "phase": "warn", "text": gryt_core::pairing::LINK_WARN }));
+            }
             stop_link(&mut runs, "cancelled");
             let (stop, stop_rx) = watch::channel(None);
             let (ready, ready_rx) = oneshot::channel();
@@ -478,6 +481,23 @@ mod tests {
         assert_eq!(commit_json(&sent, None).unwrap()["servers"][1]["host"], "lan.example:5000");
         assert_eq!(link_json(&pn::State::Ended { reason: "expired".into() })["text"], gryt_core::pairing::new_device_end_text("expired"));
         assert_eq!(approve_json(&pa::State::Ended { reason: "unknown_code".into() })["text"], gryt_core::pairing::approver_end_text("unknown_code"));
+    }
+
+    #[test]
+    fn a_phone_that_has_a_seed_is_warned_before_it_links() {
+        let runs = Mutex::new(Runs::default());
+        let events = Events::default();
+        let phone = Arc::new(Memory::default());
+        let start = json!({ "type": "link_start", "relay": "http://127.0.0.1:9" });
+        assert_eq!(handle(&runs, &events, Some(phone.clone()), &start), None);
+        stop_link(&mut runs.lock().unwrap(), "cancelled");
+        seed_or_create(&*phone).unwrap();
+        let warned = handle(&runs, &events, Some(phone.clone()), &start).unwrap();
+        assert_eq!((warned["phase"].as_str(), warned["text"].as_str()), (Some("warn"), Some(gryt_core::pairing::LINK_WARN)));
+        assert!(runs.lock().unwrap().link.is_none());
+        let anyway = json!({ "type": "link_start", "relay": "http://127.0.0.1:9", "anyway": true });
+        assert_eq!(handle(&runs, &events, Some(phone), &anyway), None);
+        assert!(runs.lock().unwrap().link.is_some());
     }
 
     #[test]
