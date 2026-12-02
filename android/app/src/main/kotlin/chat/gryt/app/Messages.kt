@@ -42,9 +42,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,18 +82,55 @@ fun MessagesScreen(shell: Shell) {
                 }
             }
         }
-        SearchField(query, "Find a person", Modifier.padding(horizontal = space(4)).padding(bottom = space(1))) { query = it }
+        Segments(shell, Modifier.padding(horizontal = space(4)).padding(bottom = space(2.5f)))
+        SearchField(query, if (shell.friendsTab) "Find a friend" else "Find a person", Modifier.padding(horizontal = space(4)).padding(bottom = space(1))) { query = it }
+        val needle = query.trim().lowercase()
+        if (shell.friendsTab) return@Column FriendsList(shell, needle)
         val all = dmEntries(shell)
         if (all.isEmpty()) {
             Txt("No conversations yet. Start one with New, or from somebody in a member list.", c.muted, 14.sp, Modifier.padding(space(4)))
             return@Column
         }
-        val needle = query.trim().lowercase()
         val shown = all.filter { needle.isEmpty() || it.conversation.title.lowercase().contains(needle) || shell.serverName(it.host).lowercase().contains(needle) }
         val clashes = all.filter { it.conversation.kind != "group" }.groupBy { it.conversation.title }.filterValues { it.size > 1 }.keys
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Bar.space() + space(6))) {
-            item { Txt("Messages", c.muted, 13.sp, Modifier.padding(start = space(4), end = space(4), top = space(4), bottom = space(1.5f)), weight = FontWeight.W600) }
+            item { SectionLabel("Messages") }
             items(shown, key = { "${it.host}/${it.conversation.id}" }) { ConversationRow(shell, it, if (it.conversation.title in clashes) shell.serverName(it.host) else null) }
+        }
+    }
+}
+
+@Composable
+fun SectionLabel(title: String, count: Int? = null) {
+    val c = colors
+    Row(Modifier.fillMaxWidth().padding(start = space(4), end = space(4), top = space(4), bottom = space(1.5f))) {
+        Txt(title, c.muted, 13.sp, Modifier.weight(1f), weight = FontWeight.W600)
+        count?.let { Txt("$it", c.muted, 13.sp) }
+    }
+}
+
+@Composable
+private fun Segments(shell: Shell, modifier: Modifier) {
+    val c = colors
+    val waiting = shell.connections.values.sumOf { it.incoming.size + it.unconfirmed.size }
+    Row(modifier.fillMaxWidth().clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((label, friends) in listOf("Chats" to false, "Friends" to true)) {
+            val selected = shell.friendsTab == friends
+            val count = if (friends) waiting else 0
+            Row(
+                Modifier.weight(1f).heightIn(min = 34.dp).clip(CircleShape).background(if (selected) c.accent else Color.Transparent)
+                    .semantics(mergeDescendants = true) { contentDescription = if (count > 0) "$label, $count waiting" else label; this.selected = selected }
+                    .clickable(role = Role.Tab) { shell.friendsTab = friends },
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Txt(label, if (selected) c.onAccent else c.muted, 14.sp, weight = FontWeight.W500)
+                if (count > 0) {
+                    Box(Modifier.heightIn(min = 18.dp).clip(CircleShape).background(if (selected) c.onAccent else c.accent).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                        Txt("$count", if (selected) c.accent else c.onAccent, 11.sp, weight = FontWeight.W700)
+                    }
+                }
+            }
         }
     }
 }

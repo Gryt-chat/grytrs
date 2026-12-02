@@ -3,9 +3,11 @@ package chat.gryt.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -116,16 +119,18 @@ private fun MembersList(shell: Shell, inline: Boolean) {
                 Txt(group.title.uppercase(), c.muted, 11.5.sp, weight = FontWeight.W700, letterSpacing = 0.6.sp)
                 Txt("${group.members.size}", c.muted, 11.5.sp)
             }
-            for (member in group.members) MemberRow(member, faded = group.key == "offline")
+            for (member in group.members) MemberRow(member, faded = group.key == "offline") { shell.sheet = memberSheet(shell, member) }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemberRow(member: Member, faded: Boolean) {
+private fun MemberRow(member: Member, faded: Boolean, onHold: () -> Unit) {
     val c = colors
     Row(
         Modifier.alpha(if (faded) 0.55f else 1f).padding(horizontal = space(2), vertical = 3.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.md)).combinedClickable(onLongClick = onHold, onLongClickLabel = "Actions") {}
             .padding(horizontal = space(3), vertical = space(2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
