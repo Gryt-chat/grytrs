@@ -466,6 +466,21 @@ emulator when it's given one of each.
   each folder's rollup, plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
   shut folder is the app's to hide. `join` marks the channel read the way the desktop does
   (`ServerState::mark_opened_read`).
+- Server settings and moderation (step 17). After `ready`, and whenever the server's info changes, `rights` carries your
+  `role`, whether you're the `owner`, your `permissions` (null on a server that doesn't list them) and the settings `tabs`
+  with their `pages` that core's `server_settings::visible` lets you open, in the desktop's order. `server_settings` asks
+  for the overview (`server_settings` back, with `message_count`, `join` and the code-less invite `link`). `invites` lists them (`invites` back: core's
+  `intro`, each invite's `line`, `note`, `revoked` and `link`, and the `roles` an invite can hand out); `invite_create`
+  takes the desktop's draft fields (`infinite`, `max_uses`, `expires_in_hours`, `custom_code`, `note`, `grants_role`)
+  and `invite_revoke` a `code`. `member_actions` (a `server_user_id`) answers with core's `server_confirm` items for
+  that person (disconnect, server mute and deafen, kick, ban, by rank and permission) and whether you can `report`
+  them. `kick` takes a `reason`; `ban` a `reason`, a `duration` from core's list (`1h`, `1d`, `7d`, `30d`,
+  `permanent`), `delete_content`, and the `phrase` typed to confirm the person's `name`, as the desktop asks.
+  `server_mute`, `server_deafen` and `voice_disconnect` act at once; `moderation_done` carries the server's answer.
+  `report_user` takes a `reason` of up to 1000 characters and answers through `report_user`. `bans` lists them (with
+  `created_ms` and `expires_ms`) and `unban` takes a `gryt_user_id`, after which the list comes again. `member_roles`
+  lists every member's roles with the server's role list (`member_roles` back, `held` per member), and `member_role` gives (`add`) or takes
+  a `role`.
 - `apple/` is the Swift package over it (step 7). `apple/build-xcframework.sh` builds gryt-ffi for iOS,
   the simulator and macOS and packs `GrytFFI.xcframework`. `GrytSession` sends `Command`s and hands
   back `Event`s as an `AsyncStream`. Its XCTest does the same join as `abi.c` when `GRYT_TEST_HOST`

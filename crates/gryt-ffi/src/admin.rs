@@ -1,0 +1,217 @@
+use std::sync::Mutex;
+
+use gryt_core::member_facts::{RoleSummary, BAN_DURATIONS};
+use gryt_core::protocol::stamp_ms;
+use gryt_core::server_confirm as sc;
+use gryt_core::server_overview::JoinPolicy;
+use gryt_core::server_settings as ss;
+use gryt_core::session::Command;
+use gryt_core::{confirm_phrase, invites as inv, report_user};
+use gryt_session::state::ServerState;
+use serde_json::{json, Value};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::now_ms;
+
+pub const COMMANDS: &[&str] = &["server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+
+pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let field = |key: &str| command.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let flag = |key: &str, or: bool| command.get(key).and_then(Value::as_bool).unwrap_or(or);
+    let send = |c: Command| {
+        let _ = commands.send(c);
+        None
+    };
+    let kind = command["type"].as_str().unwrap_or_default();
+    let refuse = |what: &str| Some(json!({ "type": "error", "message": format!("{kind} needs {what}") }));
+    match (kind, text("server_user_id")) {
+        ("server_settings", _) => send(Command::GetServerSettings),
+        ("invites", _) => {
+            let _ = commands.send(Command::ListRoleDefinitions);
+            send(Command::ListInvites)
+        }
+        ("invite_create", _) => {
+            let draft = inv::Draft { infinite: flag("infinite", false), max_uses: field("max_uses"), expires_in_hours: field("expires_in_hours"), custom_code: inv::filter_code_input(&field("custom_code")), note: field("note"), grants_role: field("grants_role") };
+            send(Command::CreateInvite(inv::create_payload(&draft)))
+        }
+        ("invite_revoke", _) => text("code").map_or_else(|| refuse("a code"), |code| send(Command::RevokeInvite(code))),
+        ("bans", _) => send(Command::ListBans),
+        ("unban", _) => text("gryt_user_id").map_or_else(|| refuse("a gryt_user_id"), |gryt_user_id| send(Command::Unban { gryt_user_id })),
+        ("member_roles", _) => {
+            let _ = commands.send(Command::ListRoleDefinitions);
+            send(Command::ListMemberRoles)
+        }
+        ("member_role", Some(server_user_id)) => match text("role") {
+            Some(role) => send(Command::MemberRole { add: flag("add", true), server_user_id, role }),
+            None => refuse("a role"),
+        },
+        ("member_actions", Some(id)) => Some(member_actions(&state.lock().expect("state"), &id)),
+        ("kick", Some(target_server_user_id)) => send(Command::Kick { target_server_user_id, reason: sc::reason(&field("reason")) }),
+        ("ban", Some(target_server_user_id)) => {
+            let known = state.lock().expect("state").members.iter().find(|m| m.id == target_server_user_id).map(|m| m.name.clone());
+            if !confirm_phrase::phrase_matches(&field("phrase"), known.or(text("name")).as_deref()) {
+                return Some(json!({ "type": "error", "message": "ban needs the name typed to confirm" }));
+            }
+            let duration = text("duration").unwrap_or_else(|| BAN_DURATIONS[sc::DEFAULT_DURATION].0.into());
+            let Some(&(_, _, expires_in_minutes)) = BAN_DURATIONS.iter().find(|d| d.0 == duration) else { return refuse("a duration from 1h, 1d, 7d, 30d or permanent") };
+            let reason = sc::reason(&field("reason").chars().take(sc::REASON_MAX).collect::<String>());
+            send(Command::Ban { target_server_user_id, reason, expires_in_minutes, delete_content: flag("delete_content", true), revoke_invite: false })
+        }
+        ("server_mute", Some(target_server_user_id)) => send(Command::ServerMute { target_server_user_id, muted: flag("muted", true) }),
+        ("server_deafen", Some(target_server_user_id)) => send(Command::ServerDeafen { target_server_user_id, deafened: flag("deafened", true) }),
+        ("voice_disconnect", Some(target_server_user_id)) => send(Command::DisconnectFromVoice { target_server_user_id }),
+        ("report_user", Some(server_user_id)) => {
+            let reason = field("reason");
+            if !report_user::can_submit(&reason) {
+                return refuse(&format!("a reason of 1 to {} characters", report_user::REASON_MAX));
+            }
+            state.lock().expect("state").report_waiting.start(&server_user_id, now_ms());
+            send(Command::ReportUser { server_user_id, reason: reason.trim().to_string() })
+        }
+        (_, _) => refuse("a server_user_id"),
+    }
+}
+
+fn holds(st: &ServerState, permission: &str) -> bool {
+    st.permissions.iter().any(|p| p == permission)
+}
+
+pub fn rights(st: &ServerState) -> Value {
+    let has = |p: &str| holds(st, p);
+    let tabs: Vec<Value> = ss::visible(st.permissions_known, &has, false)
+        .iter()
+        .map(|t| json!({ "value": t.value, "label": t.label, "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": p.label })).collect::<Vec<_>>() }))
+        .collect();
+    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs })
+}
+
+pub fn settings(st: &ServerState, host: &str, saved: bool) -> Value {
+    let o = &st.overview;
+    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None) })
+}
+
+pub fn invites(st: &ServerState, host: &str) -> Value {
+    let now = now_ms();
+    let invites: Vec<Value> = st
+        .invites
+        .iter()
+        .map(|i| json!({ "code": i.code, "line": inv::uses_line(i, stamp_ms(i.expires_at.as_ref()), now), "note": i.note, "revoked": i.revoked, "link": inv::invite_link(host, Some(&i.code)) }))
+        .collect();
+    let intro = if st.overview.join == JoinPolicy::Open { inv::INTRO_OPEN } else { inv::INTRO_INVITE_ONLY };
+    let roles: Vec<Value> = st.invite_roles.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    json!({ "type": "invites", "intro": intro, "invites": invites, "roles": roles })
+}
+
+pub fn bans(st: &ServerState) -> Value {
+    let bans: Vec<Value> = st
+        .bans
+        .iter()
+        .map(|b| {
+            let by = b.banned_by_nickname.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| b.banned_by_server_user_id.clone());
+            json!({ "id": b.gryt_user_id, "nickname": b.nickname, "reason": b.reason, "by": by, "created_ms": stamp_ms(b.created_at.as_ref()), "expires_ms": stamp_ms(b.expires_at.as_ref()) })
+        })
+        .collect();
+    json!({ "type": "bans", "loaded": st.bans_loaded, "bans": bans })
+}
+
+pub fn member_roles(st: &ServerState) -> Value {
+    let roles: Vec<Value> = st.roles.iter().map(|r| json!({ "id": r.id, "name": r.name, "rank": r.rank, "color": r.color })).collect();
+    let held: Vec<Value> = st.members.iter().map(|m| json!({ "id": m.id, "roles": their_roles(st, &m.id) })).collect();
+    json!({ "type": "member_roles", "roles": roles, "held": held, "mine": st.role })
+}
+
+fn their_roles(st: &ServerState, id: &str) -> Vec<String> {
+    st.member_roles.get(id).cloned().or_else(|| st.members.iter().find(|m| m.id == id).map(|m| m.roles.clone())).unwrap_or_default()
+}
+
+fn member_actions(st: &ServerState, id: &str) -> Value {
+    let roles: Vec<RoleSummary> = st.roles.iter().map(|r| RoleSummary { id: r.id.clone(), name: r.name.clone(), rank: r.rank }).collect();
+    let theirs = their_roles(st, id);
+    let client = st.clients.iter().find(|c| c.server_user_id == id);
+    let (disconnect, voice, removal) = sc::items(&sc::Input {
+        is_self: id == st.me,
+        in_voice: client.is_some_and(|c| c.has_joined_channel),
+        server_muted: client.is_some_and(|c| c.is_server_muted),
+        server_deafened: client.is_some_and(|c| c.is_server_deafened),
+        permissions: &st.permissions,
+        roles: &roles,
+        my_role: (!st.role.is_empty()).then_some(st.role.as_str()),
+        their_roles: &theirs,
+    });
+    let items: Vec<Value> = disconnect
+        .into_iter()
+        .chain(voice)
+        .chain(removal)
+        .map(|item| {
+            let (kind, on) = match item {
+                sc::Item::Disconnect => ("disconnect", None),
+                sc::Item::Mute { muted } => ("mute", Some(muted)),
+                sc::Item::Deafen { deafened } => ("deafen", Some(deafened)),
+                sc::Item::Kick => ("kick", None),
+                sc::Item::Ban => ("ban", None),
+            };
+            json!({ "kind": kind, "label": item.label(), "danger": item.danger(), "on": on })
+        })
+        .collect();
+    let report = id != st.me && st.can("report_messages");
+    json!({ "type": "member_actions", "id": id, "items": items, "report": report })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gryt_core::protocol::PublicClient;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    fn moderator() -> ServerState {
+        let mut st = ServerState { me: "me".into(), role: "mod".into(), permissions_known: true, permissions: ["kick_members", "ban_members", "mute_members", "view_bans"].map(String::from).to_vec(), ..Default::default() };
+        st.roles = serde_json::from_value(json!([{ "id": "mod", "name": "Mod", "rank": 60 }])).unwrap();
+        st.apply_members(serde_json::from_value(json!([{ "serverUserId": "bo", "nickname": "Bo", "role": "member", "status": "online" }, { "serverUserId": "boss", "nickname": "Boss", "role": "owner", "status": "online" }])).unwrap());
+        st
+    }
+
+    #[test]
+    fn a_moderator_gets_core_items_for_somebody_below_and_none_for_somebody_above() {
+        let mut st = moderator();
+        st.clients = vec![PublicClient { server_user_id: "bo".into(), has_joined_channel: true, is_server_muted: true, ..Default::default() }];
+        let bo = member_actions(&st, "bo");
+        let kinds: Vec<&str> = bo["items"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["mute", "kick", "ban"]);
+        assert_eq!(bo["items"][0]["label"], "Remove server mute");
+        assert_eq!(member_actions(&st, "boss")["items"], json!([]));
+        assert_eq!(member_actions(&st, "me")["report"], false);
+    }
+
+    #[test]
+    fn the_tabs_follow_the_permissions_the_server_sent() {
+        let st = moderator();
+        let tabs: Vec<String> = rights(&st)["tabs"].as_array().unwrap().iter().map(|t| t["value"].as_str().unwrap().to_string()).collect();
+        assert_eq!(tabs, ["overview", "settings", "moderation"]);
+        assert_eq!(rights(&ServerState::default())["permissions"], Value::Null);
+    }
+
+    #[test]
+    fn a_ban_needs_the_typed_name_and_sends_the_picked_length() {
+        let (tx, mut rx) = unbounded_channel();
+        let st = Mutex::new(moderator());
+        let ban = |phrase: &str| handle(&tx, &st, &json!({ "type": "ban", "server_user_id": "bo", "name": "Bo", "phrase": phrase, "duration": "1d", "reason": "  spam " }));
+        assert_eq!(ban("nope").unwrap()["type"], "error");
+        assert_eq!(handle(&tx, &st, &json!({ "type": "ban", "server_user_id": "bo", "phrase": "" })).unwrap()["type"], "error");
+        assert_eq!(handle(&tx, &st, &json!({ "type": "ban", "server_user_id": "bo", "phrase": "bo", "duration": "1 day" })).unwrap()["type"], "error");
+        assert!(rx.try_recv().is_err());
+        assert!(ban(" bo ").is_none());
+        assert_eq!(rx.try_recv().unwrap(), Command::Ban { target_server_user_id: "bo".into(), reason: Some("spam".into()), expires_in_minutes: Some(1440), delete_content: true, revoke_invite: false });
+    }
+
+    #[test]
+    fn an_invite_is_made_from_cores_draft_and_a_report_needs_a_reason() {
+        let (tx, mut rx) = unbounded_channel();
+        let st = Mutex::new(moderator());
+        assert!(handle(&tx, &st, &json!({ "type": "invite_create", "max_uses": "5000", "custom_code": "Hi there!" })).is_none());
+        let Command::CreateInvite(payload) = rx.try_recv().unwrap() else { panic!("not an invite") };
+        assert_eq!((payload["maxUses"].clone(), payload["customCode"].clone()), (json!(1000), json!("hithere")));
+        assert_eq!(handle(&tx, &st, &json!({ "type": "report_user", "server_user_id": "bo", "reason": "   " })).unwrap()["type"], "error");
+        assert!(rx.try_recv().is_err());
+    }
+}

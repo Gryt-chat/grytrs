@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
+mod admin;
 mod art;
 mod contacts;
 mod dm;
@@ -280,6 +281,8 @@ impl GrytSession {
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
             (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
@@ -472,11 +475,13 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 _ => {}
             }
             let redraw = sidebar::changes(&event);
+            let rights = matches!(event, Event::Ready | Event::InfoUpdated);
             let mut state = st.lock().expect("state");
             let out = apply(&mut state, &host, secure, s, event, at, &tx);
             let side = redraw.then(|| sidebar::json(&state));
+            let rights = rights.then(|| admin::rights(&state));
             drop(state);
-            for out in out.into_iter().chain(side) {
+            for out in out.into_iter().chain(side).chain(rights) {
                 push(&events, out);
             }
             true
@@ -643,8 +648,24 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::ServerSettings(settings) => {
             let saved = st.apply_server_settings(&settings);
-            let o = &st.overview;
-            Some(json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel }))
+            Some(admin::settings(st, host, saved))
+        }
+        Event::InfoUpdated => {
+            st.apply_info(s.info()?);
+            None
+        }
+        Event::Clients(clients) => {
+            st.clients = clients;
+            None
+        }
+        Event::MemberRoles(list) => {
+            st.apply_member_roles(&list);
+            Some(admin::member_roles(st))
+        }
+        Event::ModerationDone(text) => Some(json!({ "type": "moderation_done", "message": text })),
+        Event::Unbanned => {
+            send(Some(Command::ListBans));
+            Some(json!({ "type": "moderation_done", "message": "Unbanned." }))
         }
         Event::RoleSaved => {
             send(st.apply_role_saved());
@@ -660,20 +681,20 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "templates", "templates": st.tpl_list.iter().map(|t| json!({ "id": t.id, "name": t.name })).collect::<Vec<_>>() }))
         }
         Event::MemberRoleUpdated(one) => {
-            let names = st.apply_member_role_updated(&one);
-            Some(json!({ "type": "member_roles", "id": one.server_user_id, "roles": names }))
+            st.apply_member_role_updated(&one);
+            Some(admin::member_roles(st))
         }
         Event::Invites(list) => {
             st.apply_invites(list);
-            Some(invites_json(st))
+            Some(admin::invites(st, host))
         }
         Event::InviteCreated(invite) => {
             st.apply_invite_created(invite);
-            Some(invites_json(st))
+            Some(admin::invites(st, host))
         }
         Event::InviteRevoked { code, revoked } => {
             st.apply_invite_revoked(&code, revoked);
-            Some(invites_json(st))
+            Some(admin::invites(st, host))
         }
         Event::Reports { reports, user_reports } => {
             st.apply_reports(reports, user_reports);
@@ -689,7 +710,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Bans(bans) => {
             st.apply_bans(bans);
-            Some(json!({ "type": "bans", "bans": st.bans.iter().map(|b| json!({ "id": b.gryt_user_id, "reason": b.reason })).collect::<Vec<_>>() }))
+            Some(admin::bans(st))
         }
         Event::Audit(items) => {
             st.apply_audit(items);
@@ -773,10 +794,6 @@ fn ring_json(kind: &str, r: &gryt_core::dm_call::Ring) -> Value {
 
 fn unread_json(st: &ServerState) -> Value {
     json!({ "type": "unread", "unread": st.unread, "mentions": st.mentions })
-}
-
-fn invites_json(st: &ServerState) -> Value {
-    json!({ "type": "invites", "invites": st.invites.iter().map(|i| json!({ "code": i.code, "revoked": i.revoked, "uses_remaining": i.uses_remaining })).collect::<Vec<_>>() })
 }
 
 fn reports_json(st: &ServerState, toast: Option<String>) -> Value {
