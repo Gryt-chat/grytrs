@@ -244,7 +244,7 @@ impl GrytSession {
                 (Some(_), None) => json!({ "type": "error", "message": "set_nickname needs a nickname" }),
             }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
-            (Some("link_start" | "link_ready" | "link_committed" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, &command),
+            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();
@@ -424,6 +424,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
+                pairing::signed_in(&host, secure, s.access_token());
             }
             match &event {
                 Event::VoiceGranted(g) => voice::granted(&in_call, &events, &tx, g.clone()),
