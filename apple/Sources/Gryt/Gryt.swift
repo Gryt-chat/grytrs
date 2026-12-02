@@ -61,6 +61,9 @@ public enum Command: Encodable, Sendable {
     case reportUser(serverUserId: String, reason: String)
     case memberRoles
     case memberRole(serverUserId: String, role: String, add: Bool)
+    case pushRegister(token: String, relay: String?, sandbox: Bool)
+    case pushPresence(background: Bool)
+    case pushOpen(tag: String, blob: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -72,6 +75,7 @@ public enum Command: Encodable, Sendable {
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
+        case token, sandbox, background, tag, blob
         case deviceId = "device_id"
         case role, add, phrase, duration
         case grytUserId = "gryt_user_id"
@@ -291,6 +295,18 @@ public enum Command: Encodable, Sendable {
             try c.encode(serverUserId, forKey: .serverUserId)
             try c.encode(role, forKey: .role)
             try c.encode(add, forKey: .add)
+        case let .pushRegister(token, relay, sandbox):
+            try c.encode("push_register", forKey: .type)
+            try c.encode(token, forKey: .token)
+            try c.encodeIfPresent(relay, forKey: .relay)
+            try c.encode(sandbox, forKey: .sandbox)
+        case let .pushPresence(background):
+            try c.encode("push_presence", forKey: .type)
+            try c.encode(background, forKey: .background)
+        case let .pushOpen(tag, blob):
+            try c.encode("push_open", forKey: .type)
+            try c.encode(tag, forKey: .tag)
+            try c.encode(blob, forKey: .blob)
         }
     }
 }
@@ -606,6 +622,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case moderationDone(String)
     case reportUser(id: String, message: String)
     case memberRoles(roles: [ServerRole], held: [HeldRoles], mine: String)
+    case pushPreview(PushOpened)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -733,9 +750,27 @@ public enum Event: Decodable, Sendable, Equatable {
         case "report_user": self = .reportUser(id: try c.decode(String.self, forKey: .id), message: try c.decode(String.self, forKey: .message))
         case "member_roles":
             self = .memberRoles(roles: try c.decode([ServerRole].self, forKey: .roles), held: try c.decode([HeldRoles].self, forKey: .held), mine: try c.decode(String.self, forKey: .mine))
+        case "push_preview": self = .pushPreview(try PushOpened(from: decoder))
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }
+}
+
+public struct PushOpened: Decodable, Sendable, Equatable {
+    public struct Preview: Decodable, Sendable, Equatable {
+        public let t: String
+        public let s: String?
+        public let b: String
+    }
+
+    public struct Open: Decodable, Sendable, Equatable {
+        public let to: String
+        public let id: String?
+    }
+
+    public let host: String?
+    public let preview: Preview?
+    public let open: Open?
 }
 
 public enum GrytError: Error {
@@ -780,6 +815,16 @@ public final class GrytSession: @unchecked Sendable {
         defer { lock.unlock() }
         guard let handle else { throw GrytError.stopped }
         guard gryt_session_send_json(handle, json) == 0 else { throw GrytError.refused }
+    }
+
+    public static func openPush(tag: String, blob: String, storage: DeviceStorage = .app) -> PushOpened? {
+        guard let command = try? JSONEncoder().encode(Command.pushOpen(tag: tag, blob: blob)),
+              let handle = withUnsafePointer(to: DeviceStorage.callbacks(storage), { gryt_session_new("{}", $0) }) else { return nil }
+        defer { gryt_session_free(handle) }
+        guard gryt_session_send_json(handle, String(decoding: command, as: UTF8.self)) == 0, let json = gryt_session_poll_event_json(handle) else { return nil }
+        defer { gryt_string_free(json) }
+        guard case let .pushPreview(opened) = try? JSONDecoder().decode(Event.self, from: Data(String(cString: json).utf8)) else { return nil }
+        return opened
     }
 
     public func stop() {

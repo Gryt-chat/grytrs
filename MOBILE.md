@@ -571,6 +571,15 @@ emulator when it's given one of each.
   with the desktop's copy; ban takes a reason, a duration, whether to delete their messages, and their name typed to
   confirm. Moderation in Server settings lists the bans with Unban. `AdminUITests` bans and unbans
   `TEST_RUNNER_GRYT_TEST_MOD_PEER`, a member the test user outranks.
+  Notifications (step 18): once a server is ready the app asks "Notifications from <server>?" with Turn on and
+  Not now, as the React Native app does, and keeps the answer per server. Turn on asks iOS for permission and sends
+  `push_register` with the APNs token; `push_presence` follows the app into and out of the background. `GrytNotify`,
+  a notification service extension, opens each push's preview with `push_open` on the app's store, which now lives in
+  the `group.chat.gryt.app` container (an older store moves there on first launch). A tap opens the push's server and
+  whatever `open` names. On the simulator, `GRYT_DEV_PUSH_TOKEN` stands in for the APNs token and
+  `GRYT_DEV_PUSH_RELAY` for the relay, and the dev token also asks for provisional permission so `xcrun simctl push`
+  can deliver a payload with the relay's `c` and `p`. `simctl push` skips service extensions, so only a device shows
+  the decrypted banner.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
