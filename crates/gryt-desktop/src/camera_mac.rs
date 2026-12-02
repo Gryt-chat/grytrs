@@ -400,6 +400,14 @@ pub fn stop() {
     }
 }
 
+pub fn error() -> Option<&'static str> {
+    None
+}
+
+pub fn take_failure() -> Option<&'static str> {
+    None
+}
+
 pub fn running() -> bool {
     RUNNING.lock().unwrap().is_some() && SENDING.load(Ordering::Relaxed)
 }

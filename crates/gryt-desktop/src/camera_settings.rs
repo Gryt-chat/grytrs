@@ -117,14 +117,14 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             },
             cx,
         ))
-        .child(crate::user_settings::toggle(
+        .children(cfg!(target_os = "macos").then(|| crate::user_settings::toggle(
             "camera-face",
             "Keep my face centered",
             "Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video.",
             crate::face::enabled(),
             |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
             cx,
-        ))
+        )))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
             "Mirror preview",

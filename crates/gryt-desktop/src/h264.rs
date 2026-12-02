@@ -33,11 +33,11 @@ pub(crate) fn start() -> Result<()> {
     MF.get_or_init(|| unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }).clone()
 }
 
-fn pack(hi: u32, lo: u32) -> u64 {
+pub(crate) fn pack(hi: u32, lo: u32) -> u64 {
     (hi as u64) << 32 | lo as u64
 }
 
-fn video_type(subtype: &GUID) -> Result<IMFMediaType> {
+pub(crate) fn video_type(subtype: &GUID) -> Result<IMFMediaType> {
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
