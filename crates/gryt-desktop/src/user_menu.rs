@@ -178,7 +178,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let mut popup = div()
         .absolute()
         .left(open.at.x + px(2.0))
-        .top(open.at.y - px(crate::titlebar::HEIGHT) + px(2.0))
+        .top(open.at.y - px(crate::titlebar::height()) + px(2.0))
         .flex()
         .flex_col()
         .min_w(px(if is_self { 180.0 } else { 220.0 }))

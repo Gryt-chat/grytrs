@@ -31,7 +31,7 @@ pub fn anchor(name: &'static str) -> AnyElement {
 fn rect(name: &str, now: i64) -> Option<Rect> {
     let held = ANCHORS.lock().expect("tour anchors");
     let (b, at) = held.as_ref()?.get(name)?;
-    (now - at < 100).then(|| Rect { left: f32::from(b.origin.x), top: f32::from(b.origin.y) - crate::titlebar::HEIGHT, width: f32::from(b.size.width), height: f32::from(b.size.height) })
+    (now - at < 100).then(|| Rect { left: f32::from(b.origin.x), top: f32::from(b.origin.y) - crate::titlebar::height(), width: f32::from(b.size.width), height: f32::from(b.size.height) })
 }
 
 pub fn start(st: &mut Shared, window: (f32, f32)) {
