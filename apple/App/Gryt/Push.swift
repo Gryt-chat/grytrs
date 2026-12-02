@@ -1,0 +1,81 @@
+import Gryt
+import UIKit
+import UserNotifications
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    let shell = Shell()
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        shell.pushToken = deviceToken.map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(.list)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let opened = (info["c"] as? String).flatMap { GrytSession.openPush(tag: $0, blob: info["p"] as? String ?? "") }
+        completionHandler()
+        if let opened { Task { @MainActor in self.shell.openPushed(opened) } }
+    }
+}
+
+extension Shell {
+    var pushChoices: [String: Bool] {
+        get { UserDefaults.standard.dictionary(forKey: "gryt.pushChoice") as? [String: Bool] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "gryt.pushChoice") }
+    }
+
+    var pushAsking: JoinedServer? {
+        pushAsks.lazy.compactMap { host in self.servers.first { $0.host == host } }.first
+    }
+
+    func pushReady(_ connection: ServerConnection) {
+        let host = connection.server.host
+        switch pushChoices[host] {
+        case true?: if let pushToken { connection.registerPush(pushToken) } else { askForPushToken() }
+        case false?: break
+        case nil: if foreground, !pushAsks.contains(host) { pushAsks.append(host) }
+        }
+    }
+
+    func answerPush(_ host: String, _ yes: Bool) {
+        pushAsks.removeAll { $0 == host }
+        pushChoices[host] = yes
+        if yes, let connection = connections[host] { pushReady(connection) }
+    }
+
+    private func askForPushToken() {
+        if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_PUSH_TOKEN"] {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.provisional]) { _, _ in }
+            return pushToken = dev
+        }
+        Task {
+            guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    func registerPush(_ token: String) {
+        let on = pushChoices
+        for (host, connection) in connections where on[host] == true { connection.registerPush(token) }
+    }
+
+    func openPushed(_ opened: PushOpened) {
+        guard let host = opened.host, servers.contains(where: { $0.host == host }) else { return }
+        activeHost = host
+        switch (opened.open?.to, opened.open?.id) {
+        case ("friends", _): (tab, friendsTab) = (.messages, true)
+        case ("you", _): tab = .you
+        case let ("conversation", id?): (openDm, tab) = (DmTarget(host: host, id: id), .messages)
+        case let ("channel", id?): (openChannels[host], tab) = (id, .server)
+        default: tab = .server
+        }
+    }
+}

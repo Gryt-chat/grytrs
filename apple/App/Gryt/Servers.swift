@@ -107,6 +107,7 @@ final class ServerConnection {
     var refusals = 0
     var bans: (loaded: Bool, bans: [Ban])?
     var memberActions: (id: String, items: [MemberAction], report: Bool)?
+    var onReady: () -> Void = {}
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -128,6 +129,20 @@ final class ServerConnection {
                 self?.apply(event)
             }
         }
+    }
+
+    func registerPush(_ token: String) {
+        guard status == .ready else { return }
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        try? session?.send(.pushRegister(token: token, relay: ProcessInfo.processInfo.environment["GRYT_DEV_PUSH_RELAY"], sandbox: sandbox))
+    }
+
+    func setBackground(_ background: Bool) {
+        try? session?.send(.pushPresence(background: background))
     }
 
     func open(_ channelId: String) {
@@ -327,6 +342,7 @@ final class ServerConnection {
             self.me = me
             try? session?.send(.friends)
             onName(name)
+            onReady()
             if let openChannel { open(openChannel) }
             if let system = audioWhenReady {
                 audioWhenReady = nil
@@ -522,6 +538,9 @@ final class Shell {
     var openChannels: [String: String] = [:]
     var openDm: DmTarget?
     var newMessageOpen = false
+    var pushToken: String? { didSet { if let pushToken { registerPush(pushToken) } } }
+    var pushAsks: [String] = []
+    var background = false { didSet { connections.values.forEach { $0.setBackground(background) } } }
     var friendsTab = false
     var groupSettings: DmTarget?
     var callOpen = false
@@ -951,7 +970,15 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
-        connection.onMlsReady = { [weak self] in self?.sendReady(force: false) }
+        connection.onMlsReady = { [weak self] in
+            self?.sendReady(force: false)
+            self?.pushReady(connection)
+        }
+        connection.onReady = { [weak self] in
+            guard let self else { return }
+            connection.setBackground(background)
+            pushReady(connection)
+        }
         connection.onRing = { [weak self] ring in
             guard let self, !self.foreground else { return }
             systemCalls.reportIncoming(host: server.host, conversationId: ring.conversationId, title: connection.title(of: ring.conversationId, or: ring.from.nickname ?? "Gryt"), expiresAt: Date(timeIntervalSince1970: ring.expiresAt / 1000))

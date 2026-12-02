@@ -3,10 +3,18 @@ import GrytFFI
 import Security
 
 public final class DeviceStorage: @unchecked Sendable {
-    public static let app = DeviceStorage(
-        directory: URL.applicationSupportDirectory.appending(path: "Gryt", directoryHint: .isDirectory),
-        keychainService: "chat.gryt.identity"
-    )
+    public static let app = DeviceStorage(directory: appDirectory, keychainService: "chat.gryt.identity")
+
+    private static var appDirectory: URL {
+        let own = URL.applicationSupportDirectory.appending(path: "Gryt", directoryHint: .isDirectory)
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String,
+              let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: "Gryt", directoryHint: .isDirectory) else { return own }
+        let files = FileManager.default
+        if files.fileExists(atPath: own.path), !files.fileExists(atPath: shared.path) {
+            do { try files.moveItem(at: own, to: shared) } catch { return own }
+        }
+        return shared
+    }
 
     private let directory: URL
     private let service: String

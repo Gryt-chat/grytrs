@@ -8,12 +8,15 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* Gryt in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* Gryt */; };
+		A10000000000000000000049 /* GrytNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000040 /* GrytNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A1000000000000000000004C /* Gryt in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000004D /* Gryt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* GrytApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GrytApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000013 /* GrytAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GrytAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000000000000000000001D /* GrytAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GrytAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000040 /* GrytNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GrytNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,12 +34,45 @@
 			remoteGlobalIDString = A10000000000000000000008;
 			remoteInfo = GrytApp;
 		};
+		A1000000000000000000004B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000045;
+			remoteInfo = GrytNotify;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1000000000000000000002F /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000049 /* GrytNotify.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A10000000000000000000042 /* Exceptions for "Notify" folder in "GrytNotify" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Notify.entitlements,
+				Info.plist,
+			);
+			target = A10000000000000000000045 /* GrytNotify */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000004 /* Gryt */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Gryt; sourceTree = "<group>"; };
 		A10000000000000000000014 /* GrytTests */ = {isa = PBXFileSystemSynchronizedRootGroup; name = GrytTests; path = ../Tests/GrytTests; sourceTree = "<group>"; };
 		A1000000000000000000001E /* UITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		A10000000000000000000041 /* Notify */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A10000000000000000000042 /* Exceptions for "Notify" folder in "GrytNotify" target */, ); path = Notify; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -62,6 +98,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000043 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000000000000000000004C /* Gryt in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -71,6 +115,7 @@
 				A10000000000000000000004 /* Gryt */,
 				A10000000000000000000014 /* GrytTests */,
 				A1000000000000000000001E /* UITests */,
+				A10000000000000000000041 /* Notify */,
 				A10000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -81,6 +126,7 @@
 				A10000000000000000000003 /* GrytApp.app */,
 				A10000000000000000000013 /* GrytAppTests.xctest */,
 				A1000000000000000000001D /* GrytAppUITests.xctest */,
+				A10000000000000000000040 /* GrytNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -95,10 +141,12 @@
 				A1000000000000000000000A /* Sources */,
 				A10000000000000000000005 /* Frameworks */,
 				A1000000000000000000000B /* Resources */,
+				A1000000000000000000002F /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1000000000000000000004A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000004 /* Gryt */,
@@ -151,6 +199,28 @@
 			productReference = A1000000000000000000001D /* GrytAppUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A10000000000000000000045 /* GrytNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000046 /* Build configuration list for PBXNativeTarget "GrytNotify" */;
+			buildPhases = (
+				A10000000000000000000044 /* Sources */,
+				A10000000000000000000043 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000041 /* Notify */,
+			);
+			name = GrytNotify;
+			packageProductDependencies = (
+				A1000000000000000000004D /* Gryt */,
+			);
+			productName = GrytNotify;
+			productReference = A10000000000000000000040 /* GrytNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -181,6 +251,7 @@
 				A10000000000000000000008 /* GrytApp */,
 				A10000000000000000000015 /* GrytAppTests */,
 				A1000000000000000000001F /* GrytAppUITests */,
+				A10000000000000000000045 /* GrytNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -217,6 +288,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000044 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -229,6 +307,11 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000008 /* GrytApp */;
 			targetProxy = A10000000000000000000023 /* PBXContainerItemProxy */;
+		};
+		A1000000000000000000004A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000045 /* GrytNotify */;
+			targetProxy = A1000000000000000000004B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -264,6 +347,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 8883W2XTQ8;
+				GRYT_APP_GROUP = group.chat.gryt.app;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
@@ -280,6 +365,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 8883W2XTQ8;
+				GRYT_APP_GROUP = group.chat.gryt.app;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SDKROOT = iphoneos;
@@ -291,6 +378,7 @@
 		A10000000000000000000011 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Gryt.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -315,6 +403,7 @@
 		A10000000000000000000012 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Gryt.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -364,6 +453,44 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000047 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Notify/Notify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Notify/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Gryt;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = chat.gryt.app.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000048 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Notify/Notify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Notify/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Gryt;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = chat.gryt.app.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -403,6 +530,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A10000000000000000000046 /* Build configuration list for PBXNativeTarget "GrytNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000047 /* Debug */,
+				A10000000000000000000048 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -414,6 +550,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000002 /* Gryt */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Gryt;
+		};
+		A1000000000000000000004D /* Gryt */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Gryt;
 		};
