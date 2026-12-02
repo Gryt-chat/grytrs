@@ -1046,11 +1046,15 @@ here, ahead of everything else, against the TSX.
       them with the share's H.264 encoder and sends them on track 0. Flip
       camera mirrors the frames before they're sent, and Mirror my own view
       flips your own tile in the video processor. The camera button, its
-      menu, the preview and Settings > Camera are on for Windows. Type-checked
-      only; it needs the Windows PC. Left on Windows: Keep my face centered
-      (hidden there, since Vision is macOS only), camera tiles filling their
-      tile and following `voice:framing` (the presenter letterboxes), rate
-      control, and the synthetic camera.
+      menu, the preview and Settings > Camera are on for Windows.
+      `GRYT_RS_SYNTH_CAMERA=1` works there too, feeding the same NV12 path
+      from `camera_synth::draw`. Checked on Windows with it between two port
+      windows: your own tile moved (6% of its pixels between shots a second
+      apart), was still with the camera off and moved again after off and
+      on, and the other window saw it move. Left on Windows: Keep my face
+      centered (hidden there, since Vision is macOS only), camera tiles
+      filling their tile and following `voice:framing` (the presenter
+      letterboxes), and rate control.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

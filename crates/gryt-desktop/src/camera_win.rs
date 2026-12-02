@@ -112,6 +112,9 @@ fn sources() -> Vec<(String, String, IMFActivate)> {
 }
 
 pub fn devices() -> Vec<(String, String)> {
+    if crate::camera_synth::enabled() {
+        return vec![(crate::camera_synth::ID.into(), crate::camera_synth::NAME.into())];
+    }
     static LISTING: AtomicBool = AtomicBool::new(false);
     let cached = DEVICES.lock().unwrap().clone();
     let stale = cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2));
@@ -128,7 +131,12 @@ pub fn devices() -> Vec<(String, String)> {
 
 pub fn capabilities(id: &str) -> Capabilities {
     let ceilings = CEILINGS.lock().unwrap();
-    let ceiling = ceilings.iter().find(|(d, _)| d == id).or(if id.is_empty() { ceilings.first() } else { None }).map(|(_, m)| *m);
+    let ceiling = if crate::camera_synth::enabled() {
+        let (width, height, fps) = crate::camera_synth::ceiling();
+        Some(Mode { width, height, fps })
+    } else {
+        ceilings.iter().find(|(d, _)| d == id).or(if id.is_empty() { ceilings.first() } else { None }).map(|(_, m)| *m)
+    };
     let (w, h) = *SIZE.lock().unwrap();
     let secs = STARTED.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f64()).max(0.001);
     let live = (RUNNING.load(Ordering::Relaxed) && w > 0).then(|| Mode { width: f64::from(w), height: f64::from(h), fps: SHOWN.load(Ordering::Relaxed) as f64 / secs });
@@ -276,11 +284,18 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 return;
             }
             let _ = crate::h264::start();
+            if crate::camera_synth::enabled() {
+                let (w, h) = crate::camera_synth::size(&quality);
+                let mut presenter = PRESENTER.lock().unwrap().take();
+                capture(generation, synthetic(fps), &mut presenter, w, h, fps, kbps, flipped);
+                *PRESENTER.lock().unwrap() = presenter;
+                return;
+            }
             match open(&device, &quality, fps) {
                 Ok((reader, source, w, h)) => {
                     *SOURCE.lock().unwrap() = Some((generation, Source(source.0.clone())));
                     let mut presenter = PRESENTER.lock().unwrap().take();
-                    capture(generation, reader, &mut presenter, w, h, fps, kbps, flipped);
+                    capture(generation, |size| read(&reader, size), &mut presenter, w, h, fps, kbps, flipped);
                     *PRESENTER.lock().unwrap() = presenter;
                     SOURCE.lock().unwrap().take_if(|(g, _)| *g == generation);
                 }
@@ -325,7 +340,23 @@ pub fn error() -> Option<&'static str> {
     *ERROR.lock().unwrap()
 }
 
-fn capture(generation: u64, reader: IMFSourceReader, presenter: &mut Option<crate::video_presenter::Presenter>, w: u32, h: u32, fps: u32, kbps: u32, flipped: bool) {
+fn synthetic(fps: u32) -> impl FnMut(&mut (u32, u32)) -> windows::core::Result<Option<Nv12>> {
+    let every = Duration::from_secs_f64(1.0 / f64::from(fps.clamp(1, 60)));
+    let mut due = Instant::now();
+    let mut n = 0u32;
+    move |size| {
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        due = due.max(Instant::now() - every) + every;
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let mut data = vec![0u8; w * h * 3 / 2];
+        let (luma, chroma) = data.split_at_mut(w * h);
+        crate::camera_synth::draw(w, h, n, false, luma, w, chroma, w);
+        n = n.wrapping_add(1);
+        Ok(Some(Nv12 { width: size.0, height: size.1, data }))
+    }
+}
+
+fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::core::Result<Option<Nv12>>, presenter: &mut Option<crate::video_presenter::Presenter>, w: u32, h: u32, fps: u32, kbps: u32, flipped: bool) {
     if GENERATION.load(Ordering::Relaxed) != generation {
         return;
     }
@@ -340,7 +371,7 @@ fn capture(generation: u64, reader: IMFSourceReader, presenter: &mut Option<crat
     let mut last: Option<Instant> = None;
     while GENERATION.load(Ordering::Relaxed) == generation {
         let was = size;
-        let read = read(&reader, &mut size);
+        let read = next(&mut size);
         if size != was && GENERATION.load(Ordering::Relaxed) == generation {
             *SIZE.lock().unwrap() = size;
             encoder = None;
