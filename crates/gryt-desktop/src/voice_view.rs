@@ -262,7 +262,7 @@ fn header(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        this.cycle_voice_stop(ROOM);
+                        this.cycle_voice_stop();
                         cx.notify();
                     }),
                 ),
@@ -332,9 +332,6 @@ const RAIL: f32 = 40.0;
 const GUTTER: f32 = 16.0;
 
 pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
-
-pub const ROOM: i64 =
-    (1282.0 - MIDDLE_LEFT - GUTTER - 200.0 - GUTTER) as i64;
 
 pub const WINDOW_HEIGHT: f32 = 832.0;
 const CHROME_ABOVE: f32 = 12.0 + 40.0 + 12.0;

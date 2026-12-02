@@ -800,6 +800,36 @@ impl Shared {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
 
+    pub fn middle_left(&self) -> f32 {
+        if self.left_fold.open() { voice_view::MIDDLE_LEFT } else { voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + side_fold::HOVER_PX }
+    }
+
+    pub fn voice_room(&self) -> i64 {
+        use gryt_core::{narrow_layout as nl, voice_grip as vg};
+        let w = self.window_width();
+        let left = self.middle_left() as i64;
+        let strip = 16 + side_fold::HOVER_PX as i64 + 16;
+        let widest = (w - left - strip).max(0);
+        let mode = nl::member_list_mode(
+            w,
+            vg::shown_width(self.voice_stop, widest),
+            self.voice_stop == vg::Stop::Full || vg::forced_full(widest),
+            if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
+            self.left_fold.open(),
+        );
+        let right = match mode {
+            nl::MemberListMode::Full => 16 + SIDEBAR_WIDTH as i64 + 16,
+            nl::MemberListMode::Avatars => 16 + nl::AVATAR_COLUMN_WIDTH + 16,
+            nl::MemberListMode::None => strip,
+        };
+        (w - left - right).max(0)
+    }
+
+    pub fn voice_full(&self) -> bool {
+        use gryt_core::voice_grip::{forced_full, Stop};
+        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+    }
+
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
         sealed_files::url(file_id).or_else(|| self.server_file_url(file_id, thumb))
     }
@@ -1011,10 +1041,6 @@ struct Client {
     actions: tokio::sync::mpsc::UnboundedSender<debug::Request>,
     new_below: u64,
     marker: (Option<String>, Option<String>, Option<i64>),
-}
-
-fn voice_grip_room() -> i64 {
-    voice_view::ROOM
 }
 
 fn unit(db: f32) -> f32 {
@@ -1300,11 +1326,11 @@ impl Client {
                         parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
                     self.set_fake_participants(count, muted);
                 }
-                R::Grip => self.cycle_voice_stop(voice_view::ROOM),
+                R::Grip => self.cycle_voice_stop(),
                 R::GripAt(what) => match what.split_once(' ') {
                     Some(("drag", x)) => {
                         if let Ok(at) = x.trim().parse::<f32>() {
-                            self.grip_dragged(at + voice_view::MIDDLE_LEFT + 8.0);
+                            self.grip_dragged(at + self.shared.lock().expect("ui state").middle_left() + 8.0);
                         }
                     }
                     _ => match what.trim() {
@@ -4296,9 +4322,9 @@ impl Client {
 
     pub fn grip_dragged(&self, x: f32) {
         use gryt_core::voice_grip as grip;
-        let room = voice_grip_room();
-        let at = (x - voice_view::MIDDLE_LEFT - 8.0).round() as i64;
         let mut st = self.shared.lock().expect("ui state");
+        let room = st.voice_room();
+        let at = (x - st.middle_left() - 8.0).round() as i64;
         st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
         st.grip_target = Some(grip::dragged_stop(at, room));
     }
@@ -4311,13 +4337,13 @@ impl Client {
     }
 
     pub fn grip_press(&self) {
-        self.cycle_voice_stop(voice_grip_room());
+        self.cycle_voice_stop();
     }
 
     pub fn grip_step(&self, by: i64) {
         use gryt_core::voice_grip as grip;
-        let room = voice_grip_room();
         let mut st = self.shared.lock().expect("ui state");
+        let room = st.voice_room();
         let marks = grip::stop_marks(room);
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
             st.voice_stop = next;
@@ -6687,8 +6713,9 @@ impl Client {
         self.shared.lock().expect("ui state").voice_stop = stop;
     }
 
-    pub fn cycle_voice_stop(&self, room: i64) {
+    pub fn cycle_voice_stop(&self) {
         let mut st = self.shared.lock().expect("ui state");
+        let room = st.voice_room();
         st.voice_stop = gryt_core::voice_grip::next_stop(st.voice_stop, room);
     }
 
@@ -10866,16 +10893,18 @@ impl Render for Client {
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
-        let voice_open = view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice"));
-        let width = gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32;
+        let voice_open = view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice")).filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden);
+        let room = view.voice_room();
+        let voice_full = view.voice_full();
+        let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
         let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
             .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), full, voice_view::PANEL_HEIGHT, true, cx).map(|p| panel_motion::voice_slot(p, width, full)));
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
                 view.window_width(),
-                if shown { gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) } else { 0 },
-                shown && view.voice_stop == gryt_core::voice_grip::Stop::Full,
+                if shown { width as i64 } else { 0 },
+                shown && voice_full,
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.open(),
             );
@@ -11019,6 +11048,7 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
+                        .when(voice_full && voice_open.is_some(), |d| d.hidden())
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));

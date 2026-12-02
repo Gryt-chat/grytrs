@@ -18,7 +18,7 @@ impl Render for NoGhost {
 
 pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dragging = view.grip_target.is_some();
-    let at_full = view.voice_stop == Stop::Full;
+    let at_full = view.voice_full();
     div()
         .relative()
         .w(px(0.0))
@@ -60,14 +60,14 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let target = view.grip_target?;
     let _ = cx;
-    let room = crate::voice_view::ROOM;
+    let room = view.voice_room();
     Some(
         div()
             .absolute()
             .inset_0()
             .children(grip::stop_marks(room).into_iter().map(|m| {
                 let on = m.stop == target;
-                let left = crate::voice_view::MIDDLE_LEFT
+                let left = view.middle_left()
                     + (m.x + 8).clamp(2, room - 2) as f32;
                 let pill = div()
                     .absolute()
