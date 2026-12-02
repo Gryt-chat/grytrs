@@ -96,6 +96,9 @@ struct ServerMenu: ViewModifier {
                 if server.host != shell.activeHost {
                     Button("Switch to this server") { shell.pick(server) }
                 }
+                if server.host == shell.activeHost, shell.connection?.rights?.tabs.contains(where: { AdminPage.tabs[$0.value] != nil }) == true {
+                    Button("Server settings") { shell.openSettings() }
+                }
                 Button("Copy address") { shell.copyAddress(server.host) }
                 Button("Leave \(server.name)", role: .destructive) { leaving = server }
                 Button("Cancel", role: .cancel) {}

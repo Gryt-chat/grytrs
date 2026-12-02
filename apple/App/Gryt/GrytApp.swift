@@ -60,6 +60,11 @@ struct ShellView: View {
                 GroupSettingsSheet(connection: c, group: group)
             }
         }
+        .overlay {
+            if shell.settingsOpen, let server = shell.server, let c = shell.connection {
+                ServerSettingsScreen(server: server, connection: c).transition(.move(edge: .trailing))
+            }
+        }
         .overlay { if !shell.welcomeSeen { Welcome() } }
         .overlay {
             if shell.callOpen, let c = shell.inCall, let call = c.call {
@@ -77,6 +82,7 @@ struct ShellView: View {
         .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
         .animation(.easeOut(duration: 0.2), value: shell.groupSettings)
         .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
+        .animation(.easeOut(duration: 0.25), value: shell.settingsOpen)
         .modifier(ServerMenu())
     }
 }

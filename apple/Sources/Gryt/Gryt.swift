@@ -46,6 +46,21 @@ public enum Command: Encodable, Sendable {
     case scan(text: String, want: String)
     case approve(servers: [ApprovedServer], name: String)
     case approveStop(reason: String)
+    case serverSettings
+    case invites
+    case inviteCreate(InviteDraft)
+    case inviteRevoke(code: String)
+    case bans
+    case unban(grytUserId: String)
+    case memberActions(serverUserId: String)
+    case kick(serverUserId: String, reason: String)
+    case ban(serverUserId: String, name: String, phrase: String, duration: String, reason: String, deleteContent: Bool)
+    case serverMute(serverUserId: String, muted: Bool)
+    case serverDeafen(serverUserId: String, deafened: Bool)
+    case voiceDisconnect(serverUserId: String)
+    case reportUser(serverUserId: String, reason: String)
+    case memberRoles
+    case memberRole(serverUserId: String, role: String, add: Bool)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -58,6 +73,9 @@ public enum Command: Encodable, Sendable {
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
         case deviceId = "device_id"
+        case role, add, phrase, duration
+        case grytUserId = "gryt_user_id"
+        case deleteContent = "delete_content"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -221,8 +239,150 @@ public enum Command: Encodable, Sendable {
         case let .approveStop(reason):
             try c.encode("approve_stop", forKey: .type)
             try c.encode(reason, forKey: .reason)
+        case .serverSettings:
+            try c.encode("server_settings", forKey: .type)
+        case .invites:
+            try c.encode("invites", forKey: .type)
+        case let .inviteCreate(draft):
+            try draft.encode(to: encoder)
+            try c.encode("invite_create", forKey: .type)
+        case let .inviteRevoke(code):
+            try c.encode("invite_revoke", forKey: .type)
+            try c.encode(code, forKey: .code)
+        case .bans:
+            try c.encode("bans", forKey: .type)
+        case let .unban(grytUserId):
+            try c.encode("unban", forKey: .type)
+            try c.encode(grytUserId, forKey: .grytUserId)
+        case let .memberActions(serverUserId):
+            try c.encode("member_actions", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .kick(serverUserId, reason):
+            try c.encode("kick", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(reason, forKey: .reason)
+        case let .ban(serverUserId, name, phrase, duration, reason, deleteContent):
+            try c.encode("ban", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(name, forKey: .name)
+            try c.encode(phrase, forKey: .phrase)
+            try c.encode(duration, forKey: .duration)
+            try c.encode(reason, forKey: .reason)
+            try c.encode(deleteContent, forKey: .deleteContent)
+        case let .serverMute(serverUserId, muted):
+            try c.encode("server_mute", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(muted, forKey: .muted)
+        case let .serverDeafen(serverUserId, deafened):
+            try c.encode("server_deafen", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(deafened, forKey: .deafened)
+        case let .voiceDisconnect(serverUserId):
+            try c.encode("voice_disconnect", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .reportUser(serverUserId, reason):
+            try c.encode("report_user", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(reason, forKey: .reason)
+        case .memberRoles:
+            try c.encode("member_roles", forKey: .type)
+        case let .memberRole(serverUserId, role, add):
+            try c.encode("member_role", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+            try c.encode(role, forKey: .role)
+            try c.encode(add, forKey: .add)
         }
     }
+}
+
+public struct InviteDraft: Encodable, Sendable, Equatable {
+    public var infinite = false
+    public var maxUses = "1"
+    public var expiresInHours = ""
+    public var customCode = ""
+    public var note = ""
+    public var grantsRole = ""
+    public init() {}
+    private enum CodingKeys: String, CodingKey {
+        case infinite, note
+        case maxUses = "max_uses"
+        case expiresInHours = "expires_in_hours"
+        case customCode = "custom_code"
+        case grantsRole = "grants_role"
+    }
+}
+
+public struct SettingsPage: Decodable, Sendable, Equatable {
+    public let value: String
+    public let label: String
+}
+
+public struct SettingsTab: Decodable, Sendable, Equatable {
+    public let value: String
+    public let label: String
+    public let pages: [SettingsPage]
+}
+
+public struct Rights: Decodable, Sendable, Equatable {
+    public let role: String
+    public let owner: Bool
+    public let permissions: [String]?
+    public let tabs: [SettingsTab]
+}
+
+public struct ServerOverview: Decodable, Sendable, Equatable {
+    public let name: String
+    public let messageCount: Int?
+    public let join: String
+    public let link: String
+}
+
+public struct Invite: Decodable, Sendable, Equatable, Identifiable {
+    public let code: String
+    public let line: String
+    public let note: String?
+    public let revoked: Bool
+    public let link: String
+    public var id: String { code }
+}
+
+public struct RoleName: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+}
+
+public struct InviteList: Decodable, Sendable, Equatable {
+    public let intro: String
+    public let invites: [Invite]
+    public let roles: [RoleName]
+}
+
+public struct Ban: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let nickname: String?
+    public let reason: String?
+    public let by: String
+    public let createdMs: Double?
+    public let expiresMs: Double?
+}
+
+public struct MemberAction: Decodable, Sendable, Equatable {
+    public let kind: String
+    public let label: String
+    public let danger: Bool
+    public let on: Bool?
+}
+
+public struct HeldRoles: Decodable, Sendable, Equatable {
+    public let id: String
+    public let roles: [String]
+}
+
+public struct ServerRole: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let rank: Int
+    public let color: String?
 }
 
 public struct LinkedDevice: Encodable, Sendable, Equatable {
@@ -438,6 +598,14 @@ public enum Event: Decodable, Sendable, Equatable {
     case linkCommit(servers: [PairedServer])
     case linkHistory
     case approve(Pairing)
+    case rights(Rights)
+    case serverSettings(ServerOverview)
+    case invites(InviteList)
+    case bans(loaded: Bool, bans: [Ban])
+    case memberActions(id: String, items: [MemberAction], report: Bool)
+    case moderationDone(String)
+    case reportUser(id: String, message: String)
+    case memberRoles(roles: [ServerRole], held: [HeldRoles], mine: String)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -445,6 +613,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
+        case bans, loaded, items, report, roles, held, mine
     }
 
     public init(from decoder: Decoder) throws {
@@ -554,6 +723,16 @@ public enum Event: Decodable, Sendable, Equatable {
         case "link_commit": self = .linkCommit(servers: try c.decode([PairedServer].self, forKey: .servers))
         case "link_history": self = .linkHistory
         case "approve": self = .approve(try Pairing(from: decoder))
+        case "rights": self = .rights(try Rights(from: decoder))
+        case "server_settings": self = .serverSettings(try ServerOverview(from: decoder))
+        case "invites": self = .invites(try InviteList(from: decoder))
+        case "bans": self = .bans(loaded: try c.decode(Bool.self, forKey: .loaded), bans: try c.decode([Ban].self, forKey: .bans))
+        case "member_actions":
+            self = .memberActions(id: try c.decode(String.self, forKey: .id), items: try c.decode([MemberAction].self, forKey: .items), report: try c.decode(Bool.self, forKey: .report))
+        case "moderation_done": self = .moderationDone(try c.decode(String.self, forKey: .message))
+        case "report_user": self = .reportUser(id: try c.decode(String.self, forKey: .id), message: try c.decode(String.self, forKey: .message))
+        case "member_roles":
+            self = .memberRoles(roles: try c.decode([ServerRole].self, forKey: .roles), held: try c.decode([HeldRoles].self, forKey: .held), mine: try c.decode(String.self, forKey: .mine))
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }

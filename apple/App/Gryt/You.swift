@@ -146,10 +146,11 @@ private struct LinkRow: View {
 struct YouHeader: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
+    var back: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
-            Button { dismiss() } label: {
+            Button { if let back { back() } else { dismiss() } } label: {
                 IconView(.caretLeftBold, size: 20)
                     .frame(width: 40, height: 40)
                     .background(Theme.surfaceRaised, in: Circle())
