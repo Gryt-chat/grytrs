@@ -28,6 +28,10 @@ public enum Command: Encodable, Sendable {
     case callRing(conversationId: String)
     case callDecline(conversationId: String)
     case callCancel(conversationId: String)
+    case profile
+    case setNickname(String)
+    case owl(nickname: String, px: Int)
+    case contactPrefs(messages: String, calls: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -37,7 +41,7 @@ public enum Command: Encodable, Sendable {
         case memberIds = "member_ids"
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
-        case name, mic, muted, deafened, session
+        case name, mic, muted, deafened, session, px, messages, calls
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -137,6 +141,19 @@ public enum Command: Encodable, Sendable {
         case let .callCancel(conversationId):
             try c.encode("call_cancel", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case .profile:
+            try c.encode("profile", forKey: .type)
+        case let .setNickname(nickname):
+            try c.encode("set_nickname", forKey: .type)
+            try c.encode(nickname, forKey: .nickname)
+        case let .owl(nickname, px):
+            try c.encode("owl", forKey: .type)
+            try c.encode(nickname, forKey: .nickname)
+            try c.encode(px, forKey: .px)
+        case let .contactPrefs(messages, calls):
+            try c.encode("contact_prefs", forKey: .type)
+            try c.encode(messages, forKey: .messages)
+            try c.encode(calls, forKey: .calls)
         }
     }
 }
@@ -290,12 +307,15 @@ public enum Event: Decodable, Sendable, Equatable {
     case callWithdrawn(conversationId: String?, reason: String?, message: String?)
     case callError(String?)
     case callMembers(conversationId: String, people: [CallSeat])
+    case profile(nickname: String)
+    case art(kind: String, key: String, png: Data?)
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
+        case nickname, kind, key, png
     }
 
     public init(from decoder: Decoder) throws {
@@ -387,6 +407,13 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "call_error": self = .callError(try c.decodeIfPresent(String.self, forKey: .message))
         case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
+        case "profile": self = .profile(nickname: try c.decode(String.self, forKey: .nickname))
+        case "art":
+            self = .art(
+                kind: try c.decode(String.self, forKey: .kind),
+                key: try c.decode(String.self, forKey: .key),
+                png: try c.decodeIfPresent(String.self, forKey: .png).flatMap { Data(base64Encoded: $0) }
+            )
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }
