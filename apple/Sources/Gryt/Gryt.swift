@@ -22,9 +22,12 @@ public enum Command: Encodable, Sendable {
     case groupAdd(conversationId: String, serverUserId: String)
     case groupLeave(conversationId: String)
     case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool)
-    case voiceJoin(channelId: String, mic: String? = nil)
+    case voiceJoin(channelId: String, mic: String? = nil, session: String? = nil)
     case voiceLeave
     case voiceMute(muted: Bool, deafened: Bool)
+    case callRing(conversationId: String)
+    case callDecline(conversationId: String)
+    case callCancel(conversationId: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -34,7 +37,7 @@ public enum Command: Encodable, Sendable {
         case memberIds = "member_ids"
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
-        case name, mic, muted, deafened
+        case name, mic, muted, deafened, session
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -114,16 +117,26 @@ public enum Command: Encodable, Sendable {
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
             try c.encode(plaintextOk, forKey: .plaintextOk)
-        case let .voiceJoin(channelId, mic):
+        case let .voiceJoin(channelId, mic, session):
             try c.encode("voice_join", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
             try c.encodeIfPresent(mic, forKey: .mic)
+            try c.encodeIfPresent(session, forKey: .session)
         case .voiceLeave:
             try c.encode("voice_leave", forKey: .type)
         case let .voiceMute(muted, deafened):
             try c.encode("voice_mute", forKey: .type)
             try c.encode(muted, forKey: .muted)
             try c.encode(deafened, forKey: .deafened)
+        case let .callRing(conversationId):
+            try c.encode("call_ring", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+        case let .callDecline(conversationId):
+            try c.encode("call_decline", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+        case let .callCancel(conversationId):
+            try c.encode("call_cancel", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
         }
     }
 }
@@ -171,6 +184,10 @@ public struct Blocked: Decodable, Sendable, Equatable {
 public struct Person: Decodable, Sendable, Equatable {
     public let id: String
     public let nickname: String?
+
+    public init(id: String, nickname: String?) {
+        (self.id, self.nickname) = (id, nickname)
+    }
 }
 
 public struct Conversation: Decodable, Sendable, Equatable {
@@ -196,6 +213,22 @@ private struct SidebarRow: Decodable {
         let voice: [Seat]
     }
     let channel: Room?
+}
+
+public struct CallSeat: Decodable, Sendable, Equatable {
+    public let id: String
+    public let muted: Bool
+    public let deafened: Bool
+}
+
+public struct Ring: Decodable, Sendable, Equatable {
+    public let conversationId: String
+    public let from: Person
+    public let expiresAt: Double
+
+    public init(conversationId: String, from: Person, expiresAt: Double) {
+        (self.conversationId, self.from, self.expiresAt) = (conversationId, from, expiresAt)
+    }
 }
 
 public struct DirectMessage: Decodable, Sendable, Equatable {
@@ -252,12 +285,17 @@ public enum Event: Decodable, Sendable, Equatable {
     case voiceFailed(String)
     case voiceDropped(String?)
     case serverMute(muted: Bool, deafened: Bool)
+    case callIncoming(Ring)
+    case callRinging(Ring)
+    case callWithdrawn(conversationId: String?, reason: String?, message: String?)
+    case callError(String?)
+    case callMembers(conversationId: String, people: [CallSeat])
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
-        case rows, ok, speaking, micSpeaking, voice, muted, deafened
+        case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
     }
 
     public init(from decoder: Decoder) throws {
@@ -339,6 +377,16 @@ public enum Event: Decodable, Sendable, Equatable {
         case "voice_failed": self = .voiceFailed(try c.decode(String.self, forKey: .message))
         case "voice_dropped": self = .voiceDropped(try c.decodeIfPresent(String.self, forKey: .message))
         case "server_mute": self = .serverMute(muted: try c.decode(Bool.self, forKey: .muted), deafened: try c.decode(Bool.self, forKey: .deafened))
+        case "call_incoming": self = .callIncoming(try Ring(from: decoder))
+        case "call_ringing": self = .callRinging(try Ring(from: decoder))
+        case "call_withdrawn":
+            self = .callWithdrawn(
+                conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId),
+                reason: try c.decodeIfPresent(String.self, forKey: .reason),
+                message: try c.decodeIfPresent(String.self, forKey: .message)
+            )
+        case "call_error": self = .callError(try c.decodeIfPresent(String.self, forKey: .message))
+        case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }

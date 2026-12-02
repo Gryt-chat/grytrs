@@ -495,6 +495,17 @@ emulator when it's given one of each.
   checkout) and `GRYT_FFI_FEATURES=tone`, which swaps the mic and speaker for test tones, and launch with
   `GRYT_DEV_MIC=tone:440`. `VoiceUITests` needs `TEST_RUNNER_GRYT_TEST_VOICE_PEER`, a member talking in the voice
   channel (`tests/voice.c <host> 120 tone:660` is "Voice 1"), and `TEST_RUNNER_GRYT_TEST_MIC`.
+  DM calls: a conversation's header has Start a call (ring and join) and, while it rings, Cancel the call, which also
+  leaves. A ring while the app is open is a card at the top with Answer and Decline, and it plays the classic
+  ringtone (`GRYT_DEV_SILENT` turns sounds off for tests); "Call declined" and "No answer" come as toasts. A ring
+  while the app is in the background goes to CallKit until it expires, and so does every DM call the phone starts,
+  so answering, hanging up and muting from the system's call screen work, and muting in the app shows there too.
+  Under CallKit the app joins only once CallKit has activated the audio session (`provider(_:didActivate:)`), with
+  `voice_join` `session` `system` so the engine leaves the session alone; this needs a check on a device. A DM call
+  that fails cancels its ring and ends the CallKit call. Voice channels stay out of CallKit for now. VoIP push isn't
+  in the app yet (GRYT-2592).
+  `CallUITests` needs `TEST_RUNNER_GRYT_TEST_CALL_PEER` (a member who answers a call with a tone) or
+  `TEST_RUNNER_GRYT_TEST_RINGING_PEER` (one who keeps ringing you and joins once answered).
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

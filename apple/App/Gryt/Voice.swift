@@ -15,8 +15,16 @@ extension ServerConnection {
         let seats = voiceSeats[call.channelId] ?? []
         let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? "You"
         let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted)
-        return [mine] + seats.filter { $0.user != me }.map {
-            CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user))
+        guard call.conversation else {
+            return [mine] + seats.filter { $0.user != me }.map {
+                CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user))
+            }
+        }
+        let convo = conversations.first { $0.id == call.channelId }
+        let people = [convo?.other].compactMap { $0 } + (convo?.members ?? [])
+        let name = { (id: String) in people.first { $0.id == id }?.nickname ?? self.members.first { $0.id == id }?.name ?? "Someone" }
+        return [mine] + (callMembers[call.channelId] ?? []).filter { $0.id != me }.map {
+            CallPerson(id: $0.id, name: name($0.id), muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.id))
         }
     }
 }
@@ -173,7 +181,7 @@ private struct CallControls: View {
             }
             RouteButton()
             Button(action: onLeave) {
-                IconView(.signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
+                IconView(call.conversation ? .phoneDisconnectFill : .signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("Leave")
@@ -231,6 +239,61 @@ struct CallButton: View {
         }
         .accessibilityLabel("Show the call, \(call.name)")
         .accessibilityHint("Hold for mute, deafen and leave")
+    }
+}
+
+struct IncomingCallCard: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let ring: Ring
+
+    var body: some View {
+        let caller = ring.from.nickname ?? "Somebody"
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Avatar(size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(connection.title(of: ring.conversationId, or: caller)).font(Theme.font(17, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text("\(caller) is calling").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 8) {
+                GrytButton(title: "Answer", wide: true) { shell.answer(host: connection.server.host, conversationId: ring.conversationId) }
+                GrytButton(title: "Decline", tone: .ghost, wide: true) { connection.decline(ring.conversationId) }
+            }
+        }
+        .padding(16)
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+        .padding(.horizontal, 12).padding(.top, 8)
+        .onAppear { Ringtone.shared.start() }
+        .onDisappear { Ringtone.shared.stop() }
+        .task(id: ring.expiresAt) {
+            let left = ring.expiresAt / 1000 - Date().timeIntervalSince1970
+            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+            if connection.ringing == ring { connection.ringing = nil }
+        }
+    }
+}
+
+@MainActor
+final class Ringtone {
+    static let shared = Ringtone()
+    private var player: AVAudioPlayer?
+
+    func start() {
+        guard player == nil, ProcessInfo.processInfo.environment["GRYT_DEV_SILENT"] == nil,
+              let url = Bundle.main.url(forResource: "ring-classic", withExtension: "mp3") else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.numberOfLoops = -1
+        player?.play()
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
     }
 }
 

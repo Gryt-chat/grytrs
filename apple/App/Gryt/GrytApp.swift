@@ -17,6 +17,7 @@ struct GrytApp: App {
 
 struct ShellView: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.scenePhase) private var phase
     @State private var window = CGSize.zero
 
     var body: some View {
@@ -30,6 +31,7 @@ struct ShellView: View {
                 GeometryReader { geo in Color.clear.onChange(of: geo.size, initial: true) { window = geo.size } }
                     .ignoresSafeArea(.keyboard)
             }
+            .onChange(of: phase, initial: true) { shell.foreground = phase == .active }
     }
 
     private func content(tab: Binding<Tab>, twoPane: Bool) -> some View {
@@ -44,9 +46,9 @@ struct ShellView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             if (shell.openChannel == nil || twoPane) && (shell.openDm == nil || shell.tab != .messages) { TabBar().ignoresSafeArea(.all, edges: .bottom) }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: twoPane ? .bottomLeading : .bottomTrailing) {
             if !shell.callOpen, let c = shell.inCall, let call = c.call {
-                CallButton(connection: c, call: call).padding(.trailing, 21).padding(.bottom, TabBar.height + 21 + 12)
+                CallButton(connection: c, call: call).padding(.horizontal, 21).padding(.bottom, TabBar.height + 21 + 12)
             }
         }
         .overlay { MembersDrawer() }
@@ -62,6 +64,11 @@ struct ShellView: View {
         .overlay {
             if shell.callOpen, let c = shell.inCall, let call = c.call {
                 CallSheet(connection: c, call: call).transition(.move(edge: .bottom))
+            }
+        }
+        .overlay(alignment: .top) {
+            if let c = shell.connections.values.first(where: { $0.ringing != nil }), let ring = c.ringing {
+                IncomingCallCard(connection: c, ring: ring).transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .overlay(alignment: .top) { ToastView() }
