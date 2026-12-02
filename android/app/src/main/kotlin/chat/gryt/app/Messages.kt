@@ -1,9 +1,11 @@
 package chat.gryt.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,13 +175,17 @@ fun shortWhen(iso: String?): String {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(shell: Shell, entry: DmEntry, serverName: String?) {
     val c = colors
     val conversation = entry.conversation
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = conversation.title }
-            .clickable(role = Role.Button) { shell.openDm = DmTarget(entry.host, conversation.id) }
+            .combinedClickable(
+                role = Role.Button,
+                onLongClick = { if (conversation.kind == "group") shell.groupSettings = DmTarget(entry.host, conversation.id) },
+            ) { shell.openDm = DmTarget(entry.host, conversation.id) }
             .padding(horizontal = space(4), vertical = space(2.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
@@ -205,7 +211,8 @@ fun NewMessageSheet(shell: Shell) {
     val c = colors
     var query by remember { mutableStateOf("") }
     var settled by remember { mutableStateOf(false) }
-    BackHandler { shell.newMessageOpen = false }
+    var group by remember { mutableStateOf(false) }
+    BackHandler { if (group) group = false else shell.newMessageOpen = false }
     LaunchedEffect(Unit) {
         shell.connections.values.filter { it.status == ConnectionStatus.Ready }.forEach { it.askReachable() }
         delay(3000)
@@ -229,47 +236,50 @@ fun NewMessageSheet(shell: Shell) {
                 .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
             verticalArrangement = Arrangement.spacedBy(space(3)),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("New message", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
-                Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button) { shell.newMessageOpen = false }, contentAlignment = Alignment.Center) {
-                    IconView(Icon.XBold, 18.dp, c.muted)
-                }
-            }
-            SearchField(query, "Search people") { query = it }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
-                if (shown.isEmpty()) {
-                    item {
-                        val others = shell.connections.values.any { conn -> conn.members.any { it.id != conn.me } }
-                        val text = when {
-                            !answered -> "Finding people…"
-                            everyone.isNotEmpty() -> "Nobody matches “$query”."
-                            others -> "Nobody on your servers takes messages from you yet. Add them as a friend first."
-                            else -> "There’s nobody else on your servers yet."
-                        }
-                        Txt(text, c.muted, 13.sp, Modifier.padding(vertical = space(2)))
+            if (group) NewGroupForm(shell) { group = false } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt("New message", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                    if (shell.connection != null) GrytButton("New group", Tone.Neutral, size = ButtonSize.Small) { group = true }
+                    Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button) { shell.newMessageOpen = false }, contentAlignment = Alignment.Center) {
+                        IconView(Icon.XBold, 18.dp, c.muted)
                     }
                 }
-                items(shown, key = { "${it.host}/${it.member.id}" }) { pick ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md))
-                            .semantics(mergeDescendants = true) { contentDescription = "Message ${pick.member.name} on ${shell.serverName(pick.host)}" }
-                            .clickable(role = Role.Button) {
-                                shell.newMessageOpen = false
-                                pick.connection.startDm(pick.member.id)
-                            }.padding(space(2)),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(space(3)),
-                    ) {
-                        Avatar(36.dp)
-                        Column(Modifier.weight(1f)) {
-                            Txt(pick.member.name, c.text, 15.sp, weight = FontWeight.W600, oneLine = true)
-                            val quiet = mapOf("offline" to "Offline", "afk" to "AFK")[pick.member.presence]
-                            Txt(listOfNotNull(shell.serverName(pick.host), quiet).joinToString(" \u00b7 "), c.muted, 13.sp, oneLine = true)
+                SearchField(query, "Search people") { query = it }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                    if (shown.isEmpty()) {
+                        item {
+                            val others = shell.connections.values.any { conn -> conn.members.any { it.id != conn.me } }
+                            val text = when {
+                                !answered -> "Finding people…"
+                                everyone.isNotEmpty() -> "Nobody matches “$query”."
+                                others -> "Nobody on your servers takes messages from you yet. Add them as a friend first."
+                                else -> "There’s nobody else on your servers yet."
+                            }
+                            Txt(text, c.muted, 13.sp, Modifier.padding(vertical = space(2)))
+                        }
+                    }
+                    items(shown, key = { "${it.host}/${it.member.id}" }) { pick ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md))
+                                .semantics(mergeDescendants = true) { contentDescription = "Message ${pick.member.name} on ${shell.serverName(pick.host)}" }
+                                .clickable(role = Role.Button) {
+                                    shell.newMessageOpen = false
+                                    pick.connection.startDm(pick.member.id)
+                                }.padding(space(2)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(space(3)),
+                        ) {
+                            Avatar(36.dp)
+                            Column(Modifier.weight(1f)) {
+                                Txt(pick.member.name, c.text, 15.sp, weight = FontWeight.W600, oneLine = true)
+                                val quiet = mapOf("offline" to "Offline", "afk" to "AFK")[pick.member.presence]
+                                Txt(listOfNotNull(shell.serverName(pick.host), quiet).joinToString(" \u00b7 "), c.muted, 13.sp, oneLine = true)
+                            }
                         }
                     }
                 }
+                Txt("Somebody on any of your servers. When two people share a name, each shows where.", c.muted, 12.sp)
             }
-            Txt("Somebody on any of your servers. When two people share a name, each shows where.", c.muted, 12.sp)
         }
     }
 }
@@ -297,11 +307,32 @@ fun sendFailure(code: String?): String = when (code) {
 @Composable
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
-    LaunchedEffect(connection.status, connection.mlsReady, conversation.id) { if (connection.status == ConnectionStatus.Ready) connection.openDm(conversation) }
+    val group = conversation.kind == "group"
+    LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
+        if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
+    }
     BackHandler { shell.openDm = null }
     val notice = dmNotice(connection.dmModes[conversation.id], conversation)
     val people = listOfNotNull(conversation.other) + conversation.members
     fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: connection.members.firstOrNull { it.id == id }?.name ?: id
+    val held = connection.held?.takeIf { it.conversation == conversation.id }
+    LaunchedEffect(held) {
+        if (held == null) return@LaunchedEffect
+        val who = held.blocked.map {
+            val person = people.firstOrNull { p -> p.id == it.memberId }?.nickname ?: connection.members.firstOrNull { m -> m.id == it.memberId }?.name ?: "Somebody in this conversation"
+            when (it.reason) {
+                "changed" -> "$person changed their key"
+                "unusable" -> "$person's key did not check out"
+                else -> "$person has not published a key"
+            }
+        }
+        val base = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear."
+        shell.sheet = Sheet(
+            "Send this without encryption?",
+            if (who.isEmpty()) base else "$base ${who.joinToString(", ")}.",
+            listOf(SheetOption("Send unencrypted", destructive = true) { connection.sendHeld(true) }),
+        ) { connection.sendHeld(false) }
+    }
     Column(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}) {
         Row(
             Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -319,10 +350,17 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                 Txt(conversation.title, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 Txt(shell.serverName(connection.server.host), c.muted, 12.sp, oneLine = true)
             }
+            if (group) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Group settings" }
+                        .clickable(role = Role.Button) { shell.groupSettings = DmTarget(connection.server.host, conversation.id) },
+                    contentAlignment = Alignment.Center,
+                ) { IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted) }
+            }
         }
         notice?.let { Txt(it, c.danger, 13.sp, Modifier.fillMaxWidth().background(c.surfaceRaised).padding(horizontal = space(4), vertical = space(2)), align = TextAlign.Center) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val messages = connection.dms[conversation.id]
+            val messages = (if (group) connection.messages else connection.dms)[conversation.id]
             when {
                 messages == null -> {}
                 messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
@@ -350,12 +388,13 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
 private fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Conversation, notice: String?) {
     val c = colors
     var text by remember(conversation.id) { mutableStateOf("") }
+    LaunchedEffect(connection.returned[conversation.id]) { connection.returned.remove(conversation.id)?.let { text = it } }
     val label = "Message ${conversation.title}"
     val send = {
         val body = text.trim()
         if (notice != null) shell.show(notice, "Your message is still in the box.")
         else shell.whenTermsAgreed {
-            connection.sendDm(conversation.id, body)
+            if (conversation.kind == "group") connection.sendGroup(conversation.id, body) else connection.sendDm(conversation.id, body)
             text = ""
         }
     }
