@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct GrytApp: App {
-    @State private var shell = Shell()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     init() {
         Theme.registerFonts()
@@ -10,7 +10,7 @@ struct GrytApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShellView().environment(shell)
+            ShellView().environment(delegate.shell)
         }
     }
 }
@@ -31,7 +31,16 @@ struct ShellView: View {
                 GeometryReader { geo in Color.clear.onChange(of: geo.size, initial: true) { window = geo.size } }
                     .ignoresSafeArea(.keyboard)
             }
-            .onChange(of: phase, initial: true) { shell.foreground = phase == .active }
+            .onChange(of: phase, initial: true) {
+                shell.foreground = phase == .active
+                shell.background = phase == .background
+            }
+            .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
+                Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
+                Button("Turn on") { shell.answerPush(server.host, true) }
+            } message: { _ in
+                Text("Get the notifications you'd get with the app open, even when it's closed.")
+            }
     }
 
     private func content(tab: Binding<Tab>, twoPane: Bool) -> some View {
