@@ -197,7 +197,9 @@ private struct ConversationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPress())
+        .simultaneousGesture(LongPressGesture().onEnded { _ in if c.kind == "group" { shell.groupSettings = DmTarget(host: entry.host, id: c.id) } })
         .accessibilityLabel(c.title)
+        .accessibilityAction(named: "Group settings") { if c.kind == "group" { shell.groupSettings = DmTarget(host: entry.host, id: c.id) } }
     }
 }
 
@@ -205,54 +207,60 @@ struct NewMessageSheet: View {
     @Environment(Shell.self) private var shell
     @State private var query = ""
     @State private var settled = false
+    @State private var group = false
 
     var body: some View {
         let people = everyone
         ZStack(alignment: .bottom) {
             Theme.scrim.ignoresSafeArea().onTapGesture { shell.newMessageOpen = false }.accessibilityLabel("Close")
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("New message").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
-                    Spacer()
-                    Button { shell.newMessageOpen = false } label: {
-                        IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                }
-                SearchField(text: $query, label: "Search people")
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-                        let shown = people.filter { needle.isEmpty || $0.member.name.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
-                        if shown.isEmpty {
-                            Text(empty(people.isEmpty)).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.vertical, 8)
+                if group {
+                    NewGroupForm { group = false }
+                } else {
+                    HStack {
+                        Text("New message").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                        Spacer()
+                        if shell.connection != nil { GrytButton(title: "New group", tone: .neutral, size: .small) { group = true } }
+                        Button { shell.newMessageOpen = false } label: {
+                            IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
                         }
-                        ForEach(shown, id: \.key) { person in
-                            Button {
-                                shell.newMessageOpen = false
-                                person.connection.startDm(with: person.member.id)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Avatar(size: 36)
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text(person.member.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
-                                        Text(place(person)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(8)
-                                .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
+                    }
+                    SearchField(text: $query, label: "Search people")
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+                            let shown = people.filter { needle.isEmpty || $0.member.name.lowercased().contains(needle) || shell.serverName($0.host).lowercased().contains(needle) }
+                            if shown.isEmpty {
+                                Text(empty(people.isEmpty)).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.vertical, 8)
                             }
-                            .buttonStyle(RowPress())
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
-                            .accessibilityLabel("Message \(person.member.name) on \(shell.serverName(person.host))")
+                            ForEach(shown, id: \.key) { person in
+                                Button {
+                                    shell.newMessageOpen = false
+                                    person.connection.startDm(with: person.member.id)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Avatar(size: 36)
+                                        VStack(alignment: .leading, spacing: 0) {
+                                            Text(person.member.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                                            Text(place(person)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(8)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(RowPress())
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+                                .accessibilityLabel("Message \(person.member.name) on \(shell.serverName(person.host))")
+                            }
                         }
                     }
+                    .frame(maxHeight: 340)
+                    Text("Somebody on any of your servers. When two people share a name, each shows where.")
+                        .font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
-                .frame(maxHeight: 340)
-                Text("Somebody on any of your servers. When two people share a name, each shows where.")
-                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             .padding(20)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
@@ -315,10 +323,34 @@ struct DmScreen: View {
             DmComposer(server: server, connection: connection, conversation: conversation)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .task(id: "\(connection.status == .ready) \(connection.mlsReady) \(conversation.id)") { if connection.status == .ready { connection.openDm(conversation) } }
+        .alert("Send this without encryption?", isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
+            Button("Send unencrypted", role: .destructive) { connection.sendHeld(true) }
+            Button("Cancel", role: .cancel) { connection.sendHeld(false) }
+        } message: { held in
+            Text(plaintextWarning(held.blocked))
+        }
+        .task(id: "\(connection.status == .ready) \(connection.mlsReady) \(conversation.id)") {
+            guard connection.status == .ready else { return }
+            if group { connection.open(conversation.id) } else { connection.openDm(conversation) }
+        }
     }
 
+    private var group: Bool { conversation.kind == "group" }
+
     private var notice: String? { dmNotice(connection.dmModes[conversation.id], conversation) }
+
+    private func plaintextWarning(_ blocked: [Blocked]) -> String {
+        let who = blocked.map { b in
+            let person = name(b.memberId) ?? "Somebody in this conversation"
+            return switch b.reason {
+            case "changed": "\(person) changed their key"
+            case "unusable": "\(person)'s key did not check out"
+            default: "\(person) has not published a key"
+            }
+        }
+        let base = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear."
+        return who.isEmpty ? base : "\(base) \(who.joined(separator: ", "))."
+    }
 
     private func name(_ id: String?) -> String? {
         ([conversation.other].compactMap { $0 } + conversation.members).first { $0.id == id }?.nickname
@@ -326,8 +358,8 @@ struct DmScreen: View {
     }
 
     @ViewBuilder private var messages: some View {
-        let list = connection.dms[conversation.id] ?? []
-        if !connection.dmLoaded.contains(conversation.id) && list.isEmpty {
+        let list = (group ? connection.messages : connection.dms)[conversation.id] ?? []
+        if !(group ? connection.loaded : connection.dmLoaded).contains(conversation.id) && list.isEmpty {
             ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if list.isEmpty {
             Text("No messages yet. Say something.")
@@ -341,7 +373,7 @@ struct DmScreen: View {
                             let state = connection.dmStates[m.messageId]
                             VStack(alignment: .leading, spacing: 2) {
                                 MessageRow(
-                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text),
+                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote),
                                     showHeader: index == 0 || list[index - 1].senderId != m.senderId
                                 )
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
@@ -410,6 +442,13 @@ private struct DmHeader: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
+            if conversation.kind == "group" {
+                Button { shell.groupSettings = DmTarget(host: server.host, id: conversation.id) } label: {
+                    IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel("Group settings")
+            }
         }
         .padding(.top, 4).padding(.bottom, 8).padding(.leading, 8).padding(.trailing, 16)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
@@ -445,6 +484,9 @@ private struct DmComposer: View {
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .onChange(of: connection.returned[conversation.id]) { _, text in
+            if let text { (draft, connection.returned[conversation.id]) = (text, nil) }
+        }
     }
 
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -453,7 +495,7 @@ private struct DmComposer: View {
         if let notice = dmNotice(connection.dmModes[conversation.id], conversation) {
             return shell.show(notice, "Your message is still in the box.")
         }
-        connection.sendDm(trimmed, to: conversation.id)
+        if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id) } else { connection.sendDm(trimmed, to: conversation.id) }
         draft = ""
     }
 }
