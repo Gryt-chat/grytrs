@@ -37,6 +37,10 @@ fn end_ring(state: &State, conversation_id: &str) -> Option<Ring> {
 }
 
 pub(crate) fn answered(state: &State, conversation_id: &str, by: &str) {
+    let rung = state.rings.lock().unwrap().get(conversation_id).is_some_and(|r| r.to.iter().any(|t| t == by));
+    if !rung {
+        return;
+    }
     if let Some(ring) = end_ring(state, conversation_id) {
         withdraw(state, &ring, "answered", Some(by));
     }
@@ -196,4 +200,30 @@ pub(crate) fn decline(state: &State, conn: &Conn, p: &Value) {
 
 pub(crate) fn cancel(state: &State, conn: &Conn, p: &Value) {
     answer(state, conn, p, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ringing() -> State {
+        let state = crate::http::State::new(crate::Config::from_map(&Default::default()), None);
+        let ring = Ring { conversation_id: "dm_1".into(), from: "caller".into(), to: vec!["callee".into()], timer: None };
+        state.rings.lock().unwrap().insert("dm_1".into(), ring);
+        state
+    }
+
+    #[test]
+    fn the_caller_joining_does_not_answer() {
+        let state = ringing();
+        answered(&state, "dm_1", "caller");
+        assert!(state.rings.lock().unwrap().contains_key("dm_1"));
+    }
+
+    #[test]
+    fn somebody_being_rung_joining_answers() {
+        let state = ringing();
+        answered(&state, "dm_1", "callee");
+        assert!(state.rings.lock().unwrap().is_empty());
+    }
 }
