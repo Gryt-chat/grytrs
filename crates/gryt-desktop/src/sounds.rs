@@ -1,31 +1,31 @@
 use gryt_core::sound::{resolve_sound, slider_to_gain, Sound, MESSAGE_SOUNDS, RINGTONES};
 
-const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.mp3");
-const DISCONNECT: &[u8] = include_bytes!("../assets/sounds/disconnect.mp3");
-const PEER_JOIN: &[u8] = include_bytes!("../assets/sounds/peer-join.mp3");
-const PEER_LEAVE: &[u8] = include_bytes!("../assets/sounds/peer-leave.mp3");
-const VOICE_FAILED: &[u8] = include_bytes!("../assets/sounds/voice-failed.mp3");
+const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.wav");
+const DISCONNECT: &[u8] = include_bytes!("../assets/sounds/disconnect.wav");
+const PEER_JOIN: &[u8] = include_bytes!("../assets/sounds/peer-join.wav");
+const PEER_LEAVE: &[u8] = include_bytes!("../assets/sounds/peer-leave.wav");
+const VOICE_FAILED: &[u8] = include_bytes!("../assets/sounds/voice-failed.wav");
 
 fn preset(id: &str) -> &'static [u8] {
     match id {
-        "chime" => include_bytes!("../assets/sounds/message-chime.mp3"),
-        "soft" => include_bytes!("../assets/sounds/message-soft.mp3"),
-        "bright" => include_bytes!("../assets/sounds/message-bright.mp3"),
-        "boing" => include_bytes!("../assets/sounds/message-boing.mp3"),
-        "scanner" => include_bytes!("../assets/sounds/message-scanner.mp3"),
-        "microwave" => include_bytes!("../assets/sounds/message-microwave.mp3"),
-        _ => include_bytes!("../assets/sounds/message-click.mp3"),
+        "chime" => include_bytes!("../assets/sounds/message-chime.wav"),
+        "soft" => include_bytes!("../assets/sounds/message-soft.wav"),
+        "bright" => include_bytes!("../assets/sounds/message-bright.wav"),
+        "boing" => include_bytes!("../assets/sounds/message-boing.wav"),
+        "scanner" => include_bytes!("../assets/sounds/message-scanner.wav"),
+        "microwave" => include_bytes!("../assets/sounds/message-microwave.wav"),
+        _ => include_bytes!("../assets/sounds/message-click.wav"),
     }
 }
 
 fn ringtone(id: &str) -> &'static [u8] {
     match id {
-        "bright" => include_bytes!("../assets/sounds/ring-bright.mp3"),
-        "warm" => include_bytes!("../assets/sounds/ring-warm.mp3"),
-        "nineties" => include_bytes!("../assets/sounds/ring-nineties.mp3"),
-        "desk-phone" => include_bytes!("../assets/sounds/ring-desk-phone.mp3"),
-        "old-phone" => include_bytes!("../assets/sounds/ring-old-phone.mp3"),
-        _ => include_bytes!("../assets/sounds/ring-classic.mp3"),
+        "bright" => include_bytes!("../assets/sounds/ring-bright.wav"),
+        "warm" => include_bytes!("../assets/sounds/ring-warm.wav"),
+        "nineties" => include_bytes!("../assets/sounds/ring-nineties.wav"),
+        "desk-phone" => include_bytes!("../assets/sounds/ring-desk-phone.wav"),
+        "old-phone" => include_bytes!("../assets/sounds/ring-old-phone.wav"),
+        _ => include_bytes!("../assets/sounds/ring-classic.wav"),
     }
 }
 
@@ -238,7 +238,11 @@ mod platform {
 #[path = "sounds_windows.rs"]
 mod platform;
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+#[path = "sounds_linux.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod platform {
     pub fn play(_bytes: &[u8], _gain: f32) {}
     pub fn play_preview(_bytes: &[u8], _gain: f32) {}
