@@ -3951,6 +3951,8 @@ impl Client {
 
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tray::remember_window();
+        #[cfg(target_os = "linux")]
+        tray::apply(window);
         if !CLOSE_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             window.on_window_should_close(cx, |_, cx| {
                 if tray::keep_on_close() && tray::hide_window() {
