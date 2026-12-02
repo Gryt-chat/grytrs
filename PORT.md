@@ -4238,8 +4238,17 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       after the watcher restarted, and its menu read back over D-Bus.
       GPUI can't hide a window on Linux, so Hide minimizes it and Show
       activates it. With no watcher on the bus, closing the window
-      quits. Not yet: video, screen share, camera, global hotkeys,
-      packaging and CI. Nothing has run on a real Linux desktop yet.
+      quits. Global hotkeys (GRYT-2627) go through the GlobalShortcuts
+      portal, which KDE Plasma 6 and Hyprland have. Each set hotkey is
+      bound with its key as the preferred trigger, and the desktop can
+      ask to confirm it or pick another. A mouse button is bound with
+      no trigger. With no portal nothing is global. Mute, deafen and
+      disconnect work while Gryt is in front, push to talk doesn't, and
+      Settings says so. In Docker, against a stub portal, the shortcuts
+      arrived with their triggers, and its Activated and Deactivated
+      signals toggled mute and held push to talk. Not yet: video,
+      screen share, camera, packaging and CI. Nothing has run on a real
+      Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old

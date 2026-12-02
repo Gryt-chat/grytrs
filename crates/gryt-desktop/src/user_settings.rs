@@ -382,7 +382,8 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex_col()
             .gap_2()
             .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT)),
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT))
+            .children(crate::global_hotkeys::missing_portal().then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::NO_PORTAL))),
     );
     let hold_row = if ptt {
         (crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, gryt_core::push_to_talk::ROW_TEXT)

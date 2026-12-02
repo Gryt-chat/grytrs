@@ -4014,6 +4014,9 @@ impl Client {
             user_store_file::set(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::json!(gryt_core::push_to_talk::input_mode(self.push_to_talk)));
             self.apply_sending();
         }
+        if global_hotkeys::take_changed() {
+            hotkeys::apply(cx);
+        }
         match (global_hotkeys::take_caught(), hotkeys::listening()) {
             (Some(combo), Some(i)) => {
                 hotkeys::listen(None);

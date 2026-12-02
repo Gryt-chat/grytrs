@@ -8,6 +8,22 @@ static FIRED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static CAUGHT: Mutex<Option<String>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
+#[path = "global_hotkeys_linux.rs"]
+mod portal;
+
+pub fn take_changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
+}
+
+pub fn missing_portal() -> bool {
+    #[cfg(target_os = "linux")]
+    return portal::missing();
+    #[allow(unreachable_code)]
+    false
+}
 
 pub fn running() -> bool {
     RUNNING.load(Ordering::Relaxed)
@@ -15,6 +31,8 @@ pub fn running() -> bool {
 
 pub fn set_bindings(combos: &[String]) {
     *MATCHER.lock().expect("hotkeys") = Some(Matcher::new(combos));
+    #[cfg(target_os = "linux")]
+    portal::set(combos);
     // `hotkeys-set`: macOS asks for the permission once a hotkey is set, and the tap starts once it's granted.
     #[cfg(target_os = "macos")]
     if !running() && combos.iter().any(|c| !c.is_empty()) {
@@ -192,6 +210,8 @@ unsafe extern "C" fn tapped(_proxy: mac::Ref, kind: u32, event: mac::Ref, _info:
 }
 
 pub fn start() {
+    #[cfg(target_os = "linux")]
+    portal::start();
     #[cfg(windows)]
     {
         let (ready, wait) = std::sync::mpsc::channel();
