@@ -1,9 +1,14 @@
 package chat.gryt.app
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,12 +108,40 @@ class MainActivity : ComponentActivity() {
             micAnswer = then
             mic.launch(Manifest.permission.RECORD_AUDIO)
         }
+        var cameraAnswer: (Boolean) -> Unit = {}
+        val camera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { cameraAnswer(it) }
+        shell.askCamera = { then ->
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) then(true)
+            else {
+                cameraAnswer = then
+                camera.launch(Manifest.permission.CAMERA)
+            }
+        }
+        var ownerAnswer: (Boolean) -> Unit = {}
+        val unlock = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { ownerAnswer(it.resultCode == RESULT_OK) }
+        shell.askOwner = { title, then -> askOwner(title, then) { intent -> ownerAnswer = then; unlock.launch(intent) } }
         lifecycle.addObserver(LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_START) shell.foreground = true
             if (e == Lifecycle.Event.ON_STOP) shell.foreground = false
         })
         if (savedInstanceState == null) opened(intent)
         setContent { GrytTheme { ShellView(shell) } }
+    }
+
+    private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isDeviceSecure) return then(true)
+        if (Build.VERSION.SDK_INT < 29) {
+            @Suppress("DEPRECATION")
+            return keyguard.createConfirmDeviceCredentialIntent(title, null)?.let(unlock) ?: then(false)
+        }
+        val prompt = BiometricPrompt.Builder(this).setTitle(title)
+        if (Build.VERSION.SDK_INT >= 30) prompt.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        else @Suppress("DEPRECATION") prompt.setDeviceCredentialAllowed(true)
+        prompt.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = then(true)
+            override fun onAuthenticationError(code: Int, message: CharSequence) = then(false)
+        })
     }
 
     override fun onNewIntent(intent: Intent) {

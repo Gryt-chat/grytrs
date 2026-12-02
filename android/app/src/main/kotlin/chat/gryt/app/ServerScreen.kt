@@ -238,7 +238,10 @@ private fun NoServers(shell: Shell) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(1))) {
             GrytButton("Add a server") { shell.addServerOpen = true }
-            GrytButton("Link this device", Tone.Ghost) { shell.show(LATER) }
+            GrytButton("Link this device", Tone.Ghost) {
+                shell.tab = Tab.You
+                shell.youPage = YouPage.LinkThis
+            }
         }
     }
 }

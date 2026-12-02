@@ -56,12 +56,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class YouPage { Privacy }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther }
 
 @Composable
 fun YouScreen(shell: Shell) {
     when (shell.youPage) {
         YouPage.Privacy -> PrivacyScreen(shell)
+        YouPage.Identity -> IdentityScreen(shell)
+        YouPage.Devices -> DevicesScreen(shell)
+        YouPage.LinkThis -> LinkScreen(shell, LinkRole.NewDevice)
+        YouPage.LinkOther -> LinkScreen(shell, LinkRole.Approver)
         null -> YouHome(shell)
     }
 }
@@ -75,6 +79,12 @@ private fun YouHome(shell: Shell) {
         verticalArrangement = Arrangement.spacedBy(space(5)),
     ) {
         CardHeader(shell)
+        YouGroup("Account & security") {
+            YouRow("Your identity", icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
+            YouRow("Your devices", icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
+            YouRow("Link a device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }
+            YouRow("Link this device") { shell.youPage = YouPage.LinkThis }
+        }
         YouGroup("Privacy") {
             YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
         }

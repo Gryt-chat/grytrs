@@ -577,6 +577,16 @@ emulator when it's given one of each.
   You (step 16) matches `apple/App`: the owl in the card and the tab bar, the nickname that saves when the field is left
   (Done, Enter or another tab) and reaches every server, Privacy with the same toast, and the About links. Android has
   no UI test target, so it was checked on the emulator by hand through `adb` (rename, then the member list; privacy).
+  Your identity, Your devices, Link a device and Link this device match `apple/App` too. The identity screen is
+  `FLAG_SECURE` while it's on the You tab, so the words and what you type stay out of screenshots and the recents screen,
+  and the words hide when you leave the tab. The copy is marked sensitive and cleared after a minute from the shell's
+  scope, unless the clipboard has changed. `DeviceStorage` replaces a saved seed instead of refusing. Scanning uses
+  CameraX and ML Kit's bundled barcode model, QR codes only, and asks for the camera when you tap Scan; refused, it
+  points to Settings and typing still works. Approving asks for the screen lock first (`BiometricPrompt` with the
+  device credential). Launch with `--es GRYT_DEV_RELAY <origin>` for a test relay. `ScanTest` (connected test) decodes
+  a bundled link QR with the same reader and checks the refused-camera path. Checked through `adb` against the test
+  relay and a C peer: linking a phone that already had a seed, approving a peer with and without a PIN, removing a
+  device, and the wrong-words message. Restoring valid words wasn't driven on Android.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

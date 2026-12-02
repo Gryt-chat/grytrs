@@ -46,7 +46,6 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
     private fun putSeed(seed: ByteArray): Unit = synchronized(LOCK) {
         check(held == null) { "this storage holds the app's own seed" }
         val file = AtomicFile(seedFile)
-        check(file.readOrNull() == null) { "a seed is already saved" }
         val cipher = Cipher.getInstance(AES_GCM)
         cipher.init(Cipher.ENCRYPT_MODE, keyStore().getKey(keyAlias, null) as SecretKey? ?: newKey())
         check(cipher.iv.size == IV_BYTES)
