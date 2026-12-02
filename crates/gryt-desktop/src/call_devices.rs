@@ -244,7 +244,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             body
         }
     };
-    let bottom = f32::from(at.origin.y) - crate::titlebar::HEIGHT - 12.0;
+    let bottom = f32::from(at.origin.y) - crate::titlebar::height() - 12.0;
     Some(
         div()
             .id("device-menu-backdrop")

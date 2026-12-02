@@ -11165,11 +11165,11 @@ impl Render for Client {
             .children(pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)))
             .children(pop("approve_denied", &view, |view| pairing::denied(&view, cx)))
             .children({
-                let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
+                let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
             })
             .children({
-                let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
+                let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("card_page_dialog", &view, |view| card_page::dialog(self, h, cx))
             })
             .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
@@ -11206,7 +11206,7 @@ impl Render for Client {
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
-                tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::HEIGHT), cx)
+                tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::height()), cx)
             })
             .children(first_run::splash(&view));
         div()

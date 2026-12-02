@@ -2,15 +2,31 @@ use crate::theme as t;
 use gpui::{canvas, div, point, prelude::*, px, svg, AnyElement, Bounds, CursorStyle, DispatchPhase, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ResizeEdge, Size, Tiling, Window, WindowControlArea};
 use crate::theme::{rgb, rgba};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
 
-pub const HEIGHT: f32 = 36.0;
+const HEIGHT: f32 = 36.0;
 const NEUTRAL_A3: u32 = 0xcdcfff12;
 const NEUTRAL_A9: u32 = 0xdfe9ff67;
 const BUTTON_W: f32 = 46.0;
 const CLOSE_HOVER: u32 = 0xe81123;
 const EDGE: f32 = 6.0;
 
+const TILING_DESKTOPS: [&str; 11] = ["hyprland", "sway", "i3", "river", "niri", "bspwm", "awesome", "dwm", "xmonad", "qtile", "wayfire"];
+
 static PRESSED: AtomicBool = AtomicBool::new(false);
+
+pub fn height() -> f32 {
+    if chrome() { HEIGHT } else { 0.0 }
+}
+
+fn chrome() -> bool {
+    static CHROME: LazyLock<bool> = LazyLock::new(|| !cfg!(target_os = "linux") || !tiling(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()));
+    *CHROME
+}
+
+fn tiling(desktop: &str) -> bool {
+    desktop.to_lowercase().split(':').any(|name| TILING_DESKTOPS.contains(&name.trim()))
+}
 
 fn button(id: &'static str, glyph: &'static str, icon: &'static str, area: WindowControlArea) -> gpui::Stateful<gpui::Div> {
     let close = matches!(area, WindowControlArea::Close);
@@ -45,6 +61,9 @@ fn button(id: &'static str, glyph: &'static str, icon: &'static str, area: Windo
 }
 
 pub fn bar(window: &Window) -> AnyElement {
+    if !chrome() {
+        return div().into_any_element();
+    }
     let bar = div()
         .id("titlebar")
         .relative()
@@ -174,6 +193,15 @@ mod tests {
         assert_eq!(at(797.0, 300.0, free), Some(ResizeEdge::Right));
         assert_eq!(at(2.0, 8.0, free), Some(ResizeEdge::TopLeft));
         assert_eq!(at(790.0, 598.0, free), Some(ResizeEdge::BottomRight));
+    }
+
+    #[test]
+    fn tiling_desktops_are_read_as_gryt_reads_them() {
+        assert!(tiling("Hyprland"));
+        assert!(tiling("sway:wlroots"));
+        assert!(!tiling("KDE"));
+        assert!(!tiling("ubuntu:GNOME"));
+        assert!(!tiling(""));
     }
 
     #[test]
