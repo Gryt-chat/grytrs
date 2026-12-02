@@ -12,6 +12,15 @@ struct Shown {
 
 static SHOWN: Mutex<Option<HashMap<u64, Shown>>> = Mutex::new(None);
 static RETIRED: Mutex<Vec<(WindowId, Arc<RenderImage>)>> = Mutex::new(Vec::new());
+static MIRRORED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub fn set_mirrored(id: u64, on: bool) {
+    let mut m = MIRRORED.lock().unwrap();
+    m.retain(|i| *i != id);
+    if on {
+        m.push(id);
+    }
+}
 
 pub fn second_view(_: u64) -> Option<u64> {
     None
@@ -23,10 +32,13 @@ pub fn popout_view(id: u64) -> u64 {
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let image = SHOWN.lock().unwrap().as_ref().and_then(|s| s.get(&id)).map(|s| s.image.clone());
+    let fit = if id & 0xff == 0 { ObjectFit::Cover } else { ObjectFit::Contain };
     div()
         .size_full()
         .relative()
-        .children(image.map(|i| img(i).object_fit(ObjectFit::Contain).size_full().rounded(gpui::px(radius))))
+        .overflow_hidden()
+        .rounded(gpui::px(radius))
+        .children(image.map(|i| img(i).object_fit(fit).size_full().rounded(gpui::px(radius))))
         .child(canvas(move |_, window, _| sweep(id, window), |_, _, _, _| {}).absolute().size_full())
 }
 
@@ -70,7 +82,13 @@ impl Presenter {
 
     pub fn present(&mut self, frame: &Nv12) -> Result<()> {
         let (w, h) = (frame.width, frame.height);
-        let bgra = gryt_core::video_pixels::nv12_to_bgra(w as usize, h as usize, &frame.data);
+        let mut bgra = gryt_core::video_pixels::nv12_to_bgra(w as usize, h as usize, &frame.data);
+        if MIRRORED.lock().unwrap().contains(&self.id) {
+            for row in bgra.chunks_exact_mut(w as usize * 4) {
+                row.reverse();
+                row.chunks_exact_mut(4).for_each(<[u8]>::reverse);
+            }
+        }
         let picture = image::RgbaImage::from_raw(w, h, bgra).ok_or("picture size doesn't match its bytes")?;
         show(self.id, Some(Arc::new(RenderImage::new(vec![image::Frame::new(picture)]))));
         Ok(())

@@ -4274,8 +4274,24 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       libavcodec there's one log line and the tile stays black. In Docker a
       `gryt-connect` camera clip played in the call grid under Xvfb, and the
       box in it moved between two screenshots a second apart. VA-API hasn't
-      run on real hardware yet. Not yet: sending video (screen share,
-      camera), packaging and CI. Nothing has run on a real Linux desktop yet.
+      run on real hardware yet. The camera (GRYT-2633) captures through
+      V4L2 (`camera_linux.rs`): every `/dev/video*` that can capture and
+      stream YUYV, NV12 or MJPG is listed by its card name, and the mode is
+      picked with `stream_quality::best_mode`, with MJPG only where it's
+      faster than raw at that size. MJPG decodes through the same
+      libavcodec. H.264 is encoded there too, with h264_vaapi, then
+      libopenh264, then libx264, whichever opens first. With none of them
+      there's one log line and the camera says it isn't available on this
+      machine. Your own tile, the preview, the menu and Settings > Camera
+      work as on Windows. Camera tiles fill their tile, and Mirror my own
+      view flips your own. Sending pauses while nobody watches and follows
+      the viewers' rate as on macOS (only libx264 takes a new rate while
+      open). Keep my face centered and `voice:framing` aren't there. In
+      Docker with `GRYT_RS_SYNTH_CAMERA=1` the sender's own tile and the
+      other client's tile both moved, and the SFU stopped getting frames
+      once the other client left. Only libx264 has run, and no real camera.
+      Not yet: screen share, packaging and CI. Nothing has run on a real
+      Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old

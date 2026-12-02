@@ -1188,7 +1188,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("sound-video", Some("audio")) => return crate::audio_settings::page(c, cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, c, group, cx),
         ("sound-video", Some("screen")) => return crate::screen_share_settings::page(cx),
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         ("sound-video", Some("camera")) => return crate::camera_settings::page(cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
