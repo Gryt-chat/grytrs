@@ -243,4 +243,5 @@ pub mod voice_seats;
 pub mod voice_layout;
 pub mod webhooks;
 pub mod whats_new;
+pub mod ws_relay;
 pub mod zip;
