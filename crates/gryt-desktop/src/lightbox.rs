@@ -333,7 +333,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     )
                     .into_any_element()
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             (0, _) if phase == Phase::Open && is_video(i) && !pulling => {
                 let file = files[i].clone().expect("a video has its attachment");
                 let poster = file.has_thumbnail.then(|| view.file_url(&file.file_id, true)).flatten();

@@ -7,7 +7,10 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::protocol::Attachment;
 use gryt_core::video_player::{self as vp, State};
 
+#[cfg(target_os = "macos")]
 use crate::avplayer::{Player, Status};
+#[cfg(windows)]
+use crate::mf_player::{Player, Status};
 use crate::theme::{rgb, rgba};
 use crate::{icons, now_ms, theme as t, ui, Client};
 
@@ -177,9 +180,32 @@ fn look(id: &str) -> Seen {
             buffered: m.player.as_ref().map_or(0.0, Player::buffered_end),
             shown,
             silent: m.muted || level() == 0,
-            frame: m.player.as_ref().and_then(Player::frame).map(gpui::SurfaceSource::Surface),
+            frame: m.player.as_ref().and_then(surface),
         }
     })
+}
+
+#[cfg(target_os = "macos")]
+fn surface(p: &Player) -> Option<gpui::SurfaceSource> {
+    p.frame().map(gpui::SurfaceSource::Surface)
+}
+
+#[cfg(windows)]
+fn surface(p: &Player) -> Option<gpui::SurfaceSource> {
+    p.frame()
+}
+
+#[cfg(target_os = "macos")]
+fn picture_of(f: gpui::SurfaceSource) -> AnyElement {
+    gpui::surface(f).size_full().into_any_element()
+}
+
+#[cfg(windows)]
+fn picture_of(f: gpui::SurfaceSource) -> AnyElement {
+    match f {
+        gpui::SurfaceSource::Underlay(id) => crate::video_presenter::video_tile(id, 0.0).into_any_element(),
+        f => gpui::surface(f).size_full().into_any_element(),
+    }
 }
 
 fn with(id: &str, f: impl FnOnce(&mut Media)) {
@@ -412,7 +438,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
     let (fb, ub) = (file.clone(), url.clone());
 
     let picture: AnyElement = match (&s.frame, poster) {
-        (Some(f), _) => gpui::surface(f.clone()).size_full().into_any_element(),
+        (Some(f), _) => picture_of(f.clone()),
         (None, Some(p)) => gpui::img(p).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
         (None, None) => div().size_full().flex().items_center().justify_center().bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::FILM_STRIP_REGULAR, 40.0, t::MUTED)).into_any_element(),
     };
