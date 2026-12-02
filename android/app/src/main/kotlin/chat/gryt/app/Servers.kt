@@ -1,11 +1,14 @@
 package chat.gryt.app
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -126,6 +129,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onToast: (String) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
     var contact = ContactPrefs()
+    var mlsDevice: String? = null
+    var ownDevices by mutableStateOf<List<OwnDevice>?>(null)
+    var ownDevicesError by mutableStateOf<String?>(null)
+    var onMlsReady: () -> Unit = {}
     private var session: GrytSession? = null
     private var joined: String? = null
     private var listener: Job? = null
@@ -148,6 +155,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun setNickname(name: String) {
         session?.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
+    }
+
+    fun listDevices() {
+        session?.send(JSONObject(mapOf("type" to "dm_devices")))
+    }
+
+    fun removeDevice(id: String) {
+        session?.send(JSONObject(mapOf("type" to "dm_device_remove", "device_id" to id)))
     }
 
     fun open(conversation: String) {
@@ -303,6 +318,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session = null
         online = false
         mlsReady = false
+        mlsDevice = null
         ringing?.let { onRingEnded(it.conversationId, null) }
         ringing = null
         calling = null
@@ -404,7 +420,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 held = HeldSend(conversation, id, messages[conversation]?.firstOrNull { it.id == id }?.text.orEmpty(), blocked)
             }
             "dm_mode" -> dmModes[event.getString("conversation_id")] = DmMode(event.optString("mode"), event.text("reason"))
-            "mls_ready" -> mlsReady = true
+            "mls_ready" -> {
+                mlsReady = true
+                mlsDevice = event.text("device_id")
+                onMlsReady()
+            }
+            "dm_devices" -> {
+                ownDevices = event.optJSONArray("devices")?.objects()?.map { OwnDevice(it.getString("device_id"), it.text("name"), it.optBoolean("this_device")) }
+                ownDevicesError = event.text("message")
+            }
+            "dm_device_removed" -> {
+                onToast(event.text("message") ?: "Device removed")
+                listDevices()
+            }
+            "dm_devices_changed" -> if (ownDevices != null) listDevices()
             "friends" -> {
                 fun people(key: String) = event.optJSONArray(key)?.objects()?.mapNotNull(::person).orEmpty()
                 friends = people("confirmed")
@@ -478,6 +507,12 @@ private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?
 
 enum class Tab { Server, Messages, Search, You }
 
+data class OwnDevice(val id: String, val name: String?, val thisDevice: Boolean)
+
+enum class LinkRole { NewDevice, Approver }
+
+data class PairingState(val phase: String, val code: String?, val emoji: List<Pair<String, String>>, val from: String?, val device: String?, val text: String?, val near: String?)
+
 data class ContactPrefs(val messages: String = "friends", val calls: String = "friends") {
     val sentCalls get() = if (messages == "nobody") "nobody" else calls
 }
@@ -488,7 +523,7 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?)
 
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
@@ -498,6 +533,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         intent.dev("GRYT_DEV_NICKNAME"),
         intent.getStringExtra("devOpen"),
         intent.getStringExtra("GRYT_DEV_MIC"),
+        intent.getStringExtra("GRYT_DEV_RELAY"),
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -536,6 +572,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var foreground = true
     val calls = SystemCalls(context)
     var askMic: (then: (Boolean) -> Unit) -> Unit = { it(true) }
+    var askCamera: (then: (Boolean) -> Unit) -> Unit = { it(false) }
+    var askOwner: (title: String, then: (Boolean) -> Unit) -> Unit = { _, then -> then(false) }
     val audio = CallAudio(context)
     val connections = mutableStateMapOf<String, ServerConnection>()
     var nickname by mutableStateOf(dev.nickname)
@@ -546,6 +584,34 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var youPage by mutableStateOf<YouPage?>(null)
     private val you = GrytSession(storage = storage)
+    var words by mutableStateOf<List<String>?>(null)
+        private set
+    private var revealing = false
+    private var clipClear: Job? = null
+    var restoreError by mutableStateOf<String?>(null)
+    var restores by mutableStateOf(0)
+        private set
+    var scanning by mutableStateOf<String?>(null)
+        private set
+    var scanHint by mutableStateOf<String?>(null)
+        private set
+    var cameraBlocked by mutableStateOf(false)
+        private set
+    var scannedWords by mutableStateOf<String?>(null)
+    private var scanPending: String? = null
+    private var scanRefused: String? = null
+    private var linkCommitted = false
+    private var scanTurn = 0
+    private var approving = false
+    var link by mutableStateOf<PairingState?>(null)
+        private set
+    var linkRole by mutableStateOf<LinkRole?>(null)
+        private set
+    var linkQr by mutableStateOf<ImageBitmap?>(null)
+        private set
+    private var linkHosts = emptyList<String>()
+    private var pairing: GrytSession? = null
+    private var pairingJob: Job? = null
 
     init {
         JSONArray(prefs.getString("gryt.servers", "[]")).objects().forEach {
@@ -571,8 +637,206 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == nickname) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
             }
+            "seed_words" -> if (revealing) {
+                revealing = false
+                words = e.getString("words").split(" ")
+            }
+            "seed_restored" -> {
+                val ok = e.optBoolean("ok")
+                restoreError = if (ok) null else e.text("message")
+                connections.values.forEach { it.reconnect() }
+                if (ok) {
+                    restores++
+                    show("Restored", "Gryt is joining your servers with it now.")
+                }
+            }
+            "scanned" -> {
+                val pending = scanPending ?: return
+                val want = e.optString("want")
+                if (want != scanning) return
+                scanPending = null
+                if (!e.optBoolean("ok")) {
+                    scanRefused = pending
+                    scanHint = e.text("text")
+                    return
+                }
+                scanning = null
+                scanHint = null
+                if (want == "words") scannedWords = pending
+                else openPairing(LinkRole.Approver)?.send(JSONObject(mapOf("type" to "approve_start", "relay" to relay, "qr" to pending)))
+            }
             "error" -> show(e.getString("message"))
         }
+    }
+
+    fun revealWords() {
+        revealing = true
+        you.send(JSONObject(mapOf("type" to "seed_words")))
+    }
+
+    fun hideWords() {
+        revealing = false
+        words = null
+    }
+
+    fun copyWords() {
+        val text = words?.joinToString(" ") ?: return
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("Gryt recovery words", text)
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        clipboard.setPrimaryClip(clip)
+        show("Copied", "It clears from the clipboard in a minute.")
+        clipClear?.cancel()
+        clipClear = scope.launch {
+            delay(60_000)
+            // Android 10+ can't read the clipboard from the background, so an unreadable clip is cleared too.
+            val now = clipboard.primaryClip
+            if (now != null && now.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() != text) return@launch
+            if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+    }
+
+    fun startScan(want: String) {
+        val turn = ++scanTurn
+        askCamera { allowed ->
+            if (turn != scanTurn) return@askCamera
+            scanning = want
+            cameraBlocked = !allowed
+            scanHint = null
+            scanPending = null
+            scanRefused = null
+            if (!allowed) show("Gryt can’t use the camera", "Allow it for Gryt in Settings, or type it instead.")
+        }
+    }
+
+    fun scanned(text: String) {
+        val want = scanning ?: return
+        if (scanPending != null || text == scanRefused) return
+        scanPending = text
+        you.send(JSONObject(mapOf("type" to "scan", "text" to text, "want" to want)))
+    }
+
+    fun stopScan() {
+        scanTurn++
+        scanning = null
+        scanHint = null
+        scanPending = null
+        scanRefused = null
+    }
+
+    fun restore(entry: String) {
+        if (inCall != null) return show("Leave the call first", "Restoring reconnects to every server.")
+        connections.values.forEach { it.stop() }
+        you.send(JSONObject(mapOf("type" to "seed_restore", "words" to entry, "hosts" to JSONArray(servers.map { it.host }))))
+    }
+
+    private val relay get() = dev.relay ?: "https://id.gryt.chat"
+
+    private fun openPairing(role: LinkRole): GrytSession? {
+        if (pairing != null && linkCommitted && link?.phase !in listOf("done", "ended")) {
+            show("Linking is still finishing", "Try again once it’s done.")
+            return null
+        }
+        cancelPairing()
+        val session = GrytSession(storage = storage)
+        pairing = session
+        linkRole = role
+        linkCommitted = false
+        approving = false
+        pairingJob = scope.launch(Dispatchers.Main) { session.events.collect(::applyPairing) }
+        return session
+    }
+
+    fun linkThisDevice() {
+        openPairing(LinkRole.NewDevice)?.send(JSONObject(mapOf("type" to "link_start", "relay" to relay, "name" to android.os.Build.MODEL, "app" to "Gryt", "platform" to "android")))
+    }
+
+    fun approveDevice(code: String) {
+        if (code.isBlank()) return show("Type the code from the other device first")
+        openPairing(LinkRole.Approver)?.send(JSONObject(mapOf("type" to "approve_start", "relay" to relay, "code" to code.trim())))
+    }
+
+    fun answerMatch(match: Boolean) {
+        if (link?.phase != "confirming" || approving) return
+        if (!match) {
+            pairing?.send(JSONObject(mapOf("type" to "approve_stop", "reason" to "mismatch")))
+            return
+        }
+        approving = true
+        val session = pairing
+        askOwner("Link ${link?.device ?: "this device"}") { ok ->
+            if (session !== pairing || link?.phase != "confirming") return@askOwner
+            approving = false
+            if (!ok) return@askOwner show("Not linked yet", "Unlock to approve it, or tap They don't match.")
+            linkCommitted = true
+            val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure)) })
+            pairing?.send(JSONObject(mapOf("type" to "approve", "servers" to list, "name" to Build.MODEL)))
+        }
+    }
+
+    fun mismatch() {
+        if (link?.phase == "comparing") pairing?.send(JSONObject(mapOf("type" to "link_stop", "reason" to "mismatch")))
+    }
+
+    fun leaveLink() {
+        if (!linkCommitted || link?.phase in listOf("done", "ended")) cancelPairing()
+    }
+
+    fun cancelPairing() {
+        if (link?.phase !in listOf("done", "ended")) {
+            pairing?.send(JSONObject(mapOf("type" to if (linkRole == LinkRole.Approver) "approve_stop" else "link_stop", "reason" to "cancelled")))
+        }
+        pairingJob?.cancel()
+        pairing?.close()
+        pairing = null
+        linkRole = null
+        link = null
+        linkQr = null
+        linkHosts = emptyList()
+    }
+
+    private fun applyPairing(e: JSONObject) {
+        when (e.optString("type")) {
+            "link", "approve" -> {
+                val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
+                val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"))
+                link = state
+                if (state.phase == "showing") e.text("qr")?.let { pairing?.send(JSONObject(mapOf("type" to "qr", "text" to it, "px" to 512))) }
+                if (state.phase == "joining") {
+                    sendReady(false)
+                    scope.launch {
+                        delay(30_000)
+                        sendReady(true)
+                    }
+                }
+            }
+            "art" -> if (e.optString("kind") == "qr") linkQr = e.text("png")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            "link_committing" -> linkCommitted = true
+            "link_commit" -> {
+                linkCommitted = true
+                val linked = e.optJSONArray("servers")?.objects().orEmpty()
+                linkHosts = linked.map { it.getString("host") }
+                connections.values.forEach { it.reconnect() }
+                linked.filter { s -> servers.none { it.host == s.getString("host") } }.forEach {
+                    val server = JoinedServer(it.getString("host"), it.optString("name"), it.text("scheme") != "http")
+                    servers.add(server)
+                    connect(server)
+                }
+                if (activeHost == null) servers.firstOrNull()?.let { select(it.host) }
+                save()
+                pairing?.send(JSONObject(mapOf("type" to "link_committed", "ok" to true)))
+            }
+            "link_history" -> pairing?.send(JSONObject(mapOf("type" to "link_history_kept", "ok" to true)))
+            "error" -> show(e.getString("message"))
+        }
+    }
+
+    private fun sendReady(force: Boolean) {
+        if (link?.phase != "joining" || linkHosts.isEmpty()) return
+        val devices = linkHosts.mapNotNull { host -> connections[host]?.mlsDevice?.let { JSONObject(mapOf("host" to host, "device_id" to it)) } }
+        if (!force && devices.size < linkHosts.size) return
+        linkHosts = emptyList()
+        pairing?.send(JSONObject(mapOf("type" to "link_ready", "devices" to JSONArray(devices))))
     }
 
     private fun named(name: String) {
@@ -788,6 +1052,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
+        connection.onMlsReady = { sendReady(false) }
         connection.onRing = { ring ->
             if (!foreground) calls.reportIncoming(server.host, ring.conversationId, connection.title(ring.conversationId, ring.fromName), ring.expiresAt)
         }
