@@ -56,7 +56,32 @@ pub(crate) fn tile_size(id: u64) -> Option<(u32, u32)> {
     TILES.lock().unwrap().as_ref()?.get(&id).copied()
 }
 
+// GPUI keeps the first swap chain an id showed, so each id keeps one surface for the whole run.
+static SURFACES: Mutex<Option<HashMap<u64, Surface>>> = Mutex::new(None);
+
 pub struct Presenter {
+    id: u64,
+}
+
+impl Presenter {
+    pub fn new(id: u64) -> windows::core::Result<Presenter> {
+        let mut surfaces = SURFACES.lock().unwrap();
+        let surfaces = surfaces.get_or_insert_with(Default::default);
+        if !surfaces.contains_key(&id) {
+            surfaces.insert(id, Surface::new(id)?);
+        }
+        Ok(Presenter { id })
+    }
+
+    pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
+        match SURFACES.lock().unwrap().as_mut().and_then(|s| s.get_mut(&self.id)) {
+            Some(surface) => surface.present(frame),
+            None => Ok(()),
+        }
+    }
+}
+
+struct Surface {
     id: u64,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -78,8 +103,8 @@ struct Input {
 
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
-impl Presenter {
-    pub fn new(id: u64) -> windows::core::Result<Presenter> {
+impl Surface {
+    fn new(id: u64) -> windows::core::Result<Surface> {
         let (mut device, mut context) = (None, None);
         unsafe {
             D3D11CreateDevice(
@@ -114,10 +139,10 @@ impl Presenter {
             factory.CreateSwapChainForComposition(&device, &desc, None)?
         };
         gpui_windows::register_underlay(id, swap.cast()?);
-        Ok(Presenter { id, video: device.cast()?, video_context: context.cast()?, device, context, swap, out, input: None })
+        Ok(Surface { id, video: device.cast()?, video_context: context.cast()?, device, context, swap, out, input: None })
     }
 
-    pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
+    fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
         let want = tile_size(self.id).unwrap_or(self.out);
         if want != self.out {
             self.input = None;
