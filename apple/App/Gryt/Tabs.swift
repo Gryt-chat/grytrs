@@ -38,14 +38,3 @@ private struct FlowRow: View {
         .frame(maxWidth: CGFloat(servers.count) * 36)
     }
 }
-
-struct YouScreen: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            Avatar(size: 64)
-            Text(ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] ?? "Gryt").font(Theme.font(22, 700)).foregroundStyle(Theme.text)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg.ignoresSafeArea())
-    }
-}

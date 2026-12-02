@@ -1,0 +1,238 @@
+import SwiftUI
+
+enum YouPage: Hashable {
+    case privacy
+}
+
+struct YouScreen: View {
+    @Environment(Shell.self) private var shell
+    @State private var path: [YouPage] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    CardHeader()
+                    YouGroup("Privacy") {
+                        YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { path.append(.privacy) }
+                    }
+                    YouGroup("About") {
+                        LinkRow(label: "Gryt.chat", url: "https://gryt.chat")
+                        LinkRow(label: "Documentation", url: "https://docs.gryt.chat")
+                        LinkRow(label: "Terms of use", url: "https://gryt.chat/terms")
+                        LinkRow(label: "Privacy policy", url: "https://gryt.chat/privacy")
+                    }
+                    Text("© 2022–2026 Sivert Gullberg Hansen · AGPL-3.0-or-later")
+                        .font(Theme.font(12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity)
+                }
+                .padding(16)
+                .padding(.bottom, TabBar.space + 40)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: YouPage.self) { page in
+                switch page {
+                case .privacy: PrivacyScreen()
+                }
+            }
+        }
+    }
+}
+
+private struct CardHeader: View {
+    @Environment(Shell.self) private var shell
+    @State private var draft = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Avatar(size: 96, image: shell.owl)
+            TextField("Nickname", text: $draft)
+                .font(Theme.font(22, 700)).foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .submitLabel(.done)
+                .focused($editing)
+                .onSubmit { shell.setNickname(draft) }
+                .accessibilityLabel("Nickname")
+            Text(servers).font(Theme.font(14)).foregroundStyle(Theme.muted)
+        }
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+        .onChange(of: shell.nickname, initial: true) { if !editing { draft = shell.nickname ?? "" } }
+        .onChange(of: editing) { if !editing { shell.setNickname(draft); draft = shell.nickname ?? draft } }
+    }
+
+    private var servers: String {
+        switch shell.servers.count {
+        case 0: "Not on a server yet"
+        case 1: "On 1 server"
+        case let n: "On \(n) servers"
+        }
+    }
+}
+
+struct YouGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased()).font(Theme.font(13, 600)).tracking(0.6).foregroundStyle(Theme.muted).padding(.horizontal, 4)
+            VStack(spacing: 0) { content }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+        }
+    }
+}
+
+struct YouRow: View {
+    let icon: Icon?
+    let label: String
+    var detail: String?
+    let action: () -> Void
+
+    init(_ icon: Icon?, _ label: String, detail: String? = nil, action: @escaping () -> Void) {
+        (self.icon, self.label, self.detail, self.action) = (icon, label, detail, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let icon { IconView(icon, size: 22) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                    if let detail { Text(detail).font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                }
+                Spacer(minLength: 0)
+                IconView(.caretRightBold, size: 14, color: Theme.muted)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityLabel(label)
+        .accessibilityValue(detail ?? "")
+    }
+}
+
+private struct LinkRow: View {
+    @Environment(\.openURL) private var openURL
+    let label: String
+    let url: String
+
+    var body: some View {
+        YouRow(nil, label, detail: url.replacingOccurrences(of: "https://", with: "")) { openURL(URL(string: url)!) }
+    }
+}
+
+struct YouHeader: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { dismiss() } label: {
+                IconView(.caretLeftBold, size: 20)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.surfaceRaised, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.border))
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Back")
+            Text(title).font(Theme.font(18, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            Spacer()
+        }
+        .padding(.horizontal, 8).padding(.vertical, 8)
+        .background(Theme.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+}
+
+enum ContactChoice: CaseIterable {
+    case messages, calls
+
+    var title: String { self == .messages ? "Who can send me messages" : "Who can call me" }
+
+    var choices: [(value: String, label: String, hint: String)] {
+        let friends = "People you've added on that server. Until you add one, anybody you've written to counts."
+        return self == .messages
+            ? [("everyone", "Anyone on the server", "Anybody who shares the server with you."), ("friends", "Friends", friends), ("nobody", "Nobody", "Conversations you already have stop taking messages too, and nobody can send you a friend request.")]
+            : [("everyone", "Anyone who can message me", "Whoever your message setting lets through."), ("friends", "Friends", friends), ("nobody", "Nobody", "Nothing rings.")]
+    }
+
+    static func label(_ kind: ContactChoice, _ value: String) -> String {
+        kind.choices.first { $0.value == value }?.label ?? value
+    }
+}
+
+private struct PrivacyScreen: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YouHeader(title: "Privacy")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(ContactChoice.allCases, id: \.self) { kind in
+                        YouGroup(kind.title) {
+                            ForEach(kind.choices, id: \.value) { choice in
+                                ChoiceRow(label: choice.label, hint: choice.hint, chosen: current(kind) == choice.value) { pick(kind, choice.value) }
+                            }
+                        }
+                    }
+                    Text("Every server you're on gets these.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                }
+                .padding(16)
+                .padding(.bottom, TabBar.space + 40)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func current(_ kind: ContactChoice) -> String {
+        kind == .messages ? shell.contact.messages : shell.contact.sentCalls
+    }
+
+    private func pick(_ kind: ContactChoice, _ value: String) {
+        if kind == .messages { return shell.contact.messages = value }
+        if shell.contact.messages == "nobody", value != "nobody" {
+            return shell.show("Nobody can message you, so nobody can call", "A call rings inside a conversation. Let somebody message you first.")
+        }
+        shell.contact.calls = value
+    }
+}
+
+struct ChoiceRow: View {
+    let label: String
+    let hint: String
+    let chosen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                    Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Circle().strokeBorder(chosen ? Theme.accent : Theme.border, lineWidth: chosen ? 7 : 2).frame(width: 22, height: 22)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+    }
+}
