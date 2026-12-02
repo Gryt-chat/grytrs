@@ -25,6 +25,12 @@ pub fn set_watched(user: &str, track: u8, on: bool) {
     crate::video_receive::watch(user, track, on);
 }
 
+pub fn unwatch_all() {
+    for (user, track) in watched() {
+        set_watched(&user, track, false);
+    }
+}
+
 pub fn debug(_: &mut Client, _: &str) {}
 
 pub fn stop(_: &mut Client) {}

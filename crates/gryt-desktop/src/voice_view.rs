@@ -80,7 +80,8 @@ fn camera_on(view: &Shared, id: &str) -> bool {
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         return false;
     }
-    view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled)
+    let call = view.in_voice.as_deref();
+    view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled && call == Some(c.voice_channel_id.as_str()))
 }
 
 pub(crate) fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
