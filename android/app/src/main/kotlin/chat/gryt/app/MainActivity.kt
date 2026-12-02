@@ -18,6 +18,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -148,6 +150,7 @@ fun ShellView(shell: Shell) {
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
     BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
     BackHandler(shell.sheet != null) { shell.dismissSheet() }
+    BackHandler(shell.youPage != null && shell.tab == Tab.You) { shell.youPage = null }
 
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
@@ -268,7 +271,7 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
                         Tab.Server -> IconView(Icon.HouseLine, 21.33.dp, tint)
                         Tab.Messages -> IconView(Icon.ChatTeardropText, 21.33.dp, tint)
                         Tab.Search -> IconView(Icon.MagnifyingGlass, 21.33.dp, tint)
-                        Tab.You -> Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape))
+                        Tab.You -> Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape), shell.owl)
                     }
                 }
             }
@@ -277,8 +280,9 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Avatar(size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover))
+fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null) {
+    if (image != null) Image(image, null, modifier.size(size).clip(CircleShape))
+    else Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover))
 }
 
 enum class Tone { Primary, Neutral, Ghost }
