@@ -33,8 +33,9 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    added to every DM at once (GRYT-2256), and restoring from the 24 words
    lets a device removed from MLS set up again (GRYT-2254).
 2. **Chat.** Done on macOS (GRYT-2263): the audio and video players play on
-   AVFoundation. Windows and Linux get their own decoders later, as decided
-   on 2026-11-23.
+   AVFoundation, and on Windows on Media Foundation's media engine
+   (`mf_player.rs`). Linux gets its own decoder later, as decided on
+   2026-11-23.
 3. **Settings.** Done on macOS (2026-11-24): the theme editor,
    typefaces, eyedropper, UI scale, video avatars and banners, the
    latency panel, and the voice settings kept across launches. Still
@@ -396,8 +397,17 @@ here, ahead of everything else, against the TSX.
       temp folder first (#251), the keys work (#252), and so does
       fullscreen (#254). The cursor hides over a playing video once the controls
       go, until the mouse moves (`cursor_hide.rs`, macOS only; Windows and
-      Linux need a hidden cursor style in the GPUI fork, GRYT-2265). Those two
-      keep the file card until they get their own decoders.
+      Linux need a hidden cursor style in the GPUI fork, GRYT-2265). On
+      Windows `mf_player.rs` plays them through `IMFMediaEngine`, with the
+      same `Player` calls as `avplayer.rs`. Video goes through
+      `TransferVideoFrame` into a composition swap chain shown as an
+      underlay, and the looping avatars read it back as BGRA. Checked on
+      Windows between two port windows: an MP4 and a WAV posted to a
+      channel played, the video moved and ended on the replay button, the
+      WAV played to 0:03 of 0:05 with the app's audio peaking at 0.36,
+      and fullscreen filled the screen with the controls over it. The
+      lightbox, video avatars and DM files weren't tried there. Linux
+      keeps the file card until it gets its own decoder.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
       Since GRYT-2266 it moves the way react-motion-lightbox does: out
       of the thumbnail and back into it, on core's `lightbox_track` with the

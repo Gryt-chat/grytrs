@@ -685,7 +685,7 @@ fn attachment_elements(
 }
 
 fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let mime = f.mime.as_deref().unwrap_or("");
         let url = view.file_url(&f.file_id, false)?;

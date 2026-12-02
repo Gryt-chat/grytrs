@@ -52,7 +52,7 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
         )
 }
 
-fn tile_size(id: u64) -> Option<(u32, u32)> {
+pub(crate) fn tile_size(id: u64) -> Option<(u32, u32)> {
     TILES.lock().unwrap().as_ref()?.get(&id).copied()
 }
 
@@ -208,7 +208,7 @@ impl Presenter {
     }
 }
 
-fn fit(picture: (u32, u32), tile: (u32, u32)) -> RECT {
+pub(crate) fn fit(picture: (u32, u32), tile: (u32, u32)) -> RECT {
     let (pw, ph) = (picture.0.max(1) as f64, picture.1.max(1) as f64);
     let (tw, th) = (tile.0 as f64, tile.1 as f64);
     let k = (tw / pw).min(th / ph);
