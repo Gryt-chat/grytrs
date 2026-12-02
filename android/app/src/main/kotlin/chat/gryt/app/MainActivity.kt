@@ -1,6 +1,8 @@
 package chat.gryt.app
 
+import android.Manifest
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -72,9 +74,11 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
 import kotlin.math.abs
 import kotlin.math.round
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,8 +86,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val shell = Shell(applicationContext, intent, lifecycleScope)
+        val shell = kept ?: Shell(applicationContext, intent, appScope).also { kept = it }
+        var micAnswer: (Boolean) -> Unit = {}
+        val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { micAnswer(it) }
+        shell.askMic = { then ->
+            micAnswer = then
+            mic.launch(Manifest.permission.RECORD_AUDIO)
+        }
         setContent { GrytTheme { ShellView(shell) } }
+    }
+
+    companion object {
+        private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private var kept: Shell? = null
     }
 }
 
@@ -126,6 +141,7 @@ fun ShellView(shell: Shell) {
         if (dm != null) DmScreen(shell, dm.first, dm.second)
         else if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
         else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
+        shell.inCall?.let { c -> c.call?.let { call -> if (!shell.callOpen) CallButton(shell, c, call) } }
         MembersDrawer(shell)
         if (connection != null && channel != null) {
             shell.held?.let { MessageActions(connection, channel, it) { shell.held = null } }
@@ -135,6 +151,7 @@ fun ShellView(shell: Shell) {
         if (shell.addServerOpen) AddServerSheet(shell)
         if (shell.newMessageOpen) NewMessageSheet(shell)
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
+        if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
         TermsPrompt(shell)
