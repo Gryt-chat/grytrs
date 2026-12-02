@@ -18,6 +18,7 @@ static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
 static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
 static SOUND: Mutex<(Option<u8>, Vec<(u32, u8)>)> = Mutex::new((None, Vec::new()));
 static SENT: AtomicU64 = AtomicU64::new(0);
+static AUDIO_OUT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static WORK_US: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
@@ -151,6 +152,7 @@ pub fn share_audio(seq: u16, opus: &[u8], pid: Option<u32>) {
         timestamp: crate::video_receive::server_now_us(),
     };
     crate::video_receive::send(head, opus.to_vec());
+    AUDIO_OUT.fetch_add(1, Ordering::Relaxed);
 }
 
 pub fn verb(line: &str) -> serde_json::Value {
@@ -196,6 +198,8 @@ fn stats() -> serde_json::Value {
     serde_json::json!({
         "sharing": !tracks().is_empty(),
         "tracks": tracks(),
+        "audioOut": AUDIO_OUT.load(Ordering::Relaxed),
+        "audioIn": crate::video_receive::SHARE_AUDIO_IN.load(Ordering::Relaxed),
         "info": INFO.lock().unwrap().clone(),
         "seconds": secs,
         "frames": n,
