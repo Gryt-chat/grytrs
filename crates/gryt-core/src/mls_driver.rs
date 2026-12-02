@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::{stream, StreamExt};
 use openmls::prelude::MlsGroup;
 use openmls_traits::OpenMlsProvider as _;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ const RENEW_BEFORE_S: u64 = 7 * 86_400;
 const LAST_RESORT_FIXED_MS: i64 = 1_795_449_600_000;
 const MAX_DEVICES_PER_PERSON: usize = 100;
 const COMMIT_ATTEMPTS: usize = 5;
+const OWN_DEVICE_ADDS_AT_ONCE: usize = 20;
 const MAX_ATTACHMENT_IDS: usize = 10;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
@@ -234,6 +236,8 @@ pub struct Driver {
     joins: HashMap<String, HashMap<String, Join>>,
 }
 
+type Shared<'a> = Mutex<&'a mut Driver>;
+
 #[derive(Clone, Copy)]
 struct Join {
     seq: u64,
@@ -303,17 +307,33 @@ impl Driver {
     }
 
     async fn call(&mut self, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
-        if self.removed {
-            return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
-        }
-        let r = self.wire.call(name, payload, attachments).await;
+        Self::call_in(&Mutex::new(self), name, payload, attachments).await
+    }
+
+    async fn call_in(d: &Shared<'_>, name: &str, payload: Value, attachments: Vec<Vec<u8>>) -> Result<Answer, Refusal> {
+        let wire = {
+            let d = d.lock().expect("mls driver");
+            if d.removed {
+                return Err(Refusal::new("device_removed", "This device was removed from encrypted messages on this server."));
+            }
+            d.wire.clone()
+        };
+        let r = wire.call(name, payload, attachments).await;
         if let Err(e) = &r {
-            if e.error == "device_removed" {
-                self.removed = true;
-                self.events.on_device_removed();
+            let mut d = d.lock().expect("mls driver");
+            if e.error == "device_removed" && !d.removed {
+                d.removed = true;
+                d.events.on_device_removed();
             }
         }
         r
+    }
+
+    // Trust is set per conversation and shared by every group in flight, so each step sets it again.
+    fn on<R>(d: &Shared<'_>, conversation_id: &str, f: impl FnOnce(&mut Self) -> R) -> R {
+        let mut d = d.lock().expect("mls driver");
+        d.trust(conversation_id);
+        f(&mut d)
     }
 
     fn trust(&mut self, conversation_id: &str) {
@@ -492,32 +512,39 @@ impl Driver {
     }
 
     async fn catch_up(&mut self, conversation_id: &str, group: &mut MlsGroup) -> Result<bool, Refusal> {
+        Self::catch_up_in(&Mutex::new(self), conversation_id, group).await
+    }
+
+    async fn catch_up_in(d: &Shared<'_>, conversation_id: &str, group: &mut MlsGroup) -> Result<bool, Refusal> {
         loop {
-            let Some(rec) = self.records.groups.get(conversation_id).cloned() else { return Ok(false) };
+            let Some(rec) = Self::on(d, conversation_id, |d| d.records.groups.get(conversation_id).cloned()) else { return Ok(false) };
             let payload = json!({ "conversationId": conversation_id, "after": rec.cursor, "limit": LOG_PAGE });
-            let r = self.call("mls:log:fetch", payload, vec![]).await?;
-            if r.body["group"]["groupId"].as_str().is_some_and(|g| g != rec.group_id) {
-                self.events.on_group_lost(conversation_id, "out_of_sync");
-                return Ok(false);
-            }
-            if r.body["gap"] == true && rec.cursor > 0 {
-                self.events.on_undecryptable(conversation_id, rec.cursor + 1, "gap");
-            }
-            for v in r.body["entries"].as_array().into_iter().flatten() {
-                let Some(e) = LogEntry::read(v, &r.binary) else { continue };
-                if !self.apply_entry(conversation_id, group, &e) {
-                    return Ok(false);
+            let r = Self::call_in(d, "mls:log:fetch", payload, vec![]).await?;
+            let done = Self::on(d, conversation_id, |d| {
+                if r.body["group"]["groupId"].as_str().is_some_and(|g| g != rec.group_id) {
+                    d.events.on_group_lost(conversation_id, "out_of_sync");
+                    return Some(false);
                 }
-            }
-            let next = r.body["nextCursor"].as_u64().unwrap_or(0);
-            if let Some(g) = self.records.groups.get_mut(conversation_id) {
-                if next > g.cursor {
-                    g.cursor = next;
-                    self.persist();
+                if r.body["gap"] == true && rec.cursor > 0 {
+                    d.events.on_undecryptable(conversation_id, rec.cursor + 1, "gap");
                 }
-            }
-            if r.body["hasMore"] != true {
-                return Ok(true);
+                for v in r.body["entries"].as_array().into_iter().flatten() {
+                    let Some(e) = LogEntry::read(v, &r.binary) else { continue };
+                    if !d.apply_entry(conversation_id, group, &e) {
+                        return Some(false);
+                    }
+                }
+                let next = r.body["nextCursor"].as_u64().unwrap_or(0);
+                if let Some(g) = d.records.groups.get_mut(conversation_id) {
+                    if next > g.cursor {
+                        g.cursor = next;
+                        d.persist();
+                    }
+                }
+                (r.body["hasMore"] != true).then_some(true)
+            });
+            if let Some(done) = done {
+                return Ok(done);
             }
         }
     }
@@ -792,47 +819,62 @@ impl Driver {
         &mut self,
         conversation_id: &str,
         group: &mut MlsGroup,
+        build: impl FnMut(&mut Self, &mut MlsGroup) -> Option<Commit>,
+    ) -> Result<(), DriverError> {
+        Self::commit_with_retry_in(&Mutex::new(self), conversation_id, group, build).await
+    }
+
+    async fn commit_with_retry_in(
+        d: &Shared<'_>,
+        conversation_id: &str,
+        group: &mut MlsGroup,
         mut build: impl FnMut(&mut Self, &mut MlsGroup) -> Option<Commit>,
     ) -> Result<(), DriverError> {
         for _ in 0..COMMIT_ATTEMPTS {
-            let Some(c) = build(self, group) else { return Ok(()) };
-            if let Some(r) = self.records.groups.get_mut(conversation_id) {
-                r.pending_commit = Some(hex(&c.commit));
-            }
-            self.persist();
-            let mut payload = json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "commit": placeholder(0) });
-            let mut attachments = vec![c.commit];
-            if let Some(w) = c.welcome {
-                payload["welcome"] = placeholder(1);
-                attachments.push(w);
-            }
-            let had = self.device_ids(group);
-            let r = self.call("mls:commit", payload, attachments).await;
-            if let Ok(answer) = &r {
-                self.mls.merge(group).map_err(|e| DriverError::new("not_in_group", &e))?;
-                self.note_joins(conversation_id, &had, group, answer.body["seq"].as_u64().unwrap_or(0), true);
-            } else {
-                let _ = self.mls.clear_pending(group);
-            }
-            if let Some(rec) = self.records.groups.get_mut(conversation_id) {
-                rec.pending_commit = None;
-            }
-            self.persist();
+            let prepared = Self::on(d, conversation_id, |d| {
+                let c = build(d, group)?;
+                if let Some(r) = d.records.groups.get_mut(conversation_id) {
+                    r.pending_commit = Some(hex(&c.commit));
+                }
+                d.persist();
+                let mut payload = json!({ "conversationId": conversation_id, "deviceId": d.device_id(), "commit": placeholder(0) });
+                let mut attachments = vec![c.commit];
+                if let Some(w) = c.welcome {
+                    payload["welcome"] = placeholder(1);
+                    attachments.push(w);
+                }
+                Some((payload, attachments, d.device_ids(group)))
+            });
+            let Some((payload, attachments, had)) = prepared else { return Ok(()) };
+            let r = Self::call_in(d, "mls:commit", payload, attachments).await;
+            Self::on(d, conversation_id, |d| {
+                if let Ok(answer) = &r {
+                    d.mls.merge(group).map_err(|e| DriverError::new("not_in_group", &e))?;
+                    d.note_joins(conversation_id, &had, group, answer.body["seq"].as_u64().unwrap_or(0), true);
+                } else {
+                    let _ = d.mls.clear_pending(group);
+                }
+                if let Some(rec) = d.records.groups.get_mut(conversation_id) {
+                    rec.pending_commit = None;
+                }
+                d.persist();
+                Ok::<_, DriverError>(())
+            })?;
             match r {
                 Ok(_) => {
-                    self.note_people(conversation_id, group);
-                    self.publish_group_info(conversation_id, group).await;
+                    Self::on(d, conversation_id, |d| d.note_people(conversation_id, group));
+                    Self::publish_group_info_in(d, conversation_id, group).await;
                     return Ok(());
                 }
                 Err(e) if e.error == "stale_epoch" => {
-                    if !self.catch_up(conversation_id, group).await? {
+                    if !Self::catch_up_in(d, conversation_id, group).await? {
                         return Err(DriverError::new("not_in_group", "This device lost its place in the group."));
                     }
                 }
                 Err(e) if e.error == "no_group" => {
-                    let group_id = self.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default();
-                    if let Err(e) = self.call("mls:group:create", json!({ "conversationId": conversation_id, "groupId": group_id }), vec![]).await {
-                        self.drop_group(conversation_id, Some(group));
+                    let group_id = Self::on(d, conversation_id, |d| d.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default());
+                    if let Err(e) = Self::call_in(d, "mls:group:create", json!({ "conversationId": conversation_id, "groupId": group_id }), vec![]).await {
+                        Self::on(d, conversation_id, |d| d.drop_group(conversation_id, Some(group)));
                         return Err(e.into());
                     }
                 }
@@ -978,9 +1020,16 @@ impl Driver {
     }
 
     async fn publish_group_info(&mut self, conversation_id: &str, group: &MlsGroup) {
-        let Ok(info) = self.mls.group_info_for_joining(group) else { return };
-        let payload = json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "groupInfo": placeholder(0) });
-        let _ = self.call("mls:groupinfo:put", payload, vec![info]).await;
+        Self::publish_group_info_in(&Mutex::new(self), conversation_id, group).await
+    }
+
+    async fn publish_group_info_in(d: &Shared<'_>, conversation_id: &str, group: &MlsGroup) {
+        let prepared = Self::on(d, conversation_id, |d| {
+            let info = d.mls.group_info_for_joining(group).ok()?;
+            Some((json!({ "conversationId": conversation_id, "deviceId": d.device_id(), "groupInfo": placeholder(0) }), info))
+        });
+        let Some((payload, info)) = prepared else { return };
+        let _ = Self::call_in(d, "mls:groupinfo:put", payload, vec![info]).await;
     }
 
     async fn join_by_itself(&mut self, conversation_id: &str) -> bool {
@@ -1289,13 +1338,16 @@ impl Driver {
             .collect()
     }
 
-    async fn claim_own(&mut self, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<Option<Vec<u8>>, DriverError> {
+    async fn claim_own(d: &Shared<'_>, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<Option<Vec<u8>>, DriverError> {
         for _ in 0..2 {
-            let devices = json!([{ "serverUserId": self.me, "deviceId": device_id }]);
-            let claim = self.call("mls:keypackages:claim", json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "devices": devices }), vec![]).await?;
-            let found = claim.body["keyPackages"].as_array().into_iter().flatten().find(|k| k["serverUserId"] == self.me.as_str() && k["deviceId"] == device_id);
+            let (me, payload) = Self::on(d, conversation_id, |d| {
+                let devices = json!([{ "serverUserId": d.me, "deviceId": device_id }]);
+                (d.me.clone(), json!({ "conversationId": conversation_id, "deviceId": d.device_id(), "devices": devices }))
+            });
+            let claim = Self::call_in(d, "mls:keypackages:claim", payload, vec![]).await?;
+            let found = claim.body["keyPackages"].as_array().into_iter().flatten().find(|k| k["serverUserId"] == me.as_str() && k["deviceId"] == device_id);
             let Some(bytes) = found.and_then(|k| bytes_of(&k["keyPackage"], &claim.binary)) else { return Ok(None) };
-            let Ok(info) = self.mls.read_key_package(bytes, now_s()) else { continue };
+            let Ok(info) = Self::on(d, conversation_id, |d| d.mls.read_key_package(bytes, now_s())) else { continue };
             if info.certificate.device_id != device_id || &info.certificate.person_public_key != own {
                 return Err(DriverError::new("not_own_device", "That device's certificate isn't signed by your person key."));
             }
@@ -1304,8 +1356,8 @@ impl Driver {
         Ok(None)
     }
 
-    async fn add_own_device_to(&mut self, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<OwnDeviceAdd, DriverError> {
-        let group_id = self.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default();
+    async fn add_own_device_to(d: &Shared<'_>, conversation_id: &str, device_id: &str, own: &[u8; 32]) -> Result<OwnDeviceAdd, DriverError> {
+        let group_id = Self::on(d, conversation_id, |d| d.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default());
         let result = |d: &Self, outcome: OwnDeviceOutcome, error: Option<&'static str>| {
             let join = d.joins.get(conversation_id).and_then(|j| j.get(device_id)).copied();
             let outcome = match (outcome, join) {
@@ -1316,21 +1368,22 @@ impl Driver {
             let add = join.filter(|_| outcome != OwnDeviceOutcome::Failed).map(|j| (j.seq, j.epoch));
             OwnDeviceAdd { conversation_id: conversation_id.into(), group_id: group_id.clone(), outcome, error, add }
         };
-        let Some(mut group) = self.load(conversation_id) else { return Ok(result(self, OwnDeviceOutcome::Failed, Some("not_in_group"))) };
-        if !self.catch_up(conversation_id, &mut group).await? {
-            return Ok(result(self, OwnDeviceOutcome::Failed, Some("not_in_group")));
+        let failed = |error| Self::on(d, conversation_id, |d| result(d, OwnDeviceOutcome::Failed, Some(error)));
+        let Some(mut group) = Self::on(d, conversation_id, |d| d.load(conversation_id)) else { return Ok(failed("not_in_group")) };
+        if !Self::catch_up_in(d, conversation_id, &mut group).await? {
+            return Ok(failed("not_in_group"));
         }
         let in_tree = |d: &Self, g: &MlsGroup| d.device_ids(g).contains(device_id);
         let mut full = false;
         for _ in 0..2 {
-            if in_tree(self, &group) {
+            if Self::on(d, conversation_id, |d| in_tree(d, &group)) {
                 break;
             }
-            let Some(key_package) = self.claim_own(conversation_id, device_id, own).await? else {
-                return Ok(result(self, OwnDeviceOutcome::Failed, Some("no_key_package")));
+            let Some(key_package) = Self::claim_own(d, conversation_id, device_id, own).await? else {
+                return Ok(failed("no_key_package"));
             };
             let mut stale = false;
-            self.commit_with_retry(conversation_id, &mut group, |d, g| {
+            Self::commit_with_retry_in(d, conversation_id, &mut group, |d, g| {
                 if in_tree(d, g) {
                     return None;
                 }
@@ -1346,10 +1399,10 @@ impl Driver {
                 break;
             }
         }
-        if in_tree(self, &group) {
-            return Ok(result(self, OwnDeviceOutcome::Added, None));
+        if Self::on(d, conversation_id, |d| in_tree(d, &group)) {
+            return Ok(Self::on(d, conversation_id, |d| result(d, OwnDeviceOutcome::Added, None)));
         }
-        Ok(result(self, OwnDeviceOutcome::Failed, Some(if full { "too_many_devices" } else { "no_key_package" })))
+        Ok(failed(if full { "too_many_devices" } else { "no_key_package" }))
     }
 
     pub async fn add_own_device(&mut self, device_id: &str, order: &[String], mut on_progress: impl FnMut(usize, usize)) -> Result<Vec<OwnDeviceAdd>, DriverError> {
@@ -1361,21 +1414,37 @@ impl Driver {
         let own = person_key::derive(&self.seed, &self.scope).map_err(|e| DriverError::new("error", &e))?.public_key;
         let ids = first_in(order, self.records.groups.keys().cloned().collect());
         let total = ids.len();
-        let mut out = Vec::new();
-        // shortcut: one group at a time where Gryt runs 4, since every step needs &mut self (GRYT-2549).
-        for c in ids {
-            let add = match self.add_own_device_to(&c, device_id, &own).await {
-                Err(e) if e.code == "not_own_device" => return Err(e),
-                Err(e) => {
-                    let group_id = self.group_record(&c).map(|g| g.group_id.clone()).unwrap_or_default();
-                    OwnDeviceAdd { conversation_id: c, group_id, outcome: OwnDeviceOutcome::Failed, error: Some(e.code), add: None }
+        let shared = Mutex::new(self);
+        let (d, own) = (&shared, &own);
+        let mut adds = stream::iter(ids.into_iter().enumerate())
+            .map(|(i, c)| async move {
+                let add = match Self::add_own_device_to(d, &c, device_id, own).await {
+                    Err(e) if e.code == "not_own_device" => Err(e),
+                    Err(e) => {
+                        let group_id = Self::on(d, &c, |d| d.group_record(&c).map(|g| g.group_id.clone()).unwrap_or_default());
+                        Ok(OwnDeviceAdd { conversation_id: c, group_id, outcome: OwnDeviceOutcome::Failed, error: Some(e.code), add: None })
+                    }
+                    Ok(add) => Ok(add),
+                };
+                (i, add)
+            })
+            .buffer_unordered(OWN_DEVICE_ADDS_AT_ONCE);
+        let (mut out, mut refused) = (Vec::with_capacity(total), None);
+        // A refusal still waits for the groups in flight, so none is dropped with its commit half sent.
+        while let Some((i, add)) = adds.next().await {
+            match add {
+                Ok(add) => {
+                    out.push((i, add));
+                    on_progress(out.len(), total);
                 }
-                Ok(add) => add,
-            };
-            out.push(add);
-            on_progress(out.len(), total);
+                Err(e) => refused = refused.or(Some(e)),
+            }
         }
-        Ok(out)
+        if let Some(e) = refused {
+            return Err(e);
+        }
+        out.sort_by_key(|(i, _)| *i);
+        Ok(out.into_iter().map(|(_, add)| add).collect())
     }
 
     pub async fn request_add(&mut self, conversation_id: &str) -> Result<(), DriverError> {

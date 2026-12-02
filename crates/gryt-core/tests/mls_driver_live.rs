@@ -283,3 +283,85 @@ async fn a_new_own_device_is_added_to_each_dm_and_reads_what_comes_next() {
     feed(&mut da2, &mut a2).await;
     assert_eq!(inbox_a2.0.lock().unwrap().last().map(|m| m.plaintext.clone()), Some(b"hei begge".to_vec()));
 }
+
+#[derive(Default)]
+struct Watch {
+    armed: std::sync::atomic::AtomicBool,
+    claims: std::sync::atomic::AtomicUsize,
+    most: std::sync::atomic::AtomicUsize,
+    refuse: Mutex<String>,
+}
+
+fn watched(wire: Wire, watch: Arc<Watch>) -> Wire {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (tx, mut rx) = mpsc::unbounded_channel::<transport::Request>();
+    tokio::spawn(async move {
+        while let Some(r) = rx.recv().await {
+            let (wire, watch) = (wire.clone(), watch.clone());
+            tokio::spawn(async move {
+                if r.name == "mls:keypackages:claim" && watch.armed.load(SeqCst) {
+                    let n = watch.claims.fetch_add(1, SeqCst) + 1;
+                    watch.most.fetch_max(n, SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    watch.claims.fetch_sub(1, SeqCst);
+                    if r.payload["conversationId"] == watch.refuse.lock().unwrap().as_str() {
+                        let refused = json!({ "ok": false, "error": "rate_limited", "message": "Too fast." });
+                        let _ = r.reply.send(transport::Reply { data: vec![refused], binary: vec![] });
+                        return;
+                    }
+                }
+                let reply = match wire.call(&r.name, r.payload, r.attachments).await {
+                    Ok(a) => transport::Reply { data: vec![a.body], binary: a.binary },
+                    Err(e) => transport::Reply { data: vec![e.body], binary: vec![] },
+                };
+                let _ = r.reply.send(reply);
+            });
+        }
+    });
+    Wire::new(tx)
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
+async fn a_new_own_device_goes_into_four_dms_at_once_and_one_refusal_stops_only_that_dm() {
+    let seed_a = gryt_core::seed::generate_seed();
+    let mut peers = Vec::new();
+    for name in ["Bo", "Cy", "Di", "Ed"] {
+        let seed = gryt_core::seed::generate_seed();
+        peers.push((connect(seed, name).await, seed));
+    }
+    let scope = peers[0].0.scope.clone();
+    let mut a = connect_as(gryt_core::seed::local_identity(&seed_a, &scope).unwrap(), seed_a, "Ada").await;
+    let a2 = connect_as(gryt_core::seed::local_identity(&seed_a, &scope).unwrap(), seed_a, "Ada").await;
+    let pins = Arc::new(Pins::default());
+    pins.0.lock().unwrap().insert(gryt_core::person_key::derive(&seed_a, &scope).unwrap().public_key, a.me.clone());
+    let watch = Arc::new(Watch::default());
+    let mut da = Driver::open(None, seed_a, &scope, "Ada's Mac", &a.me, watched(a.wire.clone(), watch.clone()), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    da.start().await.unwrap();
+    let mut dms = Vec::new();
+    for (p, _) in &peers {
+        dms.push(dm(&mut a, p).await);
+    }
+    for ((p, seed), conversation) in peers.iter().zip(&dms) {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &p.scope).unwrap().public_key, p.me.clone());
+        let mut dp = Driver::open(None, *seed, &p.scope, "Mac", &p.me, p.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+        dp.start().await.unwrap();
+        da.send(conversation, &p.me, b"hei", &[]).await.unwrap();
+    }
+    let mut da2 = Driver::open(None, seed_a, &scope, "Ada's phone", &a.me, a2.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    da2.start().await.unwrap();
+
+    *watch.refuse.lock().unwrap() = dms[1].clone();
+    watch.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut progress = Vec::new();
+    let adds = da.add_own_device(da2.device_id(), &dms, |done, total| progress.push((done, total))).await.unwrap();
+
+    assert_eq!(watch.most.load(std::sync::atomic::Ordering::SeqCst), 4, "every DM's claim was out at once");
+    assert_eq!(progress, vec![(1, 4), (2, 4), (3, 4), (4, 4)]);
+    assert_eq!(adds.iter().map(|x| x.conversation_id.clone()).collect::<Vec<_>>(), dms);
+    assert_eq!((adds[1].outcome, adds[1].error), (gryt_core::mls_driver::OwnDeviceOutcome::Failed, Some("refused")));
+    for i in [0, 2, 3] {
+        assert_eq!(adds[i].outcome, gryt_core::mls_driver::OwnDeviceOutcome::Added, "{adds:?}");
+        assert!(adds[i].add.is_some());
+    }
+}
