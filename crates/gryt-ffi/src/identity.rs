@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use gryt_core::seed::{identity_scope_for, seed_to_words, words_to_seed, SEED_BYTES};
 use gryt_session::mls_dm;
-use gryt_session::storage::{load_pins, seed_or_create, Storage};
+use gryt_session::storage::{load_pins, seed_or_create, shared_keys, Storage};
 use serde_json::{json, Value};
 
 fn error(message: impl Into<String>) -> Value {
@@ -35,7 +35,9 @@ pub fn new_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], hosts: impl IntoIt
     let pins = load_pins(store);
     let hosts: BTreeSet<String> = hosts.into_iter().chain(pins.host_index.keys().cloned()).collect();
     let scopes: Vec<String> = hosts.iter().map(|h| identity_scope_for(h, pins.origin_key_id(h).as_deref())).collect();
+    let held = shared_keys();
     mls_dm::change_seed(store, seed, &scopes)?;
+    drop(held);
     finish_reset(store);
     Ok(())
 }

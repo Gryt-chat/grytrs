@@ -530,7 +530,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
         Ok(Some(b)) => Archive::open(seed, scope, &b).map_or_else(|_| (Archive::default(), true), |a| (a, false)),
         Err(_) => (Archive::default(), true),
     };
-    let identity = gryt_core::seed::local_identity(seed, scope).map_err(|e| e.to_string())?;
+    let identity = crate::storage::identity_for(&**store, seed, scope)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
     let other_identity = match member_keys::publish(wire, &identity, seed, scope, device_name, now).await {

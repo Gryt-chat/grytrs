@@ -6,11 +6,12 @@ use gryt_core::pairing_approver::{self as pa, Approval, Claim};
 use gryt_core::pairing_envelope::{self as pe, Envelope, Server};
 use gryt_core::pairing_new_device::{self as pn, DeviceInfo, ServerDevice, Tokens};
 use gryt_core::history_chunks::Record;
+use gryt_core::identity_backup;
 use gryt_core::pairing::HistoryProgress;
 use gryt_core::pairing_history as ph;
 use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_session::mls_dm::Input;
-use gryt_session::storage::{load_peer_pins, load_pins, save_peer_pin_changes, seed_or_create, Storage};
+use gryt_session::storage::{imported_keys, load_peer_pins, load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
@@ -254,7 +255,9 @@ fn commit_json(envelope: &Envelope, tokens: Option<&Tokens>) -> Result<Value, St
 }
 
 fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Result<(), String> {
+    let keys = identity_backup::restore(&json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::identity::new_seed(store, &envelope.seed, envelope.servers.iter().map(|s| s.host.clone()).chain(own_hosts.iter().cloned()))?;
+    put_imported_keys(store, &envelope.seed, &keys)?;
     let before = load_peer_pins(store);
     let mut after = before.clone();
     for (scope, members) in &envelope.pins {
@@ -283,7 +286,8 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
             peer.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
     }
-    Ok(Envelope { seed, keys: Vec::new(), account: None, servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
+    let keys = identity_backup::parse(&identity_backup::export(None, &imported_keys(store, &seed)?, 0))?.identities;
+    Ok(Envelope { seed, keys, account: None, servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
 }
 
 pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Storage>>, command: &Value) -> Option<Value> {
@@ -455,11 +459,16 @@ mod tests {
     #[test]
     fn the_approvers_store_becomes_the_new_devices() {
         let approver = Memory::default();
+        let imported = gryt_core::identity::Identity::generate();
+        let subject = imported.subject().to_string();
+        let key = gryt_core::identity_backup::Key { scope: "srv:abc".into(), host: Some("chat.example".into()), identity: imported };
+        put_imported_keys(&approver, &seed_or_create(&approver).unwrap().bytes, &[key]).unwrap();
         let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None };
         save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into());
         let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false }]);
         let envelope = envelope_from(&approver, &json!({ "servers": servers, "name": "Kari's phone" })).unwrap();
         assert_eq!(envelope.from, "Kari's phone");
+        assert_eq!(envelope.keys.len(), 1);
         assert_eq!(envelope.servers[0].scope, gryt_core::seed::identity_scope_for("chat.example", None));
         assert_eq!((envelope.servers[1].name.as_str(), envelope.servers[1].scheme.as_deref()), ("lan.example:5000", Some("http")));
         let sent = pe::decode(&pe::encode(&envelope).unwrap()).unwrap();
@@ -475,6 +484,8 @@ mod tests {
         keep(&phone, &more, &["own.example".to_string()]).unwrap();
         assert!(phone.get(&own_state).unwrap().is_none(), "the phone's own servers reset too");
         assert_eq!(*phone.seed.lock().unwrap(), *approver.seed.lock().unwrap());
+        let seed = phone.seed.lock().unwrap().unwrap();
+        assert_eq!(gryt_session::storage::identity_for(&phone, &seed, "srv:abc").unwrap().subject(), subject, "the approver's imported key came along");
         assert!(phone.get(&old_state).unwrap().is_none());
         assert_eq!(load_peer_pins(&phone).get("chat.example u1"), Some(&mine), "a pin the phone has stays");
         assert_eq!(load_peer_pins(&phone).get("chat.example u2"), Some(&pin));
