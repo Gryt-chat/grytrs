@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +69,11 @@ fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
     val seats = voiceSeats[call.channelId].orEmpty()
     val myName = seats.firstOrNull { it.user == me }?.name ?: members.firstOrNull { it.id == me }?.name ?: "You"
     val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted)
-    return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking) }
+    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking) }
+    val convo = conversations.firstOrNull { it.id == call.channelId }
+    val people = listOfNotNull(convo?.other) + convo?.members.orEmpty()
+    fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: members.firstOrNull { it.id == id }?.name ?: "Someone"
+    return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking) }
 }
 
 fun callClock(seconds: Long): String {
@@ -75,15 +81,17 @@ fun callClock(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+private const val TELECOM = "gryt.telecom"
+
 data class Route(val id: String, val name: String, val kind: String)
 
 class CallAudio(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
 
-    fun start() {
+    fun start(telecom: Boolean = false) {
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            runCatching { context.startForegroundService(Intent(context, CallService::class.java)) }
+        if (telecom || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { context.startForegroundService(Intent(context, CallService::class.java).putExtra(TELECOM, telecom)) }
         }
     }
 
@@ -157,7 +165,10 @@ class CallService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_call).setContentTitle("Gryt")
             .setContentText("In a voice call").setOngoing(true).setContentIntent(open).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, notification)
+        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val phone = if (intent?.getBooleanExtra(TELECOM, false) == true) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
+        val type = phone or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        if (Build.VERSION.SDK_INT >= 29 && type != 0) startForeground(ID, notification, type) else startForeground(ID, notification)
         return START_NOT_STICKY
     }
 
@@ -204,7 +215,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(c.danger).clickable(role = Role.Button, onClick = shell::leaveCall).semantics { contentDescription = "Leave" },
                 contentAlignment = Alignment.Center,
-            ) { IconView(Icon.SignOutFill, 22.dp, ON_DANGER) }
+            ) { IconView(if (call.conversation) Icon.PhoneDisconnectFill else Icon.SignOutFill, 22.dp, ON_DANGER) }
         }
     }
 }
@@ -370,6 +381,38 @@ private fun FanItem(label: String, icon: Icon, ink: Color, fill: Color = colors.
     ) {
         IconView(icon, 18.dp, ink)
         Txt(label, ink, 15.sp, weight = FontWeight.W600)
+    }
+}
+
+@Composable
+fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
+    val c = colors
+    val context = LocalContext.current
+    DisposableEffect(ring.conversationId) {
+        val tone = InAppRingtone(context).apply { if (!shell.calls.ringing(connection.server.host, ring.conversationId)) start() }
+        onDispose { tone.stop() }
+    }
+    LaunchedEffect(ring) {
+        delay(maxOf(0, ring.expiresAt - System.currentTimeMillis()))
+        if (connection.ringing == ring) connection.ringing = null
+    }
+    val shape = RoundedCornerShape(Radius.lg)
+    Column(
+        Modifier.padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(2), start = space(3), end = space(3)).fillMaxWidth()
+            .clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(space(4)),
+        verticalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
+            Avatar(40.dp)
+            Column(Modifier.weight(1f)) {
+                Txt(connection.title(ring.conversationId, ring.fromName), c.text, 17.sp, weight = FontWeight.W600, oneLine = true)
+                Txt("${ring.fromName} is calling", c.muted, 13.sp, oneLine = true)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {
+            GrytButton("Answer", modifier = Modifier.weight(1f), size = ButtonSize.Medium) { shell.answer(connection.server.host, ring.conversationId) }
+            GrytButton("Decline", Tone.Ghost, Modifier.weight(1f), size = ButtonSize.Medium) { connection.decline(ring.conversationId) }
+        }
     }
 }
 
