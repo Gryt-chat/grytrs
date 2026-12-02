@@ -8,8 +8,10 @@ use gryt_core::history_chunks::Record;
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::pairing_history::{self, Noted};
 use gryt_core::push_client::{self, Registration, Relay};
+use gryt_core::seed::{hkdf_sha256, SEED_BYTES};
 use gryt_core::session::{Command, Event};
 use gryt_core::transport::Push;
+use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
@@ -134,6 +136,42 @@ pub fn forget(store: &dyn Storage, scope: &str) -> Result<(), String> {
         }
     }
     first
+}
+
+pub const RESET: &str = "mls/reset-pending";
+
+fn tag(seed: &[u8; SEED_BYTES]) -> String {
+    hkdf_sha256(seed, b"", b"gryt mls reset", 16).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Stores `seed`. When it's a new one, the MLS state of `scopes` is left for `finish_reset` to forget.
+pub fn change_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[String]) -> Result<(), String> {
+    if store.seed()?.as_ref() == Some(seed) {
+        store.put_seed(seed)?;
+        for scope in scopes {
+            let _ = store.delete(&key(scope, "removed"));
+        }
+        return Ok(());
+    }
+    store.put(RESET, json!({ "seed": tag(seed), "scopes": scopes }).to_string().as_bytes())?;
+    if let Err(e) = store.put_seed(seed) {
+        let _ = store.delete(RESET);
+        return Err(e);
+    }
+    Ok(())
+}
+
+pub fn finish_reset(store: &dyn Storage) {
+    let Ok(Some(bytes)) = store.get(RESET) else { return };
+    let marker: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let Ok(stored) = store.seed() else { return };
+    if stored.map(|s| tag(&s)).as_deref() == marker["seed"].as_str() {
+        let scopes = marker["scopes"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        if !scopes.map(|scope| forget(store, scope)).fold(true, |ok, r| ok & r.is_ok()) {
+            return;
+        }
+    }
+    let _ = store.delete(RESET);
 }
 
 impl Running {

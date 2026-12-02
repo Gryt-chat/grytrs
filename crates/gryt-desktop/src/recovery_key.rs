@@ -36,17 +36,16 @@ fn show_words(c: &mut Client) {
 }
 
 pub fn become_seed(seed: &[u8; gryt_core::seed::SEED_BYTES]) -> Result<(), String> {
-    crate::seed_store::replace(seed)?;
+    crate::mls_desktop::new_seed(seed, [])?;
     crate::seed_store::put_imported_keys(&[])?;
     crate::account_key::set_words_unsaved(false);
-    crate::mls_desktop::clear_removed_everywhere();
     Ok(())
 }
 
 fn import(text: &str) -> Result<usize, String> {
     let restored = identity_backup::restore(text)?;
     if let Some(seed) = &restored.seed {
-        crate::seed_store::replace(seed)?;
+        crate::mls_desktop::new_seed(seed, [])?;
     }
     let none = restored.restored_names().err();
     let count = restored.keys.len();
