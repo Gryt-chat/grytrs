@@ -47,6 +47,26 @@ data class Blocked(val memberId: String, val reason: String)
 
 data class HeldSend(val conversation: String, val id: String, val text: String, val blocked: List<Blocked>)
 
+data class Seat(val user: String, val name: String, val muted: Boolean, val deafened: Boolean)
+
+sealed interface CallPhase {
+    data object Asking : CallPhase
+    data object Connecting : CallPhase
+    data object Connected : CallPhase
+    data class Failed(val message: String) : CallPhase
+}
+
+data class VoiceCall(
+    val channelId: String,
+    val name: String,
+    val phase: CallPhase = CallPhase.Asking,
+    val since: Long? = null,
+    val muted: Boolean = false,
+    val deafened: Boolean = false,
+    val speaking: Set<String> = emptySet(),
+    val micSpeaking: Boolean = false,
+)
+
 sealed interface ConnectionStatus {
     data object Connecting : ConnectionStatus
     data object Ready : ConnectionStatus
@@ -80,6 +100,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var incoming by mutableStateOf(emptyList<Person>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
+    var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
+    var call by mutableStateOf<VoiceCall?>(null)
+    var serverMuted by mutableStateOf(false)
+    var serverDeafened by mutableStateOf(false)
+    var onCallEnded: (String?) -> Unit = {}
     private val echoes = mutableSetOf<String>()
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
@@ -181,6 +206,33 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "group_leave", "conversation_id" to conversation)))
     }
 
+    fun joinVoice(channelId: String, name: String, muted: Boolean = false, deafened: Boolean = false) {
+        call = VoiceCall(channelId, name, muted = muted, deafened = deafened)
+        val join = JSONObject(mapOf("type" to "voice_join", "channel_id" to channelId))
+        dev.mic?.let { join.put("mic", it) }
+        session?.send(join)
+        sendMute(muted, deafened)
+    }
+
+    fun leaveVoice() {
+        call = null
+        session?.send(JSONObject(mapOf("type" to "voice_leave")))
+    }
+
+    fun setVoice(muted: Boolean, deafened: Boolean) {
+        call = call?.copy(muted = muted, deafened = deafened) ?: return
+        sendMute(muted, deafened)
+    }
+
+    private fun sendMute(muted: Boolean, deafened: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "voice_mute", "muted" to muted, "deafened" to deafened)))
+    }
+
+    private fun callFailed(message: String) {
+        call = call?.copy(phase = CallPhase.Failed(message)) ?: return
+        session?.send(JSONObject(mapOf("type" to "voice_leave")))
+    }
+
     fun askReachable() {
         session?.send(JSONObject(mapOf("type" to "reachable", "ids" to JSONArray(members.map { it.id }))))
     }
@@ -197,6 +249,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session = null
         online = false
         mlsReady = false
+        if (call != null) {
+            call = null
+            onCallEnded(null)
+        }
     }
 
     private fun apply(event: JSONObject) {
@@ -233,11 +289,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence")) }
             "dropped" -> {
                 online = false
+                if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
                 if (status != ConnectionStatus.Ready || event.optBoolean("gave_up")) status = ConnectionStatus.Error(null, UNREACHABLE)
             }
             "refused" -> if (!event.optBoolean("fatal") && status == ConnectionStatus.Ready) {
                 dmWanted = null
-                onToast(event.optString("message"))
+                val asking = call?.phase.let { it == CallPhase.Asking || it == CallPhase.Connecting }
+                if (event.optBoolean("voice") && asking) callFailed(event.optString("message")) else onToast(event.optString("message"))
             } else status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
             "identity_refused" -> status = ConnectionStatus.Error("identity_tier_refused", event.optString("message"))
             "error" -> status = ConnectionStatus.Error(null, event.optString("message"))
@@ -288,6 +346,29 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
             }
+            "sidebar" -> voiceSeats = event.getJSONArray("rows").objects().mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+                ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened")) }
+            }
+            "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
+            "voice_started" -> if (event.optBoolean("ok")) {
+                call = call?.let { it.copy(phase = CallPhase.Connected, since = it.since ?: System.currentTimeMillis()) }
+            } else callFailed("The voice engine didn’t start.")
+            "voice_report" -> call?.let { c ->
+                val speaking = event.getJSONArray("speaking").let { a -> (0 until a.length()).map(a::getString).toSet() }
+                val mic = event.optBoolean("mic_speaking")
+                if (speaking != c.speaking || mic != c.micSpeaking) call = c.copy(speaking = speaking, micSpeaking = mic)
+            }
+            "voice_reconnecting" -> call = call?.copy(phase = CallPhase.Connecting)
+            "voice_resumed" -> if (call?.phase == CallPhase.Connecting) call = call?.copy(phase = CallPhase.Connected)
+            "voice_failed" -> callFailed(event.optString("message"))
+            "voice_dropped" -> if (call != null) {
+                call = null
+                onCallEnded(event.text("message"))
+            }
+            "server_mute" -> {
+                serverMuted = event.optBoolean("muted")
+                serverDeafened = event.optBoolean("deafened")
+            }
             "reachable" -> reachable = event.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map(ids::getString).toSet() } ?: emptySet()
         }
     }
@@ -317,7 +398,7 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?)
 
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
@@ -326,6 +407,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         intent.getStringExtra("GRYT_DEV_SEED"),
         intent.dev("GRYT_DEV_NICKNAME"),
         intent.getStringExtra("devOpen"),
+        intent.getStringExtra("GRYT_DEV_MIC"),
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -360,6 +442,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var newMessageOpen by mutableStateOf(false)
     var friendsTab by mutableStateOf(false)
     var groupSettings by mutableStateOf<DmTarget?>(null)
+    var callOpen by mutableStateOf(false)
+    var askMic: (then: (Boolean) -> Unit) -> Unit = { it(true) }
+    val audio = CallAudio(context)
     val connections = mutableStateMapOf<String, ServerConnection>()
 
     init {
@@ -489,10 +574,41 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun leave(host: String) {
+        if (inCall?.server?.host == host) leaveCall()
         connections.remove(host)?.stop()
         servers.removeAll { it.host == host }
         if (activeHost == host) activeHost = servers.firstOrNull()?.host
         save()
+    }
+
+    val inCall: ServerConnection? get() = connections.values.firstOrNull { it.call != null }
+
+    fun joinVoice(channel: Channel) {
+        val connection = connection ?: return
+        callOpen = true
+        if (connection.call?.channelId == channel.id) return
+        withMic {
+            val was = inCall?.call
+            inCall?.leaveVoice()
+            connection.joinVoice(channel.id, channel.name, was?.muted == true, was?.deafened == true)
+            audio.start()
+        }
+    }
+
+    private fun withMic(then: () -> Unit) {
+        if (dev.mic != null) return then()
+        askMic { allowed ->
+            if (allowed) then() else {
+                callOpen = false
+                show("Gryt needs the microphone for voice.")
+            }
+        }
+    }
+
+    fun leaveCall() {
+        inCall?.leaveVoice()
+        callOpen = false
+        audio.stop()
     }
 
     fun copyAddress(host: String) {
@@ -502,6 +618,11 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
+        connection.onCallEnded = { message ->
+            callOpen = false
+            audio.stop()
+            message?.let { show(it) }
+        }
         connection.onOpenDm = { id ->
             openDm = DmTarget(server.host, id)
             tab = Tab.Messages

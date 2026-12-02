@@ -1,0 +1,389 @@
+package chat.gryt.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.IBinder
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean)
+
+fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
+    val seats = voiceSeats[call.channelId].orEmpty()
+    val myName = seats.firstOrNull { it.user == me }?.name ?: members.firstOrNull { it.id == me }?.name ?: "You"
+    val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted)
+    return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking) }
+}
+
+fun callClock(seconds: Long): String {
+    val (h, m, s) = Triple(seconds / 3600, seconds / 60 % 60, seconds % 60)
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+data class Route(val id: String, val name: String, val kind: String)
+
+class CallAudio(private val context: Context) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+
+    fun start() {
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { context.startForegroundService(Intent(context, CallService::class.java)) }
+        }
+    }
+
+    fun stop() {
+        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+        audio.mode = AudioManager.MODE_NORMAL
+        context.stopService(Intent(context, CallService::class.java))
+    }
+
+    fun outputs(): List<Route> {
+        if (Build.VERSION.SDK_INT >= 31) return audio.availableCommunicationDevices.map(::route)
+        val devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val builtIn = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+        return listOfNotNull(
+            Route("speaker", "Speaker", "speaker"),
+            Route("receiver", "Phone", "receiver").takeIf { devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } },
+        ) + devices.filter { it.type !in builtIn }.map(::route)
+    }
+
+    @Suppress("DEPRECATION")
+    fun current(): Route? = when {
+        Build.VERSION.SDK_INT >= 31 -> audio.communicationDevice?.let(::route)
+        audio.isBluetoothScoOn -> Route("bluetooth", "Bluetooth", "bluetooth")
+        audio.isSpeakerphoneOn -> Route("speaker", "Speaker", "speaker")
+        audio.isWiredHeadsetOn -> Route("headphones", "Headphones", "headphones")
+        else -> Route("receiver", "Phone", "receiver")
+    }
+
+    @Suppress("DEPRECATION")
+    fun select(id: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val device = audio.availableCommunicationDevices.firstOrNull { route(it).id == id } ?: return false.also { audio.clearCommunicationDevice() }
+            return audio.setCommunicationDevice(device)
+        }
+        when (id) {
+            "speaker", "receiver" -> {
+                audio.stopBluetoothSco()
+                audio.isBluetoothScoOn = false
+                audio.isSpeakerphoneOn = id == "speaker"
+            }
+            else -> {
+                audio.isSpeakerphoneOn = false
+                audio.startBluetoothSco()
+                audio.isBluetoothScoOn = true
+            }
+        }
+        return true
+    }
+
+    private fun route(d: AudioDeviceInfo): Route {
+        val kind = when (d.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "receiver"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> "headphones"
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
+            else -> "other"
+        }
+        return when (kind) {
+            "speaker" -> Route("speaker", "Speaker", kind)
+            "receiver" -> Route("receiver", "Phone", kind)
+            else -> Route(d.id.toString(), d.productName?.toString()?.takeIf { it.isNotBlank() } ?: kind.replaceFirstChar(Char::uppercase), kind)
+        }
+    }
+}
+
+class CallService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "In a call", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_call).setContentTitle("Gryt")
+            .setContentText("In a voice call").setOngoing(true).setContentIntent(open).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, notification)
+        return START_NOT_STICKY
+    }
+
+    companion object {
+        const val CHANNEL = "call"
+        const val ID = 4201
+    }
+}
+
+@Composable
+fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio: CallAudio) {
+    val c = colors
+    var routes by remember { mutableStateOf<List<Route>?>(null) }
+    BackHandler { if (routes != null) routes = null else shell.callOpen = false }
+    Column(
+        Modifier.fillMaxSize().background(c.bg).clickable(enabled = false) {}
+            .padding(WindowInsets.statusBars.asPaddingValues()).padding(WindowInsets.navigationBars.asPaddingValues()),
+    ) {
+        CallHeader(shell.serverName(connection.server.host), call) { shell.callOpen = false }
+        val line = when (val p = call.phase) {
+            CallPhase.Asking -> "Asking the server…" to false
+            CallPhase.Connecting -> "Connecting…" to false
+            CallPhase.Connected -> null
+            is CallPhase.Failed -> p.message to true
+        }
+        line?.let { (text, problem) ->
+            Txt(text, if (problem) c.danger else c.muted, 14.sp, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W600, align = TextAlign.Center)
+        }
+        Box(Modifier.weight(1f)) {
+            CallTiles(connection.people(call))
+            routes?.let { list -> RoutePicker(list, audio.current()) { if (audio.select(it.id)) routes = null } }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
+            val (lockedMic, lockedEar) = connection.serverMuted to connection.serverDeafened
+            ControlButton(if (call.muted || lockedMic) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted || lockedMic) "Unmute" else "Mute", call.muted, blocked = lockedMic) {
+                if (lockedMic) shell.show("You are server muted by an admin.") else connection.setVoice(!call.muted, call.deafened)
+            }
+            ControlButton(if (call.deafened || lockedEar) Icon.EarSlashFill else Icon.EarFill, if (call.deafened || lockedEar) "Undeafen" else "Deafen", call.deafened, blocked = lockedEar) {
+                if (lockedEar) shell.show("You are server deafened by an admin.") else connection.setVoice(call.muted, !call.deafened)
+            }
+            ControlButton(Icon.SpeakerHighFill, audio.current()?.let { "Output: ${it.name}" } ?: "Choose output", selected = routes != null) {
+                routes = if (routes == null) audio.outputs() else null
+            }
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(c.danger).clickable(role = Role.Button, onClick = shell::leaveCall).semantics { contentDescription = "Leave" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.SignOutFill, 22.dp, ON_DANGER) }
+        }
+    }
+}
+
+val ON_DANGER = Color(0xFF2A0C0A)
+
+@Composable
+private fun CallHeader(serverName: String, call: VoiceCall, shrink: () -> Unit) {
+    val c = colors
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(call.since) {
+        while (call.since != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = space(2), end = space(3), bottom = space(3)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = shrink).semantics { contentDescription = "Shrink the call" }, contentAlignment = Alignment.Center) {
+            IconView(Icon.CaretDownBold, 20.dp, c.text)
+        }
+        ServerIcon(34.dp)
+        Column(Modifier.weight(1f)) {
+            Txt(call.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
+            Row {
+                Txt(serverName, c.muted, 12.sp, oneLine = true)
+                call.since?.let { Txt(" · ${callClock(maxOf(0, now - it) / 1000)}", c.success, 12.sp, oneLine = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallTiles(people: List<CallPerson>) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = space(2))) {
+        val columns = if (people.size <= 2 && maxHeight > maxWidth) 1 else if (people.size <= 4) 2 else 3
+        val rows = people.chunked(columns)
+        val height = (maxHeight - 8.dp * (rows.size - 1)) / rows.size.coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { CallTile(it, Modifier.weight(1f).height(height)) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallTile(person: CallPerson, modifier: Modifier) {
+    val c = colors
+    val label = listOfNotNull(person.name, "speaking".takeIf { person.speaking }, if (person.deafened) "deafened" else if (person.muted) "muted" else null).joinToString(", ")
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised).semantics { contentDescription = label }) {
+        val avatar = min(maxWidth, maxHeight) * 0.38f
+        Box(
+            Modifier.align(Alignment.Center).size(avatar + 10.dp).border(3.dp, if (person.speaking) c.success else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Avatar(avatar) }
+        Txt(person.name, c.text, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
+        if (person.deafened || person.muted) {
+            Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                IconView(if (person.deafened) Icon.EarSlashFill else Icon.MicrophoneSlashFill, 13.dp, Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlButton(icon: Icon, label: String, off: Boolean = false, selected: Boolean = false, blocked: Boolean = false, onClick: () -> Unit) {
+    val c = colors
+    val fill = when {
+        blocked -> c.surfaceRaised
+        off -> c.danger.copy(alpha = 0.18f)
+        selected -> c.surfaceHover
+        else -> c.surfaceRaised
+    }
+    Box(
+        Modifier.size(52.dp).alpha(if (blocked) 0.6f else 1f).clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        IconView(icon, 22.dp, if (off || blocked) c.danger else c.text)
+        if (blocked) IconView(Icon.LockSimpleFill, 12.dp, c.danger, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+    }
+}
+
+@Composable
+private fun BoxScope.RoutePicker(routes: List<Route>, current: Route?, pick: (Route) -> Unit) {
+    val c = colors
+    val shape = RoundedCornerShape(Radius.lg)
+    Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = space(4), vertical = space(2)).fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)) {
+        if (routes.isEmpty()) Txt("Nothing to choose from yet.", c.muted, 14.sp, Modifier.padding(horizontal = space(4), vertical = space(3)))
+        routes.forEach { route ->
+            val on = route.id == current?.id
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(route) }.padding(horizontal = space(4), vertical = space(3)).semantics { contentDescription = route.name },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(space(3)),
+            ) {
+                IconView(routeIcon(route.kind), 20.dp, if (on) c.accent else c.text)
+                Txt(route.name, if (on) c.accent else c.text, 16.sp, Modifier.weight(1f), weight = if (on) FontWeight.W600 else FontWeight.W400, oneLine = true)
+                if (on) IconView(Icon.CheckBold, 18.dp, c.accent)
+            }
+        }
+    }
+}
+
+private fun routeIcon(kind: String) = when (kind) {
+    "receiver" -> Icon.DeviceMobile
+    "headphones" -> Icon.Headphones
+    "bluetooth" -> Icon.Bluetooth
+    "car" -> Icon.Car
+    "speaker" -> Icon.SpeakerHigh
+    else -> Icon.Devices
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceCall) {
+    val c = colors
+    var fanned by remember { mutableStateOf(false) }
+    BackHandler(fanned) { fanned = false }
+    if (fanned) Box(Modifier.fillMaxSize().background(Color(5, 6, 9, 140)).clickable { fanned = false }.semantics { contentDescription = "Close call controls" })
+    val bottom = Bar.space()
+    val left = twoPane(shell)
+    val corner = if (left) Alignment.BottomStart else Alignment.BottomEnd
+    val side = if (left) Modifier.padding(start = Bar.inset) else Modifier.padding(end = Bar.inset)
+    if (fanned) {
+        Column(Modifier.align(corner).then(side).padding(bottom = bottom + 68.dp), horizontalAlignment = if (left) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Txt(call.name, c.success, 12.sp, Modifier.padding(end = 6.dp), weight = FontWeight.W700, oneLine = true)
+            FanItem(if (call.muted) "Unmute" else "Mute", if (call.muted) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted) c.danger else c.text) {
+                connection.setVoice(!call.muted, call.deafened)
+            }
+            FanItem(if (call.deafened) "Undeafen" else "Deafen", if (call.deafened) Icon.EarSlashFill else Icon.EarFill, if (call.deafened) c.danger else c.text) {
+                connection.setVoice(call.muted, !call.deafened)
+            }
+            FanItem("Leave", Icon.SignOutFill, ON_DANGER, c.danger) {
+                fanned = false
+                shell.leaveCall()
+            }
+        }
+    }
+    Box(
+        Modifier.align(corner).then(side).padding(bottom = bottom).size(56.dp).clip(CircleShape).border(3.dp, c.success, CircleShape)
+            .combinedClickable(role = Role.Button, onLongClick = { fanned = !fanned }) {
+                fanned = false
+                shell.callOpen = true
+            }
+            .semantics { contentDescription = "Show the call, ${call.name}" },
+        contentAlignment = Alignment.Center,
+    ) { ServerIcon(50.dp, Modifier.clip(CircleShape)) }
+    Box(
+        Modifier.align(corner).padding(start = if (left) Bar.inset + 39.dp else 0.dp, end = if (left) 0.dp else Bar.inset - 5.dp, bottom = bottom - 5.dp).size(22.dp).clip(CircleShape).background(c.success).border(2.dp, c.bg, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { IconView(Icon.PhoneFill, 11.dp, c.bg) }
+}
+
+@Composable
+private fun FanItem(label: String, icon: Icon, ink: Color, fill: Color = colors.surfaceRaised, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(fill).clickable(role = Role.Button, onClick = onClick).padding(start = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconView(icon, 18.dp, ink)
+        Txt(label, ink, 15.sp, weight = FontWeight.W600)
+    }
+}
+
+@Composable
+fun VoiceSeats(seats: List<Seat>) {
+    val c = colors
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        seats.forEach { seat ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(start = 60.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Avatar(22.dp)
+                Txt(seat.name, c.muted, 14.sp, Modifier.weight(1f), oneLine = true)
+                if (seat.deafened) IconView(Icon.EarSlashFill, 14.dp, c.danger) else if (seat.muted) IconView(Icon.MicrophoneSlashFill, 14.dp, c.danger)
+            }
+        }
+    }
+}
+

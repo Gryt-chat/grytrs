@@ -509,6 +509,16 @@ emulator when it's given one of each.
   waiting or not-sent lines as `apple/App`, and New message offers anybody on any server who takes a DM from you.
   The Friends tab, holding a member in the drawer, starting, renaming, adding to and leaving a group, and sealing a
   group's messages match `apple/App` too.
+  Voice (step 15) matches `apple/App`: the call over the tabs, its controls, the button back into it (holding it fans
+  out mute, deafen and leave, and it sits on the left beside a channel when wide), and who's in each voice channel.
+  The output button lists the call's communication devices (`AudioManager`, `setCommunicationDevice` from API 31,
+  the speakerphone and SCO switches before that). A call asks for the microphone first, puts the audio in
+  communication mode and runs `CallService`, a foreground service of the microphone type (once the microphone is
+  allowed), until it ends. Moving channels keeps mute and deafen, a server mute locks its button, and the `Shell` and
+  its sessions outlive the activity, so turning the phone keeps the one call. Build with
+  `GRYT_VOICE_SRC` and `GRYT_FFI_FEATURES=tone` and launch with `--es GRYT_DEV_MIC tone:440` to use test tones. The
+  emulator reaches the SFU only when the server's `SFU_PUBLIC_HOST` and the SFU's `ICE_ADVERTISE_IP` are an address
+  it can see, not `127.0.0.1`.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

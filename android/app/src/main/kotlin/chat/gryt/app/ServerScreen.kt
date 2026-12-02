@@ -179,9 +179,11 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
         ) {
             val shown = if (twoPane(shell)) openChannel(shell, connection)?.id else null
             channels.forEachIndexed { i, channel ->
-                ChannelRow(channel, last = i == channels.lastIndex, open = channel.id == shown) {
-                    if (channel.kind == "voice") shell.show(LATER) else shell.channelId = channel.id
+                val seats = connection.voiceSeats[channel.id].orEmpty()
+                ChannelRow(channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id) {
+                    if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
                 }
+                if (seats.isNotEmpty()) VoiceSeats(seats)
             }
         }
         if (offline) {
@@ -194,7 +196,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, onClick: () -> Unit) {
+private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, onClick: () -> Unit) {
     val c = colors
     val voice = channel.kind == "voice"
     Row(
@@ -203,7 +205,7 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, onClick: 
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-            IconView(if (voice) Icon.SpeakerHighFill else Icon.HashBold, 17.dp, c.muted)
+            IconView(if (voice) Icon.SpeakerHighFill else Icon.HashBold, 17.dp, if (live) c.success else c.muted)
         }
         Box(
             Modifier.weight(1f).heightIn(min = 52.dp).drawBehind {
