@@ -331,8 +331,7 @@ fn capture(generation: u64, reader: IMFSourceReader, presenter: &mut Option<crat
     }
     *SIZE.lock().unwrap() = (w, h);
     if presenter.is_none() {
-        // Kept across restarts: GPUI keeps the swap chain it first drew for an id while the tile stays up,
-        // so a new one per start left the own tile frozen.
+        // One presenter per run: GPUI keeps the first swap chain an on-screen tile drew.
         *presenter = crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK)).ok();
     }
     let mut size = (w, h);
