@@ -530,6 +530,17 @@ emulator when it's given one of each.
   `GRYT_VOICE_SRC` and `GRYT_FFI_FEATURES=tone` and launch with `--es GRYT_DEV_MIC tone:440` to use test tones. The
   emulator reaches the SFU only when the server's `SFU_PUBLIC_HOST` and the SFU's `ICE_ADVERTISE_IP` are an address
   it can see, not `127.0.0.1`.
+  DM calls match `apple/App`: Start a call and Cancel the call (which also leaves) in a conversation's header, the
+  ring card with Answer, Decline and the ringtone, and the toasts. `GrytConnectionService` is a self-managed
+  `ConnectionService` under a `Gryt` phone account: calls the phone starts are placed through it, and a ring while the
+  app is in the background is added as an incoming call until it expires. Its `CallStyle` notification rings with the
+  same ringtone; its full-screen intent opens the ring over the lock screen without answering, and only the Answer
+  button answers, with a per-ring token so another app's intent can't. Declining, hanging up and muting from the
+  system go back to the app, and a route change doesn't touch mute. A DM call runs `CallService` as a phone-call
+  foreground service too, so answering from the background can keep the mic. The app is frozen in the background
+  unless a call keeps `CallService` running, so a ring reaches it only then until FCM pushes rings (GRYT-2592). New
+  permissions: `MANAGE_OWN_CALLS`, `FOREGROUND_SERVICE_PHONE_CALL` and `USE_FULL_SCREEN_INTENT`, which Play only
+  allows calling apps after a declaration; the notification permission is asked for after the microphone.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
