@@ -438,6 +438,7 @@ pub struct Session {
     rich: Option<Value>,
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
+    imported: std::collections::BTreeMap<String, Vec<u8>>,
     account: Option<(Identity, String)>,
     claim_link: bool,
     answered_as_guest: bool,
@@ -458,6 +459,7 @@ impl Session {
             rich: None,
             pins: None,
             seed: None,
+            imported: Default::default(),
             account: None,
             claim_link: false,
             answered_as_guest: false,
@@ -485,6 +487,19 @@ impl Session {
     pub fn with_seed(mut self, seed: [u8; crate::seed::SEED_BYTES]) -> Self {
         self.seed = Some(seed);
         self
+    }
+
+    pub fn with_imported(mut self, secrets: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
+        self.imported = secrets;
+        self
+    }
+
+    fn guest_identity(&self, seed: &[u8; crate::seed::SEED_BYTES]) -> Result<Identity, String> {
+        let scope = self.identity_scope();
+        match self.imported.get(&scope) {
+            Some(secret) => Identity::from_secret(secret, crate::identity::SELF_ISSUER).map_err(|e| e.to_string()),
+            None => crate::seed::local_identity(seed, &scope),
+        }
     }
 
     pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
@@ -2170,7 +2185,8 @@ impl Session {
                     Err(e) => return self.fail(format!("assertion: {e}")),
                 };
                 if let Some(seed) = self.seed.filter(|_| self.claim_link) {
-                    link = crate::seed::local_identity(&seed, &self.identity_scope())
+                    link = self
+                        .guest_identity(&seed)
                         .ok()
                         .and_then(|guest| guest.identity_link(&claimed, &challenge.nonce, key.subject()).ok());
                 }
@@ -2178,7 +2194,7 @@ impl Session {
             }
             None => {
                 if let Some(seed) = self.seed {
-                    match crate::seed::local_identity(&seed, &self.identity_scope()) {
+                    match self.guest_identity(&seed) {
                         Ok(id) => self.identity = id,
                         Err(e) => return self.fail(format!("identity: {e}")),
                     }
@@ -2436,6 +2452,19 @@ mod tests {
         let (_, claims, _) = jws_parts(v[1]["certificate"].as_str().unwrap()).unwrap();
         let expected = crate::seed::local_identity(&seed, "chat.example.com").unwrap();
         assert!(claims.contains(&format!(r#""sub":"{}""#, expected.subject())), "{claims}");
+    }
+
+    #[test]
+    fn a_guest_with_an_imported_key_for_this_server_signs_with_that_key() {
+        let seed: [u8; 32] = core::array::from_fn(|i| i as u8 + 1);
+        let imported = Identity::generate();
+        let mut s = session().with_seed(seed).with_imported([("chat.example.com".to_string(), imported.secret_bytes().to_vec())].into());
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+        let (_, claims, _) = jws_parts(v[1]["certificate"].as_str().unwrap()).unwrap();
+        assert!(claims.contains(&format!(r#""sub":"{}""#, imported.subject())), "{claims}");
     }
 
     #[test]

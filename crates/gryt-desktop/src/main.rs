@@ -12189,7 +12189,8 @@ impl gryt_session::connection::Host for Connection {
         let identity = Identity::from_secret(&self.secret, SELF_ISSUER).expect("our own key");
         let mut session = Session::new(identity, &self.nickname, host).with_pins(pins_store::shared());
         if let Some(seed) = self.seed {
-            session = session.with_seed(seed);
+            let imported = seed_store::imported_keys().unwrap_or_default().into_iter().map(|k| (k.scope, k.identity.secret_bytes().to_vec()));
+            session = session.with_seed(seed).with_imported(imported.collect());
         }
         if let Some((key, certificate, sub)) = account::for_session() {
             session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host));
