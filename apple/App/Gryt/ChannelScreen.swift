@@ -164,7 +164,7 @@ struct MessageRow: View {
                     if showHeader {
                         Text(name).font(Theme.font(16, 700)).foregroundStyle(Theme.text).lineLimit(1)
                     }
-                    Text(verbatim: message.text).font(Theme.font(16)).lineSpacing(6).foregroundStyle(Theme.text)
+                    Text(verbatim: message.sealedNote ?? message.text).font(Theme.font(16)).italic(message.sealedNote != nil).lineSpacing(6).foregroundStyle(message.sealedNote == nil ? Theme.text : Theme.muted)
                 }
                 Spacer(minLength: 0)
             }

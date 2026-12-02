@@ -466,6 +466,10 @@ emulator when it's given one of each.
   and accepts friend requests.
   The Friends tab has requests to accept, ones the server lists that this phone hasn't agreed to, and friends with
   a Message button. Holding somebody in the member list offers Message and the friend step.
+  New group picks two or more people on the active server, then asks for a name; a group's settings rename it, add
+  people or leave. Group messages go out through `group_send`, sealed for every member as on the desktop, and ask
+  "Send this without encryption?" before one goes out plain. A row that won't open shows its `sealed_note`.
+  `GroupsUITests` needs `TEST_RUNNER_GRYT_TEST_PEERS`, two such members, who answer in a group too.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

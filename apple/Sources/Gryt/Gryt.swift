@@ -17,12 +17,20 @@ public enum Command: Encodable, Sendable {
     case friends
     case friend(action: String, serverUserId: String)
     case friendConfirm(serverUserId: String)
+    case groupCreate(memberIds: [String])
+    case groupRename(conversationId: String, name: String?)
+    case groupAdd(conversationId: String, serverUserId: String)
+    case groupLeave(conversationId: String)
+    case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
         case conversationId = "conversation_id"
         case messageId = "message_id"
         case serverUserId = "server_user_id"
+        case memberIds = "member_ids"
+        case plaintextOk = "plaintext_ok"
+        case name
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -82,6 +90,26 @@ public enum Command: Encodable, Sendable {
         case let .friendConfirm(serverUserId):
             try c.encode("friend_confirm", forKey: .type)
             try c.encode(serverUserId, forKey: .serverUserId)
+        case let .groupCreate(memberIds):
+            try c.encode("group_create", forKey: .type)
+            try c.encode(memberIds, forKey: .memberIds)
+        case let .groupRename(conversationId, name):
+            try c.encode("group_update", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(name, forKey: .name)
+        case let .groupAdd(conversationId, serverUserId):
+            try c.encode("group_add", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .groupLeave(conversationId):
+            try c.encode("group_leave", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+        case let .groupSend(conversationId, id, text, plaintextOk):
+            try c.encode("group_send", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(id, forKey: .id)
+            try c.encode(text, forKey: .text)
+            try c.encode(plaintextOk, forKey: .plaintextOk)
         }
     }
 }
@@ -114,10 +142,16 @@ public struct Message: Decodable, Sendable, Equatable {
     public let senderId: String?
     public let nickname: String?
     public let text: String
+    public let sealedNote: String?
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text) = (conversationId, messageId, senderId, nickname, text)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote) = (conversationId, messageId, senderId, nickname, text, sealedNote)
     }
+}
+
+public struct Blocked: Decodable, Sendable, Equatable {
+    public let memberId: String
+    public let reason: String
 }
 
 public struct Person: Decodable, Sendable, Equatable {
@@ -129,6 +163,7 @@ public struct Conversation: Decodable, Sendable, Equatable {
     public let id: String
     public let kind: String
     public let title: String
+    public let name: String?
     public let lastMessageAt: String?
     public let other: Person?
     public let members: [Person]
@@ -174,6 +209,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
+    case groupSent(conversationId: String, id: String)
+    case groupPlaintext(conversationId: String, id: String, blocked: [Blocked])
     case reachable([String])
     case mlsReady
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person])
@@ -181,7 +218,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
-        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming
+        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
     }
 
     public init(from decoder: Decoder) throws {
@@ -240,6 +277,9 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .dmFailed(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), error: try c.decodeIfPresent(String.self, forKey: .error))
         case "dm_mode":
             self = .dmMode(conversationId: try c.decode(String.self, forKey: .conversationId), mode: try c.decode(String.self, forKey: .mode), reason: try c.decodeIfPresent(String.self, forKey: .reason))
+        case "group_sent": self = .groupSent(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
+        case "group_plaintext":
+            self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
         case "mls_ready": self = .mlsReady
         case "friends":
             self = .friends(

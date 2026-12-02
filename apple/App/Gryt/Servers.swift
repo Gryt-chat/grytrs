@@ -22,6 +22,13 @@ enum DmState: Equatable {
     case failed(String?)
 }
 
+struct HeldSend: Equatable {
+    var conversationId: String
+    var id: String
+    var text: String
+    var blocked: [Blocked]
+}
+
 struct DmMode: Equatable {
     var mode: String
     var reason: String?
@@ -50,6 +57,9 @@ final class ServerConnection {
     var friends: [Person] = []
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
+    var held: HeldSend?
+    var returned: [String: String] = [:]
+    private var echoes: Set<String> = []
     private var dmWanted: String?
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
@@ -113,12 +123,48 @@ final class ServerConnection {
         try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text))
     }
 
+    func sendGroup(_ text: String, to conversationId: String) {
+        let id = UUID().uuidString.lowercased()
+        messages[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+        dmStates[id] = .sending
+        echoes.insert(id)
+        try? session?.send(.groupSend(conversationId: conversationId, id: id, text: text, plaintextOk: false))
+    }
+
+    func sendHeld(_ unencrypted: Bool) {
+        guard let h = held else { return }
+        held = nil
+        if unencrypted {
+            try? session?.send(.groupSend(conversationId: h.conversationId, id: h.id, text: h.text, plaintextOk: true))
+        } else {
+            messages[h.conversationId]?.removeAll { $0.messageId == h.id }
+            (dmStates[h.id], returned[h.conversationId]) = (nil, h.text)
+            echoes.remove(h.id)
+        }
+    }
+
     func friend(_ action: String, _ serverUserId: String) {
         try? session?.send(.friend(action: action, serverUserId: serverUserId))
     }
 
     func confirmFriend(_ serverUserId: String) {
         try? session?.send(.friendConfirm(serverUserId: serverUserId))
+    }
+
+    func createGroup(_ memberIds: [String]) {
+        try? session?.send(.groupCreate(memberIds: memberIds))
+    }
+
+    func renameGroup(_ conversationId: String, _ name: String?) {
+        try? session?.send(.groupRename(conversationId: conversationId, name: name))
+    }
+
+    func addToGroup(_ conversationId: String, _ serverUserId: String) {
+        try? session?.send(.groupAdd(conversationId: conversationId, serverUserId: serverUserId))
+    }
+
+    func leaveGroup(_ conversationId: String) {
+        try? session?.send(.groupLeave(conversationId: conversationId))
     }
 
     func askReachable() {
@@ -155,7 +201,11 @@ final class ServerConnection {
         case let .members(list):
             members = list
         case let .message(message):
-            if messages[message.conversationId]?.contains(where: { $0.messageId == message.messageId }) != true {
+            guard messages[message.conversationId]?.contains(where: { $0.messageId == message.messageId }) != true else { break }
+            if message.senderId == me, let i = messages[message.conversationId]?.firstIndex(where: { echoes.contains($0.messageId) }) {
+                echoes.remove(messages[message.conversationId]![i].messageId)
+                messages[message.conversationId]![i] = message
+            } else {
                 messages[message.conversationId, default: []].append(message)
             }
         case let .history(list):
@@ -200,6 +250,12 @@ final class ServerConnection {
             dmStates[id] = .waiting
         case let .dmFailed(_, id, error):
             dmStates[id] = .failed(error)
+            echoes.remove(id)
+        case let .groupSent(_, id):
+            dmStates[id] = nil
+        case let .groupPlaintext(conversationId, id, blocked):
+            let text = messages[conversationId]?.first { $0.messageId == id }?.text ?? ""
+            held = HeldSend(conversationId: conversationId, id: id, text: text, blocked: blocked)
         case let .dmMode(conversationId, mode, reason):
             dmModes[conversationId] = DmMode(mode: mode, reason: reason)
         case let .friends(confirmed, unconfirmed, incoming):
@@ -255,6 +311,7 @@ final class Shell {
     var openDm: DmTarget?
     var newMessageOpen = false
     var friendsTab = false
+    var groupSettings: DmTarget?
     private(set) var connections: [String: ServerConnection] = [:]
 
     init() {
