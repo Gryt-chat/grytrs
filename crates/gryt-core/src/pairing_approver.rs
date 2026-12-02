@@ -124,7 +124,7 @@ pub async fn run(mut o: Options) -> State {
 async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInfo, Stop> {
     let (by, scanned) = match &o.claim {
         Claim::Qr(text) => {
-            let qr = pc::parse_qr(text).map_err(|r| ended(if r == pc::QrRefusal::NewerVersion { "newer_version" } else { "not_pairing" }))?;
+            let qr = pc::parse_qr(&crate::pairing::qr_from_link(text)).map_err(|r| ended(if r == pc::QrRefusal::NewerVersion { "newer_version" } else { "not_pairing" }))?;
             let ours = o.relay_origin.to_lowercase().trim_end_matches('/').to_string();
             if qr.relay_origin.as_ref().is_some_and(|r| *r != ours) {
                 return Err(ended("wrong_relay"));

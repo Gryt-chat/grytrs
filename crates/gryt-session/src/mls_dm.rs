@@ -121,7 +121,7 @@ fn message(o: &Outboxed) -> Content {
     Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }
 }
 
-fn key(scope: &str, kind: &str) -> String {
+pub fn key(scope: &str, kind: &str) -> String {
     let safe: String = scope.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     format!("mls/{safe}.{kind}")
 }
