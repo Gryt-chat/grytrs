@@ -51,7 +51,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -99,7 +98,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val shell = kept ?: Shell(applicationContext, intent, appScope).also { kept = it }
         var micAnswer: (Boolean) -> Unit = {}
-        val notify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        val notifyWaiting = mutableListOf<(Boolean) -> Unit>()
+        val notify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            notifyWaiting.toList().also { notifyWaiting.clear() }.forEach { it(granted) }
+        }
+        shell.askNotify = { then ->
+            if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) then(true)
+            else if (notifyWaiting.add(then) && notifyWaiting.size == 1) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             micAnswer(it)
             if (it && Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -156,6 +162,7 @@ class MainActivity : ComponentActivity() {
         }
         answerFrom(intent)
         readShare(this, intent)?.let { kept?.share = it }
+        intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
 
     companion object {
@@ -178,7 +185,7 @@ object Bar {
 
 @Composable
 fun ShellView(shell: Shell) {
-    val pager = rememberPagerState(initialPage = shell.tab.ordinal) { Tab.entries.size }
+    val pager = remember { PagerState(shell.tab.ordinal) { Tab.entries.size } }
     LaunchedEffect(shell.tab) { if (pager.currentPage != shell.tab.ordinal || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(shell.tab.ordinal) }
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
@@ -222,6 +229,7 @@ fun ShellView(shell: Shell) {
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
+        PushPrompt(shell)
         TermsPrompt(shell)
         shell.connections.values.firstOrNull { it.ringing != null }?.let { c -> c.ringing?.let { IncomingCallCard(shell, c, it) } }
         ToastView(shell)

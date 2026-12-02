@@ -45,6 +45,22 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
 
     val events: Flow<JSONObject> = received.receiveAsFlow()
 
+    companion object {
+        fun openPush(storage: DeviceStorage, tag: String, blob: String): JSONObject? {
+            val store = GrytNative.storeNew(storage).takeIf { it != 0L } ?: return null
+            val handle = GrytNative.sessionNew("{}".toByteArray(), store)
+            if (handle == 0L) return null.also { GrytNative.storeFree(store) }
+            try {
+                val command = JSONObject(mapOf("type" to "push_open", "tag" to tag, "blob" to blob))
+                if (GrytNative.sessionSendJson(handle, command.toString().toByteArray()) != 0) return null
+                return GrytNative.sessionPollEventJson(handle)?.let { JSONObject(String(it)) }?.takeIf { it.optString("type") == "push_preview" }
+            } finally {
+                GrytNative.sessionFree(handle)
+                GrytNative.storeFree(store)
+            }
+        }
+    }
+
     override fun close(): Unit = synchronized(this) {
         if (handle != 0L) {
             GrytNative.sessionFree(handle)

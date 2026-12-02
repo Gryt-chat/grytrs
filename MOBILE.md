@@ -648,8 +648,14 @@ emulator when it's given one of each.
   Share (step 18): `MainActivity` takes `SEND` and `SEND_MULTIPLE` for text, images, video, audio and PDFs, as the
   React Native app's share target does, with the subject standing in when there's no text. The same "Share to" sheet
   lists each server's text channels and puts the text in the chosen channel's composer; files are listed but not sent
-  yet. Checked with `adb shell am start -a android.intent.action.SEND`. Notifications aren't in the Android app: FCM
-  needs `firebase-messaging`, a new dependency.
+  yet. Checked with `adb shell am start -a android.intent.action.SEND`.
+  Notifications (step 18): the same "Notifications from <server>?" ask as `apple/App`, kept per server. Turn on asks
+  for `POST_NOTIFICATIONS` on Android 13 and later, gets the FCM token from `firebase-messaging` and sends
+  `push_register`; a new token registers again, and `push_presence` follows `ON_START` and `ON_STOP`. The Firebase
+  project and app id are the React Native app's, as string resources in place of the Google services plugin.
+  `GrytMessaging` opens each data message's preview with `push_open` and posts it on the `messages` channel, as the
+  React Native app does, and a tap opens the push's server and whatever `open` names. Debug builds take `--es
+  GRYT_DEV_PUSH_RELAY <origin>` for a test relay and `--es GRYT_DEV_PUSH_TOKEN <token>` in place of FCM.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The
