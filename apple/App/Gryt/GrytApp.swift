@@ -34,6 +34,7 @@ struct ShellView: View {
             .onChange(of: phase, initial: true) {
                 shell.foreground = phase == .active
                 shell.background = phase == .background
+                if phase == .active { shell.takeShare() }
             }
             .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
                 Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
@@ -64,6 +65,7 @@ struct ShellView: View {
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
         .overlay { if shell.newMessageOpen { NewMessageSheet() } }
+        .overlay { if let share = shell.share { ShareSheet(share: share) } }
         .overlay {
             if let t = shell.groupSettings, let c = shell.connections[t.host], let group = c.conversations.first(where: { $0.id == t.id }) {
                 GroupSettingsSheet(connection: c, group: group)
@@ -90,6 +92,7 @@ struct ShellView: View {
         .animation(.easeOut(duration: 0.25), value: shell.callOpen)
         .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
         .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
+        .animation(.easeOut(duration: 0.2), value: shell.share)
         .animation(.easeOut(duration: 0.2), value: shell.groupSettings)
         .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
         .animation(.easeOut(duration: 0.25), value: shell.settingsOpen)

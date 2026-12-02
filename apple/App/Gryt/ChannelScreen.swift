@@ -213,6 +213,9 @@ private struct Composer: View {
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border))
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
+        .onChange(of: connection.returned[channel.id], initial: true) { _, text in
+            if let text { (draft, connection.returned[channel.id]) = (text, nil) }
+        }
     }
 
     private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }

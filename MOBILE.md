@@ -580,6 +580,11 @@ emulator when it's given one of each.
   `GRYT_DEV_PUSH_RELAY` for the relay, and the dev token also asks for provisional permission so `xcrun simctl push`
   can deliver a payload with the relay's `c` and `p`. `simctl push` skips service extensions, so only a device shows
   the decrypted banner.
+  Share (step 18): `GrytShare` copies what was shared into `share/<batch>/` in the app group, writes `pending.json`
+  with the text and files, and opens `gryt://share`, like the React Native extension. The app reads it when it comes
+  to the front and asks which text channel it goes to; the text lands in that channel's composer. Files show in the
+  sheet but can't be sent until the app can attach them. `ShareUITests` shares a photo from Photos, so add one with
+  `xcrun simctl addmedia` first.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
