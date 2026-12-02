@@ -51,7 +51,7 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         ))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             this.toggle_device_menu(menu);
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             if menu == Menu::Camera && this.shared.lock().expect("ui state").device_menu == Some(Menu::Camera) && !crate::camera::running() {
                 crate::camera_ui::open_preview();
             }
@@ -236,9 +236,9 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             ]
         }
         Menu::Camera => {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             let (w, body) = crate::camera_ui::body(cx);
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
             let (w, body) = (320.0, Vec::new());
             width = w;
             body
