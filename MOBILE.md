@@ -645,6 +645,11 @@ emulator when it's given one of each.
   Moderation matches `apple/App`: the member sheet gains core's items once `member_actions` answers, the same
   disconnect, kick, ban and report sheets (the ban duration is an action sheet), and the Bans page. Checked through
   `adb` as an admin: banning a member for a day, the Bans page, Unban, and reporting the owner.
+  Share (step 18): `MainActivity` takes `SEND` and `SEND_MULTIPLE` for text, images, video, audio and PDFs, as the
+  React Native app's share target does, with the subject standing in when there's no text. The same "Share to" sheet
+  lists each server's text channels and puts the text in the chosen channel's composer; files are listed but not sent
+  yet. Checked with `adb shell am start -a android.intent.action.SEND`. Notifications aren't in the Android app: FCM
+  needs `firebase-messaging`, a new dependency.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

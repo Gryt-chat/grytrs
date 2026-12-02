@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
             setTurnScreenOn(true)
         }
         answerFrom(intent)
+        readShare(this, intent)?.let { kept?.share = it }
     }
 
     companion object {
@@ -214,6 +215,7 @@ fun ShellView(shell: Shell) {
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (shell.newMessageOpen) NewMessageSheet(shell)
+        shell.share?.let { ShareSheet(shell, it) }
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
         if (shell.settingsOpen) connection?.let { ServerSettingsScreen(shell, it.server, it) }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
