@@ -270,11 +270,11 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 cx.notify();
             }));
         let mut rows = fields(cx);
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             let mirror = rows.len() - 1;
             rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
         }
-        let centre = (cfg!(target_os = "macos") && !crate::face::enabled()).then(|| {
+        let centre = (cfg!(any(target_os = "macos", windows)) && !crate::face::enabled()).then(|| {
             div()
                 .id("camera-centre")
                 .px(px(10.0))
@@ -352,7 +352,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         start.opacity(0.5)
     };
     let mut rows = fields(cx);
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         let mirror = rows.len() - 1;
         rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
     }

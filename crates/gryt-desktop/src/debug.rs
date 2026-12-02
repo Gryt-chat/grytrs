@@ -530,6 +530,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             "stats" => crate::camera::stats().to_string(),
             #[cfg(any(windows, target_os = "linux"))]
             "list" => json!({"devices": crate::camera::devices(), "error": crate::camera::error(), "running": crate::camera::running(), "previewing": crate::camera::previewing(), "frames": crate::camera::frames()}).to_string(),
+            #[cfg(windows)]
+            "compare" => crate::face::compare().to_string(),
+            #[cfg(windows)]
+            "face" => {
+                crate::face::watch();
+                crate::face::seen().map_or(json!({"seen": null}), |s| json!({"on": s.on, "ms": s.took_ms, "faces": s.faces, "framing": s.framing, "seq": s.seq, "size": [s.picture.width, s.picture.height]})).to_string()
+            }
             other => send(Request::Camera(other == "on")),
         },
         "framing" => {
