@@ -4256,9 +4256,19 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       disconnect work while Gryt is in front, push to talk doesn't, and
       Settings says so. In Docker, against a stub portal, the shortcuts
       arrived with their triggers, and its Activated and Deactivated
-      signals toggled mute and held push to talk. Not yet: video,
-      screen share, camera, packaging and CI. Nothing has run on a real
-      Linux desktop yet.
+      signals toggled mute and held push to talk.
+      Video tiles (GRYT-2631) decode through the distro's
+      libavcodec, .so.58 to .62, opened with dlopen. VA-API is used when
+      FFmpeg can open it, software otherwise. H.264 always works. HEVC only
+      when that libavcodec has a decoder, and the SFU is told so the way
+      Windows does it. AV1 goes through libdav1d if a sender ever sends it.
+      Each frame is turned into BGRA on the decode thread (about 2 ms at
+      720p, 5.5 ms at 1080p) and uploaded as a GPUI image. With no
+      libavcodec there's one log line and the tile stays black. In Docker a
+      `gryt-connect` camera clip played in the call grid under Xvfb, and the
+      box in it moved between two screenshots a second apart. VA-API hasn't
+      run on real hardware yet. Not yet: sending video (screen share,
+      camera), packaging and CI. Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old

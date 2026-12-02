@@ -8,9 +8,9 @@ use gryt_core::video_assembly::{Assembler, Frame};
 use gryt_core::video_link::{Incoming, VideoLink};
 use gryt_core::video_wire::{Codec, Header};
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use crate::h264::Decoder;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use crate::video_presenter::Presenter;
 
 const QUIET: Duration = Duration::from_secs(3);
@@ -88,7 +88,7 @@ fn age_us(stamp: u32) -> Option<i64> {
     (0..5_000_000).contains(&age).then_some(age)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn picture_size(p: &crate::h264::Nv12) -> (u32, u32) {
     (p.width, p.height)
 }
@@ -152,13 +152,13 @@ pub fn watch(user: &str, track: u8, on: bool) {
 static HEVC_WITHDRAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const HEVC_GIVE_UP: u32 = 10;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn decodes() -> u8 {
     let ok = !HEVC_WITHDRAWN.load(std::sync::atomic::Ordering::Relaxed) && crate::h264::decodes(Codec::Hevc as u8);
     if ok { gryt_core::video_wire::DECODES_HEVC } else { 0 }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn decodes() -> u8 {
     0
 }
@@ -255,12 +255,12 @@ pub async fn run(offer: VideoOffer) {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     for _ in frames {}
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     let mut streams: HashMap<u64, (Decoder, Presenter, Instant, u8)> = HashMap::new();
     let mut asked: HashMap<u64, Instant> = HashMap::new();
