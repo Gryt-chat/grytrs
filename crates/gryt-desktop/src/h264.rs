@@ -463,7 +463,8 @@ impl Decoder {
     }
 
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
-        let sample = sample_of(data, 0, 0)?;
+        // The Store HEVC decoder holds a picture until the next delimiter arrives, so each frame ends with one.
+        let sample = if self.activate.is_some() { sample_of(&[data, &[0, 0, 0, 1, 0x46, 0x01, 0x50]].concat(), 0, 0)? } else { sample_of(data, 0, 0)? };
         if let Err(e) = unsafe { self.mft.ProcessInput(0, &sample, 0) } {
             if e.code() != MF_E_NOTACCEPTING {
                 return Err(e);
@@ -588,6 +589,28 @@ mod tests {
             }
         }
         std::fs::write(&path, out).unwrap();
+    }
+
+    #[test]
+    fn an_hevc_clip_decodes_where_the_hevc_extension_is() {
+        let Ok(mut dec) = Decoder::for_codec(gryt_core::video_wire::Codec::Hevc as u8) else {
+            eprintln!("no HEVC decoder here; install HEVC Video Extensions to run this");
+            return;
+        };
+        let mut software = Decoder::software().unwrap();
+        let h264: Vec<Nv12> = units(include_bytes!("../testdata/moving-160x90.h264"), 0x09).iter().flat_map(|au| software.decode(au).unwrap()).collect();
+        for (n, au) in units(include_bytes!("../testdata/moving-160x90.hevc"), 0x46).iter().enumerate() {
+            let pictures = dec.decode(au).unwrap();
+            assert_eq!(pictures.len(), 1, "frame {n} came out {} times on arrival", pictures.len());
+            let p = &pictures[0];
+            assert_eq!((p.width, p.height, p.data.len()), (160, 90, gryt_core::video_pixels::nv12_len(160, 90)));
+            assert!(mean_error(&p.data, &h264[n].data) < 2.0, "frame {n} isn't the picture it was sent as");
+        }
+    }
+
+    fn units(clip: &[u8], aud: u8) -> Vec<&[u8]> {
+        let starts: Vec<usize> = (0..clip.len() - 4).filter(|&i| clip[i..].starts_with(&[0, 0, 0, 1, aud])).collect();
+        starts.iter().enumerate().map(|(n, &s)| &clip[s..*starts.get(n + 1).unwrap_or(&clip.len())]).collect()
     }
 
     #[test]
