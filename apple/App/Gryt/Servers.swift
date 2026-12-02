@@ -538,6 +538,7 @@ final class Shell {
     var openChannels: [String: String] = [:]
     var openDm: DmTarget?
     var newMessageOpen = false
+    var share: IncomingShare?
     var pushToken: String? { didSet { if let pushToken { registerPush(pushToken) } } }
     var pushAsks: [String] = []
     var background = false { didSet { connections.values.forEach { $0.setBackground(background) } } }
