@@ -4174,10 +4174,18 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       `scripts/linux-build/Dockerfile` has the libraries it needs. Under
       Xvfb it opens a window and draws text in the bundled Atkinson faces.
       Their family names are the names `theme.rs` asks for, so they load
-      on Linux as they are. The titlebar is under `titlebar` above. Not
-      yet: video, screen share, camera, sounds,
-      notifications, tray, global hotkeys, the voice engine binary,
-      packaging and CI. Nothing has run on a real Linux desktop yet.
+      on Linux as they are. The titlebar is under `titlebar` above.
+      Voice (GRYT-2600): `gryt-voice` from the voice repo's
+      `node native/tools/build-helper.mjs <target dir>/gryt-voice` goes
+      next to `gryt-desktop`, where it's found as on macOS. In Docker, two
+      clients on a PulseAudio sine source joined a channel on the Rust
+      server and SFU and each heard the other. A new default mic or
+      speaker shows up through `pactl subscribe`, which is started again
+      every 5 seconds while the sound server is down, and is handled as
+      on macOS. Not yet: wss voice when UDP is
+      blocked (GRYT-2604), video, screen share, camera, sounds,
+      notifications, tray, global hotkeys, packaging and CI. Nothing has
+      run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old
