@@ -29,7 +29,7 @@ data class Member(val id: String, val name: String, val presence: String)
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String)
 
-data class Person(val id: String, val nickname: String)
+data class Person(val id: String, val nickname: String?)
 
 data class Conversation(val id: String, val kind: String, val title: String, val lastMessageAt: String?, val other: Person?, val members: List<Person>)
 
@@ -71,6 +71,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val dmModes = mutableStateMapOf<String, DmMode>()
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
+    var friends by mutableStateOf(emptyList<Person>())
+    var unconfirmed by mutableStateOf(emptyList<Person>())
+    var incoming by mutableStateOf(emptyList<Person>())
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
@@ -125,6 +128,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text)))
     }
 
+    fun friend(action: String, serverUserId: String) {
+        session?.send(JSONObject(mapOf("type" to "friend", "action" to action, "server_user_id" to serverUserId)))
+    }
+
+    fun confirmFriend(serverUserId: String) {
+        session?.send(JSONObject(mapOf("type" to "friend_confirm", "server_user_id" to serverUserId)))
+    }
+
     fun askReachable() {
         session?.send(JSONObject(mapOf("type" to "reachable", "ids" to JSONArray(members.map { it.id }))))
     }
@@ -152,6 +163,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 me = event.text("me")
                 onName(event.optString("server"))
                 session?.send(JSONObject(mapOf("type" to "unread")))
+                session?.send(JSONObject(mapOf("type" to "friends")))
                 joined?.let(::open)
             }
             "history" -> {
@@ -213,6 +225,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_failed" -> dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
             "dm_mode" -> dmModes[event.getString("conversation_id")] = DmMode(event.optString("mode"), event.text("reason"))
             "mls_ready" -> mlsReady = true
+            "friends" -> {
+                fun people(key: String) = event.optJSONArray(key)?.objects()?.mapNotNull(::person).orEmpty()
+                friends = people("confirmed")
+                unconfirmed = people("unconfirmed")
+                incoming = people("incoming")
+            }
             "reachable" -> reachable = event.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map(ids::getString).toSet() } ?: emptySet()
         }
     }
@@ -223,7 +241,7 @@ private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"))
 
-private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.optString("nickname")) }
+private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.text("nickname")) }
 
 private fun conversation(c: JSONObject) = Conversation(
     c.getString("id"), c.optString("kind"), c.optString("title"), c.text("last_message_at"), person(c.optJSONObject("other")),
@@ -283,6 +301,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var sheet by mutableStateOf<Sheet?>(null)
     var openDm by mutableStateOf<DmTarget?>(null)
     var newMessageOpen by mutableStateOf(false)
+    var friendsTab by mutableStateOf(false)
     val connections = mutableStateMapOf<String, ServerConnection>()
 
     init {
