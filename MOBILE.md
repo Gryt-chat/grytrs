@@ -585,6 +585,12 @@ emulator when it's given one of each.
   to the front and asks which text channel it goes to; the text lands in that channel's composer. Files show in the
   sheet but can't be sent until the app can attach them. `ShareUITests` shares a photo from Photos, so add one with
   `xcrun simctl addmedia` first.
+  Screen share hand-off (step 18): `GrytBroadcast`, a ReplayKit upload extension, sends each video frame to the
+  `rtc_SSFD` socket in the app group as a JPEG of at most 960px with `Content-Length`, `Buffer-Width`,
+  `Buffer-Height` and `Buffer-Orientation` headers, the React Native extension's format. `GrytScreen` holds both
+  ends: `SampleUploader` for the extension and `ScreenShareInbox` for the app. Nothing in the app listens on the
+  socket yet; sending the frames is step 19, so for now the extension ends with "Start the screen share from inside
+  Gryt". `swift test --filter GrytScreenTests` sends a frame through the socket on the Mac.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
