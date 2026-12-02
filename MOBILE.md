@@ -564,6 +564,11 @@ emulator when it's given one of each.
   The overview has the icon, name and host, Invite a friend (copies the link on an open server, otherwise opens
   Invites), the member, message and online counts, and a row per page. Invites has the desktop's form and list, with
   Copy and Revoke. `AdminUITests` creates, copies and revokes an invite as an owner.
+  Holding a member asks `member_actions` and opens the menu once they arrive, so it lists core's moderation items for
+  your roles: disconnect, server mute and deafen, kick, ban and report. Disconnect, kick, ban and report open a sheet
+  with the desktop's copy; ban takes a reason, a duration, whether to delete their messages, and their name typed to
+  confirm. Moderation in Server settings lists the bans with Unban. `AdminUITests` bans and unbans
+  `TEST_RUNNER_GRYT_TEST_MOD_PEER`, a member the test user outranks.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED
