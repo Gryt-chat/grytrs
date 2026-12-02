@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds gryt-ffi for Android and links the JNI shim into core/src/main/jniLibs. Usage: ANDROID_NDK_HOME=<ndk> build-native.sh
+# Voice needs GRYT_VOICE_SRC; GRYT_FFI_FEATURES=tone swaps the mic and speaker for test tones.
 set -eu
 cd "$(dirname "$0")/.."
 out=android/core/src/main/jniLibs
@@ -11,7 +12,7 @@ export CC_x86_64_linux_android="$tc/x86_64-linux-android26-clang" AR_x86_64_linu
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$tc/x86_64-linux-android26-clang"
 for t in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
   triple="${t%%:*}" abi="${t#*:}"
-  cargo build -q -p gryt-ffi --target "$triple"
+  cargo build -q -p gryt-ffi --target "$triple" ${GRYT_FFI_FEATURES:+--features "$GRYT_FFI_FEATURES"}
   mkdir -p "$out/$abi"
   "$tc/$triple"26-clang -shared -fPIC -Wall -Werror -Icrates/gryt-ffi/include android/core/src/main/c/gryt_jni.c \
     "${CARGO_TARGET_DIR:-target}/$triple/debug/libgryt_ffi.a" -lm -ldl -llog \
