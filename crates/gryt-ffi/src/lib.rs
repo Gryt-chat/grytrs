@@ -324,6 +324,11 @@ impl GrytSession {
             },
             (Some("friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave"), Some(l)) => contacts::handle(&l.commands, &l.host, &command),
             (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
+            (Some("push_presence"), Some(l)) => {
+                let _ = l.commands.send(Command::SetBackground(command.get("background").and_then(Value::as_bool).unwrap_or(false)));
+                None
+            }
+            (Some("push_presence"), None) => None,
             (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),

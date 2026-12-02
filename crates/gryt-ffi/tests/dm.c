@@ -398,7 +398,7 @@ static int preview_opens(GrytSession *a, Store *b_store, const char *conversatio
     snprintf(command, sizeof command, "{\"type\":\"push_open\",\"tag\":\"%s\",\"blob\":\"%s\"}", CAPABILITY_TAG, blob);
     if (extension == NULL || gryt_session_send_json(extension, command) != 0) return 0;
     char *e = gryt_session_poll_event_json(extension);
-    int ok = e != NULL && strstr(e, "\"type\":\"push_preview\"") != NULL && strstr(e, line) != NULL && strstr(e, "\"dm\":true") != NULL && strstr(e, conversation) != NULL;
+    int ok = e != NULL && strstr(e, "\"type\":\"push_preview\"") != NULL && strstr(e, line) != NULL && strstr(e, "\"dm\":true") != NULL && strstr(e, conversation) != NULL && strstr(e, "\"host\":\"") != NULL && strstr(e, "\"to\":\"conversation\"") != NULL;
     if (!ok) fprintf(stderr, "push: %s\n", e != NULL ? e : "no event");
     gryt_string_free(e);
     gryt_session_free(extension);
