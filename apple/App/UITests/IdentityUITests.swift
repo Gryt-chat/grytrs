@@ -79,6 +79,20 @@ final class LinkUITests: XCTestCase {
         XCTAssert(app.buttons["general"].waitForExistence(timeout: 20), "the linked server didn't open")
     }
 
+    func testAPhoneWithASeedIsWarnedBeforeItLinks() {
+        app.buttons["You"].tap()
+        app.buttons["Your identity"].tap()
+        app.buttons["Show my words"].tap()
+        app.buttons["Hide my words"].tap()
+        app.buttons["Back"].tap()
+        app.buttons["Link this device"].tap()
+        XCTAssert(app.buttons["Link anyway"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["link-code"].exists)
+        shot("link-warn")
+        app.buttons["Link anyway"].tap()
+        XCTAssert(app.descendants(matching: .any)["link-code"].waitForExistence(timeout: 10))
+    }
+
     func shown() throws -> [String] {
         guard let file = env["GRYT_TEST_APPROVE_CODE_FILE"] else { throw XCTSkip("needs a test device to approve") }
         var lines: [String]?

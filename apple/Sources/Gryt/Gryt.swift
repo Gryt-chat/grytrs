@@ -37,7 +37,7 @@ public enum Command: Encodable, Sendable {
     case seedRestore(words: String, hosts: [String])
     case dmDevices
     case dmDeviceRemove(deviceId: String)
-    case linkStart(relay: String, name: String, app: String, platform: String, hosts: [String] = [])
+    case linkStart(relay: String, name: String, app: String, platform: String, hosts: [String] = [], anyway: Bool = false)
     case linkCommitted(ok: Bool)
     case linkReady(devices: [LinkedDevice])
     case linkHistoryKept(ok: Bool)
@@ -56,7 +56,7 @@ public enum Command: Encodable, Sendable {
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
-        case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want
+        case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
         case deviceId = "device_id"
     }
 
@@ -185,13 +185,14 @@ public enum Command: Encodable, Sendable {
         case let .dmDeviceRemove(deviceId):
             try c.encode("dm_device_remove", forKey: .type)
             try c.encode(deviceId, forKey: .deviceId)
-        case let .linkStart(relay, name, app, platform, hosts):
+        case let .linkStart(relay, name, app, platform, hosts, anyway):
             try c.encode("link_start", forKey: .type)
             try c.encode(relay, forKey: .relay)
             try c.encode(name, forKey: .name)
             try c.encode(app, forKey: .app)
             try c.encode(platform, forKey: .platform)
             try c.encode(hosts, forKey: .hosts)
+            try c.encode(anyway, forKey: .anyway)
         case let .linkCommitted(ok):
             try c.encode("link_committed", forKey: .type)
             try c.encode(ok, forKey: .ok)
