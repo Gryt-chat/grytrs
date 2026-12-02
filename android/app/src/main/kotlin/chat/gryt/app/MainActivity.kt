@@ -1,7 +1,11 @@
 package chat.gryt.app
 
 import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -88,12 +92,34 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val shell = kept ?: Shell(applicationContext, intent, appScope).also { kept = it }
         var micAnswer: (Boolean) -> Unit = {}
-        val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { micAnswer(it) }
+        val notify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            micAnswer(it)
+            if (it && Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         shell.askMic = { then ->
             micAnswer = then
             mic.launch(Manifest.permission.RECORD_AUDIO)
         }
+        lifecycle.addObserver(LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START) shell.foreground = true
+            if (e == Lifecycle.Event.ON_STOP) shell.foreground = false
+        })
+        if (savedInstanceState == null) opened(intent)
         setContent { GrytTheme { ShellView(shell) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    private fun opened(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= 27 && (intent.action == SHOW_RING || intent.action == ANSWER)) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        answerFrom(intent)
     }
 
     companion object {
@@ -155,6 +181,7 @@ fun ShellView(shell: Shell) {
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
         TermsPrompt(shell)
+        shell.connections.values.firstOrNull { it.ringing != null }?.let { c -> c.ringing?.let { IncomingCallCard(shell, c, it) } }
         ToastView(shell)
     }
 }

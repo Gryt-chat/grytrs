@@ -56,9 +56,12 @@ sealed interface CallPhase {
     data class Failed(val message: String) : CallPhase
 }
 
+data class Ring(val conversationId: String, val fromId: String, val fromName: String, val expiresAt: Long)
+
 data class VoiceCall(
     val channelId: String,
     val name: String,
+    val conversation: Boolean = false,
     val phase: CallPhase = CallPhase.Asking,
     val since: Long? = null,
     val muted: Boolean = false,
@@ -104,7 +107,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var call by mutableStateOf<VoiceCall?>(null)
     var serverMuted by mutableStateOf(false)
     var serverDeafened by mutableStateOf(false)
-    var onCallEnded: (String?) -> Unit = {}
+    var ringing by mutableStateOf<Ring?>(null)
+    var calling by mutableStateOf<Ring?>(null)
+    val callMembers = mutableStateMapOf<String, List<Seat>>()
+    var answerWhenReady: Pair<String, String>? = null
+    var onCallEnded: (String, String?) -> Unit = { _, _ -> }
+    var onRing: (Ring) -> Unit = {}
+    var onRingEnded: (String, String?) -> Unit = { _, _ -> }
+    var onCallConnected: (String) -> Unit = {}
     private val echoes = mutableSetOf<String>()
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
@@ -206,8 +216,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "group_leave", "conversation_id" to conversation)))
     }
 
-    fun joinVoice(channelId: String, name: String, muted: Boolean = false, deafened: Boolean = false) {
-        call = VoiceCall(channelId, name, muted = muted, deafened = deafened)
+    fun joinVoice(channelId: String, name: String, conversation: Boolean = false, muted: Boolean = false, deafened: Boolean = false) {
+        call = VoiceCall(channelId, name, conversation, muted = muted, deafened = deafened)
         val join = JSONObject(mapOf("type" to "voice_join", "channel_id" to channelId))
         dev.mic?.let { join.put("mic", it) }
         session?.send(join)
@@ -215,6 +225,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun leaveVoice() {
+        call?.channelId?.takeIf { it == calling?.conversationId }?.let(::cancel)
         call = null
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
     }
@@ -229,8 +240,35 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     private fun callFailed(message: String) {
-        call = call?.copy(phase = CallPhase.Failed(message)) ?: return
+        val failed = call ?: return
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
+        if (!failed.conversation) return run { call = failed.copy(phase = CallPhase.Failed(message)) }
+        if (calling?.conversationId == failed.channelId) cancel(failed.channelId)
+        call = null
+        onCallEnded(failed.channelId, message)
+    }
+
+    fun ring(conversation: String) = callCommand("call_ring", conversation)
+
+    fun decline(conversation: String) {
+        if (ringing?.conversationId == conversation) ringing = null
+        callCommand("call_decline", conversation)
+    }
+
+    fun cancel(conversation: String) {
+        if (calling?.conversationId == conversation) calling = null
+        callCommand("call_cancel", conversation)
+    }
+
+    fun answer(conversation: String, name: String, muted: Boolean, deafened: Boolean) {
+        if (ringing?.conversationId == conversation) ringing = null
+        if (status != ConnectionStatus.Ready || !online) answerWhenReady = conversation to name else joinVoice(conversation, name, true, muted, deafened)
+    }
+
+    fun title(conversation: String, or: String): String = conversations.firstOrNull { it.id == conversation }?.title ?: or
+
+    private fun callCommand(type: String, conversation: String) {
+        session?.send(JSONObject(mapOf("type" to type, "conversation_id" to conversation)))
     }
 
     fun askReachable() {
@@ -249,9 +287,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session = null
         online = false
         mlsReady = false
-        if (call != null) {
+        ringing?.let { onRingEnded(it.conversationId, null) }
+        ringing = null
+        calling = null
+        call?.let {
             call = null
-            onCallEnded(null)
+            onCallEnded(it.channelId, null)
         }
     }
 
@@ -266,6 +307,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 session?.send(JSONObject(mapOf("type" to "unread")))
                 session?.send(JSONObject(mapOf("type" to "friends")))
                 joined?.let(::open)
+                answerWhenReady?.let { (id, name) ->
+                    answerWhenReady = null
+                    joinVoice(id, name, true)
+                }
             }
             "history" -> {
                 val page = event.getJSONArray("messages").objects().map(::chatMessage)
@@ -290,6 +335,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dropped" -> {
                 online = false
                 if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
+                if (event.optBoolean("gave_up")) ringing?.let {
+                    ringing = null
+                    onRingEnded(it.conversationId, null)
+                }
                 if (status != ConnectionStatus.Ready || event.optBoolean("gave_up")) status = ConnectionStatus.Error(null, UNREACHABLE)
             }
             "refused" -> if (!event.optBoolean("fatal") && status == ConnectionStatus.Ready) {
@@ -361,13 +410,30 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "voice_reconnecting" -> call = call?.copy(phase = CallPhase.Connecting)
             "voice_resumed" -> if (call?.phase == CallPhase.Connecting) call = call?.copy(phase = CallPhase.Connected)
             "voice_failed" -> callFailed(event.optString("message"))
-            "voice_dropped" -> if (call != null) {
+            "voice_dropped" -> call?.let {
                 call = null
-                onCallEnded(event.text("message"))
+                onCallEnded(it.channelId, event.text("message"))
             }
             "server_mute" -> {
                 serverMuted = event.optBoolean("muted")
                 serverDeafened = event.optBoolean("deafened")
+            }
+            "call_incoming" -> ring(event).let {
+                ringing = it
+                onRing(it)
+            }
+            "call_ringing" -> calling = ring(event)
+            "call_withdrawn" -> event.text("conversation_id")?.let { id ->
+                if (ringing?.conversationId == id) ringing = null
+                if (calling?.conversationId == id) calling = null
+                onRingEnded(id, event.text("message"))
+            }
+            "call_error" -> event.text("message")?.let(onToast)
+            "call_members" -> {
+                val id = event.getString("conversation_id")
+                val people = event.optJSONArray("people")?.objects()?.map { Seat(it.getString("id"), "", it.optBoolean("muted"), it.optBoolean("deafened")) }.orEmpty()
+                if (people.isEmpty()) callMembers.remove(id) else callMembers[id] = people
+                if (call?.let { it.conversation && it.channelId == id } == true && people.any { it.user != me }) onCallConnected(id)
             }
             "reachable" -> reachable = event.optJSONArray("ids")?.let { ids -> (0 until ids.length()).map(ids::getString).toSet() } ?: emptySet()
         }
@@ -378,6 +444,10 @@ private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"))
+
+private fun ring(e: JSONObject) = e.getJSONObject("from").let {
+    Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
+}
 
 private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.text("nickname")) }
 
@@ -443,6 +513,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var friendsTab by mutableStateOf(false)
     var groupSettings by mutableStateOf<DmTarget?>(null)
     var callOpen by mutableStateOf(false)
+    var foreground = true
+    val calls = SystemCalls(context)
     var askMic: (then: (Boolean) -> Unit) -> Unit = { it(true) }
     val audio = CallAudio(context)
     val connections = mutableStateMapOf<String, ServerConnection>()
@@ -459,6 +531,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             else -> tab = Tab.entries.firstOrNull { it.name.equals(dev.open, ignoreCase = true) } ?: Tab.Server
         }
         servers.forEach(::connect)
+        GrytConnectionService.shell = this
     }
 
     val nickname: String? get() = dev.nickname
@@ -575,6 +648,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     fun leave(host: String) {
         if (inCall?.server?.host == host) leaveCall()
+        calls.endCalls(host)
         connections.remove(host)?.stop()
         servers.removeAll { it.host == host }
         if (activeHost == host) activeHost = servers.firstOrNull()?.host
@@ -583,6 +657,44 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     val inCall: ServerConnection? get() = connections.values.firstOrNull { it.call != null }
 
+    fun startCall(connection: ServerConnection, conversation: Conversation) {
+        if (connection.calling?.conversationId == conversation.id) return leaveCall()
+        callOpen = true
+        if (connection.call?.channelId == conversation.id) return
+        withMic {
+            val was = inCall?.call
+            inCall?.leaveVoice()
+            connection.ring(conversation.id)
+            connection.joinVoice(conversation.id, conversation.title, true, was?.muted == true, was?.deafened == true)
+            calls.startOutgoing(connection.server.host, conversation.id, conversation.title)
+            audio.start(telecom = true)
+        }
+    }
+
+    fun answer(host: String, conversation: String) {
+        val connection = connections[host] ?: return
+        callOpen = true
+        if (connection.call?.channelId == conversation) return
+        calls.answered(host, conversation)
+        withMic {
+            val was = inCall?.call
+            inCall?.leaveVoice()
+            connection.answer(conversation, connection.title(conversation, connection.ringing?.fromName ?: "Call"), was?.muted == true, was?.deafened == true)
+            audio.start(telecom = true)
+        }
+    }
+
+    fun hangUp(host: String, conversation: String, ringing: Boolean) {
+        val connection = connections[host] ?: return
+        if (ringing) connection.decline(conversation) else if (connection.call?.channelId == conversation) leaveCall()
+    }
+
+    fun setMuted(host: String, conversation: String, muted: Boolean) {
+        val connection = connections[host] ?: return
+        val call = connection.call?.takeIf { it.channelId == conversation } ?: return
+        if (call.muted != muted) connection.setVoice(muted, call.deafened)
+    }
+
     fun joinVoice(channel: Channel) {
         val connection = connection ?: return
         callOpen = true
@@ -590,7 +702,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         withMic {
             val was = inCall?.call
             inCall?.leaveVoice()
-            connection.joinVoice(channel.id, channel.name, was?.muted == true, was?.deafened == true)
+            connection.joinVoice(channel.id, channel.name, muted = was?.muted == true, deafened = was?.deafened == true)
             audio.start()
         }
     }
@@ -606,6 +718,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun leaveCall() {
+        inCall?.let { c -> c.call?.let { calls.ended(c.server.host, it.channelId) } }
         inCall?.leaveVoice()
         callOpen = false
         audio.stop()
@@ -618,7 +731,16 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
         connection.onToast = { show(it) }
-        connection.onCallEnded = { message ->
+        connection.onRing = { ring ->
+            if (!foreground) calls.reportIncoming(server.host, ring.conversationId, connection.title(ring.conversationId, ring.fromName), ring.expiresAt)
+        }
+        connection.onRingEnded = { id, message ->
+            if (connection.call?.channelId != id) calls.ended(server.host, id)
+            message?.let { show(it) }
+        }
+        connection.onCallConnected = { calls.connected(server.host, it) }
+        connection.onCallEnded = { id, message ->
+            calls.ended(server.host, id)
             callOpen = false
             audio.stop()
             message?.let { show(it) }

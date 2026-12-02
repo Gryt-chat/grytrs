@@ -357,6 +357,13 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted) }
             }
+            val ringing = connection.calling?.conversationId == conversation.id
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(if (ringing) c.accent else c.surfaceRaised)
+                    .semantics { contentDescription = if (ringing) "Cancel the call" else "Start a call" }
+                    .clickable(role = Role.Button) { shell.startCall(connection, conversation) },
+                contentAlignment = Alignment.Center,
+            ) { IconView(if (ringing) Icon.PhoneDisconnectFill else Icon.PhoneFill, 20.dp, c.text) }
         }
         notice?.let { Txt(it, c.danger, 13.sp, Modifier.fillMaxWidth().background(c.surfaceRaised).padding(horizontal = space(4), vertical = space(2)), align = TextAlign.Center) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
