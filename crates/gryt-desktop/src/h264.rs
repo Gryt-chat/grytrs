@@ -302,6 +302,7 @@ impl Encoder {
 pub struct Decoder {
     mft: IMFTransform,
     gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>,
+    activate: Option<IMFActivate>,
     stride: u32,
     rows: u32,
     width: u32,
@@ -309,11 +310,70 @@ pub struct Decoder {
 }
 
 pub fn decodes(codec: u8) -> bool {
-    codec == gryt_core::video_wire::Codec::H264 as u8
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static HEVC: AtomicU8 = AtomicU8::new(0);
+    if codec == gryt_core::video_wire::Codec::H264 as u8 {
+        return true;
+    }
+    if codec != gryt_core::video_wire::Codec::Hevc as u8 {
+        return false;
+    }
+    if HEVC.compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        std::thread::spawn(|| HEVC.store(if Decoder::for_codec(gryt_core::video_wire::Codec::Hevc as u8).is_ok() { 2 } else { 3 }, Ordering::Relaxed));
+    }
+    HEVC.load(Ordering::Relaxed) == 2
+}
+
+// Only Microsoft's own HEVC decoder (from the Store's HEVC Video Extensions) gets strangers' bitstreams.
+fn hevc_decoder() -> Result<IMFActivate> {
+    start()?;
+    unsafe {
+        let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_HEVC };
+        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
+        let (mut list, mut count) = (std::ptr::null_mut(), 0u32);
+        let flags = MFT_ENUM_FLAG(MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_LOCALMFT.0 | MFT_ENUM_FLAG_SORTANDFILTER.0);
+        MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, flags, Some(&input), Some(&output), &mut list, &mut count)?;
+        let found: Vec<Option<IMFActivate>> = (0..count as usize).map(|i| std::ptr::read(list.add(i))).collect();
+        CoTaskMemFree(Some(list as _));
+        found
+            .into_iter()
+            .flatten()
+            .find(|a| a.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).is_ok_and(|c| c == CLSID_MSH265DecoderMFT) || from_hevc_extension(a))
+            .ok_or_else(|| windows::core::Error::from(E_NOTIMPL))
+    }
+}
+
+// The Store's HEVC Video Extensions MFT has no CLSID attribute; its package family name (Microsoft's publisher id) says who made it.
+const MFT_PACKAGE_FAMILY_NAME: windows::core::GUID = windows::core::GUID::from_u128(0x9d8b61a8_6bc8_4bff_b31f_3a31060afa3d);
+
+fn from_hevc_extension(a: &IMFActivate) -> bool {
+    let (mut name, mut len) = (PWSTR::null(), 0);
+    unsafe {
+        if a.GetAllocatedString(&MFT_PACKAGE_FAMILY_NAME, &mut name, &mut len).is_err() {
+            return false;
+        }
+        let ok = name.to_string().is_ok_and(|s| s == "Microsoft.HEVCVideoExtension_8wekyb3d8bbwe");
+        CoTaskMemFree(Some(name.0 as _));
+        ok
+    }
 }
 
 impl Decoder {
-    pub fn for_codec(_: u8) -> Result<Decoder> {
+    pub fn for_codec(codec: u8) -> Result<Decoder> {
+        if codec == gryt_core::video_wire::Codec::Hevc as u8 {
+            let activate = hevc_decoder()?;
+            let made = unsafe { activate.ActivateObject() }.and_then(|mft| Self::set_up(mft, None, &MFVideoFormat_HEVC));
+            return match made {
+                Ok(mut d) => {
+                    d.activate = Some(activate);
+                    Ok(d)
+                }
+                Err(e) => {
+                    let _ = unsafe { activate.ShutdownObject() };
+                    Err(e)
+                }
+            };
+        }
         Decoder::new()
     }
 
@@ -324,7 +384,7 @@ impl Decoder {
     pub fn software() -> Result<Decoder> {
         start()?;
         let mft = unsafe { CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)? };
-        Self::set_up(mft, None)
+        Self::set_up(mft, None, &MFVideoFormat_H264)
     }
 
     pub fn hardware() -> Result<Decoder> {
@@ -353,15 +413,20 @@ impl Decoder {
                 return Err(E_NOTIMPL.into());
             }
             mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)?;
-            Self::set_up(mft, Some((device, manager)))
+            Self::set_up(mft, Some((device, manager)), &MFVideoFormat_H264)
         }
     }
 
-    fn set_up(mft: IMFTransform, gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>) -> Result<Decoder> {
+    fn set_up(mft: IMFTransform, gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>, subtype: &GUID) -> Result<Decoder> {
         unsafe {
             mft.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, 1)?;
-            mft.SetInputType(0, &video_type(&MFVideoFormat_H264)?, 0)?;
-            let mut d = Decoder { mft, gpu, stride: 0, rows: 0, width: 0, height: 0 };
+            let vt = video_type(subtype)?;
+            // The Store HEVC decoder offers no output type until the input has a size; a stream change corrects it.
+            if *subtype == MFVideoFormat_HEVC {
+                vt.SetUINT64(&MF_MT_FRAME_SIZE, (1920u64 << 32) | 1080)?;
+            }
+            mft.SetInputType(0, &vt, 0)?;
+            let mut d = Decoder { mft, gpu, activate: None, stride: 0, rows: 0, width: 0, height: 0 };
             d.pick_output()?;
             begin(&d.mft)?;
             Ok(d)
@@ -421,6 +486,15 @@ impl Decoder {
             data.extend_from_slice(&uv[y * stride..y * stride + cw]);
         }
         Nv12 { width: self.width, height: self.height, data }
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        if let Some(a) = &self.activate {
+            // SAFETY: the activation object made this decoder's MFT; shutting it down releases what it holds.
+            let _ = unsafe { a.ShutdownObject() };
+        }
     }
 }
 
