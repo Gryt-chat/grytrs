@@ -106,7 +106,7 @@ fun ShellView(shell: Shell) {
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
     BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
-    BackHandler(shell.sheet != null) { shell.sheet = null }
+    BackHandler(shell.sheet != null) { shell.dismissSheet() }
 
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
@@ -134,6 +134,7 @@ fun ShellView(shell: Shell) {
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (shell.newMessageOpen) NewMessageSheet(shell)
+        shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
         if (!shell.welcomeSeen) Welcome(shell)
         shell.sheet?.let { ActionSheet(shell, it) }
         TermsPrompt(shell)

@@ -482,7 +482,8 @@ emulator when it's given one of each.
   and the header's pins button lists the channel's pins.
   Messages (step 14) lists every server's DMs and opens one over the tabs, with the same history, sending and
   waiting or not-sent lines as `apple/App`, and New message offers anybody on any server who takes a DM from you.
-  The Friends tab and holding a member in the drawer match `apple/App` too.
+  The Friends tab, holding a member in the drawer, starting, renaming, adding to and leaving a group, and sealing a
+  group's messages match `apple/App` too.
 - Events reach both through `gryt_session_set_event_callback`, called on the session's thread. Swift yields them into the
   `AsyncStream`; the JNI shim attaches that thread to the JVM and calls back into `GrytSession`. Polling still works.
 - Storage goes through `GrytStorage`: get, put and delete by key, plus get and put for the seed. The

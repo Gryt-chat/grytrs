@@ -174,7 +174,7 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, onHol
         if (showHeader) Avatar(40.dp) else Spacer(Modifier.size(40.dp, 0.dp))
         Column(Modifier.weight(1f)) {
             if (showHeader) Txt(message.name, c.text, 16.sp, weight = FontWeight.W700, lineHeight = 21.sp, oneLine = true)
-            Txt(message.text, c.text, 16.sp, lineHeight = 22.sp)
+            Txt(message.sealedNote ?: message.text, if (message.sealedNote == null) c.text else c.muted, 16.sp, lineHeight = 22.sp)
             if (pinned) Txt("pinned", c.muted, 12.sp)
         }
     }
