@@ -183,7 +183,7 @@ pub async fn run(offer: VideoOffer) {
     *OUTBOX.lock().unwrap() = Some(outbox);
     let mut asm = Assembler::default();
     let mut muted: std::collections::HashSet<(u32, u8)> = Default::default();
-    let mut share_seq: HashMap<u32, u32> = HashMap::new();
+    let mut share_seq: HashMap<(u32, u8), u32> = HashMap::new();
     let mut poll = tokio::time::interval(Duration::from_millis(5));
     let mut hello = tokio::time::interval(Duration::from_millis(250));
     loop {
@@ -203,9 +203,7 @@ pub async fn run(offer: VideoOffer) {
                     if bytes[3] == Codec::Opus as u8 {
                         let seq = u16::from_be_bytes([bytes[4], bytes[5]]);
                         SHARE_AUDIO_IN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let n = gryt_core::video_wire::unwrap_seq(share_seq.get(&sender).copied(), seq);
-                        share_seq.insert(sender, n);
-                        let packet = gryt_core::video_wire::share_audio_for_engine(sender, n, &bytes[gryt_core::video_wire::HEADER..]);
+                        let packet = gryt_core::video_wire::share_audio_packet(&mut share_seq, sender, track, seq, &bytes[gryt_core::video_wire::HEADER..]);
                         use base64::Engine as _;
                         crate::voice::command(format!("play {}", base64::engine::general_purpose::STANDARD.encode(packet)));
                         continue;

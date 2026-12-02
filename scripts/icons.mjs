@@ -177,6 +177,7 @@ const WANTED = [
   "Devices:fill",
   "Palette:fill",
   "FadersHorizontal:fill",
+  "SlidersHorizontal:fill",
   "PuzzlePiece:fill",
   "Gift:fill",
   "MagnifyingGlass:fill",
