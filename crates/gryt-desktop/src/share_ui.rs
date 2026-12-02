@@ -141,9 +141,6 @@ fn toggle(p: &mut Picker, source: &Source) {
         p.picks.remove(at);
         return;
     }
-    if !crate::video_send::MULTI {
-        p.picks.clear();
-    }
     let taken = p.picks.iter().any(|x| x.sound) || (p.adding && SOUND.lock().unwrap().is_some());
     let sound = !taken && !crate::video_send::is_own(source);
     p.picks.push(Pick { source: source.clone(), preset: remembered(source), sound });
@@ -494,27 +491,25 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             )
             .into_any_element()
     }).collect();
-    let add = crate::video_send::MULTI.then(|| {
-        div()
-            .id("share-add")
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded(px(10.0))
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(t::ACCENT_11))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(t::NEUTRAL_3)))
-            .child(icons::icon(icons::PLUS, 14.0, t::ACCENT_11))
-            .child("Add a window")
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-                *MENU.lock().unwrap() = false;
-                open_picker(true);
-                cx.notify();
-            }))
-    });
+    let add = div()
+        .id("share-add")
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2p5()
+        .py_1p5()
+        .rounded(px(10.0))
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(t::ACCENT_11))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(t::NEUTRAL_3)))
+        .child(icons::icon(icons::PLUS, 14.0, t::ACCENT_11))
+        .child("Add a window")
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            *MENU.lock().unwrap() = false;
+            open_picker(true);
+            cx.notify();
+        }));
     let item = |id: &'static str, label: &'static str, colour: u32| {
         div()
             .id(id)
@@ -539,7 +534,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().px_2p5().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("You\u{2019}re sharing"))
         .children(rows)
-        .children(add)
+        .child(add)
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
         .child(item("share-stop", "Stop sharing", t::DANGER).child("Stop sharing").on_mouse_down(
             MouseButton::Left,
@@ -552,8 +547,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn sound_hint(picks_screen: bool) -> String {
-    let lead = "Each picked window sets its own quality and sound";
-    let lead = if crate::video_send::MULTI { format!("Click more than one to share several windows. {lead}") } else { lead.to_string() };
+    let lead = "Click more than one to share several windows. Each picked window sets its own quality and sound";
     if picks_screen {
         format!("{lead}. Sound comes from everything playing on this computer except Gryt.")
     } else {

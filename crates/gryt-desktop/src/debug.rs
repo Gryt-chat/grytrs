@@ -511,6 +511,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             }
             Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
         },
+        "share" if rest.trim() == "stop" => send(Request::SharePicker("stop".into())),
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "watch" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
