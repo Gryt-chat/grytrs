@@ -48,3 +48,39 @@ final class FriendsUITests: GrytUITestCase {
         XCTAssert(app.textFields["Message \(peer)"].waitForExistence(timeout: 10), "the conversation never opened")
     }
 }
+
+final class GroupsUITests: GrytUITestCase {
+    func testStartAGroup() throws {
+        guard let peers = env["GRYT_TEST_PEERS"]?.split(separator: ",").map(String.init), peers.count >= 2 else {
+            throw XCTSkip("GRYT_TEST_PEERS names two members who answer DMs")
+        }
+        app.buttons["Messages"].tap()
+        app.buttons["New message"].tap()
+        app.buttons["New group"].tap()
+        for peer in peers.prefix(2) {
+            XCTAssert(app.buttons[peer].waitForExistence(timeout: 10), "\(peer) isn't offered")
+            app.buttons[peer].tap()
+        }
+        app.buttons["Create group"].tap()
+        let name = app.textFields["Name"]
+        XCTAssert(name.waitForExistence(timeout: 15), "the group never arrived")
+        name.tap()
+        name.typeText("Crew")
+        shot("group-name")
+        app.buttons["Done"].tap()
+        let field = app.textFields["Message Crew"]
+        XCTAssert(field.waitForExistence(timeout: 10), "the group never opened")
+        field.tap()
+        let text = "Hi all \(Int(Date().timeIntervalSince1970) % 10000)"
+        field.typeText(text)
+        app.buttons["Send"].tap()
+        for peer in peers.prefix(2) {
+            XCTAssert(app.staticTexts["\(peer) got: \(text)"].waitForExistence(timeout: 30), "\(peer) didn't answer")
+        }
+        shot("group")
+        app.buttons["Group settings"].tap()
+        XCTAssert(app.staticTexts["Add people"].waitForExistence(timeout: 3))
+        shot("group-settings")
+        app.buttons["Done"].tap()
+    }
+}

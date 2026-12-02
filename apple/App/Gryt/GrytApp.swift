@@ -48,10 +48,16 @@ struct ShellView: View {
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
         .overlay { if shell.newMessageOpen { NewMessageSheet() } }
+        .overlay {
+            if let t = shell.groupSettings, let c = shell.connections[t.host], let group = c.conversations.first(where: { $0.id == t.id }) {
+                GroupSettingsSheet(connection: c, group: group)
+            }
+        }
         .overlay { if !shell.welcomeSeen { Welcome() } }
         .overlay(alignment: .top) { ToastView() }
         .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
         .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
+        .animation(.easeOut(duration: 0.2), value: shell.groupSettings)
         .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
         .modifier(ServerMenu())
     }
