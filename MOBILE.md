@@ -560,6 +560,10 @@ emulator when it's given one of each.
   cancels the link until it's committed. The entry is covered when the app isn't active. `ScanUITests` feeds codes
   through `GRYT_TEST_SCAN` and refuses the camera; `LinkUITests` approves by typed and scanned code, and refuses the
   passcode with `TEST_RUNNER_GRYT_TEST_OWNER_REFUSE=1` (the simulator takes any passcode).
+  Server settings (step 17) open from the server menu for a member whose roles reach at least one page `rights` lists.
+  The overview has the icon, name and host, Invite a friend (copies the link on an open server, otherwise opens
+  Invites), the member, message and online counts, and a row per page. Invites has the desktop's form and list, with
+  Copy and Revoke. `AdminUITests` creates, copies and revokes an invite as an owner.
 - `android/app` is the Android app (step 12): Compose over the Kotlin library, with the same screens and names as
   `apple/App`. `./gradlew :app:assembleDebug` in `android/`, then start it with `adb shell am start -n
   chat.gryt.mobile.native/chat.gryt.app.MainActivity`. The first connect makes the seed; `--es GRYT_DEV_SEED

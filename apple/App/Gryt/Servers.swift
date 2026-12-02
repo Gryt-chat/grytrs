@@ -101,6 +101,10 @@ final class ServerConnection {
     var ownDevices: [OwnDevice]?
     var ownDevicesError: String?
     var onMlsReady: () -> Void = {}
+    var rights: Rights?
+    var overview: ServerOverview?
+    var inviteList: InviteList?
+    var refusals = 0
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -145,6 +149,10 @@ final class ServerConnection {
 
     func removeDevice(_ id: String) {
         try? session?.send(.dmDeviceRemove(deviceId: id))
+    }
+
+    func ask(_ command: Command) {
+        try? session?.send(command)
     }
 
     func fetchPins(_ channelId: String) {
@@ -354,6 +362,7 @@ final class ServerConnection {
             if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
         case let .refused(message, _, false, voice) where status == .ready:
             dmWanted = nil
+            refusals += 1
             if voice, let phase = call?.phase, phase == .asking || phase == .connecting { callFailed(message) } else { onChatError(message) }
         case let .refused(message, code, _, _):
             status = .error(code: code ?? "refused", message: message)
@@ -444,6 +453,12 @@ final class ServerConnection {
         case let .callMembers(conversationId, people):
             callMembers[conversationId] = people.isEmpty ? nil : people
             if let call, call.conversation, call.channelId == conversationId, people.contains(where: { $0.id != me }) { onCallConnected(conversationId) }
+        case let .rights(r):
+            rights = r
+        case let .serverSettings(o):
+            overview = o
+        case let .invites(list):
+            inviteList = list
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -491,6 +506,8 @@ final class Shell {
     private var lanSession: GrytSession?
     private var lanListener: Task<Void, Never>?
     var membersOpen = false
+    var settingsOpen = false
+    var settingsPath: [AdminPage] = []
     var menuFor: JoinedServer?
     var toast: Toast?
     var openChannels: [String: String] = [:]
