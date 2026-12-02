@@ -231,7 +231,7 @@ impl Frames {
     fn size(&self) -> (u32, u32) {
         match self {
             Frames::Capture(c) => (c.width, c.height),
-            Frames::Pattern(_) => (PATTERN_W, PATTERN_H),
+            Frames::Pattern(p) => (p.width, p.height),
         }
     }
 
@@ -243,12 +243,12 @@ impl Frames {
     }
 }
 
-const PATTERN_W: u32 = 1920;
 const STAMP_CELLS: i32 = 34;
 const STAMP_CELL: i32 = 40;
-const PATTERN_H: u32 = 1080;
 
 struct Pattern {
+    width: u32,
+    height: u32,
     context: ID3D11DeviceContext1,
     ring: Vec<(ID3D11Texture2D, ID3D11RenderTargetView)>,
     n: u64,
@@ -257,10 +257,12 @@ struct Pattern {
 }
 
 impl Pattern {
-    fn new(device: &ID3D11Device, fps: u32) -> Result<Pattern> {
+    fn new(device: &ID3D11Device, fps: u32, height: u32) -> Result<Pattern> {
+        let height = height.clamp(360, 2160) & !1;
+        let width = (height * 16 / 9) & !1;
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: PATTERN_W,
-            Height: PATTERN_H,
+            Width: width,
+            Height: height,
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -280,7 +282,7 @@ impl Pattern {
                 ring.push((t, v.unwrap()));
             }
             let context: ID3D11DeviceContext1 = device.GetImmediateContext()?.cast()?;
-            Ok(Pattern { context, ring, n: 0, interval: Duration::from_secs_f64(1.0 / fps.max(1) as f64), due: Instant::now() })
+            Ok(Pattern { width, height, context, ring, n: 0, interval: Duration::from_secs_f64(1.0 / fps.max(1) as f64), due: Instant::now() })
         }
     }
 
@@ -297,8 +299,8 @@ impl Pattern {
         unsafe {
             self.context.ClearRenderTargetView(view, &[0.1, 0.1, 0.12, 1.0]);
             for i in 0..48i32 {
-                let x = (i * 397 + n * (3 + i % 7) * 4).rem_euclid(PATTERN_W as i32 - 160);
-                let y = (i * 211 + n * (2 + i % 5) * 3).rem_euclid(PATTERN_H as i32 - 120);
+                let x = (i * 397 + n * (3 + i % 7) * 4).rem_euclid(self.width as i32 - 160);
+                let y = (i * 211 + n * (2 + i % 5) * 3).rem_euclid(self.height as i32 - 120);
                 let c = (i * 37 + n) as f32;
                 let colour = [(c * 0.013).sin().abs(), (c * 0.021).cos().abs(), ((i as f32) * 0.3).sin().abs(), 1.0];
                 let rect = windows::Win32::Foundation::RECT { left: x, top: y, right: x + 160, bottom: y + 120 };
@@ -330,7 +332,7 @@ unsafe impl<T> Send for Gpu<T> {}
 fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
     let (device, _context) = video_device()?;
     let mut capture = match &source {
-        _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps)?),
+        _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps, height)?),
         Some(s) => Frames::Capture(Capture::of(&device, s, fps)?),
         None => Frames::Capture(Capture::primary(&device, fps)?),
     };
