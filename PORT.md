@@ -51,8 +51,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 
 Server administration, and identity and onboarding have no open rows.
 Channels and threads have none.
-Identity still has gaps outside the list: the seed isn't protected with
-DPAPI on Windows yet (GRYT-2232), and linking is half wired (GRYT-2256).
+Identity still has a gap outside the list: linking is half wired (GRYT-2256).
 The protocol is in Core and checked against Gryt's own code both ways
 (`pairing_crypto`, `history_chunks`, `pairing_envelope`, `pairing_relay`,
 `pairing_new_device`, `pairing_approver`, and `scripts/pairing-harness`).
@@ -4035,8 +4034,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The port signs in with it now. Without `--secret` it's a guest: the
       seed is made once and kept in the macOS Keychain (`seed_store.rs`), and
       each server's key is worked out at its challenge, under `srv:` and the
-      server's lineage once it's pinned, as `identityScopeFor` does. Outside
-      macOS it's a file for now; Windows needs DPAPI first (GRYT-2232).
+      server's lineage once it's pinned, as `identityScopeFor` does. On
+      Windows the seed, imported identities and sign-in are files encrypted
+      with DPAPI for the Windows user (`dpapi.rs`), which is what Electron's
+      safeStorage does there. A file still in the clear from an older build
+      is encrypted in place the first time it's read (GRYT-2232). Checked on
+      Windows: a guest seed written by main came back as the same 32 bytes
+      from the encrypted file, a restart read it, and a new guest's seed was
+      encrypted from the start.
 - [x] DM key bindings, comparison codes and peer pins, as `dm_binding.rs`,
       `comparison_code.rs` and `peer_pins.rs`. A binding verifies or fails with
       `dm-key-binding.ts`'s own reason, in its order. The sixty digits match
