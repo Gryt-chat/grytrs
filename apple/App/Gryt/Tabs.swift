@@ -1,26 +1,5 @@
 import SwiftUI
 
-struct MessagesScreen: View {
-    @Environment(Shell.self) private var shell
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Messages").font(Theme.font(28, 700)).foregroundStyle(Theme.text)
-                Spacer()
-                if shell.server != nil {
-                    GrytButton(title: "New", size: .small, icon: .plus) { shell.show("New messages aren’t in this build yet") }
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-            Text("No conversations yet. Start one with New, or from somebody in a member list.")
-                .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
-            Spacer()
-        }
-        .background(Theme.bg.ignoresSafeArea())
-    }
-}
-
 struct SearchScreen: View {
     @Environment(Shell.self) private var shell
 
