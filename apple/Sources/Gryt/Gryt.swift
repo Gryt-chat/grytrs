@@ -32,6 +32,20 @@ public enum Command: Encodable, Sendable {
     case setNickname(String)
     case owl(nickname: String, px: Int)
     case contactPrefs(messages: String, calls: String)
+    case qr(text: String, px: Int)
+    case seedWords
+    case seedRestore(words: String, hosts: [String])
+    case dmDevices
+    case dmDeviceRemove(deviceId: String)
+    case linkStart(relay: String, name: String, app: String, platform: String)
+    case linkCommitted(ok: Bool)
+    case linkReady(devices: [LinkedDevice])
+    case linkHistoryKept(ok: Bool)
+    case linkStop(reason: String)
+    case approveStart(relay: String, code: String? = nil, qr: String? = nil)
+    case scan(text: String, want: String)
+    case approve(servers: [ApprovedServer], name: String)
+    case approveStop(reason: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -42,6 +56,8 @@ public enum Command: Encodable, Sendable {
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
+        case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want
+        case deviceId = "device_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -154,8 +170,108 @@ public enum Command: Encodable, Sendable {
             try c.encode("contact_prefs", forKey: .type)
             try c.encode(messages, forKey: .messages)
             try c.encode(calls, forKey: .calls)
+        case let .qr(text, px):
+            try c.encode("qr", forKey: .type)
+            try c.encode(text, forKey: .text)
+            try c.encode(px, forKey: .px)
+        case .seedWords:
+            try c.encode("seed_words", forKey: .type)
+        case let .seedRestore(words, hosts):
+            try c.encode("seed_restore", forKey: .type)
+            try c.encode(words, forKey: .words)
+            try c.encode(hosts, forKey: .hosts)
+        case .dmDevices:
+            try c.encode("dm_devices", forKey: .type)
+        case let .dmDeviceRemove(deviceId):
+            try c.encode("dm_device_remove", forKey: .type)
+            try c.encode(deviceId, forKey: .deviceId)
+        case let .linkStart(relay, name, app, platform):
+            try c.encode("link_start", forKey: .type)
+            try c.encode(relay, forKey: .relay)
+            try c.encode(name, forKey: .name)
+            try c.encode(app, forKey: .app)
+            try c.encode(platform, forKey: .platform)
+        case let .linkCommitted(ok):
+            try c.encode("link_committed", forKey: .type)
+            try c.encode(ok, forKey: .ok)
+        case let .linkReady(devices):
+            try c.encode("link_ready", forKey: .type)
+            try c.encode(devices, forKey: .devices)
+        case let .linkHistoryKept(ok):
+            try c.encode("link_history_kept", forKey: .type)
+            try c.encode(ok, forKey: .ok)
+        case let .linkStop(reason):
+            try c.encode("link_stop", forKey: .type)
+            try c.encode(reason, forKey: .reason)
+        case let .approveStart(relay, code, qr):
+            try c.encode("approve_start", forKey: .type)
+            try c.encode(relay, forKey: .relay)
+            try c.encodeIfPresent(code, forKey: .code)
+            try c.encodeIfPresent(qr, forKey: .qr)
+        case let .scan(text, want):
+            try c.encode("scan", forKey: .type)
+            try c.encode(text, forKey: .text)
+            try c.encode(want, forKey: .want)
+        case let .approve(servers, name):
+            try c.encode("approve", forKey: .type)
+            try c.encode(servers, forKey: .servers)
+            try c.encode(name, forKey: .name)
+        case let .approveStop(reason):
+            try c.encode("approve_stop", forKey: .type)
+            try c.encode(reason, forKey: .reason)
         }
     }
+}
+
+public struct LinkedDevice: Encodable, Sendable, Equatable {
+    public let host: String
+    public let deviceId: String
+    public init(host: String, deviceId: String) { (self.host, self.deviceId) = (host, deviceId) }
+    private enum CodingKeys: String, CodingKey { case host, deviceId = "device_id" }
+}
+
+public struct ApprovedServer: Encodable, Sendable, Equatable {
+    public let host: String
+    public let name: String
+    public let secure: Bool
+    public init(host: String, name: String, secure: Bool) { (self.host, self.name, self.secure) = (host, name, secure) }
+}
+
+public struct PairedServer: Decodable, Sendable, Equatable {
+    public let host: String
+    public let name: String
+    public let scheme: String?
+}
+
+public struct PairingEmoji: Decodable, Sendable, Equatable {
+    public let emoji: String
+    public let name: String
+}
+
+public struct PairingDevice: Decodable, Sendable, Equatable {
+    public let name: String
+    public let app: String
+    public let platform: String
+}
+
+public struct Pairing: Decodable, Sendable, Equatable {
+    public let phase: String
+    public let qr: String?
+    public let code: String?
+    public let emoji: [PairingEmoji]?
+    public let servers: [PairedServer]?
+    public let from: String?
+    public let reason: String?
+    public let text: String?
+    public let near: String?
+    public let device: PairingDevice?
+}
+
+public struct OwnDevice: Decodable, Sendable, Equatable, Identifiable {
+    public let deviceId: String
+    public let name: String?
+    public let thisDevice: Bool
+    public var id: String { deviceId }
 }
 
 public struct LanServer: Decodable, Sendable, Equatable, Identifiable {
@@ -291,7 +407,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case groupSent(conversationId: String, id: String)
     case groupPlaintext(conversationId: String, id: String, blocked: [Blocked])
     case reachable([String])
-    case mlsReady
+    case mlsReady(deviceId: String?)
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person])
     case sidebar(voice: [String: [Seat]])
     case voiceGranted
@@ -309,13 +425,24 @@ public enum Event: Decodable, Sendable, Equatable {
     case callMembers(conversationId: String, people: [CallSeat])
     case profile(nickname: String)
     case art(kind: String, key: String, png: Data?)
+    case seedWords(String)
+    case seedRestored(ok: Bool, message: String?)
+    case scanned(want: String, ok: Bool, text: String?)
+    case dmDevices([OwnDevice]?, message: String?)
+    case dmDeviceRemoved(deviceId: String, message: String?)
+    case dmDevicesChanged
+    case link(Pairing)
+    case linkCommitting
+    case linkCommit(servers: [PairedServer])
+    case linkHistory
+    case approve(Pairing)
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
-        case nickname, kind, key, png
+        case nickname, kind, key, png, words, devices, deviceId, servers, want, text
     }
 
     public init(from decoder: Decoder) throws {
@@ -378,7 +505,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "group_sent": self = .groupSent(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "group_plaintext":
             self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
-        case "mls_ready": self = .mlsReady
+        case "mls_ready": self = .mlsReady(deviceId: try c.decodeIfPresent(String.self, forKey: .deviceId))
         case "friends":
             self = .friends(
                 confirmed: try c.decode([Person].self, forKey: .confirmed),
@@ -414,6 +541,17 @@ public enum Event: Decodable, Sendable, Equatable {
                 key: try c.decode(String.self, forKey: .key),
                 png: try c.decodeIfPresent(String.self, forKey: .png).flatMap { Data(base64Encoded: $0) }
             )
+        case "seed_words": self = .seedWords(try c.decode(String.self, forKey: .words))
+        case "scanned": self = .scanned(want: try c.decode(String.self, forKey: .want), ok: try c.decode(Bool.self, forKey: .ok), text: try c.decodeIfPresent(String.self, forKey: .text))
+        case "seed_restored": self = .seedRestored(ok: try c.decode(Bool.self, forKey: .ok), message: try c.decodeIfPresent(String.self, forKey: .message))
+        case "dm_devices": self = .dmDevices(try c.decodeIfPresent([OwnDevice].self, forKey: .devices), message: try c.decodeIfPresent(String.self, forKey: .message))
+        case "dm_device_removed": self = .dmDeviceRemoved(deviceId: try c.decode(String.self, forKey: .deviceId), message: try c.decodeIfPresent(String.self, forKey: .message))
+        case "dm_devices_changed": self = .dmDevicesChanged
+        case "link": self = .link(try Pairing(from: decoder))
+        case "link_committing": self = .linkCommitting
+        case "link_commit": self = .linkCommit(servers: try c.decode([PairedServer].self, forKey: .servers))
+        case "link_history": self = .linkHistory
+        case "approve": self = .approve(try Pairing(from: decoder))
         default: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown event \(type)")
         }
     }

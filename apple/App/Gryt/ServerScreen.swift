@@ -287,7 +287,10 @@ private struct NoServers: View {
             .multilineTextAlignment(.center)
             VStack(spacing: 4) {
                 GrytButton(title: "Add a server", size: .large) { shell.addServerOpen = true }
-                GrytButton(title: "Link this device", tone: .ghost, size: .large) { shell.show("Linking a device isn’t in this build yet") }
+                GrytButton(title: "Link this device", tone: .ghost, size: .large) {
+                    shell.tab = .you
+                    shell.youPath = [.linkThis]
+                }
             }
         }
         .padding(32)
