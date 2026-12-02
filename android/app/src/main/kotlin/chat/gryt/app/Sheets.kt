@@ -160,7 +160,7 @@ fun ActionSheet(shell: Shell, sheet: Sheet) {
     val card = RoundedCornerShape(Radius.lg)
     val dismiss = remember { MutableInteractionSource() }
     Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(dismiss, null) { shell.sheet = null }
+        Modifier.fillMaxSize().background(Scrim).clickable(dismiss, null) { shell.dismissSheet() }
             .padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)),
         verticalArrangement = Arrangement.spacedBy(space(2), Alignment.Bottom),
     ) {
@@ -186,7 +186,7 @@ fun ActionSheet(shell: Shell, sheet: Sheet) {
             }
         }
         Box(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable { shell.sheet = null }.padding(vertical = space(4)),
+            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable { shell.dismissSheet() }.padding(vertical = space(4)),
             contentAlignment = Alignment.Center,
         ) { Txt("Cancel", c.text, 16.sp, weight = FontWeight.W600) }
     }
