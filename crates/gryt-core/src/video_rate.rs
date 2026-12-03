@@ -72,6 +72,35 @@ impl Tally {
     }
 }
 
+// A viewer's delay counts the sender's own capture-to-send time; this is that part, measured the same way.
+#[derive(Default)]
+pub struct SenderDelay {
+    base: (Option<u64>, Option<u64>),
+    base_since: Option<Instant>,
+    excess_us: u64,
+    frames: u32,
+}
+
+impl SenderDelay {
+    pub fn frame(&mut self, latency: Duration, at: Instant) {
+        let us = latency.as_micros() as u64;
+        if self.base_since.is_none_or(|s| at.duration_since(s) >= BASE_WINDOW) {
+            self.base = (None, self.base.0);
+            self.base_since = Some(at);
+        }
+        let now_min = self.base.0.map_or(us, |b| b.min(us));
+        self.base.0 = Some(now_min);
+        self.excess_us += us - self.base.1.map_or(now_min, |b| b.min(now_min));
+        self.frames += 1;
+    }
+
+    pub fn take_ms(&mut self) -> f64 {
+        let ms = if self.frames > 0 { self.excess_us as f64 / self.frames as f64 / 1000.0 } else { 0.0 };
+        (self.excess_us, self.frames) = (0, 0);
+        ms
+    }
+}
+
 pub const LOSS_LIMIT: f64 = 0.05;
 pub const DELAY_FLOOR_MS: f64 = 25.0;
 const DELAY_RISE_MS: f64 = 10.0;
@@ -95,6 +124,8 @@ const AUTO_DOWN_MS: f64 = 2000.0;
 const AUTO_UP_MS: f64 = 10_000.0;
 const AUTO_DOWN_SHARE: f64 = 0.5;
 const AUTO_UP_SHARE: f64 = 0.8;
+const UNCAPPED_SHARE: f64 = 0.7;
+const CONTENT_DECAY: f64 = 0.97;
 
 pub struct AutoSize {
     chosen: u32,
@@ -102,11 +133,12 @@ pub struct AutoSize {
     now: u32,
     low: Option<f64>,
     high: Option<f64>,
+    content: Option<f64>,
 }
 
 impl AutoSize {
     pub fn new(chosen: u32, chosen_bps: f64) -> AutoSize {
-        AutoSize { chosen, chosen_bps, now: chosen, low: None, high: None }
+        AutoSize { chosen, chosen_bps, now: chosen, low: None, high: None, content: None }
     }
 
     pub fn height(&self) -> u32 {
@@ -117,9 +149,17 @@ impl AutoSize {
         self.now < self.chosen
     }
 
-    pub fn update(&mut self, at: f64, target: f64, fps: u32) -> Option<u32> {
+    // An easy share sends far under its table rate, and a cut starts from what was sent, so the table alone would step it down.
+    pub fn update(&mut self, at: f64, target: f64, sent: f64, fps: u32) -> Option<u32> {
         let table = |height: u32| f64::from(crate::stream_quality::ShareChoice { height, fps }.kbps(false, 0.0)).max(1.0);
-        let need = |height: u32| self.chosen_bps * table(height) / table(self.chosen);
+        if sent > 0.0 && sent < target * UNCAPPED_SHARE {
+            self.content = Some(self.content.map_or(sent, |c| sent.max(c * CONTENT_DECAY)));
+        }
+        let (now, content) = (self.now, self.content);
+        let need = |height: u32| {
+            let listed = self.chosen_bps * table(height) / table(self.chosen);
+            content.map_or(listed, |c| listed.min(c * table(height) / table(now)))
+        };
         let down = AUTO_STEPS.iter().rev().copied().find(|h| *h < self.now);
         let up = self.lowered().then(|| AUTO_STEPS.iter().copied().find(|h| *h > self.now && *h < self.chosen).unwrap_or(self.chosen));
         let low = down.is_some() && target < need(self.now) * AUTO_DOWN_SHARE;
@@ -133,6 +173,7 @@ impl AutoSize {
         } else {
             None
         }?;
+        self.content = self.content.map(|c| c * table(next) / table(self.now));
         (self.now, self.low, self.high) = (next, None, None);
         Some(next)
     }
@@ -148,6 +189,7 @@ pub fn keyframe_bitrate(target: f64) -> f64 {
 
 pub struct RateControl {
     pub target: f64,
+    pub sent: f64,
     min: f64,
     max: f64,
     last: Option<(f64, u64)>,
@@ -159,7 +201,7 @@ pub struct RateControl {
 
 impl RateControl {
     pub fn new(target: f64, min: f64, max: f64) -> RateControl {
-        RateControl { target, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, ceiling: None }
+        RateControl { target, sent: 0.0, min, max, last: None, hold_until: 0.0, bad: false, delay: 0.0, ceiling: None }
     }
 
     pub fn update(&mut self, at: f64, bytes_sent: u64, viewer: Option<(f64, f64, f64)>) -> f64 {
@@ -168,6 +210,7 @@ impl RateControl {
             return self.target;
         }
         let rate = (bytes_sent.saturating_sub(p_bytes) as f64 * 8.0 * 1000.0) / (at - p_at);
+        self.sent = rate;
         let (viewer_loss, delay, received) = viewer.unwrap_or((0.0, 0.0, 0.0));
         let rising = viewer.is_some() && delay >= DELAY_FLOOR_MS && delay >= self.delay + DELAY_RISE_MS;
         if viewer.is_some() {
@@ -278,27 +321,46 @@ mod tests {
     #[test]
     fn a_starved_share_steps_down_a_size_and_back_up_when_it_can() {
         let mut a = AutoSize::new(1080, 8e6);
-        assert_eq!(a.update(0.0, 1e9, 60), None, "plenty, and nowhere to go up");
-        assert_eq!(a.update(100.0, 1.0, 60), None, "starved, but not for long");
-        assert_eq!(a.update(2100.0, 1.0, 60), Some(720));
-        assert_eq!(a.update(4100.0, 1.0, 60), None, "the wait starts over at each size");
-        assert_eq!(a.update(6100.0, 1.0, 60), Some(480));
+        assert_eq!(a.update(0.0, 1e9, 0.0, 60), None, "plenty, and nowhere to go up");
+        assert_eq!(a.update(100.0, 1.0, 0.0, 60), None, "starved, but not for long");
+        assert_eq!(a.update(2100.0, 1.0, 0.0, 60), Some(720));
+        assert_eq!(a.update(4100.0, 1.0, 0.0, 60), None, "the wait starts over at each size");
+        assert_eq!(a.update(6100.0, 1.0, 0.0, 60), Some(480));
         assert!(a.lowered());
-        assert_eq!(a.update(7000.0, 1e9, 60), None);
-        assert_eq!(a.update(17_000.0, 1e9, 60), Some(720));
-        assert_eq!(a.update(27_100.0, 1e9, 60), None);
-        assert_eq!(a.update(37_100.0, 1e9, 60), Some(1080), "back to the chosen size");
+        assert_eq!(a.update(7000.0, 1e9, 0.0, 60), None);
+        assert_eq!(a.update(17_000.0, 1e9, 0.0, 60), Some(720));
+        assert_eq!(a.update(27_100.0, 1e9, 0.0, 60), None);
+        assert_eq!(a.update(37_100.0, 1e9, 0.0, 60), Some(1080), "back to the chosen size");
         assert!(!a.lowered());
         let mut b = AutoSize::new(901, 8e6);
-        b.update(0.0, 1.0, 60);
-        assert_eq!(b.update(2000.0, 1.0, 60), Some(720));
-        b.update(3000.0, 1e9, 60);
-        assert_eq!(b.update(13_000.0, 1e9, 60), Some(901), "up to an odd chosen size");
+        b.update(0.0, 1.0, 0.0, 60);
+        assert_eq!(b.update(2000.0, 1.0, 0.0, 60), Some(720));
+        b.update(3000.0, 1e9, 0.0, 60);
+        assert_eq!(b.update(13_000.0, 1e9, 0.0, 60), Some(901), "up to an odd chosen size");
         let mut c = AutoSize::new(360, 8e6);
-        assert_eq!(c.update(5000.0, 1.0, 60), None, "nothing under the smallest size");
+        assert_eq!(c.update(5000.0, 1.0, 0.0, 60), None, "nothing under the smallest size");
         let mut d = AutoSize::new(2160, 40e6);
-        d.update(0.0, 40e6, 240);
-        assert_eq!(d.update(5000.0, 40e6, 240), None, "the chosen rate is enough for the chosen size");
+        d.update(0.0, 40e6, 0.0, 240);
+        assert_eq!(d.update(5000.0, 40e6, 0.0, 240), None, "the chosen rate is enough for the chosen size");
+        let mut e = AutoSize::new(2160, 119e6);
+        e.update(0.0, 119e6, 9.6e6, 240);
+        e.update(250.0, 8.2e6, 8.2e6, 240);
+        assert_eq!(e.update(5000.0, 8.2e6, 8.2e6, 240), None, "an easy share cut to near what it sends");
+        assert_eq!(e.update(5250.0, 3e6, 3e6, 240), None, "starved, but not for long");
+        assert_eq!(e.update(7300.0, 3e6, 3e6, 240), Some(1440), "starved under half of what it sends");
+    }
+
+    #[test]
+    fn the_sender_measures_its_own_delay_over_its_fastest_frame() {
+        let t0 = Instant::now();
+        let mut d = SenderDelay::default();
+        assert_eq!(d.take_ms(), 0.0);
+        for (i, ms) in [10, 12, 30, 10].into_iter().enumerate() {
+            d.frame(Duration::from_millis(ms), t0 + Duration::from_millis(i as u64 * 5));
+        }
+        assert_eq!(d.take_ms(), 5.5, "0, 2, 20 and 0 ms over 10");
+        d.frame(Duration::from_millis(10), t0 + Duration::from_millis(30));
+        assert_eq!(d.take_ms(), 0.0, "and it starts over at each reading");
     }
 
     #[test]
