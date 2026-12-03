@@ -1,13 +1,17 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::dm_rows::{self, Panel};
 
+use crate::composer::Composer;
 use crate::{icons, theme as t, ui, Client, Shared};
 
 pub const WIDTH: f32 = 320.0;
 
-pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub const FIND_PERSON: &str = "Find a person";
+const FIND_FRIEND: &str = "Find a friend";
+
+pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let query = view.dm_query.clone();
     let friends_tab = view.dm_friends_tab;
 
@@ -65,7 +69,7 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .bg(rgb(t::NEUTRAL_2))
         .child(header(view.left_fold.pinned, cx))
         .child(tabs(view, cx))
-        .child(search(view, cx))
+        .child(search(view, find, cx))
         .child(match panel {
             Panel::Friends => crate::friends::panel(view, cx),
             Panel::Empty => note(dm_rows::EMPTY_NOTE, false),
@@ -152,9 +156,16 @@ fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let _ = cx;
-    let empty = view.dm_query.is_empty();
+fn search(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+    let want = if view.dm_friends_tab { FIND_FRIEND } else { FIND_PERSON };
+    if find.read(cx).placeholder() != want {
+        find.update(cx, |f, _| f.set_placeholder(want));
+    }
+    if find.read(cx).text() != view.dm_query {
+        let query = view.dm_query.clone();
+        find.update(cx, |f, cx| f.set_text_quietly(query, cx));
+    }
+    let focus = find.read(cx).focus_handle.clone();
     div()
         .flex()
         .flex_none()
@@ -172,12 +183,9 @@ fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_6))
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
-                .child(if empty {
-                    if view.dm_friends_tab { "Find a friend" } else { "Find a person" }.to_string()
-                } else {
-                    view.dm_query.clone()
-                }),
+                .cursor(gpui::CursorStyle::IBeam)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
+                .child(div().flex_1().min_w(px(0.0)).child(find.clone())),
         )
         .into_any_element()
 }
