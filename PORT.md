@@ -1909,10 +1909,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The bans, audit, requests and bots tabs only loaded on Refresh until
       now. The TSX fetches on mount, so `load_settings_tab` asks for the list
       when any of the five opens.
-      Three gaps. The name field draws its text, so only leaving it saves
-      and nothing starts the 600 ms wait. The channel picker draws its
-      current option, with the menu its own row. The avatar upload isn't
-      ported.
+      A click on a card's name puts a real field there, and typing saves
+      600 ms after the last key, as Gryt's does. Leaving the field saves
+      at once, but in GPUI a click on something that takes no focus
+      doesn't leave it. `hook list` prints each name as the server last
+      sent it. Two gaps. The channel picker draws its current option,
+      with the menu its own row. The avatar upload isn't ported.
 - [x] `ServerEmojisTab` in the dialog. The tab was already ported and hung
       off the side panel, because the settings dialog didn't exist yet. Now
       `emoji_upload::tab` draws the upload box, the queue, the importers
