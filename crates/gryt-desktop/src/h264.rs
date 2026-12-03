@@ -267,6 +267,10 @@ impl Encoder {
     }
 
     pub fn set_bitrate(&self, bitrate: u32) -> Result<()> {
+        // Microsoft's software encoder accepts the value and keeps its old rate.
+        if !self.hardware_backed() {
+            return Err(E_NOTIMPL.into());
+        }
         unsafe {
             self.codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(bitrate))?;
             let _ = self.codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(bitrate * 2));
@@ -644,6 +648,37 @@ mod tests {
             assert!(last[0].keyframe, "{}", enc.name);
             let pictures = Decoder::new().unwrap().decode(&last[0].data).unwrap();
             assert_eq!(pictures.len(), 1, "{}: a viewer joining at the keyframe saw nothing", enc.name);
+        }
+    }
+
+    #[test]
+    fn a_lower_bitrate_makes_smaller_frames() {
+        let (w, h) = (640usize, 360usize);
+        let mut seed = 0x9e37_79b9u32;
+        let mut frame = 0;
+        let mut noise = || {
+            frame += 1;
+            let mut data = bgra_to_nv12(w, h, &picture(w, h, frame));
+            for px in &mut data {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                *px = px.saturating_add((seed & 15) as u8);
+            }
+            data
+        };
+        for mut enc in encoders(w as u32, h as u32) {
+            let mut bytes = |enc: &mut Encoder, n: usize| (0..n).map(|i| enc.encode(&Nv12 { width: w as u32, height: h as u32, data: noise() }, i == 0).unwrap().iter().map(|e| e.data.len()).sum::<usize>()).sum::<usize>();
+            if !enc.hardware_backed() {
+                assert!(enc.set_bitrate(200_000).is_err(), "{}", enc.name);
+                continue;
+            }
+            bytes(&mut enc, 30);
+            let high = bytes(&mut enc, 30);
+            enc.set_bitrate(200_000).unwrap();
+            bytes(&mut enc, 30);
+            let low = bytes(&mut enc, 30);
+            assert!(low * 3 < high, "{}: {high} bytes at 2 Mbps, {low} at 200 kbps", enc.name);
         }
     }
 

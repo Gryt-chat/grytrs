@@ -11897,6 +11897,7 @@ fn spawn_session(
                         Event::MemberRoles(list) => st.state.apply_member_roles(&list),
                         Event::Clients(clients) => {
                             st.clients = clients;
+                            voice_view::watch_call_cameras(&st);
                         }
                         Event::Roster(roster) => {
                             let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());

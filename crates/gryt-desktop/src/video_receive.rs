@@ -166,10 +166,11 @@ pub fn watch(user: &str, track: u8, on: bool) {
         let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, top)));
         if on {
             let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
-        } else {
-            let none = gryt_core::video_wire::Demand { width: 0, height: 0, fps: 0, loss: 0, delay: 0, rate: 0 };
-            let _ = tx.send(Out::Request(gryt_core::video_wire::demand_request(sender, track, &none)));
         }
+        // A paused sender only resumes on a demand, and a viewer only demands what it receives.
+        let size = if on { 0xffff } else { 0 };
+        let demand = gryt_core::video_wire::Demand { width: size, height: size, fps: size, loss: 0, delay: 0, rate: 0 };
+        let _ = tx.send(Out::Request(gryt_core::video_wire::demand_request(sender, track, &demand)));
     }
 }
 
@@ -204,6 +205,9 @@ pub async fn run(offer: VideoOffer) {
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
+    for (user, track) in crate::share_ui::watched() {
+        watch(&user, track, true);
+    }
     let mut asm = Assembler::default();
     let mut muted: std::collections::HashSet<(u32, u8)> = Default::default();
     let mut share_seq: HashMap<(u32, u8), u32> = HashMap::new();
@@ -257,6 +261,10 @@ pub async fn run(offer: VideoOffer) {
                 for req in asm.poll(Instant::now()) {
                     if req[1] == gryt_core::video_wire::CONTROL_DEMAND {
                         let sender = u32::from_be_bytes([req[4], req[5], req[6], req[7]]);
+                        // The tally outlives an unwatch, and its next demand would tell the sender somebody still watches.
+                        if !user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, req[2] & !gryt_core::video_wire::AUDIO_TRACK)) {
+                            continue;
+                        }
                         let _ = link.request(&gryt_core::video_wire::codecs_request(sender, req[2], decodes())).await;
                     }
                     let _ = link.request(&req).await;
