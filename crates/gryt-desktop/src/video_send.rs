@@ -345,7 +345,7 @@ struct Gpu<T>(T);
 unsafe impl<T> Send for Gpu<T> {}
 
 fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
-    let (device, _context) = video_device()?;
+    let device = crate::video_presenter::device()?;
     let mut capture = match &source {
         _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps, height)?),
         Some(s) => Frames::Capture(Capture::of(&device, s, fps)?),
@@ -409,7 +409,6 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
                 let codec = CODEC[track as usize].load(Ordering::Relaxed);
-                crate::video_receive::show_own(track, codec, e.keyframe, frame, stamp, &e.data);
                 let head = Header {
                     keyframe: e.keyframe,
                     track,
@@ -443,7 +442,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                 let (mut hevc, mut hevc_failed, mut hevc_since) = (false, false, None::<Instant>);
                 loop {
                     hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
-                    let want = !hevc_failed && crate::h264::decodes(Codec::Hevc as u8) && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
+                    let want = !hevc_failed && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
                     if want != hevc && amf.in_flight() == 0 {
                         match crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000, want) {
                             Ok(Some(next)) => {
@@ -500,6 +499,8 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
     let (mut last, mut slot) = (None::<Instant>, 0usize);
+    // The sender's own tile shows the frame it is about to encode, so it never decodes its own stream.
+    let mut own = crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, track)).ok();
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
     while running.load(Ordering::Relaxed) && !encoder.is_finished() {
         let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
@@ -530,6 +531,9 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             let [mut stream] = streams;
             std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
             r?;
+        }
+        if let Some(p) = own.as_mut() {
+            let _ = p.show(&crate::h264::Picture::Gpu(crate::h264::Texture { texture: ring[slot].0.clone(), slice: 0, width: w, height: h }));
         }
         CONVERT_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
         match to_encoder.try_send((slot, now, crate::video_receive::server_now_us())) {
