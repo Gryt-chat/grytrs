@@ -109,7 +109,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | yes, opacity and y on 420/30 without the scale; dots bob 150ms apart (`call_bubbles.rs`) |
 | Speaking halo | `VoiceParticipantCard` | scale and opacity from level | yes |
 | Speaking ring | `speakingRingStyle` | outline-color 0.1s ease | yes, its own 100ms fade per tile (`voice_view.rs`) |
-| Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | part: the sweep (`server_ring` in `main.rs`); no deplete, since the port's `Ring` has no settling state |
+| Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | part: the sweep (`server_ring` in `main.rs`), which holds still under reduced motion as Gryt's does; no deplete, since the port's `Ring` has no settling state |
 | Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity, `duration-300` | yes, 300ms both ways, turning round mid-fade |
 | Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | yes, in (`call_motion::stagger`); no exit, they unmount at once |
 | Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | yes, drawn growing round its centre |
@@ -184,4 +184,4 @@ The member list, thread panel and DM panels are fixed widths in Gryt, with no ha
   release as a mouse-up on its list, inside or out.
 - Layout happens before measuring: an element entering is drawn invisible for one frame
   before it can move from where it was (`channel_motion.rs`).
-- Reduced motion: `reduced_motion.rs` reads macOS Reduce motion or Windows' animation effects every 2s, and while it's on every `gryt_core::spring` lands on its target at once. `GRYT_RS_REDUCE_MOTION=1` or `0` overrides it. `theme::spring` (channel rows) does too; `with_animation` and `press_scale.rs` don't yet.
+- Reduced motion: `reduced_motion.rs` reads macOS Reduce motion or Windows' animation effects every 2s, and while it's on every `gryt_core::spring` lands on its target at once. `GRYT_RS_REDUCE_MOTION=1` or `0` overrides it. `theme::spring` (channel rows) does too, and so do `press_scale.rs` and every one-shot `with_animation`, through `theme::once`. The spinner and the splash runner keep moving, as `animate-spin` does in Gryt.

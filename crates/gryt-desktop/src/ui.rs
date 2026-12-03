@@ -288,7 +288,7 @@ pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: 
 const SETTLE_PX: f32 = 4.0;
 
 pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
-    let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
+    let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     use gpui::AnimationExt;
     div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| settle(d, v)).into_any_element()
 }
@@ -301,7 +301,7 @@ fn settle(d: Div, v: f32) -> Div {
 pub const DISAPPEAR: std::time::Duration = std::time::Duration::from_millis(t::DUR_SPRING_MS * 7 / 26 + 1);
 
 pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
-    let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
+    let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     use gpui::AnimationExt;
     div()
         .size_full()
@@ -364,7 +364,7 @@ pub fn message_enters(conversation: &str, key: &str, from_end: usize, row: gpui:
         .child(row)
         .with_animation(
             gpui::ElementId::Name(format!("message-enter-{key}").into()),
-            gpui::Animation::new(fade).with_easing(t::message_fade_ease),
+            gpui::Animation::new(t::once(fade)).with_easing(t::message_fade_ease),
             |d, v| d.opacity(v),
         )
         .into_any_element()
