@@ -117,19 +117,21 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 updater::restart_now();
                 cx.notify();
-            })),
+            }))
+            .into_any_element(),
         None => {
             let checking = state == Some(State::Checking);
             let b = ui::button("updates-check", ui::Tone::Neutral, ui::Size::Small)
                 .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::TEXT))
                 .child(if checking { "Checking\u{2026}" } else { "Check for Updates" });
             if checking {
-                b.opacity(0.5).cursor_default()
+                b.opacity(0.5).cursor_default().into_any_element()
             } else {
                 b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                     updater::check_now();
                     cx.notify();
                 }))
+                .into_any_element()
             }
         }
     };
