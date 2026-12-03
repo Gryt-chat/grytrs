@@ -1,4 +1,6 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+
+use crate::composer::Composer;
 use crate::theme::{rgb};
 
 use gryt_core::templates as tp;
@@ -6,7 +8,7 @@ use gryt_core::templates as tp;
 use crate::scope_picker;
 use crate::{icons, theme as t, ui, Client, Shared};
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let is_new = view.tpl_selected.as_deref() == Some(tp::NEW_TEMPLATE);
     let selected = view
         .tpl_selected
@@ -71,7 +73,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     );
 
     if selected.is_some() || is_new {
-        page = page.child(editor(view, is_new, selected.map(|t| t.channel_count), cx));
+        page = page.child(editor(view, is_new, selected.map(|t| t.channel_count), field, cx));
     }
     page.into_any_element()
 }
@@ -129,7 +131,7 @@ fn row(template: &tp::Template, picked: bool, cx: &mut Context<Client>) -> AnyEl
     surface.into_any_element()
 }
 
-fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Context<Client>) -> AnyElement {
+fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let saving = view.tpl_saving;
     let state = scope_picker::State {
         rules: view.tpl_rules.clone(),
@@ -138,8 +140,8 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
         loading: saving,
         ..scope_picker::State::default()
     };
-    let name = view.tpl_name.clone();
-    let empty = name.is_empty();
+    Composer::sync(field, &view.tpl_name, cx);
+    let focus = field.read(cx).focus_handle.clone();
 
     let mut save = ui::button("tpl-save", ui::Tone::Primary, ui::Size::Small)
         .child(crate::ui::lift(tp::button_label(saving, is_new)));
@@ -184,9 +186,13 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .bg(rgb(t::SURFACE_RAISED))
-                        .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
-                        .child(if empty { tp::NAME_PLACEHOLDER.to_string() } else { name }),
+                        .cursor(gpui::CursorStyle::IBeam)
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            let focus = focus.clone();
+                            window.defer(cx, move |w, cx| w.focus(&focus, cx));
+                        })
+                        .child(div().flex_1().min_w(px(0.0)).child(field.clone())),
                 ),
         )
         .child(scope_picker::matrix(&state, false, scope_picker::Target::Template, cx))

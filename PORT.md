@@ -1883,7 +1883,6 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       granted pair ticked and dead, Welcomebot's three, the claim token
       card, and the answered list with its truncated ids and "waiting to be
       deployed". See `findings/bots.md`.
-      One gap. The name field draws its text rather than taking the caret.
       The copy button writes the token to the clipboard, which came with
       the webhooks row.
 - [x] `ServerWebhooksTab` as `webhooks.rs` in Core and in the client.
@@ -1989,7 +1988,6 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for `manage_roles` and the tab showed "No templates yet". With a filled
       list, "Staff only" opened with its matrix, a cell cycled to allow, and
       the warning showed above Save. See `findings/permission-templates.md`.
-      One gap. The name field draws its text rather than taking the caret.
 - [x] `RolePermissionGrid` as `role_grid.rs` in Core and in the client, in its
       own Surface under the role editor. `ChannelPermissionMatrix` and
       `ScopePicker` were already done in the row about the sidebar dialog.
