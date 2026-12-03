@@ -516,14 +516,14 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "watch" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
-            [user, track] => match track.parse() {
+            [user, track, ref off @ ..] if matches!(off, [] | ["off"]) => match track.parse() {
                 Ok(track) => {
-                    crate::share_ui::set_watched(user, track, true);
+                    crate::share_ui::set_watched(user, track, off.is_empty());
                     json!({"ok": true}).to_string()
                 }
-                Err(_) => json!({"ok": false, "error": "watch <user> <track>"}).to_string(),
+                Err(_) => json!({"ok": false, "error": "watch <user> <track> [off]"}).to_string(),
             },
-            _ => json!({"ok": false, "error": "watch <user> <track>"}).to_string(),
+            _ => json!({"ok": false, "error": "watch <user> <track> [off]"}).to_string(),
         },
         "camera" => match rest.trim() {
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]

@@ -105,11 +105,13 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
     let mut st = sender.st.lock().unwrap();
     let kept = st.video.get_or_insert_default();
     if b[1] == DEMAND {
-        if kept.demands.get(&(m.id, track)).is_some_and(|(_, at)| now.saturating_duration_since(*at) < DEMAND_GAP) {
-            return vec![];
-        }
         let mut d = [0; 12];
         d[..b.len() - 8].copy_from_slice(&b[8..]);
+        let before = kept.demands.get(&(m.id, track)).copied();
+        let quiet = before.is_some_and(|(was, at)| (was[..6] == [0; 6]) == (d[..6] == [0; 6]) && now.saturating_duration_since(at) < DEMAND_GAP);
+        if quiet {
+            return vec![];
+        }
         kept.demands.insert((m.id, track), (d, now));
         let out = demand_sum(kept, track);
         let codecs = codecs_sum(kept, track, true);
@@ -297,6 +299,20 @@ mod tests {
         hub.leave(&vc);
         assert_eq!(demands(&a.lock().unwrap())[6][7..], [0; 13], "nobody draws it now");
         assert!(b.lock().unwrap().is_empty() && c.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stop_right_after_a_demand_still_reaches_the_sender() {
+        let hub = Hub::new(VIDEO);
+        let (a, b) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let sa = hub.join("r", "a", Box::new(Rec(a.clone())), None);
+        let vb = hub.join("r", "b", Box::new(Rec(b.clone())), None);
+        let now = Instant::now();
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 0, 0), now);
+        hub.forward(&vb, &demand(sa.id, 0, 0, 0, 0, 0), now + Duration::from_millis(20));
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 0, 0), now + Duration::from_millis(40));
+        let watchers: Vec<u8> = a.lock().unwrap().iter().filter(|m| m[5] == DEMAND).map(|m| m[7]).collect();
+        assert_eq!(watchers, [1, 0, 1]);
     }
 
     #[test]
