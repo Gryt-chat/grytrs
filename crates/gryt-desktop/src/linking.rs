@@ -260,6 +260,41 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(frame("link-device", 416.0, heading.into(), close_link, body, cx))
 }
 
+const CODE_LENGTH: usize = 8;
+
+// The real input sits invisibly over the boxes, so typing and pasting still go to one field.
+fn code_boxes(code: &Entity<crate::composer::Composer>, wrong: bool, cx: &Context<Client>) -> gpui::Div {
+    let chars: Vec<char> = code.read(cx).text().chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).take(CODE_LENGTH).collect();
+    let next = chars.len().min(CODE_LENGTH - 1);
+    let boxes = (0..CODE_LENGTH).flat_map(|i| {
+        let border = if wrong { t::DANGER_9 } else if i == next { t::ACCENT } else { t::BORDER };
+        let dash = (i == CODE_LENGTH / 2).then(|| div().text_color(rgb(t::MUTED)).child("\u{2013}").into_any_element());
+        let cell = div()
+            .w(px(40.0))
+            .h(px(48.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgb(border))
+            .bg(rgb(t::SURFACE))
+            .font_family(t::font_mono())
+            .text_size(px(20.0))
+            .text_color(rgb(t::TEXT))
+            .child(chars.get(i).map(char::to_string).unwrap_or_default())
+            .into_any_element();
+        dash.into_iter().chain([cell])
+    });
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .children(boxes)
+        .child(div().absolute().inset_0().opacity(0.0).child(code.clone()))
+}
+
 pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.approve.clone()?;
     let heading = if matches!(state, Approver::Confirming { .. }) { p::APPROVE_CONFIRM_TITLE } else { p::APPROVE_TITLE };
@@ -277,7 +312,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 .child(
                     col(4.0)
                         .child(crate::create_channel::field_label(p::CODE_LABEL, false))
-                        .child(code.clone())
+                        .child(code_boxes(code, wrong, cx))
                         .children(wrong.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(p::CODE_WRONG))),
                 )
                 .child(
