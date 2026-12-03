@@ -227,6 +227,27 @@ pub struct ShareChoice {
 }
 
 pub const SHARE_MIN_HEIGHT: u32 = 144;
+const SHARE_HEIGHTS: [u32; 6] = [360, 480, 720, 1080, 1440, 2160];
+const SHARE_RATES: [u32; 7] = [15, 30, 60, 120, 144, 165, 240];
+
+pub fn share_heights(max_height: u32, current: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = SHARE_HEIGHTS.into_iter().filter(|h| *h < max_height).collect();
+    if current != 0 && !out.contains(&current) {
+        out.push(current);
+        out.sort_unstable();
+    }
+    out.push(0);
+    out
+}
+
+pub fn share_rates(max_fps: u32, current: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = SHARE_RATES.into_iter().filter(|f| *f <= max_fps).collect();
+    if !out.contains(&current) {
+        out.push(current);
+        out.sort_unstable();
+    }
+    out
+}
 
 fn table_name(height: u32) -> Option<&'static str> {
     QUALITIES.iter().find(|(_, b, _)| b.is_some_and(|(_, h)| h == height)).map(|(q, _, _)| *q)
@@ -377,6 +398,15 @@ mod tests {
         assert_eq!(resolution_label(720), "720p");
         assert_eq!(resolution_label(480), "480p");
         assert_eq!(resolution_label(360), "360p");
+    }
+
+    #[test]
+    fn a_share_offers_sizes_under_the_source_and_rates_up_to_the_display() {
+        assert_eq!(share_heights(1080, 1080), vec![360, 480, 720, 1080, 0]);
+        assert_eq!(share_heights(901, 0), vec![360, 480, 720, 0], "native covers the window's own height");
+        assert_eq!(share_heights(1440, 1234), vec![360, 480, 720, 1080, 1234, 0]);
+        assert_eq!(share_rates(144, 60), vec![15, 30, 60, 120, 144]);
+        assert_eq!(share_rates(60, 75), vec![15, 30, 60, 75]);
     }
 
     #[test]

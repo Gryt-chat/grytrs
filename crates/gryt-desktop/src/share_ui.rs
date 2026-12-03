@@ -55,6 +55,8 @@ const MENU_QUALITY_IDS: [&str; 8] = ["share-row-quality-1", "share-row-quality-2
 const HEIGHT_IDS: [&str; 8] = ["share-height-1", "share-height-2", "share-height-3", "share-height-4", "share-height-5", "share-height-6", "share-height-7", "share-height-8"];
 const FPS_IDS: [&str; 8] = ["share-fps-1", "share-fps-2", "share-fps-3", "share-fps-4", "share-fps-5", "share-fps-6", "share-fps-7", "share-fps-8"];
 const SLIDERS_H: f32 = 56.0;
+const MENU_HEIGHT_IDS: [&str; 8] = ["share-row-height-1", "share-row-height-2", "share-row-height-3", "share-row-height-4", "share-row-height-5", "share-row-height-6", "share-row-height-7", "share-row-height-8"];
+const MENU_FPS_IDS: [&str; 8] = ["share-row-fps-1", "share-row-fps-2", "share-row-fps-3", "share-row-fps-4", "share-row-fps-5", "share-row-fps-6", "share-row-fps-7", "share-row-fps-8"];
 const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
 static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
@@ -444,6 +446,32 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(div().relative().child(button).children(count).children(menu).into_any_element())
 }
 
+fn custom_row(i: usize, track: u8, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::stream_quality as sq;
+    let (max_height, max_fps) = source.limits();
+    let pick = move |choice: ShareChoice| -> crate::select::Pick { std::rc::Rc::new(move |_: &mut Client| set_quality(track, choice)) };
+    let size = |h: u32| if h == 0 { "Native".to_string() } else { format!("{h}p") };
+    let heights = sq::share_heights(max_height, current.height)
+        .into_iter()
+        .map(|h| (size(h), h == current.height, pick(ShareChoice { height: h, ..current })))
+        .collect();
+    let rates = sq::share_rates(max_fps, current.fps)
+        .into_iter()
+        .map(|f| (format!("{f} fps"), f == current.fps, pick(ShareChoice { fps: f, ..current })))
+        .collect();
+    let at = i.min(MENU_HEIGHT_IDS.len() - 1);
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .pl(px(40.0))
+        .pr_2p5()
+        .pb_1p5()
+        .child(div().flex_none().w(px(104.0)).child(crate::select::select_small(MENU_HEIGHT_IDS[at], size(current.height), heights, cx)))
+        .child(div().flex_none().w(px(100.0)).child(crate::select::select_small(MENU_FPS_IDS[at], format!("{} fps", current.fps), rates, cx)))
+        .into_any_element()
+}
+
 fn strained() -> bool {
     shares().iter().any(|s| crate::share_health::strain(s.track).is_some())
 }
@@ -558,6 +586,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             })
             .collect();
         let short = share.preset.preset_name().map_or_else(|| share.preset.name(), str::to_string);
+        let custom = custom_row(i, track, &share.source, share.preset, cx);
         let warning = strain_row(i, track, share.preset, cx);
         let line = div()
             .flex()
@@ -590,7 +619,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                         cx.notify();
                     })),
             );
-        div().flex().flex_col().child(line).children(warning).into_any_element()
+        div().flex().flex_col().child(line).child(custom).children(warning).into_any_element()
     }).collect();
     let add = div()
         .id("share-add")
