@@ -13,7 +13,7 @@ use gryt_core::face_framing as ff;
 use gryt_core::spring::Spring;
 use std::time::Instant;
 
-use crate::h264::Nv12;
+use crate::h264::{Nv12, Picture, Texture};
 
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 static MIRRORED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -153,6 +153,32 @@ pub(crate) fn tile_size(id: u64) -> Option<(u32, u32)> {
     TILES.lock().unwrap().as_ref()?.get(&id).copied()
 }
 
+// One device for every surface and GPU decoder, so a decoded texture reaches a tile without leaving the GPU.
+pub(crate) fn device() -> windows::core::Result<ID3D11Device> {
+    static DEVICE: Mutex<Option<ID3D11Device>> = Mutex::new(None);
+    let mut shared = DEVICE.lock().unwrap();
+    if let Some(d) = shared.as_ref() {
+        return Ok(d.clone());
+    }
+    let mut device = None;
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )?;
+    }
+    let device = device.unwrap();
+    let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
+    Ok(shared.insert(device).clone())
+}
+
 // GPUI keeps the first swap chain an id showed, so each id keeps one surface for the whole run.
 static SURFACES: Mutex<Option<HashMap<u64, Surface>>> = Mutex::new(None);
 
@@ -171,6 +197,17 @@ impl Presenter {
     }
 
     pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
+        self.each(|s| s.present(frame))
+    }
+
+    pub fn show(&mut self, picture: &Picture) -> windows::core::Result<()> {
+        match picture {
+            Picture::Cpu(frame) => self.present(frame),
+            Picture::Gpu(texture) => self.each(|s| s.present_texture(texture)),
+        }
+    }
+
+    fn each(&mut self, mut present: impl FnMut(&mut Surface) -> windows::core::Result<()>) -> windows::core::Result<()> {
         let mut surfaces = SURFACES.lock().unwrap();
         let Some(surfaces) = surfaces.as_mut() else { return Ok(()) };
         let second = self.id | SECOND;
@@ -180,10 +217,10 @@ impl Presenter {
             }
         }
         if let Some(s) = surfaces.get_mut(&second) {
-            let _ = s.present(frame);
+            let _ = present(s);
         }
         match surfaces.get_mut(&self.id) {
-            Some(surface) => surface.present(frame),
+            Some(surface) => present(surface),
             None => Ok(()),
         }
     }
@@ -213,21 +250,8 @@ const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
 impl Surface {
     fn new(id: u64) -> windows::core::Result<Surface> {
-        let (mut device, mut context) = (None, None);
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )?;
-        }
-        let (device, context) = (device.unwrap(), context.unwrap());
+        let device = device()?;
+        let context = unsafe { device.GetImmediateContext()? };
         let out = tile_size(id).unwrap_or((640, 360));
         let swap = unsafe {
             let dxgi: IDXGIDevice = device.cast()?;
@@ -251,6 +275,21 @@ impl Surface {
     }
 
     fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
+        self.ready((frame.width, frame.height))?;
+        let input = self.input.as_ref().unwrap();
+        unsafe { self.context.UpdateSubresource(&input.texture, 0, None, frame.data.as_ptr() as _, frame.width, 0) };
+        self.draw()
+    }
+
+    fn present_texture(&mut self, picture: &Texture) -> windows::core::Result<()> {
+        self.ready((picture.width, picture.height))?;
+        let input = self.input.as_ref().unwrap();
+        let area = D3D11_BOX { left: 0, top: 0, front: 0, right: picture.width, bottom: picture.height, back: 1 };
+        unsafe { self.context.CopySubresourceRegion(&input.texture, 0, 0, 0, 0, &picture.texture, picture.slice, Some(&area)) };
+        self.draw()
+    }
+
+    fn ready(&mut self, size: (u32, u32)) -> windows::core::Result<()> {
         let want = tile_size(self.id).unwrap_or(self.out);
         if want != self.out {
             self.input = None;
@@ -262,13 +301,10 @@ impl Surface {
             };
             self.out = want;
         }
-        let size = (frame.width, frame.height);
         if self.input.as_ref().is_none_or(|i| i.size != size || i.out != self.out) {
             self.input = Some(self.input_for(size).inspect_err(|e| eprintln!("video    processor for {size:?} to {:?}: {e}", self.out))?);
         }
-        let input = self.input.as_ref().unwrap();
-        unsafe { self.context.UpdateSubresource(&input.texture, 0, None, frame.data.as_ptr() as _, frame.width, 0) };
-        self.draw()
+        Ok(())
     }
 
     fn draw(&mut self) -> windows::core::Result<()> {

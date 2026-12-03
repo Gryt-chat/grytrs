@@ -20,6 +20,27 @@ pub struct Nv12 {
     pub data: Vec<u8>,
 }
 
+pub struct Texture {
+    pub texture: ID3D11Texture2D,
+    pub slice: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub enum Picture {
+    Cpu(Nv12),
+    Gpu(Texture),
+}
+
+impl Picture {
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Picture::Cpu(p) => (p.width, p.height),
+            Picture::Gpu(t) => (t.width, t.height),
+        }
+    }
+}
+
 pub struct Encoded {
     pub data: Vec<u8>,
     pub keyframe: bool,
@@ -303,6 +324,7 @@ pub struct Decoder {
     mft: IMFTransform,
     gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>,
     activate: Option<IMFActivate>,
+    zero_copy: bool,
     stride: u32,
     rows: u32,
     width: u32,
@@ -358,23 +380,74 @@ fn from_hevc_extension(a: &IMFActivate) -> bool {
     }
 }
 
+fn own_device() -> Result<ID3D11Device> {
+    unsafe {
+        let mut device = None;
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )?;
+        let device = device.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+        Ok(device)
+    }
+}
+
+fn on_device(mft: &IMFTransform, device: &ID3D11Device) -> Result<(ID3D11Device, IMFDXGIDeviceManager)> {
+    unsafe {
+        if mft.GetAttributes()?.GetUINT32(&MF_SA_D3D11_AWARE).unwrap_or(0) == 0 {
+            return Err(E_NOTIMPL.into());
+        }
+        let (mut token, mut manager) = (0, None);
+        MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+        let manager = manager.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        manager.ResetDevice(device, token)?;
+        mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)?;
+        Ok((device.clone(), manager))
+    }
+}
+
 impl Decoder {
     pub fn for_codec(codec: u8) -> Result<Decoder> {
-        if codec == gryt_core::video_wire::Codec::Hevc as u8 {
-            let activate = hevc_decoder()?;
-            let made = unsafe { activate.ActivateObject() }.and_then(|mft| Self::set_up(mft, None, &MFVideoFormat_HEVC));
-            return match made {
-                Ok(mut d) => {
-                    d.activate = Some(activate);
-                    Ok(d)
-                }
-                Err(e) => {
-                    let _ = unsafe { activate.ShutdownObject() };
-                    Err(e)
-                }
-            };
+        Self::made(codec, None)
+    }
+
+    // Decodes into textures on device, which must be multithread protected; pictures() hands them out without a copy.
+    pub fn on_gpu(codec: u8, device: &ID3D11Device) -> Result<Decoder> {
+        let mut d = Self::made(codec, Some(device))?;
+        d.zero_copy = true;
+        Ok(d)
+    }
+
+    fn made(codec: u8, device: Option<&ID3D11Device>) -> Result<Decoder> {
+        start()?;
+        if codec != gryt_core::video_wire::Codec::Hevc as u8 {
+            let mft: IMFTransform = unsafe { CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)? };
+            let gpu = device.map(|d| on_device(&mft, d)).transpose()?;
+            return Self::set_up(mft, gpu, &MFVideoFormat_H264);
         }
-        Decoder::new()
+        let activate = hevc_decoder()?;
+        let made = unsafe { activate.ActivateObject::<IMFTransform>() }.and_then(|mft| {
+            let gpu = device.map(|d| on_device(&mft, d)).transpose()?;
+            Self::set_up(mft, gpu, &MFVideoFormat_HEVC)
+        });
+        match made {
+            Ok(mut d) => {
+                d.activate = Some(activate);
+                Ok(d)
+            }
+            Err(e) => {
+                let _ = unsafe { activate.ShutdownObject() };
+                Err(e)
+            }
+        }
     }
 
     pub fn new() -> Result<Decoder> {
@@ -382,39 +455,12 @@ impl Decoder {
     }
 
     pub fn software() -> Result<Decoder> {
-        start()?;
-        let mft = unsafe { CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)? };
-        Self::set_up(mft, None, &MFVideoFormat_H264)
+        Self::made(gryt_core::video_wire::Codec::H264 as u8, None)
     }
 
     pub fn hardware() -> Result<Decoder> {
         start()?;
-        unsafe {
-            let mut device = None;
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                None,
-            )?;
-            let device = device.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
-            let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
-            let (mut token, mut manager) = (0, None);
-            MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-            let manager = manager.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
-            manager.ResetDevice(&device, token)?;
-            let mft: IMFTransform = CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)?;
-            if mft.GetAttributes()?.GetUINT32(&MF_SA_D3D11_AWARE).unwrap_or(0) == 0 {
-                return Err(E_NOTIMPL.into());
-            }
-            mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)?;
-            Self::set_up(mft, Some((device, manager)), &MFVideoFormat_H264)
-        }
+        Self::made(gryt_core::video_wire::Codec::H264 as u8, Some(&own_device()?))
     }
 
     fn set_up(mft: IMFTransform, gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>, subtype: &GUID) -> Result<Decoder> {
@@ -426,7 +472,7 @@ impl Decoder {
                 vt.SetUINT64(&MF_MT_FRAME_SIZE, (1920u64 << 32) | 1080)?;
             }
             mft.SetInputType(0, &vt, 0)?;
-            let mut d = Decoder { mft, gpu, activate: None, stride: 0, rows: 0, width: 0, height: 0 };
+            let mut d = Decoder { mft, gpu, activate: None, zero_copy: false, stride: 0, rows: 0, width: 0, height: 0 };
             d.pick_output()?;
             begin(&d.mft)?;
             Ok(d)
@@ -462,7 +508,7 @@ impl Decoder {
         unreachable!()
     }
 
-    pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
+    fn feed(&mut self, data: &[u8]) -> Result<Vec<IMFSample>> {
         // The Store HEVC decoder holds a picture until the next delimiter arrives, so each frame ends with one.
         let sample = if self.activate.is_some() { sample_of(&[data, &[0, 0, 0, 1, 0x46, 0x01, 0x50]].concat(), 0, 0)? } else { sample_of(data, 0, 0)? };
         if let Err(e) = unsafe { self.mft.ProcessInput(0, &sample, 0) } {
@@ -471,8 +517,28 @@ impl Decoder {
             }
         }
         let mft = self.mft.clone();
-        let samples = drain(&mft, || self.pick_output())?;
-        samples.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
+        drain(&mft, || self.pick_output())
+    }
+
+    pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Nv12>> {
+        self.feed(data)?.iter().map(|s| Ok(self.crop(&bytes_of(s)?))).collect()
+    }
+
+    pub fn pictures(&mut self, data: &[u8]) -> Result<Vec<Picture>> {
+        if !self.zero_copy {
+            return Ok(self.decode(data)?.into_iter().map(Picture::Cpu).collect());
+        }
+        let samples = self.feed(data)?;
+        let (width, height) = (self.width, self.height);
+        samples
+            .iter()
+            .map(|s| unsafe {
+                let buffer: IMFDXGIBuffer = s.GetBufferByIndex(0)?.cast()?;
+                let mut raw = std::ptr::null_mut();
+                buffer.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
+                Ok(Picture::Gpu(Texture { texture: ID3D11Texture2D::from_raw(raw), slice: buffer.GetSubresourceIndex()?, width, height }))
+            })
+            .collect()
     }
 
     fn crop(&self, raw: &[u8]) -> Nv12 {
@@ -616,6 +682,21 @@ mod tests {
     #[test]
     fn the_gpu_decoder_is_there_where_d3d11_is() {
         assert!(Decoder::hardware().is_ok_and(|d| d.hardware_backed()));
+    }
+
+    #[test]
+    fn on_a_gpu_device_pictures_stay_on_the_gpu_at_their_shown_size() {
+        let mut dec = Decoder::on_gpu(gryt_core::video_wire::Codec::H264 as u8, &own_device().unwrap()).unwrap();
+        let clip = units(include_bytes!("../testdata/moving-160x90.h264"), 0x09);
+        let pictures: Vec<Picture> = clip.iter().flat_map(|au| dec.pictures(au).unwrap()).collect();
+        assert_eq!(pictures.len(), clip.len());
+        for p in &pictures {
+            let Picture::Gpu(t) = p else { panic!("a picture came back through the CPU") };
+            assert_eq!((t.width, t.height), (160, 90));
+            let mut desc = windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE2D_DESC::default();
+            unsafe { t.texture.GetDesc(&mut desc) };
+            assert!(desc.Width >= 160 && desc.Height >= 90);
+        }
     }
 
     #[test]

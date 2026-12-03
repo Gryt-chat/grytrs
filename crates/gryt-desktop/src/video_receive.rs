@@ -56,6 +56,7 @@ pub struct StreamStats {
     pub kbps: f32,
     pub arrival_ms: Option<f32>,
     pub decode_ms: f32,
+    pub present_ms: f32,
     pub shown_ms: Option<f32>,
     pub freezes: u32,
 }
@@ -67,6 +68,7 @@ struct Tally {
     arrival_us: i64,
     arrival_n: u32,
     decode_us: u64,
+    present_us: u64,
     shown_us: i64,
     shown_n: u32,
 }
@@ -79,7 +81,7 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
 
 pub fn inbound() -> serde_json::Value {
     let stats = STATS.lock().unwrap();
-    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps })));
+    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
     serde_json::Value::Object(streams.collect())
 }
 
@@ -88,9 +90,27 @@ fn age_us(stamp: u32) -> Option<i64> {
     (0..5_000_000).contains(&age).then_some(age)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 fn picture_size(p: &crate::h264::Nv12) -> (u32, u32) {
     (p.width, p.height)
+}
+
+#[cfg(windows)]
+fn picture_size(p: &crate::h264::Picture) -> (u32, u32) {
+    p.size()
+}
+
+#[cfg(windows)]
+fn decoder_for(codec: u8) -> crate::h264::Result<Decoder> {
+    crate::video_presenter::device().and_then(|d| Decoder::on_gpu(codec, &d)).or_else(|e| {
+        eprintln!("video    no GPU decoder ({e}), decoding on the CPU");
+        Decoder::for_codec(codec)
+    })
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn decoder_for(codec: u8) -> crate::h264::Result<Decoder> {
+    Decoder::for_codec(codec)
 }
 
 #[cfg(target_os = "macos")]
@@ -293,7 +313,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 continue;
             }
             if let Some(s) = streams.get_mut(&id).filter(|s| s.3 != f.codec) {
-                match Decoder::for_codec(f.codec) {
+                match decoder_for(f.codec) {
                     Ok(d) => (s.0, s.3) = (d, f.codec),
                     Err(e) => {
                         eprintln!("video    stream {id:x}: {e}");
@@ -303,7 +323,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             }
             if !streams.contains_key(&id) {
                 asked.remove(&id);
-                match Decoder::for_codec(f.codec).and_then(|d| Ok((d, Presenter::new(id)?))) {
+                match decoder_for(f.codec).and_then(|d| Ok((d, Presenter::new(id)?))) {
                     Ok((d, p)) => {
                         streams.insert(id, (d, p, Instant::now(), f.codec));
                         shown_changed(&streams);
@@ -330,13 +350,23 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             }
             let mut size = None;
             let hevc = f.codec == Codec::Hevc as u8;
-            match decoder.decode(&f.data) {
+            #[cfg(windows)]
+            let decoded = decoder.pictures(&f.data);
+            #[cfg(not(windows))]
+            let decoded = decoder.decode(&f.data);
+            match decoded {
                 Ok(pictures) => {
                     hevc_errors = if hevc { 0 } else { hevc_errors };
                     tally.decode_us += came.elapsed().as_micros() as u64;
                     if let Some(p) = pictures.last() {
                         size = Some(picture_size(p));
-                        if let Err(e) = presenter.present(p) {
+                        let at = Instant::now();
+                        #[cfg(windows)]
+                        let shown = presenter.show(p);
+                        #[cfg(not(windows))]
+                        let shown = presenter.present(p);
+                        tally.present_us += at.elapsed().as_micros() as u64;
+                        if let Err(e) = shown {
                             eprintln!("video    present {id:x}: {e}");
                         } else if let Some(a) = age_us(f.timestamp) {
                             #[cfg(target_os = "macos")]
@@ -367,6 +397,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 entry.kbps = tally.bytes as f32 * 8.0 / 1000.0 / secs;
                 entry.arrival_ms = (tally.arrival_n > 0).then(|| tally.arrival_us as f32 / tally.arrival_n as f32 / 1000.0);
                 entry.decode_ms = tally.decode_us as f32 / n / 1000.0;
+                entry.present_ms = tally.present_us as f32 / n / 1000.0;
                 entry.shown_ms = (tally.shown_n > 0).then(|| tally.shown_us as f32 / tally.shown_n as f32 / 1000.0);
                 entry.freezes = *freezes;
                 (*since, *tally) = (came, Tally::default());
