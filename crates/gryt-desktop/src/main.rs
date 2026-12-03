@@ -679,6 +679,8 @@ pub struct Shared {
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
     pub webhooks_loading: bool,
     pub webhook_names: std::collections::HashMap<String, String>,
+    pub webhook_editing: Option<String>,
+    pub webhook_name_wait: u64,
     pub storage: Option<gryt_core::storage::Overview>,
     pub storage_ui: storage_tab::Ui,
     pub cloud_usage: Option<gryt_core::cloud::Usage>,
@@ -2310,6 +2312,13 @@ impl Client {
                     match words[..] {
                         ["create"] => self.create_webhook(cx),
                         ["load"] => self.refresh_webhooks(cx),
+                        ["list"] => {
+                            let st = self.shared.lock().expect("ui state");
+                            for w in &st.webhooks {
+                                let editing = st.webhook_editing.as_deref() == Some(w.webhook_id.as_str());
+                                println!("webhook  {} {:?} typed {:?} editing {editing}", w.webhook_id, w.display_name, st.webhook_names.get(&w.webhook_id));
+                            }
+                        }
                         ["delete", id] => self.delete_webhook(id, cx),
                         ["copy", id] => self.copy_webhook_url(id, cx),
                         ["blur", id] => self.commit_webhook_name(id, cx),
@@ -5086,6 +5095,7 @@ impl Client {
         st.storage_ui.view.files = None;
         st.replace_dialog = None;
         st.cloud_usage = None;
+        st.webhook_editing = None;
     }
 
     pub fn set_server_settings_tab(&mut self, tab: &str, page: &str, cx: &mut Context<Self>) {
@@ -5393,6 +5403,56 @@ impl Client {
     pub fn type_webhook_name(&self, id: &str, text: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.webhook_names.insert(id.to_string(), text.to_string());
+    }
+
+    pub fn edit_webhook_name(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = {
+            let mut st = self.shared.lock().expect("ui state");
+            let current = st.webhooks.iter().find(|w| w.webhook_id == id).map(|w| w.display_name.clone()).unwrap_or_default();
+            let text = st.webhook_names.entry(id.to_string()).or_insert(current).clone();
+            st.webhook_editing = Some(id.to_string());
+            text
+        };
+        let field = self.overview_fields.webhook_name.clone();
+        field.update(cx, |f, cx| f.set_text_quietly(text, cx));
+        let focus = field.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        cx.notify();
+    }
+
+    fn webhook_name_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.overview_fields.webhook_name.read(cx).text().to_string();
+        let (id, wait) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(id) = st.webhook_editing.clone() else { return };
+            if st.webhook_names.get(&id) == Some(&text) {
+                return;
+            }
+            st.webhook_names.insert(id.clone(), text);
+            st.webhook_name_wait += 1;
+            (id, st.webhook_name_wait)
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.shared.lock().expect("ui state").webhook_name_wait == wait {
+                    this.commit_webhook_name(&id, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn leave_webhook_name(&mut self, cx: &mut Context<Self>) {
+        let id = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.webhook_name_wait += 1;
+            st.webhook_editing.take()
+        };
+        if let Some(id) = id {
+            self.commit_webhook_name(&id, cx);
+            cx.notify();
+        }
     }
 
     pub fn commit_webhook_name(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -12715,6 +12775,12 @@ fn main() {
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
                     role_name: overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx),
+                    webhook_name: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
                     seen: Default::default(),
                 };
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
@@ -12727,6 +12793,9 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
+                let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
+                _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
+                _overview_blur.push(cx.observe(&overview_fields.webhook_name, |this: &mut Client, _, cx| this.webhook_name_typed(cx)));
                 let name_focus = profile_name.read(cx).focus_handle.clone();
                 let activity_focus = profile_activity.read(cx).focus_handle.clone();
                 let _profile_blur = vec![
