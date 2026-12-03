@@ -6,17 +6,22 @@ use gryt_core::spring::{Spring, QUICK};
 
 pub struct Fade {
     child: Stateful<Div>,
-    fill: (Hsla, Hsla),
-    text: Option<(Hsla, Hsla)>,
+    fill: (Option<Hsla>, Hsla),
+    text: Option<(Option<Hsla>, Hsla)>,
 }
 
 pub fn fill(child: Stateful<Div>, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: (rest.into(), hover.into()), text: None }
+    Fade { child: child.hover(|s| s), fill: (Some(rest.into()), hover.into()), text: None }
+}
+
+// The resting colours are read off the child at paint, so a caller's later bg or text_color still counts.
+pub fn over(child: Stateful<Div>, hover: impl Into<Hsla>, hover_text: Option<Hsla>) -> Fade {
+    Fade { child: child.hover(|s| s), fill: (None, hover.into()), text: hover_text.map(|h| (None, h)) }
 }
 
 impl Fade {
     pub fn text(mut self, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Self {
-        self.text = Some((rest.into(), hover.into()));
+        self.text = Some((Some(rest.into()), hover.into()));
         self
     }
 }
@@ -87,8 +92,11 @@ impl Element for Fade {
             }),
             None => if on { 1.0 } else { 0.0 },
         };
-        self.child.style().background = Some(mix(self.fill.0, self.fill.1, t).into());
+        let base = self.child.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid());
+        let rest = self.fill.0.or(base).unwrap_or(gpui::transparent_black());
+        self.child.style().background = Some(mix(rest, self.fill.1, t).into());
         if let Some((rest, hover)) = self.text {
+            let rest = rest.or(self.child.text_style().color).unwrap_or(hover);
             self.child.text_style().color = Some(mix(rest, hover, t));
         }
         self.child.paint(id, inspector, bounds, layout, hitbox, window, cx);

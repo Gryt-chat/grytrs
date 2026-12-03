@@ -78,7 +78,7 @@ fn col(gap: f32) -> gpui::Div {
     div().flex().flex_col().gap(px(gap))
 }
 
-fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> crate::fade::Fade {
     button(id, tone, ui::Size::Small, label, on, cx)
 }
 

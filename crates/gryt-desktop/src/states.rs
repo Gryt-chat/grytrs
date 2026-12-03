@@ -76,7 +76,7 @@ fn centred(inner: gpui::Div) -> AnyElement {
         .into_any_element()
 }
 
-fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn retry(cx: &mut Context<Client>) -> crate::fade::Fade {
     ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
         .mt_1()
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))

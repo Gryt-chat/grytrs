@@ -56,7 +56,7 @@ fn heading(text: &'static str, medium: bool) -> gpui::Div {
     }
 }
 
-fn small_button(id: impl Into<gpui::ElementId>, label: &'static str, tone: ui::Tone, cx: &mut Context<Client>, on: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> gpui::Stateful<gpui::Div> {
+fn small_button(id: impl Into<gpui::ElementId>, label: &'static str, tone: ui::Tone, cx: &mut Context<Client>, on: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> crate::fade::Fade {
     ui::button(id, tone, ui::Size::XSmall).child(label).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
         on(this, cx);
         cx.notify();

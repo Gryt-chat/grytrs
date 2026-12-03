@@ -80,7 +80,7 @@ fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     }
 }
 
-pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
+pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::fade::Fade {
     let (fill, text) = tone_colours(tone);
     let (hover_fill, hover_text) = tone_hover(tone);
     let mut d = div()
@@ -101,19 +101,14 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
     if let Some(fill) = fill {
         d = d.bg(rgb(fill));
     }
-    d.hover(move |s| {
-        let s = match hover_fill {
-            Some(c) => s.bg(rgb(c)),
-            None => s.bg(rgba(WHITE_8)),
-        };
-        match hover_text {
-            Some(c) => s.text_color(rgb(c)),
-            None => s,
-        }
-    })
+    let hover: gpui::Hsla = match hover_fill {
+        Some(c) => rgb(c).into(),
+        None => rgba(WHITE_8).into(),
+    };
+    crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into()))
 }
 
-pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
+pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::fade::Fade {
     let side = match size {
         Size::XSmall => t::ICON_XS,
         Size::Small => t::ICON_SM,
@@ -146,10 +141,10 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
     if let Some(fill) = fill {
         d = d.bg(rgb(fill));
     }
-    d.hover(move |s| match hover_fill {
-        Some(c) => s.bg(rgb(c)),
-        None => s.bg(rgba(WHITE_8)).text_color(rgb(t::TEXT)),
-    })
+    match hover_fill {
+        Some(c) => crate::fade::over(d, rgb(c), None),
+        None => crate::fade::over(d, rgba(WHITE_8), Some(rgb(t::TEXT).into())),
+    }
 }
 
 pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
