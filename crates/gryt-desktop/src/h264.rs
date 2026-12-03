@@ -266,6 +266,14 @@ impl Encoder {
         self.encode_sample(sample, keyframe)
     }
 
+    pub fn set_bitrate(&self, bitrate: u32) -> Result<()> {
+        unsafe {
+            self.codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(bitrate))?;
+            let _ = self.codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(bitrate * 2));
+        }
+        Ok(())
+    }
+
     fn encode_sample(&mut self, sample: IMFSample, keyframe: bool) -> Result<Vec<Encoded>> {
         if keyframe {
             unsafe { self.codec.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32))? };

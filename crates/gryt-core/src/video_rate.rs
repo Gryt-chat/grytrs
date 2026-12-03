@@ -89,6 +89,12 @@ pub const STATS_EVERY: Duration = Duration::from_millis(250);
 pub const MIN_BITRATE: f64 = 300_000.0;
 const KEYFRAME_SHARE: f64 = 0.25;
 
+const STRAINED_SHARE: f64 = 0.6;
+
+pub fn strained(target: f64, chosen: f64, viewer_loss: f64) -> bool {
+    viewer_loss > LOSS_LIMIT || target < chosen * STRAINED_SHARE
+}
+
 pub fn keyframe_bitrate(target: f64) -> f64 {
     MIN_BITRATE.max(target * KEYFRAME_SHARE)
 }
@@ -220,5 +226,13 @@ mod tests {
             (250.0, Some((0.0, 120.0, 9e6)), 4_488_000.0, "cut from more than went"),
             (2000.0, Some((0.0, 120.0, 2e6)), 1_496_000.0, "didn't cut from what the slowest viewer received"),
         ]);
+    }
+
+    #[test]
+    fn a_share_is_strained_by_loss_or_a_deep_cut() {
+        assert!(!strained(8e6, 8e6, 0.0));
+        assert!(!strained(5e6, 8e6, 0.05), "a mild cut at the loss limit");
+        assert!(strained(8e6, 8e6, 0.06), "loss alone");
+        assert!(strained(4e6, 8e6, 0.0), "cut under 60%");
     }
 }

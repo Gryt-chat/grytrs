@@ -116,6 +116,7 @@ pub struct AmfEncoder {
     idr_name: Vec<u16>,
     header_names: Vec<Vec<u16>>,
     out_type_name: Vec<u16>,
+    rate_names: [Vec<u16>; 2],
     _device: ID3D11Device,
 }
 
@@ -145,6 +146,7 @@ impl AmfEncoder {
                 idr_name: wide(if hevc { "HevcForcePictureType" } else { "ForcePictureType" }),
                 header_names: if hevc { vec![wide("HevcInsertHeader")] } else { vec![wide("InsertSPS"), wide("InsertPPS")] },
                 out_type_name: wide(if hevc { "HevcOutputDataType" } else { "OutputDataType" }),
+                rate_names: if hevc { [wide("HevcTargetBitrate"), wide("HevcPeakBitrate")] } else { [wide("TargetBitrate"), wide("PeakBitrate")] },
                 _device: device.clone(),
             };
             let r = slot::<unsafe extern "system" fn(*mut c_void, *mut c_void, i32) -> i32>(context, CONTEXT_INIT_DX11)(context, device.as_raw(), AMF_DX11_0);
@@ -208,6 +210,17 @@ impl AmfEncoder {
             }
             Ok(Some(me))
         }
+    }
+
+    pub fn set_bitrate(&mut self, bitrate: u32) -> Result<()> {
+        for (name, v) in self.rate_names.iter().zip([bitrate as i64, bitrate as i64 * 2]) {
+            // SAFETY: the encoder is this one's and lives as long as self.
+            let r = unsafe { set(self.encoder, name, int(v)) };
+            if r != AMF_OK {
+                return Err(fail("bitrate", r));
+            }
+        }
+        Ok(())
     }
 
     pub fn in_flight(&self) -> usize {

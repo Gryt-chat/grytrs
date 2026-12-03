@@ -1,7 +1,8 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
 use gryt_core::video_wire::{Codec, Header};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -34,6 +35,10 @@ static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static HEVC_OK: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static CODEC: [AtomicU8; 64] = [const { AtomicU8::new(Codec::H264 as u8) }; 64];
+static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
+static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
+static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+static VIEWER_RATE: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 const HEVC_AFTER: Duration = Duration::from_secs(2);
 
 pub fn tracks() -> Vec<u8> {
@@ -82,10 +87,58 @@ fn stop_quietly(track: u8) -> bool {
     let Some(at) = all.iter().position(|(t, _)| *t == track) else { return false };
     all.remove(at).1.store(false, Ordering::Relaxed);
     HEVC_OK[track as usize].store(false, Ordering::Relaxed);
+    crate::share_health::clear(track);
     true
 }
 
-pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
+pub fn demanded(track: u8, _: u8, demand: &gryt_core::video_wire::Demand) {
+    let t = track as usize;
+    if t >= 64 {
+        return;
+    }
+    VIEWER_LOSS[t].fetch_max(demand.loss, Ordering::Relaxed);
+    VIEWER_DELAY[t].fetch_max(demand.delay, Ordering::Relaxed);
+    if demand.rate > 0 {
+        let _ = VIEWER_RATE[t].try_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
+    }
+    VIEWER_HEARD[t].store(true, Ordering::Relaxed);
+}
+
+fn viewer_report(track: u8) -> Option<(f64, f64, f64)> {
+    let t = track as usize;
+    let loss = VIEWER_LOSS[t].swap(0, Ordering::Relaxed) as f64 / 255.0;
+    let delay = VIEWER_DELAY[t].swap(0, Ordering::Relaxed) as f64 * 4.0;
+    let rate = VIEWER_RATE[t].swap(0, Ordering::Relaxed) as f64 * 1000.0;
+    VIEWER_HEARD[t].swap(false, Ordering::Relaxed).then_some((loss, delay, rate))
+}
+
+struct Adapt {
+    rate: RateControl,
+    epoch: Instant,
+    read: Instant,
+    chosen: u32,
+    kbps: u32,
+}
+
+impl Adapt {
+    fn new(track: u8, kbps: u32) -> Adapt {
+        crate::share_health::note(track, kbps, kbps, 0.0);
+        let now = Instant::now();
+        Adapt { rate: RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0), epoch: now, read: now, chosen: kbps, kbps }
+    }
+
+    fn due(&mut self, track: u8, sent: u64) -> Option<u32> {
+        let now = Instant::now();
+        if now.duration_since(self.read) < STATS_EVERY && !VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
+            return None;
+        }
+        self.read = now;
+        let viewer = viewer_report(track);
+        let want = (self.rate.update(now.duration_since(self.epoch).as_secs_f64() * 1000.0, sent, viewer) / 1000.0) as u32;
+        crate::share_health::note(track, want, self.chosen, viewer.map_or(0.0, |v| v.0));
+        (want != self.kbps).then_some(want)
+    }
+}
 
 pub fn codecs(track: u8, decodes: u8) {
     if let Some(ok) = HEVC_OK.get(track as usize) {
@@ -181,6 +234,11 @@ pub fn verb(line: &str) -> serde_json::Value {
             *PAUSED_UNTIL.lock().unwrap() = Some(Instant::now() + Duration::from_secs_f64(secs));
             serde_json::json!({ "paused": secs })
         }
+        Some("lose") => {
+            let pct: f64 = words.next().and_then(|w| w.parse().ok()).unwrap_or(0.0);
+            crate::video_receive::set_drop(pct);
+            serde_json::json!({ "dropping": pct })
+        }
         Some("sources") => serde_json::json!(crate::capture_sources::list().iter().enumerate().map(|(i, s)| s.label(i)).collect::<Vec<_>>()),
         Some("thumb") => {
             let i: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
@@ -216,6 +274,7 @@ fn stats() -> serde_json::Value {
         "info": INFO.lock().unwrap().clone(),
         "inbound": crate::video_receive::inbound(),
         "codecs": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(codec_of(t)))).collect()),
+        "sendingKbps": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(crate::share_health::sending(t)))).collect()),
         "seconds": secs,
         "frames": n,
         "fps": if secs > 0.0 { n as f64 / secs } else { 0.0 },
@@ -344,7 +403,26 @@ const MAX_IN_FLIGHT: usize = 3;
 struct Gpu<T>(T);
 unsafe impl<T> Send for Gpu<T> {}
 
+struct FineTimer;
+
+impl FineTimer {
+    fn new() -> FineTimer {
+        // SAFETY: plain call; undone in drop.
+        unsafe { windows::Win32::Media::timeBeginPeriod(1) };
+        FineTimer
+    }
+}
+
+impl Drop for FineTimer {
+    fn drop(&mut self) {
+        // SAFETY: matches the call in new.
+        unsafe { windows::Win32::Media::timeEndPeriod(1) };
+    }
+}
+
 fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
+    // The pacer spreads pieces across a frame; at the default 15.6 ms tick viewers read the gaps as loss.
+    let _fine = FineTimer::new();
     let device = crate::video_presenter::device()?;
     let mut capture = match &source {
         _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps, height)?),
@@ -406,6 +484,8 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
             CODEC[track as usize].store(Codec::H264 as u8, Ordering::Relaxed);
+            let sent = std::cell::Cell::new(0u64);
+            let mut adapt = Adapt::new(track, kbps);
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
                 let codec = CODEC[track as usize].load(Ordering::Relaxed);
@@ -420,6 +500,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                     timestamp: stamp,
                 };
                 BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                sent.set(sent.get() + e.data.len() as u64);
                 if e.keyframe {
                     KEYS.fetch_add(1, Ordering::Relaxed);
                     KEY_BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
@@ -444,7 +525,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                     hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
                     let want = !hevc_failed && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
                     if want != hevc && amf.in_flight() == 0 {
-                        match crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000, want) {
+                        match crate::amf::AmfEncoder::new(&device, w, h, fps, adapt.kbps * 1000, want) {
                             Ok(Some(next)) => {
                                 (amf, hevc) = (next, want);
                                 CODEC[track as usize].store(if hevc { Codec::Hevc } else { Codec::H264 } as u8, Ordering::Relaxed);
@@ -454,6 +535,11 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                             Ok(None) => return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "AMF went away")),
                             Err(e) => return Err(e),
                         }
+                    }
+                    if let Some(kbps) = adapt.due(track, sent.get())
+                        && amf.set_bitrate(kbps * 1000).is_ok()
+                    {
+                        adapt.kbps = kbps;
                     }
                     let got = if amf.in_flight() < MAX_IN_FLIGHT && want == hevc {
                         match frames.recv_timeout(Duration::from_micros(500)) {
@@ -486,6 +572,11 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
             while let Ok((slot, arrived, stamp)) = frames.recv() {
+                if let Some(kbps) = adapt.due(track, sent.get())
+                    && encoder.set_bitrate(kbps * 1000).is_ok()
+                {
+                    adapt.kbps = kbps;
+                }
                 let keyframe = take_keyframe(track);
                 let started = Instant::now();
                 let out = encoder.encode_texture(&textures[slot], keyframe)?;
