@@ -1491,10 +1491,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       you, it's a direct message.", and a `dm:open` the server never answers
       giving up after ten seconds with "Gryt Rust POC didn't answer. Try
       again in a moment." — `findings/new-message.md`.
-      Three gaps. The name-and-picture step is `GroupFaceFields` from
-      `GroupDialog`, its own row, so a create opens the group and stops. The
-      search draws its text rather than taking the caret, as the Messages
-      column's does. And only the server being looked at offers people: one
+      The search is a real field and has the caret as the dialog opens.
+      Backspace on an empty search takes the last person off, and Escape
+      closes the dialog, as in Gryt. Two gaps. The name-and-picture step is
+      `GroupFaceFields` from `GroupDialog`, its own row, so a create opens
+      the group and stops. And only the server being looked at offers people: one
       `Shared` is one server, and member lists do not cross the way the DM
       directory does.
 - [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`

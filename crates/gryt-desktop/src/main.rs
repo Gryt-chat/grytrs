@@ -1011,6 +1011,7 @@ struct Client {
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
     dm_find: gpui::Entity<composer::Composer>,
+    nm_find: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
@@ -2550,12 +2551,12 @@ impl Client {
                     _ => println!("fb       usage: step <id>|<n> <id>|request <id>|close"),
                 },
                 R::NewMessage(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
-                    ["open"] => self.open_new_message(),
+                    ["open"] => self.open_new_message(window, cx),
                     ["close"] => self.close_new_message(),
                     ["create"] => self.create_group(),
                     ["mode", which] => self.set_new_message_mode(which == "group"),
                     ["find", ..] => {
-                        self.set_new_message_query(rest.trim_start().trim_start_matches("find").trim())
+                        self.set_new_message_query(rest.trim_start().trim_start_matches("find").trim(), cx)
                     }
                     ["pick", id] => {
                         let host = self.shared.lock().expect("ui state").host.clone();
@@ -4805,7 +4806,9 @@ impl Client {
         });
     }
 
-    pub fn open_new_message(&self) {
+    pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.nm_find.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = true;
         st.reachable = None;
@@ -4844,9 +4847,26 @@ impl Client {
         st.new_message_problem = None;
     }
 
-    pub fn set_new_message_query(&self, query: &str) {
+    pub fn set_new_message_query(&self, query: &str, cx: &mut Context<Self>) {
+        let query = query.to_string();
+        self.nm_find.update(cx, |f, cx| f.set_text_quietly(query, cx));
+    }
+
+    fn nm_find_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.nm_find.read(cx).text().to_string();
         let mut st = self.shared.lock().expect("ui state");
-        st.new_message_query = query.to_string();
+        if st.new_message_query != text {
+            st.new_message_query = text;
+            drop(st);
+            cx.notify();
+        }
+    }
+
+    pub fn unpick_last_new_message(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(last) = st.new_message_picked.last().cloned() else { return };
+        let host = st.new_message_group_host.clone().unwrap_or_default();
+        (st.new_message_picked, st.new_message_group_host) = gryt_core::new_message::toggle(&st.new_message_picked, &host, &last);
     }
 
     pub fn toggle_new_message_pick(&self, host: &str, server_user_id: &str) {
@@ -11286,7 +11306,7 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )))
-            .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, cx)))
+            .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.nm_find, cx)))
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
@@ -12589,6 +12609,13 @@ fn main() {
                     f
                 });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
+                let nm_find = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::new_message::SEARCH_PLACEHOLDER);
+                    f.roomy = true;
+                    f.keys_pass = true;
+                    f.height = Some(20.0);
+                    f
+                });
                 let dm_find = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
                     f.roomy = true;
@@ -12745,6 +12772,11 @@ fn main() {
                             };
                             let rail = this.servers.iter().any(|s| s.shared.lock().expect("ui state").rail_menu.is_some());
                             if !(more || other || rail) {
+                                if this.shared.lock().expect("ui state").new_message_open {
+                                    this.close_new_message();
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }
                                 return;
                             }
                             if more {
@@ -12812,6 +12844,7 @@ fn main() {
                     .collect();
                 _overview_blur.push(role_blur);
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
+                _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
                 _overview_blur.push(cx.observe(&overview_fields.webhook_name, |this: &mut Client, _, cx| this.webhook_name_typed(cx)));
@@ -12885,6 +12918,7 @@ fn main() {
                     invite_code,
                     settings_search,
                     dm_find,
+                    nm_find,
                     search_box,
                     invite_note,
                     add_address,

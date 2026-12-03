@@ -124,8 +124,8 @@ fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
                 .child(crate::ui::lift("New"))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.open_new_message();
+                    cx.listener(|this, _, window, cx| {
+                        this.open_new_message(window, cx);
                         cx.notify();
                     }),
                 ),

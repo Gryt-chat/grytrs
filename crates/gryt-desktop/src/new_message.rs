@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb, rgba};
 
 use gryt_core::new_message::{self as nm, Candidate, Mode};
 
+use crate::composer::Composer;
 use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 const CARD: f32 = 440.0;
@@ -34,7 +35,7 @@ fn people(view: &Shared) -> Vec<nm::ServerPeople> {
     }]
 }
 
-pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.new_message_open {
         return None;
     }
@@ -69,7 +70,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         body = body.child(tabs(mode, waiting, cx));
     }
     body = body
-        .child(field(view, &everyone, cx))
+        .child(field(view, &everyone, find, cx))
         .child(list(view, &shown, mode, waiting, cx));
 
     if mode == Mode::Group {
@@ -168,7 +169,12 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn field(view: &Shared, everyone: &[Candidate], cx: &mut Context<Client>) -> AnyElement {
+fn field(view: &Shared, everyone: &[Candidate], find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+    if find.read(cx).text() != view.new_message_query {
+        let query = view.new_message_query.clone();
+        find.update(cx, |f, cx| f.set_text_quietly(query, cx));
+    }
+    let focus = find.read(cx).focus_handle.clone();
     let picked: Vec<&Candidate> = view
         .new_message_group_host
         .as_deref()
@@ -183,9 +189,13 @@ fn field(view: &Shared, everyone: &[Candidate], cx: &mut Context<Client>) -> Any
                 .collect()
         })
         .unwrap_or_default();
-    let empty = view.new_message_query.is_empty();
-
     div()
+        .on_action(cx.listener(|this, _: &crate::composer::Backspace, _, cx| {
+            this.unpick_last_new_message();
+            cx.notify();
+        }))
+        .cursor(gpui::CursorStyle::IBeam)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
         .flex()
         .flex_wrap()
         .items_center()
@@ -204,12 +214,7 @@ fn field(view: &Shared, everyone: &[Candidate], cx: &mut Context<Client>) -> Any
                 .px_1()
                 .py_1()
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(if empty { t::MUTED } else { t::NEUTRAL_12 }))
-                .child(if empty {
-                    nm::SEARCH_PLACEHOLDER.to_string()
-                } else {
-                    view.new_message_query.clone()
-                }),
+                .child(find.clone()),
         )
         .into_any_element()
 }
