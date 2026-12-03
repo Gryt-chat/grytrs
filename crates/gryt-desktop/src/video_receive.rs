@@ -27,6 +27,18 @@ static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::n
 
 pub const OWN_SENDER: u32 = 0;
 
+static DROP_PERMILLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_drop(pct: f64) {
+    DROP_PERMILLE.store((pct * 10.0).clamp(0.0, 1000.0) as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn dropping() -> bool {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let p = DROP_PERMILLE.load(std::sync::atomic::Ordering::Relaxed);
+    p > 0 && (N.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_mul(2_654_435_761) >> 16) % 1000 < p
+}
+
 pub static SHARE_AUDIO_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 static SERVER_CLOCK_US: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
@@ -217,6 +229,9 @@ pub async fn run(offer: VideoOffer) {
                         let packet = gryt_core::video_wire::share_audio_packet(&mut share_seq, sender, track, seq, &bytes[gryt_core::video_wire::HEADER..]);
                         use base64::Engine as _;
                         crate::voice::command(format!("play {}", base64::engine::general_purpose::STANDARD.encode(packet)));
+                        continue;
+                    }
+                    if dropping() {
                         continue;
                     }
                     for f in asm.push(sender, &bytes, Instant::now()) {

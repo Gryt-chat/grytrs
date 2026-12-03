@@ -40,6 +40,8 @@ mod video_receive;
 #[cfg_attr(target_os = "macos", path = "video_send_mac.rs")]
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "video_send_off.rs")]
 mod video_send;
+#[cfg(any(windows, target_os = "macos"))]
+mod share_health;
 #[cfg(windows)]
 mod amf;
 #[cfg(windows)]

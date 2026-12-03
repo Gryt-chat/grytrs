@@ -194,7 +194,9 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         }
         let began = Instant::now();
         if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
-            let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer_report(track)) / 1000.0) as u32;
+            let viewer = viewer_report(track);
+            let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer) / 1000.0) as u32;
+            crate::share_health::note(track, want, kbps, viewer.map_or(0.0, |v| v.0));
             if want != set_kbps && encoder.set_kbps(want).is_ok() {
                 set_kbps = want;
                 *TARGET_KBPS.lock().unwrap() = want;
