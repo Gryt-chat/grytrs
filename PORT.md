@@ -4202,6 +4202,11 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 
 ## Known gaps that are not UI
 
+- [ ] The Mac sender doesn't change a share's size when its bitrate is cut.
+      On Windows `video_send.rs` restarts the capture and encoder at a
+      smaller size through `video_rate::AutoSize`, and back up when the link
+      recovers. `video_send_mac.rs` only adapts the bitrate, so a share cut
+      hard on the Mac stays at its size and gets blocky. Needs a Vikunja task.
 - [ ] Linux (GRYT-2588, under GRYT-2451). `gryt-desktop` builds on Linux
       with GPUI's Wayland and X11 backends, and its tests pass there.
       `scripts/linux-build/Dockerfile` has the libraries it needs. Under
