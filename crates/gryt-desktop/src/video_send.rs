@@ -645,8 +645,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             Ok(None)
         })
         .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
-    let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
-    let (mut last, mut slot) = (None::<Instant>, 0usize);
+    let (mut pace, mut slot) = (gryt_core::video_rate::FramePace::new(fps), 0usize);
     // The sender's own tile shows the frame it is about to encode, so it never decodes its own stream.
     let mut own = (!previews.is_empty()).then(|| crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, track)).ok()).flatten();
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
@@ -657,10 +656,9 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         }
         CAPTURED.fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
-        if last.is_some_and(|l| now.duration_since(l) < interval.mul_f64(0.9)) {
+        if !pace.take(now) {
             continue;
         }
-        last = Some(now);
         unsafe {
             let in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 FourCC: 0,

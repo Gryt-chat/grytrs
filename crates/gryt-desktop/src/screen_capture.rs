@@ -68,7 +68,8 @@ impl Capture {
             let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsCursorCaptureEnabled(true);
             let _ = session.SetIsBorderRequired(false);
-            let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 10_000_000 / fps.max(1) as i64 });
+            // Half a frame: at exactly one, a frame landing just early on a 240 Hz screen waits for the next refresh. The sender paces.
+            let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 10_000_000 / (2 * fps.max(1)) as i64 });
             session.StartCapture()?;
             Ok(Capture { pool, session, arrived, width: size.Width as u32, height: size.Height as u32 })
         }
