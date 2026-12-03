@@ -440,23 +440,87 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = if live { gryt_core::call_controls::State::Live } else { gryt_core::call_controls::State::Idle };
     let button = crate::voice_view::bar_button_pub("call-share", icons::MONITOR_ARROW_UP_FILL, state, click);
     let menu = (live && *MENU.lock().unwrap()).then(|| gpui::deferred(live_menu(cx)).with_priority(1));
-    let count = (out > 1).then(|| {
+    let count = count_badge(out, 18.0, 11.0);
+    Some(div().relative().child(button).children(count).children(menu).into_any_element())
+}
+
+fn strained() -> bool {
+    shares().iter().any(|s| crate::share_health::strain(s.track).is_some())
+}
+
+fn count_badge(out: usize, size: f32, text: f32) -> Option<gpui::Div> {
+    let warn = strained();
+    (out > 1 || warn).then(|| {
         div()
             .absolute()
             .top(px(-4.0))
             .right(px(-4.0))
-            .size(px(18.0))
+            .size(px(size))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(rgb(t::SUCCESS_9))
-            .text_color(rgb(t::SUCCESS_1))
-            .text_size(px(11.0))
+            .bg(rgb(if warn { t::WARNING_9 } else { t::SUCCESS_9 }))
+            .text_color(rgb(if warn { t::WARNING_1 } else { t::SUCCESS_1 }))
+            .text_size(px(text))
             .font_weight(gpui::FontWeight::EXTRA_BOLD)
-            .child(out.to_string())
+            .child(if out > 1 { out.to_string() } else { "!".to_string() })
+    })
+}
+
+fn strain_text(s: &crate::share_health::Strain) -> String {
+    use gryt_core::stream_quality::bitrate_label;
+    let sending = format!("Sending {} of {}", bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
+    if s.loss > 0 {
+        format!("Some of the video isn't reaching viewers. {sending}.")
+    } else {
+        format!("Your upload can't keep up. {sending}.")
+    }
+}
+
+fn lighter(current: ShareChoice) -> Option<ShareChoice> {
+    let p = &gryt_core::stream_quality::SCREEN_PRESETS[2];
+    let less = ShareChoice::of(p.quality, p.fps);
+    (current.height == 0 || current.height > less.height || current.fps > less.fps).then_some(less)
+}
+
+fn strain_row(i: usize, track: u8, current: ShareChoice, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let strain = crate::share_health::strain(track)?;
+    let action = lighter(current).map(|less| {
+        div()
+            .id(("share-lighter", i))
+            .flex_none()
+            .px_2()
+            .py_0p5()
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .text_color(rgb(t::ACCENT_11))
+            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+            .child(format!("Use {}p at {} fps", less.height, less.fps))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                set_quality(track, less);
+                cx.notify();
+            }))
     });
-    Some(div().relative().child(button).children(count).children(menu).into_any_element())
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .mx_2p5()
+            .mb_1p5()
+            .px_2()
+            .py_1()
+            .rounded(px(8.0))
+            .bg(rgb(t::WARNING_3))
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::WARNING))
+            .child(icons::icon(icons::WARNING_FILL, 12.0, t::WARNING))
+            .child(div().flex_1().min_w(px(0.0)).child(strain_text(&strain)))
+            .children(action)
+            .child(crate::probe::probe(format!("share-strain-{}", i + 1)))
+            .into_any_element(),
+    )
 }
 
 pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -465,22 +529,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
     if !allowed && !live {
         return None;
     }
-    let count = (out > 1).then(|| {
-        div()
-            .absolute()
-            .top(px(-4.0))
-            .right(px(-4.0))
-            .size(px(16.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(rgb(t::SUCCESS_9))
-            .text_color(rgb(t::SUCCESS_1))
-            .text_size(px(10.0))
-            .font_weight(gpui::FontWeight::EXTRA_BOLD)
-            .child(out.to_string())
-    });
+    let count = count_badge(out, 16.0, 10.0);
     let button = crate::call_capsule::media_button("rail-share", icons::MONITOR_ARROW_UP_FILL, live)
         .aria_label(if live { "Stop sharing" } else { "Share your screen" })
         .children(count)
@@ -509,7 +558,8 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             })
             .collect();
         let short = share.preset.preset_name().map_or_else(|| share.preset.name(), str::to_string);
-        div()
+        let warning = strain_row(i, track, share.preset, cx);
+        let line = div()
             .flex()
             .items_center()
             .gap_2()
@@ -539,8 +589,8 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                         stop_one(this, track);
                         cx.notify();
                     })),
-            )
-            .into_any_element()
+            );
+        div().flex().flex_col().child(line).children(warning).into_any_element()
     }).collect();
     let add = div()
         .id("share-add")
