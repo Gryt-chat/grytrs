@@ -86,7 +86,7 @@ impl Client {
     }
 }
 
-pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     if view.roles.is_empty() {
         return div()
             .text_size(px(t::TEXT_SM))
@@ -126,7 +126,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
                 .child(list(view, &ordered, picked.as_deref(), name, cx))
                 .child(panel(view, picked.as_deref(), name, cx)),
         )
-        .child(crate::role_grid::section(view, cx))
+        .child(crate::role_grid::section(view, grid, cx))
         .children(joins(view))
         .into_any_element()
 }

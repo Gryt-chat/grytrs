@@ -1,8 +1,9 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb, rgba};
 
 use gryt_core::role_grid as rg;
 
+use crate::composer::Composer;
 use crate::{icons, theme as t, ui, Client, Shared};
 
 fn grid_roles(view: &Shared) -> Vec<rg::GridRole> {
@@ -18,7 +19,7 @@ fn grid_roles(view: &Shared) -> Vec<rg::GridRole> {
         .collect()
 }
 
-pub fn section(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn section(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let mut body = div().flex().w_full().min_w(px(0.0)).flex_col().gap_3().child(
         div()
             .flex()
@@ -55,7 +56,7 @@ pub fn section(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let width = crate::server_settings::page_width(view) - 2.0 * 16.0 - 2.0;
     let as_matrix = rg::has_room_for_matrix(width, roles.len());
 
-    body = body.child(toolbar(view, &roles, as_matrix, shown, cx));
+    body = body.child(toolbar(view, &roles, as_matrix, shown, find, cx));
     if shown == 0 {
         body = body.child(
             div()
@@ -82,10 +83,11 @@ fn toolbar(
     roles: &[rg::GridRole],
     as_matrix: bool,
     shown: usize,
+    find: &Entity<Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let query = view.grid_query.clone();
-    let empty = query.is_empty();
+    Composer::sync(find, &view.grid_query, cx);
+    let focus = find.read(cx).focus_handle.clone();
     let mut row = div()
         .flex()
         .w_full()
@@ -112,8 +114,13 @@ fn toolbar(
                         .border_color(rgb(t::BORDER))
                         .bg(rgb(t::SURFACE_RAISED))
                         .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
-                        .child(if empty { rg::FILTER_PLACEHOLDER.to_string() } else { query }),
+                        .cursor(gpui::CursorStyle::IBeam)
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            let focus = focus.clone();
+                            window.defer(cx, move |w, cx| w.focus(&focus, cx));
+                        })
+                        .child(div().flex_1().min_w(px(0.0)).child(find.clone())),
                 ),
         );
 

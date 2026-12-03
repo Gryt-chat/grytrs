@@ -294,10 +294,10 @@ fn page(
             return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
         }
         Some("roles") => {
-            return page.child(crate::server_roles::tab(view, cx)).into_any_element()
+            return page.child(crate::server_roles::tab(view, &overview.roles_query, cx)).into_any_element()
         }
         Some("role-editor") => {
-            return page.child(crate::role_editor::tab(view, &overview.role_name, cx)).into_any_element()
+            return page.child(crate::role_editor::tab(view, &overview.role_name, &overview.grid_query, cx)).into_any_element()
         }
         Some("reports") => {
             return page.child(crate::reports::tab(view, cx)).into_any_element()

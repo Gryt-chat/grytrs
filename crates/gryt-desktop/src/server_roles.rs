@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::member_facts::{self as mf, RoleSummary};
 use gryt_core::server_roles as sr;
 
+use crate::composer::Composer;
 use crate::{emoji, icons, theme as t, toasts, ui, Client, Shared};
 
 impl Client {
@@ -29,7 +30,13 @@ impl Client {
     }
 }
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+    Composer::sync(find, &view.roles_query, cx);
+    let want = sr::search_placeholder(view.members.len());
+    if find.read(cx).placeholder() != want {
+        find.update(cx, |f, _| f.set_placeholder(want));
+    }
+    let focus = find.read(cx).focus_handle.clone();
     let roles: Vec<RoleSummary> = view
         .roles
         .iter()
@@ -84,12 +91,13 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .border_1()
                         .border_color(rgb(t::NEUTRAL_6))
                         .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if query.is_empty() { t::MUTED } else { t::TEXT }))
-                        .child(if query.is_empty() {
-                            sr::search_placeholder(view.members.len())
-                        } else {
-                            query.clone()
-                        }),
+                        .cursor(gpui::CursorStyle::IBeam)
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            let focus = focus.clone();
+                            window.defer(cx, move |w, cx| w.focus(&focus, cx));
+                        })
+                        .child(div().flex_1().min_w(px(0.0)).child(find.clone())),
                 )
                 .child(
                     ui::button("roles-refresh", ui::Tone::Neutral, ui::Size::Small)

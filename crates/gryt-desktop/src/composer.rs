@@ -184,6 +184,13 @@ impl Composer {
         it
     }
 
+    pub fn sync(field: &gpui::Entity<Self>, value: &str, cx: &mut gpui::App) {
+        if field.read(cx).text() != value {
+            let value = value.to_string();
+            field.update(cx, |f, cx| f.set_text_quietly(value, cx));
+        }
+    }
+
     pub fn placeholder(&self) -> &str {
         &self.placeholder
     }

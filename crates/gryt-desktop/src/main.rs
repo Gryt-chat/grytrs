@@ -6711,6 +6711,17 @@ impl Client {
         }
     }
 
+    fn typed_into(&mut self, field: &gpui::Entity<composer::Composer>, slot: fn(&mut Shared) -> &mut String, cx: &mut Context<Self>) {
+        let text = field.read(cx).text().to_string();
+        let mut st = self.shared.lock().expect("ui state");
+        let at = slot(&mut st);
+        if *at != text {
+            *at = text;
+            drop(st);
+            cx.notify();
+        }
+    }
+
     pub fn set_roles_query(&self, query: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.roles_query = query.to_string();
@@ -12825,6 +12836,18 @@ fn main() {
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
                     role_name: overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx),
+                    roles_query: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), "");
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
+                    grid_query: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::role_grid::FILTER_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(30.0);
+                        f
+                    }),
                     webhook_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
                         f.roomy = true;
@@ -12843,6 +12866,11 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
+                let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 2] =
+                    [(&overview_fields.roles_query, |st| &mut st.roles_query), (&overview_fields.grid_query, |st| &mut st.grid_query)];
+                for (field, slot) in typed {
+                    _overview_blur.push(cx.observe(field, move |this: &mut Client, f, cx| this.typed_into(&f, slot, cx)));
+                }
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
