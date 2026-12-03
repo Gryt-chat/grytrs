@@ -99,7 +99,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Folder opens | `ChannelList` | height+opacity 0.25s | no: its rows fade in and the ones below spring down (`channel_motion.rs`), but there's no height; `reveal.rs` doesn't fit a flat list |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s | no |
-| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade::fill`: the server menu, folder names and the call's face strip. Next: `ui::button` and `ui::icon_button`, then the rows that use `group_hover` |
+| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). Next: the rows that use `group_hover` |
 | Unread scroller pill | `UnreadScroller` | transition | no |
 
 ### Call

@@ -13,7 +13,7 @@ fn tile(glyph: &'static str, side: f32, glyph_size: f32, bg: u32, fg: u32) -> gp
     div().flex().flex_none().items_center().justify_center().size(px(side)).rounded(px(t::radius_md())).bg(rgb(bg)).child(icons::icon(glyph, glyph_size, fg))
 }
 
-fn billing(id: &'static str, label: String, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn billing(id: &'static str, label: String, cx: &mut Context<Client>) -> crate::fade::Fade {
     ui::button(id, ui::Tone::Primary, ui::Size::Medium)
         .child(label)
         .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 12.0, t::ON_ACCENT))

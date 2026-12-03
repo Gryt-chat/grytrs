@@ -134,7 +134,7 @@ fn restore(c: &mut Client, cx: &mut Context<Client>) {
     }
 }
 
-fn icon_button(id: &'static str, tone: ui::Tone, glyph: &'static str, label: &'static str, on: impl Fn(&mut Client, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn icon_button(id: &'static str, tone: ui::Tone, glyph: &'static str, label: &'static str, on: impl Fn(&mut Client, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> crate::fade::Fade {
     ui::button(id, tone, ui::Size::Small)
         .gap(px(6.0))
         .child(icons::icon(glyph, 16.0, if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT }))

@@ -48,7 +48,7 @@ pub(crate) fn button(
     label: &'static str,
     on: impl Fn(&mut Client) + 'static,
     cx: &mut Context<Client>,
-) -> gpui::Stateful<gpui::Div> {
+) -> crate::fade::Fade {
     ui::button(id, tone, size).child(label).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {

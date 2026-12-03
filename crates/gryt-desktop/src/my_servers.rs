@@ -351,7 +351,7 @@ fn labelled(label: &'static str, field: &Entity<Composer>) -> gpui::Div {
         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field.clone()))
 }
 
-fn save_button(id: String, cx: &mut Context<Client>, locked: bool, press: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> gpui::Stateful<gpui::Div> {
+fn save_button(id: String, cx: &mut Context<Client>, locked: bool, press: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> crate::fade::Fade {
     let b = ui::button(gpui::SharedString::from(id), ui::Tone::Primary, ui::Size::Small).child(h::SAVE);
     if locked {
         return b.opacity(0.5).cursor_default();
@@ -366,7 +366,7 @@ fn muted(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text)
 }
 
-fn delete_button(id: &str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn delete_button(id: &str, cx: &mut Context<Client>) -> crate::fade::Fade {
     let id = id.to_string();
     ui::button(gpui::SharedString::from(format!("hosted-delete-{id}")), ui::Tone::Ghost, ui::Size::XSmall)
         .ml_auto()
