@@ -24,7 +24,7 @@ pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn media_button(id: &'static str, glyph: &'static str, live: bool) -> gpui::Stateful<gpui::Div> {
+pub fn media_button(id: &'static str, glyph: &'static str, live: bool) -> crate::fade::Fade {
     crate::ui::icon_button(id, crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
         .relative()
         .when(live, |d| d.bg(rgb(t::SUCCESS_6)))

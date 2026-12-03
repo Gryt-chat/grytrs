@@ -327,7 +327,7 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> crate::fade::Fade {
     let ink = if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT };
     ui::button(id, tone, ui::Size::Small)
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))

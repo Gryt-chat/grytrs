@@ -99,7 +99,7 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
         )
 }
 
-fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> crate::fade::Fade {
     button(id, tone, ui::Size::Medium, p::SHOW_CODE, |c| {
         let mut st = c.shared.lock().expect("ui state");
         st.linking.inline = false;
