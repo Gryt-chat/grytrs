@@ -28,6 +28,9 @@ const QUALITY_SPEED: i64 = 1;
 const RC_PEAK_CONSTRAINED_VBR: i64 = 2;
 const PICTURE_IDR: i64 = 2;
 const OUTPUT_IDR: i64 = 0;
+const HEVC_PROFILE_MAIN: i64 = 1;
+const HEVC_QUALITY_SPEED: i64 = 10;
+const HEVC_HEADERS_AT_IDR: i64 = 2;
 
 const RELEASE: usize = 1;
 const QUERY_INTERFACE: usize = 2;
@@ -111,8 +114,7 @@ pub struct AmfEncoder {
     encoder: *mut c_void,
     pending: VecDeque<bool>,
     idr_name: Vec<u16>,
-    sps_name: Vec<u16>,
-    pps_name: Vec<u16>,
+    header_names: Vec<Vec<u16>>,
     out_type_name: Vec<u16>,
     _device: ID3D11Device,
 }
@@ -120,7 +122,7 @@ pub struct AmfEncoder {
 unsafe impl Send for AmfEncoder {}
 
 impl AmfEncoder {
-    pub fn new(device: &ID3D11Device, width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<AmfEncoder>> {
+    pub fn new(device: &ID3D11Device, width: u32, height: u32, fps: u32, bitrate: u32, hevc: bool) -> Result<Option<AmfEncoder>> {
         unsafe {
             let Ok(lib) = LoadLibraryW(w!("amfrt64.dll")) else { return Ok(None) };
             let Some(init) = GetProcAddress(lib, s!("AMFInit")) else { return Ok(None) };
@@ -140,17 +142,16 @@ impl AmfEncoder {
                 context,
                 encoder: null_mut(),
                 pending: VecDeque::new(),
-                idr_name: wide("ForcePictureType"),
-                sps_name: wide("InsertSPS"),
-                pps_name: wide("InsertPPS"),
-                out_type_name: wide("OutputDataType"),
+                idr_name: wide(if hevc { "HevcForcePictureType" } else { "ForcePictureType" }),
+                header_names: if hevc { vec![wide("HevcInsertHeader")] } else { vec![wide("InsertSPS"), wide("InsertPPS")] },
+                out_type_name: wide(if hevc { "HevcOutputDataType" } else { "OutputDataType" }),
                 _device: device.clone(),
             };
             let r = slot::<unsafe extern "system" fn(*mut c_void, *mut c_void, i32) -> i32>(context, CONTEXT_INIT_DX11)(context, device.as_raw(), AMF_DX11_0);
             if r != AMF_OK {
                 return Err(fail("InitDX11", r));
             }
-            let id = wide("AMFVideoEncoderVCE_AVC");
+            let id = wide(if hevc { "AMFVideoEncoderHW_HEVC" } else { "AMFVideoEncoderVCE_AVC" });
             let mut encoder = null_mut();
             let r = slot::<unsafe extern "system" fn(*mut c_void, *mut c_void, *const u16, *mut *mut c_void) -> i32>(factory, FACTORY_CREATE_COMPONENT)(
                 factory,
@@ -163,7 +164,7 @@ impl AmfEncoder {
             }
             me.encoder = encoder;
             let idr = (fps * 10) as i64;
-            for (name, v) in [
+            let avc = [
                 ("Usage", int(USAGE_ULTRA_LOW_LATENCY)),
                 ("Profile", int(PROFILE_MAIN)),
                 ("FrameSize", pair(VARIANT_SIZE, width, height)),
@@ -178,7 +179,24 @@ impl AmfEncoder {
                 ("HeaderInsertionSpacing", int(idr)),
                 ("FillerDataEnable", boolean(false)),
                 ("QueryTimeout", int(0)),
-            ] {
+            ];
+            let hevc_settings = [
+                ("HevcUsage", int(USAGE_ULTRA_LOW_LATENCY)),
+                ("HevcProfile", int(HEVC_PROFILE_MAIN)),
+                ("HevcFrameSize", pair(VARIANT_SIZE, width, height)),
+                ("HevcFrameRate", pair(VARIANT_RATE, fps, 1)),
+                ("LowLatencyInternal", boolean(true)),
+                ("HevcQualityPreset", int(HEVC_QUALITY_SPEED)),
+                ("HevcRateControlMethod", int(RC_PEAK_CONSTRAINED_VBR)),
+                ("HevcTargetBitrate", int(bitrate as i64)),
+                ("HevcPeakBitrate", int(bitrate as i64 * 2)),
+                ("HevcGOPSize", int(idr)),
+                ("HevcGOPSPerIDR", int(1)),
+                ("HevcHeaderInsertionMode", int(HEVC_HEADERS_AT_IDR)),
+                ("HevcFillerDataEnable", boolean(false)),
+                ("HevcQueryTimeout", int(0)),
+            ];
+            for (name, v) in if hevc { hevc_settings } else { avc } {
                 let r = set(encoder, &wide(name), v);
                 if r != AMF_OK {
                     eprintln!("amf      {name} refused: {r}");
@@ -210,8 +228,9 @@ impl AmfEncoder {
             }
             if keyframe {
                 set(surface, &self.idr_name, int(PICTURE_IDR));
-                set(surface, &self.sps_name, boolean(true));
-                set(surface, &self.pps_name, boolean(true));
+                for name in &self.header_names {
+                    set(surface, name, boolean(true));
+                }
             }
             let r = slot::<unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32>(self.encoder, COMPONENT_SUBMIT)(self.encoder, surface);
             release(surface);

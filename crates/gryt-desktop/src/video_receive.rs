@@ -31,9 +31,9 @@ pub static SHARE_AUDIO_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 
 static LOCAL: Mutex<Option<mpsc::Sender<Frame>>> = Mutex::new(None);
 
-pub fn show_own(track: u8, keyframe: bool, frame: u16, timestamp: u32, data: &[u8]) {
+pub fn show_own(track: u8, codec: u8, keyframe: bool, frame: u16, timestamp: u32, data: &[u8]) {
     if let Some(tx) = LOCAL.lock().unwrap().as_ref() {
-        let _ = tx.send(Frame { sender: OWN_SENDER, track, codec: Codec::H264 as u8, keyframe, frame, timestamp, data: data.to_vec() });
+        let _ = tx.send(Frame { sender: OWN_SENDER, track, codec, keyframe, frame, timestamp, data: data.to_vec() });
     }
 }
 
