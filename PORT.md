@@ -1332,8 +1332,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Three gaps, each its own component there. `FriendsPanel` fills the
       friends tab, `FilteredContacts` is the strip a contact rule dropped,
       and New opens `NewMessageDialog`; the button says so rather than doing
-      nothing. The search box draws its text but does not take the caret yet
-      — a real field is a `composer::Composer` entity.
+      nothing. The search box is a real field, and the list filters as you
+      type. `dm find` on the debug socket types into it.
 - [x] `DmFeeds`, as `dm_feeds.rs` in gryt-session. Every server's conversations into one
       store, which turned out to be a fix rather than a component: this port
       had a directory per connection, so the Messages column showed only the

@@ -1010,6 +1010,7 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
+    dm_find: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
@@ -2617,7 +2618,7 @@ impl Client {
                         }
                     }
                     Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
-                    Some(("find", q)) => self.set_dm_query(q.trim()),
+                    Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
                     Some(("pin", id)) => {
@@ -4655,8 +4656,19 @@ impl Client {
         self.shared.lock().expect("ui state").dm_friends_tab = friends;
     }
 
-    pub fn set_dm_query(&self, query: &str) {
-        self.shared.lock().expect("ui state").dm_query = query.to_string();
+    pub fn set_dm_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        let query = query.to_string();
+        self.dm_find.update(cx, |f, cx| f.set_text_quietly(query, cx));
+    }
+
+    fn dm_find_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.dm_find.read(cx).text().to_string();
+        let mut st = self.shared.lock().expect("ui state");
+        if st.dm_query != text {
+            st.dm_query = text;
+            drop(st);
+            cx.notify();
+        }
     }
 
     pub fn toggle_dm_hidden(&self) {
@@ -11141,7 +11153,7 @@ impl Render for Client {
                 None => vec![
                     {
                         let (list, width) = if view.panel == Panel::Messages {
-                            (dm_space::column(&view, cx), dm_space::WIDTH)
+                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
                         };
@@ -12577,6 +12589,12 @@ fn main() {
                     f
                 });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
+                let dm_find = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
+                    f.roomy = true;
+                    f.height = Some(34.0);
+                    f
+                });
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
@@ -12793,6 +12811,7 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
+                _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
                 _overview_blur.push(cx.observe(&overview_fields.webhook_name, |this: &mut Client, _, cx| this.webhook_name_typed(cx)));
@@ -12865,6 +12884,7 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
+                    dm_find,
                     search_box,
                     invite_note,
                     add_address,
