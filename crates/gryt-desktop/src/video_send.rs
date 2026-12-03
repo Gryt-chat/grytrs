@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,9 @@ static KEY_MAX: AtomicU64 = AtomicU64::new(0);
 static KEY_ASKS: AtomicU64 = AtomicU64::new(0);
 static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
+static HEVC_OK: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+static CODEC: [AtomicU8; 64] = [const { AtomicU8::new(Codec::H264 as u8) }; 64];
+const HEVC_AFTER: Duration = Duration::from_secs(2);
 
 pub fn tracks() -> Vec<u8> {
     RUNNING.lock().unwrap().iter().map(|(t, _)| *t).collect()
@@ -78,16 +81,26 @@ fn stop_quietly(track: u8) -> bool {
     let mut all = RUNNING.lock().unwrap();
     let Some(at) = all.iter().position(|(t, _)| *t == track) else { return false };
     all.remove(at).1.store(false, Ordering::Relaxed);
+    HEVC_OK[track as usize].store(false, Ordering::Relaxed);
     true
 }
 
 pub fn demanded(_: u8, _: u8, _: &gryt_core::video_wire::Demand) {}
 
-pub fn codecs(_: u8, _: u8) {}
+pub fn codecs(track: u8, decodes: u8) {
+    if let Some(ok) = HEVC_OK.get(track as usize) {
+        ok.store(decodes & gryt_core::video_wire::DECODES_HEVC != 0, Ordering::Relaxed);
+    }
+}
+
+fn codec_of(track: u8) -> &'static str {
+    if CODEC[track as usize].load(Ordering::Relaxed) == Codec::Hevc as u8 { "hevc" } else { "h264" }
+}
 
 pub fn stop() {
-    for (_, running) in RUNNING.lock().unwrap().drain(..) {
+    for (track, running) in RUNNING.lock().unwrap().drain(..) {
         running.store(false, Ordering::Relaxed);
+        HEVC_OK[track as usize].store(false, Ordering::Relaxed);
     }
     crate::voice::command("share off".into());
 }
@@ -201,6 +214,8 @@ fn stats() -> serde_json::Value {
         "audioOut": AUDIO_OUT.load(Ordering::Relaxed),
         "audioIn": crate::video_receive::SHARE_AUDIO_IN.load(Ordering::Relaxed),
         "info": INFO.lock().unwrap().clone(),
+        "inbound": crate::video_receive::inbound(),
+        "codecs": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(codec_of(t)))).collect()),
         "seconds": secs,
         "frames": n,
         "fps": if secs > 0.0 { n as f64 / secs } else { 0.0 },
@@ -390,13 +405,15 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         .name("screen-encode".into())
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
+            CODEC[track as usize].store(Codec::H264 as u8, Ordering::Relaxed);
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
-                crate::video_receive::show_own(track, e.keyframe, frame, stamp, &e.data);
+                let codec = CODEC[track as usize].load(Ordering::Relaxed);
+                crate::video_receive::show_own(track, codec, e.keyframe, frame, stamp, &e.data);
                 let head = Header {
                     keyframe: e.keyframe,
                     track,
-                    codec: Codec::H264 as u8,
+                    codec,
                     frame,
                     piece: 0,
                     pieces: 1,
@@ -415,7 +432,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             };
             let amf = match std::env::var("GRYT_ENCODER").as_deref() {
                 Ok("mft") => None,
-                _ => crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000).unwrap_or_else(|e| {
+                _ => crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000, false).unwrap_or_else(|e| {
                     eprintln!("video    AMF unavailable, using Media Foundation: {e}");
                     None
                 }),
@@ -423,8 +440,23 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             if let Some(mut amf) = amf {
                 *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": "AMF" }));
                 let mut waiting: std::collections::VecDeque<(Instant, Instant, u32)> = Default::default();
+                let (mut hevc, mut hevc_failed, mut hevc_since) = (false, false, None::<Instant>);
                 loop {
-                    let got = if amf.in_flight() < MAX_IN_FLIGHT {
+                    hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
+                    let want = !hevc_failed && crate::h264::decodes(Codec::Hevc as u8) && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
+                    if want != hevc && amf.in_flight() == 0 {
+                        match crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000, want) {
+                            Ok(Some(next)) => {
+                                (amf, hevc) = (next, want);
+                                CODEC[track as usize].store(if hevc { Codec::Hevc } else { Codec::H264 } as u8, Ordering::Relaxed);
+                                KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+                            }
+                            Ok(None) | Err(_) if want => hevc_failed = true,
+                            Ok(None) => return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "AMF went away")),
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    let got = if amf.in_flight() < MAX_IN_FLIGHT && want == hevc {
                         match frames.recv_timeout(Duration::from_micros(500)) {
                             Ok(f) => Some(f),
                             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
