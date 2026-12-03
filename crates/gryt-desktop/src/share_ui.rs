@@ -498,7 +498,8 @@ fn count_badge(out: usize, size: f32, text: f32) -> Option<gpui::Div> {
 
 fn strain_text(s: &crate::share_health::Strain) -> String {
     use gryt_core::stream_quality::bitrate_label;
-    let sending = format!("Sending {} of {}", bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
+    let at = s.lowered.map_or(String::new(), |h| format!(" at {h}p for now"));
+    let sending = format!("Sending {} of {}{at}", bitrate_label(s.kbps as f32), bitrate_label(s.chosen as f32));
     if s.loss > 0 {
         format!("Some of the video isn't reaching viewers. {sending}.")
     } else {

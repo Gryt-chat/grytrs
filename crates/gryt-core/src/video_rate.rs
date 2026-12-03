@@ -90,6 +90,53 @@ pub const MIN_BITRATE: f64 = 300_000.0;
 const KEYFRAME_SHARE: f64 = 0.25;
 
 const STRAINED_SHARE: f64 = 0.6;
+const AUTO_STEPS: [u32; 5] = [360, 480, 720, 1080, 1440];
+const AUTO_DOWN_MS: f64 = 2000.0;
+const AUTO_UP_MS: f64 = 10_000.0;
+const AUTO_DOWN_SHARE: f64 = 0.5;
+const AUTO_UP_SHARE: f64 = 0.8;
+
+pub struct AutoSize {
+    chosen: u32,
+    chosen_bps: f64,
+    now: u32,
+    low: Option<f64>,
+    high: Option<f64>,
+}
+
+impl AutoSize {
+    pub fn new(chosen: u32, chosen_bps: f64) -> AutoSize {
+        AutoSize { chosen, chosen_bps, now: chosen, low: None, high: None }
+    }
+
+    pub fn height(&self) -> u32 {
+        self.now
+    }
+
+    pub fn lowered(&self) -> bool {
+        self.now < self.chosen
+    }
+
+    pub fn update(&mut self, at: f64, target: f64, fps: u32) -> Option<u32> {
+        let table = |height: u32| f64::from(crate::stream_quality::ShareChoice { height, fps }.kbps(false, 0.0)).max(1.0);
+        let need = |height: u32| self.chosen_bps * table(height) / table(self.chosen);
+        let down = AUTO_STEPS.iter().rev().copied().find(|h| *h < self.now);
+        let up = self.lowered().then(|| AUTO_STEPS.iter().copied().find(|h| *h > self.now && *h < self.chosen).unwrap_or(self.chosen));
+        let low = down.is_some() && target < need(self.now) * AUTO_DOWN_SHARE;
+        let high = up.is_some_and(|h| target >= need(h) * AUTO_UP_SHARE);
+        self.low = if low { self.low.or(Some(at)) } else { None };
+        self.high = if high { self.high.or(Some(at)) } else { None };
+        let next = if self.low.is_some_and(|t| at - t >= AUTO_DOWN_MS) {
+            down
+        } else if self.high.is_some_and(|t| at - t >= AUTO_UP_MS) {
+            up
+        } else {
+            None
+        }?;
+        (self.now, self.low, self.high) = (next, None, None);
+        Some(next)
+    }
+}
 
 pub fn strained(target: f64, chosen: f64, viewer_loss: f64) -> bool {
     viewer_loss > LOSS_LIMIT || target < chosen * STRAINED_SHARE
@@ -226,6 +273,32 @@ mod tests {
             (250.0, Some((0.0, 120.0, 9e6)), 4_488_000.0, "cut from more than went"),
             (2000.0, Some((0.0, 120.0, 2e6)), 1_496_000.0, "didn't cut from what the slowest viewer received"),
         ]);
+    }
+
+    #[test]
+    fn a_starved_share_steps_down_a_size_and_back_up_when_it_can() {
+        let mut a = AutoSize::new(1080, 8e6);
+        assert_eq!(a.update(0.0, 1e9, 60), None, "plenty, and nowhere to go up");
+        assert_eq!(a.update(100.0, 1.0, 60), None, "starved, but not for long");
+        assert_eq!(a.update(2100.0, 1.0, 60), Some(720));
+        assert_eq!(a.update(4100.0, 1.0, 60), None, "the wait starts over at each size");
+        assert_eq!(a.update(6100.0, 1.0, 60), Some(480));
+        assert!(a.lowered());
+        assert_eq!(a.update(7000.0, 1e9, 60), None);
+        assert_eq!(a.update(17_000.0, 1e9, 60), Some(720));
+        assert_eq!(a.update(27_100.0, 1e9, 60), None);
+        assert_eq!(a.update(37_100.0, 1e9, 60), Some(1080), "back to the chosen size");
+        assert!(!a.lowered());
+        let mut b = AutoSize::new(901, 8e6);
+        b.update(0.0, 1.0, 60);
+        assert_eq!(b.update(2000.0, 1.0, 60), Some(720));
+        b.update(3000.0, 1e9, 60);
+        assert_eq!(b.update(13_000.0, 1e9, 60), Some(901), "up to an odd chosen size");
+        let mut c = AutoSize::new(360, 8e6);
+        assert_eq!(c.update(5000.0, 1.0, 60), None, "nothing under the smallest size");
+        let mut d = AutoSize::new(2160, 40e6);
+        d.update(0.0, 40e6, 240);
+        assert_eq!(d.update(5000.0, 40e6, 240), None, "the chosen rate is enough for the chosen size");
     }
 
     #[test]

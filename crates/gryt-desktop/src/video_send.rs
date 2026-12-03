@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
+use gryt_core::video_rate::{AutoSize, MIN_BITRATE, RateControl, STATS_EVERY};
 use gryt_core::video_wire::{Codec, Header};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -72,9 +72,21 @@ fn launch(track: u8, source: Option<Source>, fps: u32, height: u32, kbps: u32) {
     std::thread::Builder::new()
         .name("screen-share".into())
         .spawn(move || {
-            if let Err(e) = share(track, &running, fps, height, kbps, source) {
-                eprintln!("share    track {track}: {e}");
-                *INFO.lock().unwrap() = Some(serde_json::json!({ "track": track, "error": e.to_string() }));
+            let (mut height, mut carry) = (height, None);
+            loop {
+                match share(track, &running, fps, height, kbps, source.clone(), carry.take()) {
+                    Ok(Some(adapt)) if running.load(Ordering::Relaxed) => {
+                        println!("share    track {track}: now {}p", adapt.auto.height());
+                        height = adapt.auto.height();
+                        carry = Some(adapt);
+                    }
+                    Ok(_) => break,
+                    Err(e) => {
+                        eprintln!("share    track {track}: {e}");
+                        *INFO.lock().unwrap() = Some(serde_json::json!({ "track": track, "error": e.to_string() }));
+                        break;
+                    }
+                }
             }
             running.store(false, Ordering::Relaxed);
             RUNNING.lock().unwrap().retain(|(_, r)| !Arc::ptr_eq(r, &running));
@@ -114,17 +126,22 @@ fn viewer_report(track: u8) -> Option<(f64, f64, f64)> {
 
 struct Adapt {
     rate: RateControl,
+    auto: AutoSize,
     epoch: Instant,
     read: Instant,
+    fps: u32,
     chosen: u32,
     kbps: u32,
+    sent: u64,
+    resize: bool,
 }
 
 impl Adapt {
-    fn new(track: u8, kbps: u32) -> Adapt {
+    fn new(track: u8, kbps: u32, fps: u32, height: u32) -> Adapt {
         crate::share_health::note(track, kbps, kbps, 0.0);
         let now = Instant::now();
-        Adapt { rate: RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0), epoch: now, read: now, chosen: kbps, kbps }
+        let rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
+        Adapt { rate, auto: AutoSize::new(height, kbps as f64 * 1000.0), epoch: now, read: now, fps, chosen: kbps, kbps, sent: 0, resize: false }
     }
 
     fn due(&mut self, track: u8, sent: u64) -> Option<u32> {
@@ -134,7 +151,10 @@ impl Adapt {
         }
         self.read = now;
         let viewer = viewer_report(track);
-        let want = (self.rate.update(now.duration_since(self.epoch).as_secs_f64() * 1000.0, sent, viewer) / 1000.0) as u32;
+        let at = now.duration_since(self.epoch).as_secs_f64() * 1000.0;
+        let want = (self.rate.update(at, sent, viewer) / 1000.0) as u32;
+        self.resize |= self.auto.update(at, f64::from(want) * 1000.0, self.fps).is_some();
+        crate::share_health::lowered(track, if self.auto.lowered() { self.auto.height() } else { 0 });
         crate::share_health::note(track, want, self.chosen, viewer.map_or(0.0, |v| v.0));
         (want != self.kbps).then_some(want)
     }
@@ -420,7 +440,7 @@ impl Drop for FineTimer {
     }
 }
 
-fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
+fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>, carry: Option<Adapt>) -> Result<Option<Adapt>> {
     // The pacer spreads pieces across a frame; at the default 15.6 ms tick viewers read the gaps as loss.
     let _fine = FineTimer::new();
     // Its own device: AMF on the tiles' shared device crashed the next share's ResizeBuffers in the AMD driver.
@@ -496,11 +516,12 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
     let captured = (cw, ch);
     let encoder = std::thread::Builder::new()
         .name("screen-encode".into())
-        .spawn(move || -> Result<()> {
+        .spawn(move || -> Result<Option<Adapt>> {
             let Gpu((device, textures)) = job;
             CODEC[track as usize].store(Codec::H264 as u8, Ordering::Relaxed);
-            let sent = std::cell::Cell::new(0u64);
-            let mut adapt = Adapt::new(track, kbps);
+            let mut adapt = carry.unwrap_or_else(|| Adapt::new(track, kbps, fps, h));
+            adapt.resize = false;
+            let sent = std::cell::Cell::new(adapt.sent);
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
                 let codec = CODEC[track as usize].load(Ordering::Relaxed);
@@ -527,7 +548,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             };
             let amf = match std::env::var("GRYT_ENCODER").as_deref() {
                 Ok("mft") => None,
-                _ => crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000, false).unwrap_or_else(|e| {
+                _ => crate::amf::AmfEncoder::new(&device, w, h, fps, adapt.kbps * 1000, false).unwrap_or_else(|e| {
                     eprintln!("video    AMF unavailable, using Media Foundation: {e}");
                     None
                 }),
@@ -556,6 +577,10 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                     {
                         adapt.kbps = kbps;
                     }
+                    if adapt.resize {
+                        adapt.sent = sent.get();
+                        return Ok(Some(adapt));
+                    }
                     let got = if amf.in_flight() < MAX_IN_FLIGHT && want == hevc {
                         match frames.recv_timeout(Duration::from_micros(500)) {
                             Ok(f) => Some(f),
@@ -581,9 +606,9 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                         ship(e, arrived, stamp);
                     }
                 }
-                return Ok(());
+                return Ok(None);
             }
-            let mut encoder = Encoder::hardware_on(&device, w, h, fps, kbps * 1000)?
+            let mut encoder = Encoder::hardware_on(&device, w, h, fps, adapt.kbps * 1000)?
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
             while let Ok((slot, arrived, stamp)) = frames.recv() {
@@ -591,6 +616,10 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                     && encoder.set_bitrate(kbps * 1000).is_ok()
                 {
                     adapt.kbps = kbps;
+                }
+                if adapt.resize {
+                    adapt.sent = sent.get();
+                    return Ok(Some(adapt));
                 }
                 let keyframe = take_keyframe(track);
                 let started = Instant::now();
@@ -600,7 +629,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                     ship(e, arrived, stamp);
                 }
             }
-            Ok(())
+            Ok(None)
         })
         .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
@@ -652,8 +681,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
     }
     drop(to_encoder);
     match encoder.join() {
-        Ok(r) => r?,
-        Err(_) => return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "the encoder thread panicked")),
+        Ok(r) => r,
+        Err(_) => Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "the encoder thread panicked")),
     }
-    Ok(())
 }
