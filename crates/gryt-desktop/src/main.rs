@@ -12848,6 +12848,19 @@ fn main() {
                         f.height = Some(30.0);
                         f
                     }),
+                    bot_name: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::bots::NAME_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(21.0);
+                        f.max_utf16 = Some(gryt_core::bots::MAX_NICKNAME);
+                        f
+                    }),
+                    tpl_name: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::templates::NAME_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
                     webhook_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
                         f.roomy = true;
@@ -12866,8 +12879,12 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
-                let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 2] =
-                    [(&overview_fields.roles_query, |st| &mut st.roles_query), (&overview_fields.grid_query, |st| &mut st.grid_query)];
+                let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 4] = [
+                    (&overview_fields.roles_query, |st| &mut st.roles_query),
+                    (&overview_fields.grid_query, |st| &mut st.grid_query),
+                    (&overview_fields.bot_name, |st| &mut st.bot_name),
+                    (&overview_fields.tpl_name, |st| &mut st.tpl_name),
+                ];
                 for (field, slot) in typed {
                     _overview_blur.push(cx.observe(field, move |this: &mut Client, f, cx| this.typed_into(&f, slot, cx)));
                 }
