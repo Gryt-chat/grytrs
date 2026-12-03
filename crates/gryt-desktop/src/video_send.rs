@@ -144,16 +144,21 @@ impl Adapt {
         Adapt { rate, auto: AutoSize::new(height, kbps as f64 * 1000.0), epoch: now, read: now, fps, chosen: kbps, kbps, sent: 0, resize: false }
     }
 
-    fn due(&mut self, track: u8, sent: u64) -> Option<u32> {
+    fn due(&mut self, track: u8, sent: u64, own: &mut gryt_core::video_rate::SenderDelay) -> Option<u32> {
         let now = Instant::now();
         if now.duration_since(self.read) < STATS_EVERY && !VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
             return None;
         }
         self.read = now;
-        let viewer = viewer_report(track);
+        let own_ms = own.take_ms();
+        let reported = viewer_report(track);
+        let viewer = reported.map(|(loss, delay, rate)| (loss, (delay - own_ms).max(0.0), rate));
         let at = now.duration_since(self.epoch).as_secs_f64() * 1000.0;
         let want = (self.rate.update(at, sent, viewer) / 1000.0) as u32;
-        self.resize |= self.auto.update(at, f64::from(want) * 1000.0, self.fps).is_some();
+        if let Some((loss, delay, _)) = reported.filter(|_| want * 10 < self.kbps * 9) {
+            println!("share    track {track}: cut to {want} kbps at {:.1} s, loss {:.0}%, delay {delay:.0} ms ({own_ms:.0} ms of it here)", at / 1000.0, loss * 100.0);
+        }
+        self.resize |= self.auto.update(at, f64::from(want) * 1000.0, self.rate.sent, self.fps).is_some();
         crate::share_health::lowered(track, if self.auto.lowered() { self.auto.height() } else { 0 });
         crate::share_health::note(track, want, self.chosen, viewer.map_or(0.0, |v| v.0));
         (want != self.kbps).then_some(want)
@@ -427,8 +432,14 @@ struct FineTimer;
 
 impl FineTimer {
     fn new() -> FineTimer {
-        // SAFETY: plain call; undone in drop.
-        unsafe { windows::Win32::Media::timeBeginPeriod(1) };
+        use windows::Win32::System::Threading::*;
+        // Windows 11 drops a hidden window's timer request unless the process opts out like this.
+        let keep = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, StateMask: 0 };
+        // SAFETY: plain calls on this process with a struct that outlives them; the period is undone in drop.
+        unsafe {
+            let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &keep as *const _ as *const _, std::mem::size_of_val(&keep) as u32);
+            windows::Win32::Media::timeBeginPeriod(1);
+        }
         FineTimer
     }
 }
@@ -522,6 +533,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             let mut adapt = carry.unwrap_or_else(|| Adapt::new(track, kbps, fps, h));
             adapt.resize = false;
             let sent = std::cell::Cell::new(adapt.sent);
+            let own = std::cell::RefCell::new(gryt_core::video_rate::SenderDelay::default());
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let frame = FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16;
                 let codec = CODEC[track as usize].load(Ordering::Relaxed);
@@ -545,6 +557,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                 SENT.fetch_add(1, Ordering::Relaxed);
                 crate::video_receive::send(head, e.data);
                 WORK_US.fetch_add(arrived.elapsed().as_micros() as u64, Ordering::Relaxed);
+                own.borrow_mut().frame(arrived.elapsed(), Instant::now());
             };
             let amf = match std::env::var("GRYT_ENCODER").as_deref() {
                 Ok("mft") => None,
@@ -572,7 +585,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                             Err(e) => return Err(e),
                         }
                     }
-                    if let Some(kbps) = adapt.due(track, sent.get())
+                    if let Some(kbps) = adapt.due(track, sent.get(), &mut own.borrow_mut())
                         && amf.set_bitrate(kbps * 1000).is_ok()
                     {
                         adapt.kbps = kbps;
@@ -612,7 +625,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
             while let Ok((slot, arrived, stamp)) = frames.recv() {
-                if let Some(kbps) = adapt.due(track, sent.get())
+                if let Some(kbps) = adapt.due(track, sent.get(), &mut own.borrow_mut())
                     && encoder.set_bitrate(kbps * 1000).is_ok()
                 {
                     adapt.kbps = kbps;
