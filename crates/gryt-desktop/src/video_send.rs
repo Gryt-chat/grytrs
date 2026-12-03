@@ -300,6 +300,7 @@ fn stats() -> serde_json::Value {
         "inbound": crate::video_receive::inbound(),
         "codecs": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(codec_of(t)))).collect()),
         "sendingKbps": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(crate::share_health::sending(t)))).collect()),
+        "viewerLoss": serde_json::Value::Object(tracks().into_iter().map(|t| (t.to_string(), serde_json::json!(crate::share_health::strain(t).map(|s| s.loss)))).collect()),
         "seconds": secs,
         "frames": n,
         "fps": if secs > 0.0 { n as f64 / secs } else { 0.0 },
