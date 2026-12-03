@@ -29,14 +29,6 @@ pub const OWN_SENDER: u32 = 0;
 
 pub static SHARE_AUDIO_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-static LOCAL: Mutex<Option<mpsc::Sender<Frame>>> = Mutex::new(None);
-
-pub fn show_own(track: u8, codec: u8, keyframe: bool, frame: u16, timestamp: u32, data: &[u8]) {
-    if let Some(tx) = LOCAL.lock().unwrap().as_ref() {
-        let _ = tx.send(Frame { sender: OWN_SENDER, track, codec, keyframe, frame, timestamp, data: data.to_vec() });
-    }
-}
-
 static SERVER_CLOCK_US: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub fn set_server_clock(us: i64) {
@@ -197,7 +189,6 @@ pub async fn run(offer: VideoOffer) {
         _ => eprintln!("video    over /video-ws"),
     }
     let (frames, decode) = mpsc::channel::<Frame>();
-    *LOCAL.lock().unwrap() = Some(frames.clone());
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
