@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+
+use crate::composer::Composer;
 use crate::theme::{rgb};
 
 use gryt_core::{bots as b, permission_labels, protocol};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let Some(bots) = view.bots.as_ref() else {
         return div()
             .text_size(px(t::TEXT_SM))
@@ -68,7 +70,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     }
 
     page.child(waiting)
-        .child(section(b::AHEAD_TITLE, Some(b::AHEAD_BODY)).child(register(view, cx)))
+        .child(section(b::AHEAD_TITLE, Some(b::AHEAD_BODY)).child(register(view, field, cx)))
         .child(answered)
         .into_any_element()
 }
@@ -405,8 +407,10 @@ fn checkbox(checked: bool, disabled: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn register(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let name = view.bot_name.clone();
+    Composer::sync(field, &name, cx);
+    let focus = field.read(cx).focus_handle.clone();
     let ready = b::can_create(&name, view.bots_busy);
 
     let mut button = ui::button("bot-create", ui::Tone::Primary, ui::Size::Small)
@@ -444,13 +448,13 @@ fn register(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 .w_full()
                                 .border_b_1()
                                 .border_color(rgb(t::BORDER))
-                                .text_size(px(t::TEXT_SM))
-                                .text_color(rgb(if name.is_empty() { t::MUTED } else { t::TEXT }))
-                                .child(if name.is_empty() {
-                                    b::NAME_PLACEHOLDER.to_string()
-                                } else {
-                                    name
-                                }),
+                                .cursor(gpui::CursorStyle::IBeam)
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    let focus = focus.clone();
+                                    window.defer(cx, move |w, cx| w.focus(&focus, cx));
+                                })
+                                .child(field.clone()),
                         ),
                 )
                 .child(button),

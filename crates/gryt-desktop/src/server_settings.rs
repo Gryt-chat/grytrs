@@ -303,7 +303,7 @@ fn page(
             return page.child(crate::reports::tab(view, cx)).into_any_element()
         }
         Some("permission-templates") => {
-            return page.child(crate::templates::tab(view, cx)).into_any_element()
+            return page.child(crate::templates::tab(view, &overview.tpl_name, cx)).into_any_element()
         }
         Some("invites") => {
             return page.child(crate::invites::tab(view, cx)).into_any_element()
@@ -315,7 +315,7 @@ fn page(
             return page.child(crate::webhooks::tab(view, &overview.webhook_name, cx)).into_any_element()
         }
         Some("bots") => {
-            return page.child(crate::bots::tab(view, cx)).into_any_element()
+            return page.child(crate::bots::tab(view, &overview.bot_name, cx)).into_any_element()
         }
         Some("bans") => {
             return page.child(crate::moderation::bans(view, cx)).into_any_element()
