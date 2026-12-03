@@ -23,6 +23,8 @@ const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const UDP_WAIT: Duration = Duration::from_secs(3);
 const WS_QUEUE: usize = 1024;
 pub const MAX_SPREAD: Duration = Duration::from_millis(50);
+// Well under the viewer's RESEND_AFTER: a small frame spread over a whole 30 fps interval reads as loss.
+const MAX_PIECE_GAP: Duration = Duration::from_millis(4);
 
 #[derive(Default)]
 struct Pacer {
@@ -32,7 +34,7 @@ struct Pacer {
 
 impl Pacer {
     fn plan(&mut self, track: u8, n: usize, now: Instant) -> Vec<Instant> {
-        let spread = self.last.insert(track, now).map_or(MAX_SPREAD, |l| now.duration_since(l).min(MAX_SPREAD));
+        let spread = self.last.insert(track, now).map_or(MAX_SPREAD, |l| now.duration_since(l).min(MAX_SPREAD)).min(MAX_PIECE_GAP * n as u32);
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let at = (now + spread.mul_f64(i as f64 / n as f64)).max(self.due.unwrap_or(now));
@@ -340,7 +342,7 @@ mod tests {
         let data = vec![7; video_wire::MAX_PIECE * 10];
         assert_eq!(link.send_frame(head, &data).await.unwrap(), 10);
         let took = sfu.await.unwrap();
-        assert!(took >= Duration::from_millis(35), "ten pieces went in {took:?}, not over a first frame's 50 ms");
+        assert!(took >= Duration::from_millis(35), "ten pieces went in {took:?}, not 4 ms apart");
     }
 
     #[test]
@@ -348,9 +350,9 @@ mod tests {
         let t0 = Instant::now();
         let ms = |due: Vec<Instant>| due.iter().map(|d| d.duration_since(t0).as_secs_f64() * 1000.0).collect::<Vec<_>>();
         let mut p = Pacer::default();
-        assert_eq!(ms(p.plan(1, 2, t0)), [0.0, 25.0], "a first frame spreads over 50 ms");
-        assert_eq!(ms(p.plan(1, 4, t0 + Duration::from_millis(40))), [40.0, 50.0, 60.0, 70.0], "over the 40 ms since the last");
-        assert_eq!(ms(p.plan(2, 2, t0 + Duration::from_millis(50))), [70.0, 75.0], "another track waits behind what's queued");
+        assert_eq!(ms(p.plan(1, 2, t0)), [0.0, 4.0], "a small frame goes 4 ms apart, not over the 50 ms");
+        assert_eq!(ms(p.plan(1, 20, t0 + Duration::from_millis(40))), (0..20).map(|i| 40.0 + i as f64 * 2.0).collect::<Vec<_>>(), "a big one over the 40 ms since the last");
+        assert_eq!(ms(p.plan(2, 2, t0 + Duration::from_millis(50))), [78.0, 78.0], "another track waits behind what's queued");
         assert_eq!(ms(p.plan(1, 1, t0 + Duration::from_millis(500))), [500.0], "a lone piece waited");
     }
 
