@@ -101,6 +101,26 @@ impl SenderDelay {
     }
 }
 
+// Paced by when the next frame is due, not by the gap since the last: a 340 fps source sends every other frame at a gap test.
+pub struct FramePace {
+    interval: Duration,
+    due: Option<Instant>,
+}
+
+impl FramePace {
+    pub fn new(fps: u32) -> FramePace {
+        FramePace { interval: Duration::from_secs_f64(1.0 / f64::from(fps.max(1))), due: None }
+    }
+
+    pub fn take(&mut self, now: Instant) -> bool {
+        if self.due.is_some_and(|d| now + self.interval / 4 < d) {
+            return false;
+        }
+        self.due = Some(self.due.map_or(now, |d| d.max(now - self.interval)) + self.interval);
+        true
+    }
+}
+
 pub const LOSS_LIMIT: f64 = 0.05;
 pub const DELAY_FLOOR_MS: f64 = 25.0;
 const DELAY_RISE_MS: f64 = 10.0;
@@ -361,6 +381,18 @@ mod tests {
         assert_eq!(d.take_ms(), 5.5, "0, 2, 20 and 0 ms over 10");
         d.frame(Duration::from_millis(10), t0 + Duration::from_millis(30));
         assert_eq!(d.take_ms(), 0.0, "and it starts over at each reading");
+    }
+
+    #[test]
+    fn frames_go_out_at_the_chosen_rate_from_a_faster_or_jittery_source() {
+        let t0 = Instant::now();
+        let sent = |every_us: i64, jitter: &[i64]| {
+            let mut p = FramePace::new(240);
+            (0..1000i64).filter(|i| p.take(t0 + Duration::from_micros((1000 + i * every_us + jitter[*i as usize % jitter.len()]) as u64))).count()
+        };
+        assert_eq!(sent(2941, &[0]), 706, "340 fps in, 240 out over 2.94 s");
+        assert_eq!(sent(4167, &[0, -400, 300, -200]), 1000, "a jittery 240 Hz source loses nothing");
+        assert!(sent(1000, &[0]) <= 241, "never past the rate");
     }
 
     #[test]
