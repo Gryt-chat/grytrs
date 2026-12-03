@@ -30,7 +30,10 @@ struct Entry {
 }
 
 impl Entry {
-    fn at(&self, now: i64) -> f32 {
+    fn at(&self, now: i64, still: bool) -> f32 {
+        if still {
+            return self.to;
+        }
         let p = (now - self.since) as f32 / t::DUR_SPRING_MS as f32;
         self.from + (self.to - self.from) * t::ease_spring(p)
     }
@@ -40,16 +43,16 @@ thread_local! {
     static ALL: RefCell<HashMap<SharedString, Entry>> = RefCell::new(HashMap::new());
 }
 
-fn scale(id: &SharedString, s: Scales, now: i64) -> f32 {
+fn scale(id: &SharedString, s: Scales, now: i64, still: bool) -> f32 {
     ALL.with(|all| {
         let mut all = all.borrow_mut();
         let e = all.entry(id.clone()).or_insert(Entry { hover: false, press: false, from: s.rest, to: s.rest, since: 0 });
         let to = if e.press { s.press } else if e.hover { s.hover } else { s.rest };
         if to != e.to {
-            *e = Entry { from: e.at(now), to, since: now, ..*e };
+            *e = Entry { from: e.at(now, still), to, since: now, ..*e };
             crate::ANIMATE_UNTIL.fetch_max(now + t::DUR_SPRING_MS as i64, std::sync::atomic::Ordering::Relaxed);
         }
-        e.at(now)
+        e.at(now, still)
     })
 }
 
@@ -63,7 +66,7 @@ fn set(id: &SharedString, f: impl FnOnce(&mut Entry)) {
 }
 
 pub fn wrap(id: SharedString, size: f32, s: Scales, face: gpui::Stateful<gpui::Div>) -> gpui::Div {
-    let k = scale(&id, s, crate::now_ms());
+    let k = scale(&id, s, crate::now_ms(), gryt_core::spring::reduced());
     let drawn = size * k;
     let off = (size - drawn) / 2.0;
     let (h, d, u, o) = (id.clone(), id.clone(), id.clone(), id);
@@ -87,14 +90,25 @@ mod tests {
     fn hovering_springs_to_the_hover_scale_and_back_from_wherever_it_is() {
         let id = SharedString::from("t");
         let s = tile(false);
-        assert_eq!(scale(&id, s, 0), 1.0);
+        assert_eq!(scale(&id, s, 0, false), 1.0);
         set(&id, |e| e.hover = true);
-        assert_eq!(scale(&id, s, 1000), 1.0);
-        let mid = scale(&id, s, 1000 + 135);
+        assert_eq!(scale(&id, s, 1000, false), 1.0);
+        let mid = scale(&id, s, 1000 + 135, false);
         assert!(mid > 1.03, "overshoots on the way: {mid}");
-        assert!((scale(&id, s, 1000 + 500) - 1.03).abs() < 1e-6);
+        assert!((scale(&id, s, 1000 + 500, false) - 1.03).abs() < 1e-6);
         set(&id, |e| e.press = true);
-        assert!((scale(&id, s, 2000) - 1.03).abs() < 1e-6);
-        assert!((scale(&id, s, 2500) - 0.96).abs() < 1e-6);
+        assert!((scale(&id, s, 2000, false) - 1.03).abs() < 1e-6);
+        assert!((scale(&id, s, 2500, false) - 0.96).abs() < 1e-6);
+    }
+
+    #[test]
+    fn with_reduced_motion_it_lands_on_the_scale_at_once() {
+        let id = SharedString::from("still");
+        let s = tile(false);
+        assert_eq!(scale(&id, s, 0, true), 1.0);
+        set(&id, |e| e.hover = true);
+        assert_eq!(scale(&id, s, 1000, true), 1.03);
+        set(&id, |e| e.press = true);
+        assert_eq!(scale(&id, s, 1001, true), 0.96);
     }
 }

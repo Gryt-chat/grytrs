@@ -10343,7 +10343,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
             move |bounds, _, window, _| {
                 let scale = f32::from(bounds.size.width) / sr::VIEWBOX;
                 let mut path = gpui::PathBuilder::stroke(px(sr::STROKE * scale));
-                for (i, (x, y)) in sr::sweep(now_ms()).into_iter().enumerate() {
+                for (i, (x, y)) in sr::sweep(if gryt_core::spring::reduced() { 0 } else { now_ms() }).into_iter().enumerate() {
                     let p = gpui::point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
                     if i == 0 { path.move_to(p) } else { path.line_to(p) }
                 }
