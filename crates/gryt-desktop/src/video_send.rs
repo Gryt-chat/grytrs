@@ -423,7 +423,8 @@ impl Drop for FineTimer {
 fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, source: Option<Source>) -> Result<()> {
     // The pacer spreads pieces across a frame; at the default 15.6 ms tick viewers read the gaps as loss.
     let _fine = FineTimer::new();
-    let device = crate::video_presenter::device()?;
+    // Its own device: AMF on the tiles' shared device crashed the next share's ResizeBuffers in the AMD driver.
+    let (device, context) = video_device()?;
     let mut capture = match &source {
         _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps, height)?),
         Some(s) => Frames::Capture(Capture::of(&device, s, fps)?),
@@ -459,6 +460,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
             ..Default::default()
         };
         let view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
@@ -468,7 +470,9 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         let mut ring = Vec::new();
         for _ in 0..RING {
             let mut nv12 = None;
-            device.CreateTexture2D(&desc, None, Some(&mut nv12))?;
+            if device.CreateTexture2D(&desc, None, Some(&mut nv12)).is_err() {
+                device.CreateTexture2D(&D3D11_TEXTURE2D_DESC { MiscFlags: 0, ..desc }, None, Some(&mut nv12))?;
+            }
             let nv12 = nv12.unwrap();
             let mut view = None;
             video.CreateVideoProcessorOutputView(&nv12, &enumerator, &view_desc, Some(&mut view))?;
@@ -476,6 +480,17 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
         }
         (enumerator, processor, ring)
     };
+    let previews: Vec<ID3D11Texture2D> = crate::video_presenter::device()
+        .and_then(|shown| {
+            ring.iter()
+                .map(|(t, _)| unsafe {
+                    let mut opened: Option<ID3D11Texture2D> = None;
+                    shown.OpenSharedResource(t.cast::<windows::Win32::Graphics::Dxgi::IDXGIResource>()?.GetSharedHandle()?, &mut opened)?;
+                    opened.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant, u32)>(1);
     let job = Gpu((device.clone(), ring.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>()));
     let captured = (cw, ch);
@@ -591,7 +606,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
     let (mut last, mut slot) = (None::<Instant>, 0usize);
     // The sender's own tile shows the frame it is about to encode, so it never decodes its own stream.
-    let mut own = crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, track)).ok();
+    let mut own = (!previews.is_empty()).then(|| crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, track)).ok()).flatten();
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
     while running.load(Ordering::Relaxed) && !encoder.is_finished() {
         let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
@@ -624,7 +639,8 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             r?;
         }
         if let Some(p) = own.as_mut() {
-            let _ = p.show(&crate::h264::Picture::Gpu(crate::h264::Texture { texture: ring[slot].0.clone(), slice: 0, width: w, height: h }));
+            unsafe { context.Flush() };
+            let _ = p.show(&crate::h264::Picture::Gpu(crate::h264::Texture { texture: previews[slot].clone(), slice: 0, width: w, height: h }));
         }
         CONVERT_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
         match to_encoder.try_send((slot, now, crate::video_receive::server_now_us())) {
