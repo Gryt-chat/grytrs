@@ -95,7 +95,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
             if !leaving {
                 return drawn;
             }
-            let exit = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+            let exit = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
             div()
                 .w_full()
                 .overflow_hidden()
@@ -190,7 +190,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                     .child(crate::ui::lift("AFK")),
             )
         });
-    let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+    let enter = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
@@ -251,7 +251,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         )
         .child(crate::probe::probe(format!("seat-row:{}", seat.client)))
         .children(peek.zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(text, at)| {
-            let slide = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+            let slide = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
             let left = at.left() + px(96.0_f32.min(f32::from(at.size.width) - 8.0));
             div().child(gpui::deferred(
                 gpui::anchored().position(gpui::point(left, at.top() + px(2.0))).child(

@@ -145,6 +145,10 @@ const EASE_SPRING: [f32; 27] = [
     0.9959, 0.9989, 1.0008, 1.0016, 1.0017, 1.0014, 1.0009, 1.0004, 1.0001, 1.0,
 ];
 
+pub fn once(d: std::time::Duration) -> std::time::Duration {
+    if gryt_core::spring::reduced() { std::time::Duration::from_millis(1) } else { d }
+}
+
 pub fn ease_spring(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0) * (EASE_SPRING.len() - 1) as f32;
     let i = (x as usize).min(EASE_SPRING.len() - 2);
