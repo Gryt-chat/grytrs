@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gryt_core::stream_quality::{self as sq, Capabilities, Mode};
+use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
 use gryt_core::video_wire::{Codec, Header};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -24,6 +25,7 @@ static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SHOWN: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
+static TARGET: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static READS: AtomicU64 = AtomicU64::new(0);
 static READ_US: AtomicU64 = AtomicU64::new(0);
@@ -283,6 +285,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     *STARTED.lock().unwrap() = Some(Instant::now());
     *LAST_FRAME.lock().unwrap() = Some(Instant::now());
     KEYFRAME.store(true, Ordering::Relaxed);
+    crate::video_send::UNWATCHED[CAMERA_TRACK as usize].store(false, Ordering::Relaxed);
     RUNNING.store(true, Ordering::Relaxed);
     let (device, quality) = (device.to_string(), quality.to_string());
     std::thread::Builder::new()
@@ -417,6 +420,8 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
 
 fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condvar), presenter: &mut Option<crate::video_presenter::Presenter>, fps: u32, kbps: u32, flipped: bool) {
     let (mut encoder, mut broken): (Option<(Encoder, (u32, u32))>, bool) = (None, false);
+    let (mut rate, mut set, mut sent, mut paused) = (None::<RateControl>, 0u32, 0u64, false);
+    let (started, mut checked) = (Instant::now(), Instant::now());
     loop {
         let mut frame = {
             let mut slot = newest.0.lock().unwrap();
@@ -452,7 +457,11 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
         if encoder.as_ref().is_none_or(|(_, s)| *s != size) {
             let bitrate = kbps.max(sq::share_kbps_floor(size.0, size.1, fps)).saturating_mul(1000);
             match Encoder::new(size.0, size.1, fps, bitrate) {
-                Ok(e) => encoder = Some((e, size)),
+                Ok(e) => {
+                    encoder = Some((e, size));
+                    (rate, set) = (Some(RateControl::new(f64::from(bitrate), MIN_BITRATE, f64::from(bitrate))), bitrate);
+                    TARGET.store(u64::from(bitrate), Ordering::Relaxed);
+                }
                 Err(e) => {
                     eprintln!("camera   {e}");
                     broken = true;
@@ -461,6 +470,21 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
             }
         }
         let Some((enc, _)) = encoder.as_mut() else { continue };
+        if crate::video_send::UNWATCHED[CAMERA_TRACK as usize].load(Ordering::Relaxed) {
+            paused = true;
+            continue;
+        }
+        if std::mem::take(&mut paused) {
+            KEYFRAME.store(true, Ordering::Relaxed);
+        }
+        if let Some(rate) = rate.as_mut().filter(|_| began.duration_since(checked) >= STATS_EVERY) {
+            let want = rate.update(started.elapsed().as_secs_f64() * 1000.0, sent, crate::video_send::viewer_report(CAMERA_TRACK)) as u32;
+            if want != set && enc.set_bitrate(want).is_ok() {
+                set = want;
+                TARGET.store(u64::from(want), Ordering::Relaxed);
+            }
+            checked = began;
+        }
         let key = KEYFRAME.swap(false, Ordering::Relaxed);
         match enc.encode(&frame, key) {
             Ok(out) => {
@@ -480,6 +504,7 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
                     };
                     BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                     SENT.fetch_add(1, Ordering::Relaxed);
+                    sent += e.data.len() as u64;
                     crate::video_receive::send(head, e.data);
                 }
             }
@@ -543,8 +568,10 @@ pub fn stats() -> serde_json::Value {
         "preview": previewing(),
         "size": *SIZE.lock().unwrap(),
         "ceiling": capabilities("").ceiling.map(|m| (m.width, m.height, m.fps)),
+        "sent": sent,
         "fps": sent as f64 / secs,
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
+        "targetKbps": TARGET.load(Ordering::Relaxed) / 1000,
         "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
         "reads": READS.load(Ordering::Relaxed) as f64 / secs,
         "readMs": READ_US.load(Ordering::Relaxed) as f64 / READS.load(Ordering::Relaxed).max(1) as f64 / 1000.0,

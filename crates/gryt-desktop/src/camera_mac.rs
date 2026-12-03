@@ -66,6 +66,9 @@ static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+static PAUSED: AtomicU64 = AtomicU64::new(0);
+static DROPPED: AtomicU64 = AtomicU64::new(0);
+static TARGET_KBPS: AtomicU64 = AtomicU64::new(0);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static SIZE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
@@ -299,7 +302,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     *RUNNING.lock().unwrap() = Some(session);
     KEYFRAME.store(true, Ordering::Relaxed);
     UNWATCHED[CAMERA_TRACK as usize].store(false, Ordering::Relaxed);
-    for counter in [&SENT, &BYTES, &ENCODE_US] {
+    for counter in [&SENT, &BYTES, &ENCODE_US, &PAUSED, &DROPPED] {
         counter.store(0, Ordering::Relaxed);
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
@@ -336,6 +339,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                     *SIZE.lock().unwrap() = (w, h);
                     set_kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
                     rate = Some(RateControl::new(set_kbps as f64 * 1000.0, MIN_BITRATE, set_kbps as f64 * 1000.0));
+                    TARGET_KBPS.store(u64::from(set_kbps), Ordering::Relaxed);
                     match Encoder::new(w, h, fps, set_kbps) {
                         Ok(e) => encoder = Some(e),
                         Err(e) => return eprintln!("camera   {e}"),
@@ -345,6 +349,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 let sending = SENDING.load(Ordering::Relaxed);
                 if sending && UNWATCHED[CAMERA_TRACK as usize].load(Ordering::Relaxed) {
                     paused = true;
+                    PAUSED.fetch_add(1, Ordering::Relaxed);
                     continue;
                 }
                 if std::mem::take(&mut paused) {
@@ -354,6 +359,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                     let want = (rate.update(began.duration_since(started).as_secs_f64() * 1000.0, sent, viewer_report(CAMERA_TRACK)) / 1000.0) as u32;
                     if want != set_kbps && enc.set_kbps(want).is_ok() {
                         set_kbps = want;
+                        TARGET_KBPS.store(u64::from(want), Ordering::Relaxed);
                     }
                     read = began;
                 }
@@ -378,7 +384,9 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                         }
                     }
                     Ok(None) if key => KEYFRAME.store(true, Ordering::Relaxed),
-                    Ok(None) => {}
+                    Ok(None) => {
+                        DROPPED.fetch_add(1, Ordering::Relaxed);
+                    }
                     Err(e) => eprintln!("camera   {e}"),
                 }
                 ENCODE_US.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -442,5 +450,8 @@ pub fn stats() -> serde_json::Value {
         "flipped": FLIPPED.load(Ordering::Relaxed),
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
         "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
+        "pausedFrames": PAUSED.load(Ordering::Relaxed),
+        "droppedFrames": DROPPED.load(Ordering::Relaxed),
+        "targetKbps": TARGET_KBPS.load(Ordering::Relaxed),
     })
 }

@@ -84,6 +84,16 @@ fn camera_on(view: &Shared, id: &str) -> bool {
     view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled && call == Some(c.voice_channel_id.as_str()))
 }
 
+pub(crate) fn watch_call_cameras(view: &Shared) {
+    let Some(channel) = view.in_voice.as_deref() else { return };
+    for c in view.clients.iter().filter(|c| c.server_user_id != view.me && c.voice_channel_id == channel) {
+        let on = c.has_joined_channel && c.camera_enabled;
+        if on != crate::share_ui::is_watched(&c.server_user_id, CAMERA_TRACK) {
+            crate::share_ui::set_watched(&c.server_user_id, CAMERA_TRACK, on);
+        }
+    }
+}
+
 pub(crate) fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
     let on = camera_on(view, id);
     if id == view.me {
