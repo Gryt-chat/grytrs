@@ -20,6 +20,8 @@ pub struct Fields {
     pub emoji: Entity<Composer>,
     pub role_name: Entity<Composer>,
     pub webhook_name: Entity<Composer>,
+    pub roles_query: Entity<Composer>,
+    pub grid_query: Entity<Composer>,
     pub seen: std::cell::Cell<u64>,
 }
 

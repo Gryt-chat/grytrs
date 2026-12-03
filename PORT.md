@@ -1790,8 +1790,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Give a role and a chip's remove send `server:roles:add` and
       `server:roles:remove`, and every later `server:details` refreshes this
       client's own role and permissions (GRYT-2337).
-      Three gaps. The search draws its text rather than taking the caret.
-      Kick and Ban live behind a `Menu` and a confirm, and this port has
+      Two gaps. Kick and Ban live behind a `Menu` and a confirm, and this port has
       neither. And the invite column needs `server:members:invites`, which
       is `ServerInvitesTab`'s row.
 - [x] `ServerRoleEditorTab`, with `roleOrder.ts` and `roleColorPresets.ts`
@@ -2012,8 +2011,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked on the dev server with filled definitions: the matrix, the
       comparison down to "2 differ", the filter, and the ladder at 640 wide.
       See `findings/role-grid.md`.
-      Two gaps. The filter draws its text, and the role pickers draw their
-      current option with the menus their own row.
+      One gap. The role pickers draw their current option with the menus
+      their own row.
 - [x] `ServerRoleEditorTab`'s other panels as `role_settings.rs` in Core and
       in `role_editor.rs`: mention, invite, auto-grant, and "When somebody
       joins" under the grid. The first role-editor row didn't list them.
