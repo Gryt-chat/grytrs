@@ -19,6 +19,7 @@ pub struct Fields {
     pub upload: Entity<Composer>,
     pub emoji: Entity<Composer>,
     pub role_name: Entity<Composer>,
+    pub webhook_name: Entity<Composer>,
     pub seen: std::cell::Cell<u64>,
 }
 

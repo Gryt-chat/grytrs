@@ -111,7 +111,7 @@ pub struct Composer {
     suggestion: (String, usize),
     dismissed: Option<String>,
     icon: Option<&'static str>,
-    roomy: bool,
+    pub roomy: bool,
     bare: bool,
     masked: bool,
     pub keys: Option<(Keyed, Keyed)>,

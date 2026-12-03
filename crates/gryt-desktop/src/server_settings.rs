@@ -312,7 +312,7 @@ fn page(
             return page.child(crate::emoji_upload::tab(view, emoji, cx)).into_any_element()
         }
         Some("webhooks") => {
-            return page.child(crate::webhooks::tab(view, cx)).into_any_element()
+            return page.child(crate::webhooks::tab(view, &overview.webhook_name, cx)).into_any_element()
         }
         Some("bots") => {
             return page.child(crate::bots::tab(view, cx)).into_any_element()

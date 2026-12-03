@@ -1,11 +1,12 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::webhooks as wh;
 
+use crate::composer::Composer;
 use crate::{icons, images, theme as t, ui, ChannelRow, Client, Shared};
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let text_channels: Vec<&ChannelRow> =
         view.channels.iter().filter(|c| wh::is_text(&c.kind)).collect();
     let can_create = !text_channels.is_empty();
@@ -53,7 +54,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         div().flex().w_full().flex_col().gap_3().children(
             view.webhooks
                 .iter()
-                .map(|w| card(view, w, &text_channels, cx))
+                .map(|w| card(view, w, &text_channels, name, cx))
                 .collect::<Vec<_>>(),
         ),
     )
@@ -64,6 +65,7 @@ fn card(
     view: &Shared,
     hook: &wh::Webhook,
     text_channels: &[&ChannelRow],
+    name: &Entity<Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let typed = view
@@ -78,6 +80,22 @@ fn card(
     let url = wh::url(hook, &view.http_base());
     let copy_id = hook.webhook_id.clone();
     let delete_id = hook.webhook_id.clone();
+    let name_field = if view.webhook_editing.as_deref() == Some(hook.webhook_id.as_str()) {
+        field_box(wh::NAME, div().flex_1().min_w(px(0.0)).child(name.clone()).into_any_element(), None)
+    } else {
+        let id = hook.webhook_id.clone();
+        div()
+            .id(gpui::SharedString::from(format!("webhook-name-{id}")))
+            .flex_1()
+            .min_w(px(160.0))
+            .cursor(gpui::CursorStyle::IBeam)
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.edit_webhook_name(&id, window, cx);
+            }))
+            .child(field(wh::NAME, &typed, wh::NAME_PLACEHOLDER, None))
+            .into_any_element()
+    };
 
     ui::surface(false)
         .child(
@@ -100,7 +118,7 @@ fn card(
                                 .w_full()
                                 .items_end()
                                 .gap_2()
-                                .child(field(wh::NAME, &typed, wh::NAME_PLACEHOLDER, None))
+                                .child(name_field)
                                 .child(field(
                                     wh::CHANNEL,
                                     channel.as_deref().unwrap_or_default(),
@@ -171,6 +189,14 @@ fn avatar(view: &Shared, hook: &wh::Webhook, name: &str) -> AnyElement {
 
 fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> AnyElement {
     let empty = value.is_empty();
+    let shown = div()
+        .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
+        .child(if empty { placeholder.to_string() } else { value.to_string() })
+        .into_any_element();
+    field_box(label, shown, max_w)
+}
+
+fn field_box(label: &str, inner: AnyElement, max_w: Option<f32>) -> AnyElement {
     let mut col = div()
         .flex()
         .flex_1()
@@ -196,9 +222,8 @@ fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> Any
                 .border_color(rgb(t::BORDER))
                 .bg(rgb(t::SURFACE_RAISED))
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
                 .overflow_hidden()
-                .child(if empty { placeholder.to_string() } else { value.to_string() }),
+                .child(inner),
         );
     if let Some(max) = max_w {
         col = col.max_w(px(max));
