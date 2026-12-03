@@ -1058,7 +1058,9 @@ here, ahead of everything else, against the TSX.
       the picture's left and right edges. Keep my face centered runs on
       Windows too (#940): UltraFace through Windows ML on the GPU, 1.5 to
       5 ms a look, with a second look around the last face when the whole
-      frame finds none. Left on Windows: rate control (#934).
+      frame finds none. The camera follows the viewers' reports through a live bitrate on the hardware encoder, and stops encoding while nobody watches, with a keyframe when someone comes back (#934).
+      Checked with the synthetic camera and a Cam Link 4K at 1920x1080: about 31 fps watched, none while the viewer was out of the call, and 32-34 again each time over four rounds.
+      The Cam Link had no signal, so its frames were black and rate control had nothing to react to.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
