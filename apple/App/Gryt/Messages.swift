@@ -368,13 +368,15 @@ struct DmScreen: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
+                    let rows = MessageTimes.rows(list)
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
                             VStack(alignment: .leading, spacing: 2) {
+                                if let day = rows[index].day { DayDivider(label: day) }
                                 MessageRow(
-                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote),
-                                    showHeader: index == 0 || list[index - 1].senderId != m.senderId,
+                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt),
+                                    showHeader: rows[index].header,
                                     picture: connection.picture(of: m.senderId),
                                     mine: m.senderId == connection.me
                                 )

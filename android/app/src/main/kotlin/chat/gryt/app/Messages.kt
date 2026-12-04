@@ -376,10 +376,13 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     val list = rememberLazyListState()
                     LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
                     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
+                        val places = messagePlaces(messages)
                         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
                             val state = connection.dmStates[m.id]
+                            val place = places[messages.lastIndex - i]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
-                                MessageRow(m.copy(name = name(m.sender)), showHeader = newestFirst.getOrNull(i + 1)?.sender != m.sender, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me) {}
+                                place.day?.let { DayDivider(it) }
+                                MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me) {}
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
                         }
