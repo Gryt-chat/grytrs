@@ -48,7 +48,7 @@ data class Member(val id: String, val name: String, val presence: String, val pi
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null)
 
-data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
+data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val color: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
 
 data class MdBlock(val kind: String, val runs: List<Span>, val top: Float)
 
@@ -1548,6 +1548,6 @@ private fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHe
 
 private fun blocks(m: JSONObject) = m.optJSONArray("blocks")?.objects()?.map { b ->
     MdBlock(b.optString("kind"), b.getJSONArray("runs").objects().map {
-        Span(it.optString("text"), it.text("style"), it.text("href"), it.text("channel"), it.optBoolean("bold"), it.optBoolean("italic"), it.optBoolean("strike"), it.optBoolean("code"))
+        Span(it.optString("text"), it.text("style"), it.text("href"), it.text("channel"), it.text("color"), it.optBoolean("bold"), it.optBoolean("italic"), it.optBoolean("strike"), it.optBoolean("code"))
     }, b.optDouble("top", 0.0).toFloat())
 }

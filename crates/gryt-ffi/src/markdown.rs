@@ -19,7 +19,15 @@ fn run_json(st: &ServerState, roles: &[String], run: Run) -> Value {
             let o = match target {
                 Target::User(id) => json!({ "text": label, "style": hit(id == st.me) }),
                 Target::Everyone | Target::Here => json!({ "text": label, "style": "hit" }),
-                Target::Role(id) => json!({ "text": label, "style": hit(roles.contains(&id)) }),
+                Target::Role(id) => {
+                    let role = st.roles.iter().find(|r| r.id == id);
+                    let mut o = json!({ "text": role.map_or(label, |r| format!("@{}", r.name)), "style": hit(roles.contains(&id)) });
+                    if let Some(color) = role.and_then(|r| r.color.clone()).filter(|c| !c.is_empty()) {
+                        o["color"] = json!(color);
+                    }
+                    o
+                }
+                // shortcut: a channel on another server reads as private; the TS app names it from that server's connection.
                 Target::Channel { id, host } => match st.channels.iter().find(|c| c.id == id && host.is_none()) {
                     Some(c) => json!({ "text": format!("#{}", c.name), "style": "channel", "channel": id }),
                     None => json!({ "text": PRIVATE_CHANNEL, "style": "private" }),
@@ -116,6 +124,14 @@ pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_role_mention_takes_the_role_name_and_colour() {
+        let role = serde_json::from_value(json!({ "id": "r1", "name": "Mods", "color": "#22c55e" })).unwrap();
+        let st = ServerState { roles: vec![role], ..Default::default() };
+        let got = blocks(&st, "hi [@role](role:r1)").unwrap();
+        assert_eq!(got[0]["runs"][1], json!({ "text": "@Mods", "style": "token", "color": "#22c55e" }));
+    }
 
     #[test]
     fn plain_text_has_no_blocks_and_markup_does() {
