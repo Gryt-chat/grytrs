@@ -6,6 +6,8 @@ import android.media.MediaFormat
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
@@ -17,21 +19,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 // Frames from the call, handed to whichever tile shows that person's camera or window.
 object VideoFeed {
-    private val screens = ConcurrentHashMap<String, VideoDecoder>()
+    private val screens = ConcurrentHashMap<String, CopyOnWriteArrayList<VideoDecoder>>()
 
-    fun show(decoder: VideoDecoder?, user: String, track: Int) {
-        if (decoder == null) screens.remove("$user/$track")?.close() else screens["$user/$track"] = decoder
+    // Each new screen asks again, which brings a keyframe; the stream stops when the last one goes.
+    fun add(decoder: VideoDecoder, connection: ServerConnection, user: String, track: Int) {
+        screens.getOrPut("$user/$track") { CopyOnWriteArrayList() }.add(decoder)
+        connection.watch(user, track, true)
+    }
+
+    fun remove(decoder: VideoDecoder, connection: ServerConnection, user: String, track: Int) {
+        val list = screens["$user/$track"] ?: return
+        if (!list.remove(decoder)) return
+        decoder.close()
+        if (list.isEmpty()) connection.watch(user, track, false)
     }
 
     fun frame(user: String, track: Int, codec: Int, data: ByteArray) {
-        if (codec == 1) screens["$user/$track"]?.decode(data)
+        if (codec == 1) screens["$user/$track"]?.forEach { it.decode(data) }
     }
 }
 
@@ -100,31 +113,36 @@ class VideoDecoder(private val surface: Surface, private val sized: (Float) -> U
     }
 }
 
-// Asks the call for someone's camera (track 0) or window (1 and up) while it's on screen, and draws it.
+// Asks the call for someone's camera (track 0) or window (1 and up) while it's on screen, and draws it; turn lays a wide picture on its side in a tall box.
 @Composable
-fun VideoView(connection: ServerConnection, user: String, track: Int, modifier: Modifier, fill: Boolean = false) {
+fun VideoView(connection: ServerConnection, user: String, track: Int, modifier: Modifier, fill: Boolean = false, turn: Boolean = false, overlay: @Composable BoxScope.() -> Unit = {}) {
     var aspect by remember { mutableStateOf<Float?>(null) }
-    DisposableEffect(user, track) { onDispose { VideoFeed.show(null, user, track); connection.watch(user, track, false) } }
+    val decoder = remember { arrayOfNulls<VideoDecoder>(1) }
+    DisposableEffect(user, track) { onDispose { decoder[0]?.let { VideoFeed.remove(it, connection, user, track) } } }
     BoxWithConstraints(modifier.clipToBounds().background(Color.Black), contentAlignment = Alignment.Center) {
         val a = aspect ?: (maxWidth / maxHeight)
-        val tall = (maxWidth / maxHeight > a) != fill
-        val size = if (tall) Modifier.requiredSize(maxHeight * a, maxHeight) else Modifier.requiredSize(maxWidth, maxWidth / a)
-        AndroidView(factory = { context ->
-            TextureView(context).apply {
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                        VideoFeed.show(VideoDecoder(Surface(texture)) { aspect = it }, user, track)
-                        connection.watch(user, track, true)
+        val sideways = turn && maxHeight > maxWidth && a > 1f
+        val (w, h) = if (sideways) maxHeight to maxWidth else maxWidth to maxHeight
+        val tall = (w / h > a) != fill
+        val size = if (tall) Modifier.requiredSize(h * a, h) else Modifier.requiredSize(w, w / a)
+        Box(Modifier.requiredSize(w, h).graphicsLayer { rotationZ = if (sideways) 90f else 0f }, contentAlignment = Alignment.Center) {
+            AndroidView(factory = { context ->
+                TextureView(context).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                            decoder[0] = VideoDecoder(Surface(texture)) { aspect = it }.also { VideoFeed.add(it, connection, user, track) }
+                        }
+                        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                            decoder[0]?.let { VideoFeed.remove(it, connection, user, track) }
+                            decoder[0] = null
+                            return true
+                        }
+                        override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
+                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
                     }
-                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                        VideoFeed.show(null, user, track)
-                        connection.watch(user, track, false)
-                        return true
-                    }
-                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
-                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
                 }
-            }
-        }, modifier = size)
+            }, modifier = size)
+            overlay()
+        }
     }
 }
