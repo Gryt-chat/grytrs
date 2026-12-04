@@ -142,9 +142,14 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
         shell.jumpTo = null
     }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
+        val places = messagePlaces(messages)
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }) {
-                shell.held = Held(message, it)
+            val place = places[messages.lastIndex - i]
+            Column {
+                place.day?.let { DayDivider(it) }
+                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }) {
+                    shell.held = Held(message, it)
+                }
             }
         }
     }
@@ -176,6 +181,7 @@ fun MessageRow(
         ) {
             IconView(Icon.SignInBold, 14.dp, c.muted)
             Txt(message.text.replace(MENTION, "$1"), c.muted, 14.sp)
+            messageTime(message.createdAt)?.let { Txt(it, c.muted, 12.sp) }
         }
     }
     val compact = layout == "compact"
@@ -194,16 +200,21 @@ fun MessageRow(
             horizontalAlignment = if (right) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(if (bubbles) 4.dp else if (compact) 2.dp else 0.dp),
         ) {
-            if (showHeader && !(bubbles && right)) {
-                Txt(
-                    if (compact) message.name.uppercase() else message.name,
-                    if (bubbles) c.muted else c.text,
-                    if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
-                    weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
-                    lineHeight = if (bubbles || compact) 17.sp else 21.sp,
-                    letterSpacing = if (compact) 0.7.sp else TextUnit.Unspecified,
-                    oneLine = true,
-                )
+            if (showHeader) {
+                Row(horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.Bottom) {
+                    // Your own bubbles on the right carry only the time.
+                    if (!(bubbles && right)) Txt(
+                        if (compact) message.name.uppercase() else message.name,
+                        if (bubbles) c.muted else c.text,
+                        if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
+                        Modifier.weight(1f, fill = false),
+                        weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
+                        lineHeight = if (bubbles || compact) 17.sp else 21.sp,
+                        letterSpacing = if (compact) 0.7.sp else TextUnit.Unspecified,
+                        oneLine = true,
+                    )
+                    messageTime(message.createdAt)?.let { Txt(it, c.muted, if (compact) 11.sp else 13.sp, lineHeight = if (bubbles || compact) 17.sp else 21.sp) }
+                }
             }
             val text = message.sealedNote ?: message.text
             val color = if (message.sealedNote == null) c.text else c.muted
