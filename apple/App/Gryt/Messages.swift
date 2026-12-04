@@ -314,7 +314,7 @@ struct DmScreen: View {
     let connection: ServerConnection
     let conversation: Conversation
     @State private var held: Message?
-    @State private var pinsOpen = false
+    @State private var infoOpen = false
     @State private var jump: String?
 
     private func may(_ permission: String) -> Bool { connection.may(conversation.id, permission) }
@@ -322,14 +322,14 @@ struct DmScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DmHeader(server: server, connection: connection, conversation: conversation, openPins: group ? { pinsOpen = true } : nil)
+            DmHeader(server: server, connection: connection, conversation: conversation, openInfo: { infoOpen = true })
             ConnectionNotice(connection: connection)
             if let notice { Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised) }
             messages
             DmComposer(server: server, connection: connection, conversation: conversation)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .overlay { if group { PinsDrawer(pins: connection.pins[conversation.id], open: $pinsOpen) { jump = $0 } } }
+        .overlay { DmInfoSheet(server: server, connection: connection, conversation: conversation, open: $infoOpen) { jump = $0 } }
         .overlay {
             if let held {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
@@ -348,7 +348,7 @@ struct DmScreen: View {
         .onChange(of: held != nil) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
-        .onChange(of: conversation.id) { (held, pinsOpen) = (nil, false) }
+        .onChange(of: conversation.id) { (held, infoOpen) = (nil, false) }
         .alert("Send this without encryption?", isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
             Button("Send unencrypted", role: .destructive) { connection.sendHeld(true) }
             Button("Cancel", role: .cancel) { connection.sendHeld(false) }
@@ -471,7 +471,7 @@ private struct DmHeader: View {
     let server: JoinedServer
     let connection: ServerConnection
     let conversation: Conversation
-    let openPins: (() -> Void)?
+    let openInfo: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -492,9 +492,9 @@ private struct DmHeader: View {
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
-            .onTapGesture { openPins?() }
+            .onTapGesture(perform: openInfo)
             .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Pinned messages") { openPins?() }
+            .accessibilityAction(named: "Conversation info", openInfo)
             if conversation.kind == "group" {
                 Button { shell.groupSettings = DmTarget(host: server.host, id: conversation.id) } label: {
                     IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())

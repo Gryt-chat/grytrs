@@ -1,0 +1,131 @@
+package chat.gryt.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val STATUS = mapOf("in_voice" to "In Voice", "online" to "Online", "afk" to "AFK", "offline" to "Offline")
+
+// Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
+@Composable
+fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conversation, onClose: () -> Unit, onPick: (String) -> Unit) {
+    val c = colors
+    val group = conversation.kind == "group"
+    val editGroup = { onClose(); shell.groupSettings = DmTarget(connection.server.host, conversation.id) }
+    BackHandler(onBack = onClose)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
+        val side = (maxWidth - 32.dp - 12.dp) / 3
+        Column(
+            Modifier.padding(top = 150.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
+                .clickable(remember { MutableInteractionSource() }, null) {},
+        ) {
+            Box(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button, onClick = onClose)
+                    .pointerInput(Unit) { detectVerticalDragGestures { _, dy -> if (dy > 20) onClose() } },
+                contentAlignment = Alignment.Center,
+            ) { Box(Modifier.size(40.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(c.border)) }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Avatar(72.dp, picture = if (group) null else shell.picture(connection, conversation.other?.id))
+                    Txt(conversation.title, c.text, 20.sp, weight = FontWeight.W700, align = TextAlign.Center)
+                    if (group) {
+                        Txt("Anybody here can rename it or add people.", c.muted, 13.sp)
+                        GrytButton("Edit group", Tone.Neutral, size = ButtonSize.Small, onClick = editGroup)
+                    }
+                }
+                if (group) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Section("Members", "${conversation.members.size + 1} with you")
+                        conversation.members.forEach { person ->
+                            val presence = connection.members.firstOrNull { it.id == person.id }?.presence
+                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Avatar(32.dp, picture = shell.picture(connection, person.id))
+                                Txt(person.nickname ?: "Someone", c.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600, oneLine = true)
+                                presence?.let { p -> STATUS[p]?.let { Txt(it, presenceColor(p), 13.sp) } }
+                            }
+                        }
+                        Row(
+                            Modifier.clickable(role = Role.Button, onClick = editGroup).padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IconView(Icon.PlusBold, 16.dp, c.accent)
+                            Txt("Add someone", c.accent, 15.sp, weight = FontWeight.W600)
+                        }
+                    }
+                }
+                connection.pins[conversation.id]?.takeIf { it.isNotEmpty() }?.let { pins ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Section("Pinned", "${pins.size}")
+                        pins.take(3).forEach { m ->
+                            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).clickable(role = Role.Button) { onClose(); onPick(m.id) }.padding(12.dp)) {
+                                Txt(m.text.ifEmpty { if (m.sealed) "Encrypted message" else if (m.files.isNotEmpty()) "Attachment" else "" }, c.text, 14.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                }
+                val shared = (if (group) connection.messages else connection.dms)[conversation.id].orEmpty().asReversed()
+                    .flatMap { connection.opened(it.files, shell.sealedDir) }.filter { it.state == "image" }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Section("Shared files", shared.size.takeIf { it > 0 }?.toString())
+                    if (shared.isEmpty()) Txt("Nothing shared yet.", c.muted, 13.sp)
+                    else shared.take(9).chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { row.forEach { Picture(shell, it, side to side) {} } }
+                    }
+                }
+                if (group) {
+                    Row(
+                        Modifier.clickable(role = Role.Button) {
+                            shell.sheet = Sheet("Leave ${conversation.title}?", null, listOf(SheetOption("Leave group", destructive = true) {
+                                connection.leaveGroup(conversation.id)
+                                onClose()
+                                shell.openDm = null
+                            }))
+                        }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IconView(Icon.DoorOpenFill, 16.dp, c.danger)
+                        Txt("Leave group", c.danger, 15.sp, weight = FontWeight.W600)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, count: String?) {
+    val c = colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.Bottom) {
+        Txt(title, c.muted, 13.sp, weight = FontWeight.W700)
+        Spacer(Modifier.weight(1f))
+        count?.let { Txt(it, c.muted, 12.sp) }
+    }
+}

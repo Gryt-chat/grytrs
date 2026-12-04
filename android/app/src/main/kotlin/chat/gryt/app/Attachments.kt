@@ -129,7 +129,7 @@ private fun Video(file: MessageFile, modifier: Modifier) = AndroidView(
 )
 
 @Composable
-private fun Picture(shell: Shell, file: MessageFile, size: Pair<Dp, Dp> = box(file), onTap: () -> Unit) {
+fun Picture(shell: Shell, file: MessageFile, size: Pair<Dp, Dp> = box(file), onTap: () -> Unit) {
     val (w, h) = size
     val shape = RoundedCornerShape(Radius.md)
     val image = shell.image(file.url)
