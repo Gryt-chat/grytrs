@@ -432,7 +432,8 @@ public struct ApprovedServer: Encodable, Sendable, Equatable {
     public let host: String
     public let name: String
     public let secure: Bool
-    public init(host: String, name: String, secure: Bool) { (self.host, self.name, self.secure) = (host, name, secure) }
+    public let nickname: String?
+    public init(host: String, name: String, secure: Bool, nickname: String? = nil) { (self.host, self.name, self.secure, self.nickname) = (host, name, secure, nickname) }
 }
 
 public struct PairedServer: Decodable, Sendable, Equatable {
@@ -493,6 +494,7 @@ public struct Member: Decodable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let presence: String
+    public let picture: String?
 }
 
 public struct Message: Decodable, Sendable, Equatable {

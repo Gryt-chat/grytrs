@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -88,9 +89,13 @@ import kotlin.math.abs
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.BitmapFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -319,7 +324,10 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
                         Tab.Server -> IconView(Icon.HouseLine, 21.33.dp, tint)
                         Tab.Messages -> IconView(Icon.ChatTeardropText, 21.33.dp, tint)
                         Tab.Search -> IconView(Icon.MagnifyingGlass, 21.33.dp, tint)
-                        Tab.You -> Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape), shell.owl)
+                        Tab.You -> {
+                            LaunchedEffect(shell.shownName) { shell.drawOwl() }
+                            Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape), shell.owl, shell.picture)
+                        }
                     }
                 }
             }
@@ -328,8 +336,12 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null) {
-    if (image != null) Image(image, null, modifier.size(size).clip(CircleShape))
+fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, picture: String? = null) {
+    val loaded by produceState<ImageBitmap?>(null, picture) {
+        value = picture?.let { url -> withContext(Dispatchers.IO) { runCatching { java.net.URL(url).readBytes() }.getOrNull() } }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    val shown = loaded ?: image
+    if (shown != null) Image(shown, null, modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
     else Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover))
 }
 
