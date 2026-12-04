@@ -96,6 +96,7 @@ final class ServerConnection {
     }
     var threadUnread: [String: Int] = [:]
     var unread = Unread()
+    var notifyMenu: NotifyMenu?
     @ObservationIgnored var pendingRoot: String?
     var forum: ForumView?
     var composingTopic = false
@@ -544,6 +545,7 @@ final class ServerConnection {
             if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .threads(kind, list): threadsChanged(kind, list)
+        case let .notifyMenu(menu): notifyMenu = menu
         case let .unread(counts):
             unread = counts
             threadUnread = counts.threads

@@ -7,6 +7,7 @@ public enum Command: Encodable, Sendable {
     case join(conversationId: String)
     case channelClose(conversationId: String)
     case markRead(conversationId: String?)
+    case notifyMenu(conversationId: String)
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
@@ -162,6 +163,9 @@ public enum Command: Encodable, Sendable {
         case let .markRead(conversationId):
             try c.encode("mark_read", forKey: .type)
             try c.encodeIfPresent(conversationId, forKey: .conversationId)
+        case let .notifyMenu(conversationId):
+            try c.encode("notify_menu", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
         case let .send(conversationId, text, files, replyTo, threadId):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1206,6 +1210,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case sound(String)
     case threads(kind: String, [ThreadSummary])
     case unread(Unread)
+    case notifyMenu(NotifyMenu)
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
     case forum(ForumView)
@@ -1358,6 +1363,7 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .threadHistory(thread: try c.decode(ThreadSummary.self, forKey: .thread), root: try c.decodeIfPresent(Message.self, forKey: .root), messages: try c.decode([Message].self, forKey: .messages),
                                   hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
         case "unread": self = .unread(try Unread(from: decoder))
+        case "notify_menu": self = .notifyMenu(try NotifyMenu(from: decoder))
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
@@ -1506,6 +1512,15 @@ private final class EventSink: @unchecked Sendable {
     func yield(_ json: String) {
         continuation.yield((try? decoder.decode(Event.self, from: Data(json.utf8))) ?? .unknown(json))
     }
+}
+
+public struct NotifyMenu: Decodable, Equatable, Sendable, Identifiable {
+    public struct Choice: Decodable, Equatable, Sendable { public let label: String; public let level: String? }
+    public let host: String
+    public let conversationId: String
+    public let message: String
+    public let choices: [Choice]
+    public var id: String { conversationId }
 }
 
 public struct Unread: Decodable, Equatable, Sendable {
