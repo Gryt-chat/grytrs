@@ -230,11 +230,7 @@ private struct ChannelList: View {
                         .padding(.horizontal, 26).padding(.top, 14)
                 }
             }
-            .confirmationDialog("Notifications", isPresented: Binding(get: { connection.notifyMenu != nil }, set: { if !$0 { connection.notifyMenu = nil } }), titleVisibility: .visible, presenting: connection.notifyMenu) { menu in
-                ForEach(menu.choices, id: \.label) { choice in
-                    Button(choice.label) { shell.setNotify(.notifyConversation(host: menu.host, id: menu.conversationId, level: choice.level)) }
-                }
-            } message: { Text($0.message) }
+            .modifier(NotifyMenuDialog(connection: connection, fromChannel: false))
             .fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil }, set: { if !$0 { connection.scopeChannel = nil } })) {
                 if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
             }

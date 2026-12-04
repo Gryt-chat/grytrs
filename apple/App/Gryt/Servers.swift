@@ -117,6 +117,8 @@ final class ServerConnection {
     var emojiResults: (query: String, items: [EmojiItem])?
     var typing: (conversationId: String, label: String)?
     var threadTyping: (threadId: String, label: String)?
+    var searchAnswer: SearchTab?
+    var notifyFromChannel = false
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -654,6 +656,7 @@ final class ServerConnection {
             } else if let text {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote).marked(edited: nil, draft: draft))
             }
+        case let .search(tab): searchAnswer = tab
         case let .typing(conversationId, label, threadId, threadLabel):
             typing = conversationId.flatMap { c in label.map { (c, $0) } }
             threadTyping = threadId.flatMap { t in threadLabel.map { (t, $0) } }
