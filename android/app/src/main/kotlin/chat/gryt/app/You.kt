@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -77,6 +77,7 @@ fun YouScreen(shell: Shell) {
         YouPage.ThemeEditor -> ThemeEditorScreen(shell)
         YouPage.Notifications -> NotificationsScreen(shell)
         YouPage.MicTest -> MicTestScreen(shell)
+        YouPage.AuthServer -> AuthServerScreen(shell)
         null -> YouHome(shell)
     }
 }
@@ -121,6 +122,9 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Theme") {
             YouRow("Theme", shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
+        }
+        YouGroup("Advanced") {
+            YouRow("Auth server", shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
         }
         YouGroup("About") {
             BuildRow()
