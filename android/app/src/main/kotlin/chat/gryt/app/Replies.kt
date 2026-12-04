@@ -100,22 +100,30 @@ fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
 
 @Composable
 fun ReplyBar(parent: ChatMessage, onCancel: () -> Unit) {
+    val author = if (parent.sender == "system") "System" else parent.name.ifEmpty { parent.sender }
+    ComposerContext(Icon.ArrowBendUpLeftBold, "Replying to $author", parent.quote, "Cancel reply", onCancel)
+}
+
+@Composable
+fun EditBar(message: ChatMessage, onCancel: () -> Unit) = ComposerContext(Icon.PencilSimpleFill, "Editing message", message.quote, "Stop editing", onCancel)
+
+@Composable
+private fun ComposerContext(icon: Icon, label: String, quote: String, cancel: String, onCancel: () -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(14.dp)
-    val author = if (parent.sender == "system") "System" else parent.name.ifEmpty { parent.sender }
     Row(
         Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)
             .padding(start = space(3), end = space(1.5f), top = space(1.5f), bottom = space(1.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        IconView(Icon.ArrowBendUpLeftBold, 15.dp, c.accent)
+        IconView(icon, 15.dp, c.accent)
         Column(Modifier.weight(1f)) {
-            Txt("Replying to $author", c.accent, 13.sp, weight = FontWeight.W600, oneLine = true)
-            if (parent.quote.isNotEmpty()) Txt(parent.quote, c.muted, 13.sp, oneLine = true)
+            Txt(label, c.accent, 13.sp, weight = FontWeight.W600, oneLine = true)
+            if (quote.isNotEmpty()) Txt(quote, c.muted, 13.sp, oneLine = true)
         }
         Box(
-            Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).semantics { contentDescription = "Cancel reply" },
+            Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).semantics { contentDescription = cancel },
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.XBold, 15.dp, c.muted) }
     }

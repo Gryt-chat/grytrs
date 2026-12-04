@@ -83,11 +83,23 @@ struct ReplyBar: View {
     let cancel: () -> Void
 
     var body: some View {
+        ComposerContext(icon: .arrowBendUpLeftBold, label: "Replying to \(parent.author)", quote: parent.quote, cancelLabel: "Cancel reply", cancel: cancel)
+    }
+}
+
+struct ComposerContext: View {
+    let icon: Icon
+    let label: String
+    let quote: String?
+    let cancelLabel: String
+    let cancel: () -> Void
+
+    var body: some View {
         HStack(spacing: 8) {
-            IconView(.arrowBendUpLeftBold, size: 15, color: Theme.accent)
+            IconView(icon, size: 15, color: Theme.accent)
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: "Replying to \(parent.author)").font(Theme.font(13, 600)).foregroundStyle(Theme.accent).lineLimit(1)
-                if let quote = parent.quote, !quote.isEmpty {
+                Text(verbatim: label).font(Theme.font(13, 600)).foregroundStyle(Theme.accent).lineLimit(1)
+                if let quote, !quote.isEmpty {
                     Text(verbatim: quote).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }
@@ -95,7 +107,7 @@ struct ReplyBar: View {
             Button(action: cancel) {
                 IconView(.xBold, size: 15, color: Theme.muted).frame(width: 28, height: 28).contentShape(Circle())
             }
-            .accessibilityLabel("Cancel reply")
+            .accessibilityLabel(cancelLabel)
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)

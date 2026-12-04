@@ -46,7 +46,7 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "")
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false)
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -125,6 +125,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
     val replying = mutableStateMapOf<String, ChatMessage>()
+    val editing = mutableStateMapOf<String, ChatMessage>()
     private val opened = mutableStateMapOf<String, String>()
     private val opening = mutableSetOf<String>()
     val dmModes = mutableStateMapOf<String, DmMode>()
@@ -240,6 +241,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun pin(conversation: String, message: String, pinned: Boolean) {
         session?.send(JSONObject(mapOf("type" to "pin", "conversation_id" to conversation, "message_id" to message, "pinned" to pinned)))
+    }
+
+    fun acknowledged(id: String) = id !in echoes
+
+    fun edit(conversation: String, message: String, text: String) {
+        session?.send(JSONObject(mapOf("type" to "edit", "conversation_id" to conversation, "message_id" to message, "text" to text)))
+    }
+
+    fun delete(conversation: String, message: String) {
+        session?.send(JSONObject(mapOf("type" to "delete", "conversation_id" to conversation, "message_id" to message)))
+    }
+
+    fun report(conversation: String, message: String) {
+        session?.send(JSONObject(mapOf("type" to "report_message", "conversation_id" to conversation, "message_id" to message)))
     }
 
     fun preview(url: String, conversation: String) {
@@ -452,6 +467,17 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 }
                 event.optJSONObject("notice")?.let(onNotice)
             }
+            "message_edited" -> {
+                val m = chatMessage(event)
+                for (map in listOf(messages, pins)) map[m.conversation]?.let { list -> map[m.conversation] = list.map { if (it.id == m.id) m else it } }
+            }
+            "message_deleted" -> {
+                val (conversation, id) = event.getString("conversation_id") to event.getString("message_id")
+                for (map in listOf(messages, pins)) map[conversation]?.let { list -> map[conversation] = list.filter { it.id != id } }
+                if (editing[conversation]?.id == id) editing.remove(conversation)
+                if (replying[conversation]?.id == id) replying.remove(conversation)
+            }
+            "message_reported" -> event.text("message")?.let(onToast)
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
@@ -612,7 +638,7 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"))
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))
