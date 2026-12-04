@@ -49,7 +49,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null)
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -373,6 +373,28 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "group_add", "conversation_id" to conversation, "server_user_id" to serverUserId)))
     }
 
+    var discord by mutableStateOf(DiscordImport())
+
+    fun discordOpen(path: String) {
+        discord = DiscordImport(busy = true)
+        session?.send(JSONObject(mapOf("type" to "discord_open", "path" to path)))
+    }
+
+    fun discordPlan(dm: DiscordDm) {
+        discord = discord.copy(picked = dm, busy = true, error = null)
+        session?.send(JSONObject(mapOf("type" to "discord_plan", "channel_id" to dm.channelId)))
+    }
+
+    fun discordStart(conversation: String, everything: Boolean, dir: String) {
+        discord = discord.copy(started = true, error = null)
+        session?.send(JSONObject(mapOf("type" to "discord_start", "conversation_id" to conversation, "everything" to everything, "dir" to dir)))
+    }
+
+    fun discordStop() {
+        if (discord.started && discord.done == null) session?.send(JSONObject(mapOf("type" to "discord_stop")))
+        discord = DiscordImport()
+    }
+
     fun leaveGroup(conversation: String) {
         session?.send(JSONObject(mapOf("type" to "group_leave", "conversation_id" to conversation)))
     }
@@ -570,16 +592,21 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_history" -> {
                 val id = event.getString("conversation_id")
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft")) } + pending
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from")) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"), importedFrom = event.text("imported_from"))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
+            "discord_dms" -> discord = discord.copy(busy = false, error = event.text("error"), dms = event.optJSONArray("dms")?.objects().orEmpty().map { DiscordDm(it.getString("channel_id"), it.optString("name"), it.text("avatar_url"), it.optInt("messages"), it.optInt("files")) })
+            "discord_plan" -> discord = event.text("error")?.let { discord.copy(busy = false, error = it) } ?: discord.copy(busy = false, error = null, plan = event.optInt("messages") to event.optInt("with_files"))
+            "discord_progress" -> discord = discord.copy(progress = event)
+            "discord_done" -> discord = event.text("error")?.let { discord.copy(error = it, started = false, progress = null) } ?: discord.copy(done = event)
+            "dm_imported" -> session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to event.getString("conversation_id"))))
             "dm_change" -> applyDmChange(event.getString("conversation_id"), event.optString("sender_id"), event)
             "dm_sent" -> {
                 val id = event.getString("conversation_id")
@@ -880,6 +907,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var held by mutableStateOf<Held?>(null)
     var pinsOpen by mutableStateOf(false)
     var dmInfoOpen by mutableStateOf(false)
+    var discordOpen by mutableStateOf(false)
     var card by mutableStateOf<CardOpen?>(null)
     var jumpTo by mutableStateOf<String?>(null)
     var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
