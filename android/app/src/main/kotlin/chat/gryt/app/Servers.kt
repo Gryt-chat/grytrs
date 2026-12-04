@@ -689,7 +689,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val id = event.getString("conversation_id")
                 val failed = dms[id].orEmpty().filter { dmStates[it.id] is DmState.Failed }
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from")) } + pending
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
                 val fresh = dms[id].orEmpty().map { it.id }.toSet()
                 dms[id] = dms[id].orEmpty() + failed.filter { it.id !in fresh }
@@ -706,6 +706,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "discord_progress" -> discord = discord.copy(progress = event)
             "discord_done" -> discord = event.text("error")?.let { discord.copy(error = it, started = false, progress = null) } ?: discord.copy(done = event)
             "dm_imported" -> session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to event.getString("conversation_id"))))
+            "dm_reactions" -> {
+                val id = event.getString("conversation_id")
+                val mid = event.getString("id")
+                dms[id]?.let { list -> dms[id] = list.map { if (it.id == mid) it.copy(reactions = reactions(event)) else it } }
+            }
             "dm_change" -> applyDmChange(event.getString("conversation_id"), event.optString("sender_id"), event)
             "dm_sent" -> {
                 val id = event.getString("conversation_id")
