@@ -114,16 +114,16 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
 }
 
 @Composable
-fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, picture: ImageBitmap?, onClose: () -> Unit) {
+fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, pinnable: Boolean, onClose: () -> Unit) {
     val c = colors
     val context = LocalContext.current
-    val pinned = connection.pins[channel.id].orEmpty().any { it.id == held.message.id }
+    val pinned = connection.pins[conversation].orEmpty().any { it.id == held.message.id }
     val actions = listOfNotNull(
-        Triple("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[channel.id] = held.message }.takeIf { canReplyTo(held.message) },
+        Triple("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = held.message }.takeIf { canReplyTo(held.message) && connection.dmStates[held.message.id] == null },
         Triple("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", held.message.text))
         }.takeIf { held.message.text.isNotEmpty() },
-        Triple(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(channel.id, held.message.id, !pinned) },
+        Triple(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, held.message.id, !pinned) }.takeIf { pinnable },
     )
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {

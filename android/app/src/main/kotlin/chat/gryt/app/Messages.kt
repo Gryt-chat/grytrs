@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -313,6 +314,7 @@ fun sendFailure(code: String?): String = when (code) {
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
+    DisposableEffect(conversation.id) { onDispose { shell.held = null } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
     }
@@ -393,7 +395,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                                 val jump: (() -> Unit)? = parent?.let { p -> { scope.launch { list.animateScrollToItem(newestFirst.indexOfFirst { it.id == p.id }) } } }
                                 val stub: (@Composable () -> Unit)? = m.replyTo?.let { { ReplyStub(parent, jump) } }
                                 SwipeToReply(canReplyTo(m) && state == null, { connection.replying[conversation.id] = m.copy(name = name(m.sender)) }) {
-                                    MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) {}
+                                    MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) { shell.held = Held(m.copy(name = name(m.sender)), it) }
                                 }
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
