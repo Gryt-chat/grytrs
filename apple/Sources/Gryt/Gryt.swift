@@ -9,6 +9,8 @@ public enum Command: Encodable, Sendable {
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
     case threadStatus(conversationId: String, threadId: String, status: String, answerMessageId: String? = nil)
+    case forumFilter(filter: String? = nil, tags: [String]? = nil)
+    case forumCreate(title: String, text: String, tagIds: [String])
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -105,7 +107,8 @@ public enum Command: Encodable, Sendable {
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
         case answerMessageId = "answer_message_id"
-        case before, status
+        case before, status, filter, tags, title
+        case tagIds = "tag_ids"
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
         case conversationId = "conversation_id"
         case senderId = "sender_id"
@@ -170,6 +173,15 @@ public enum Command: Encodable, Sendable {
             try c.encode(threadId, forKey: .threadId)
             try c.encode(status, forKey: .status)
             try c.encodeIfPresent(answerMessageId, forKey: .answerMessageId)
+        case let .forumFilter(filter, tags):
+            try c.encode("forum_filter", forKey: .type)
+            try c.encodeIfPresent(filter, forKey: .filter)
+            try c.encodeIfPresent(tags, forKey: .tags)
+        case let .forumCreate(title, text, tagIds):
+            try c.encode("forum_create", forKey: .type)
+            try c.encode(title, forKey: .title)
+            try c.encode(text, forKey: .text)
+            try c.encode(tagIds, forKey: .tagIds)
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -656,6 +668,55 @@ public struct Channel: Decodable, Sendable, Equatable {
     public let name: String
     public let kind: String
     public let may: [String]?
+    public var forum: Bool? = nil
+    public var tags: [ForumTag]? = nil
+}
+
+public struct ForumTag: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public var emoji: String? = nil
+    public var color: String? = nil
+}
+
+public struct ForumView: Decodable, Sendable, Equatable {
+    public struct Filter: Decodable, Sendable, Equatable, Identifiable {
+        public let key: String
+        public let label: String
+        public let count: Int
+        public let on: Bool
+        public var id: String { key }
+    }
+    public struct Topic: Decodable, Sendable, Equatable, Identifiable {
+        public let threadId: String
+        public let rootMessageId: String
+        public let conversationId: String
+        public let createdBy: String
+        public let title: String
+        public var preview: String? = nil
+        public let status: String
+        public let tags: [String]
+        public let replyCount: Int
+        public let by: String
+        public let line: String
+        public var when: String? = nil
+        public var id: String { threadId }
+    }
+    public var conversationId: String? = nil
+    public let loading: Bool
+    public let empty: Bool
+    public let filters: [Filter]
+    public let picked: [String]
+    public let topics: [Topic]
+    public let creating: Bool
+    public var error: String? = nil
+    public var created: Bool? = nil
+}
+
+extension ForumView.Topic {
+    public var summary: ThreadSummary {
+        ThreadSummary(threadId: threadId, rootMessageId: rootMessageId, conversationId: conversationId, title: title, createdBy: createdBy, status: status, replyCount: replyCount, tags: tags)
+    }
 }
 
 public struct Member: Decodable, Sendable, Equatable {
@@ -1125,6 +1186,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case threads(kind: String, [ThreadSummary])
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
+    case forum(ForumView)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -1274,6 +1336,7 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .threadHistory(thread: try c.decode(ThreadSummary.self, forKey: .thread), root: try c.decodeIfPresent(Message.self, forKey: .root), messages: try c.decode([Message].self, forKey: .messages),
                                   hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
+        case "forum": self = .forum(try ForumView(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
         case "discord_plan":
             self = .discordPlan(messages: try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0, withFiles: try c.decodeIfPresent(Int.self, forKey: .withFiles) ?? 0, error: try c.decodeIfPresent(String.self, forKey: .error))

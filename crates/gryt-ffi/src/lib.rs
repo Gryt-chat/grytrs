@@ -24,6 +24,7 @@ mod attach;
 mod card;
 mod contacts;
 mod discord;
+mod forum;
 mod dm;
 mod identity;
 mod lan;
@@ -394,13 +395,14 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_status"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_status" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
-                    st.open = Some(id.clone());
+                    let before = st.open.replace(id.clone());
+                    forum::joined(&mut st, before.as_deref(), &id, &l.commands);
                     for read in st.mark_opened_read(&id) {
                         let _ = l.commands.send(read);
                     }
@@ -495,6 +497,7 @@ impl GrytSession {
                 }
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
+            (Some("forum_filter" | "forum_create"), Some(l)) => forum::handle(&l.commands, &l.state, &command),
             (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
                 (Some(conversation_id), Some(root_message_id)) => {
                     let _ = l.commands.send(Command::CreateThread { conversation_id, root_message_id, title: None });
@@ -728,7 +731,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             st.apply_channels(cs);
             st.pick_channel(host, None, now_ms() as f64, 50);
             let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
-            Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
+            Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
         }
         Event::Scope(state) => {
             let about = state.channel_id.clone().or_else(|| state.folder_id.clone());
@@ -841,7 +844,26 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
-        Event::ThreadSummary { kind, payload } => Some(threads_json(st, kind, payload)),
+        Event::ThreadSummary { kind, payload } => {
+            if let Some(id) = st.open.clone().filter(|id| kind != "history" && forum::is_forum(st, id)) {
+                send(Some(Command::FetchTopics { conversation_id: id }));
+            }
+            Some(threads_json(st, kind, payload))
+        }
+        Event::Topics(list) => {
+            st.apply_topics(list);
+            Some(forum::view(st))
+        }
+        Event::TopicCreated => {
+            st.apply_topic_created();
+            let mut out = forum::view(st);
+            out["created"] = json!(true);
+            Some(out)
+        }
+        Event::ForumError(said) => {
+            st.apply_forum_error(said);
+            Some(forum::view(st))
+        }
         Event::ThreadHistory(h) => Some(json!({ "type": "thread_history", "conversation_id": h.conversation_id, "thread": thread_json(&h.thread), "root": h.root.map(|m| message_json(st, &m, &url)), "messages": h.items.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>(), "has_more": h.has_more, "older": h.before.is_some() })),
         Event::ThreadError(said) => Some(json!({ "type": "thread_error", "message": said })),
         Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>() })),

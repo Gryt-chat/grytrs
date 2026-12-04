@@ -93,6 +93,8 @@ final class ServerConnection {
     var threads: [String: ThreadSummary] = [:]
     var thread: OpenThread?
     @ObservationIgnored var pendingRoot: String?
+    var forum: ForumView?
+    var composingTopic = false
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
     private var serverMay: [String] = []
@@ -528,6 +530,9 @@ final class ServerConnection {
             if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .threads(kind, list): threadsChanged(kind, list)
+        case let .forum(view):
+            if view.created == true { composingTopic = false }
+            forum = view
         case let .threadHistory(t, root, list, hasMore, older):
             guard var open = thread, open.summary.threadId == t.threadId else { break }
             if older { open.replies.insert(contentsOf: list, at: 0) } else { (open.root, open.replies) = (root, list) }
