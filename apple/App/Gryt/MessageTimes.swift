@@ -39,11 +39,16 @@ enum MessageTimes {
 
 struct DayDivider: View {
     let label: String
+    var discord = false
 
     var body: some View {
         HStack(spacing: 12) {
             Rectangle().fill(Theme.border).frame(height: 1)
             Text(label).font(Theme.font(12, 600)).foregroundStyle(Theme.muted).fixedSize()
+            if discord {
+                Text("Discord").font(Theme.font(11, 700)).foregroundStyle(Theme.muted).fixedSize()
+                    .padding(.horizontal, 6).overlay(Capsule().strokeBorder(Theme.border))
+            }
             Rectangle().fill(Theme.border).frame(height: 1)
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 4)

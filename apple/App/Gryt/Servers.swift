@@ -89,6 +89,7 @@ final class ServerConnection {
     private var opened: [String: String] = [:]
     @ObservationIgnored private var opening: Set<String> = []
     var dmLoaded: Set<String> = []
+    var discord = DiscordImport()
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
     private var serverMay: [String] = []
@@ -261,6 +262,29 @@ final class ServerConnection {
 
     func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil) {
         try? session?.send(.send(conversationId: channelId, text: text, files: files, replyTo: replyTo))
+    }
+
+    func discordOpen(_ path: String) {
+        discord = DiscordImport(busy: true)
+        try? session?.send(.discordOpen(path: path))
+    }
+
+    func discordPlan(_ dm: DiscordDm) {
+        discord.picked = dm
+        discord.busy = true
+        discord.error = nil
+        try? session?.send(.discordPlan(channelId: dm.channelId))
+    }
+
+    func discordStart(_ conversationId: String, everything: Bool) {
+        discord.started = true
+        discord.error = nil
+        try? session?.send(.discordStart(conversationId: conversationId, everything: everything, dir: FileManager.default.temporaryDirectory.path))
+    }
+
+    func discordStop() {
+        if discord.started && discord.done == nil { try? session?.send(.discordStop) }
+        discord = DiscordImport()
     }
 
     func openDm(_ conversation: Conversation) {
@@ -507,13 +531,13 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft, imported: $0.importedFrom) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft, imported: message.importedFrom))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
@@ -616,6 +640,26 @@ final class ServerConnection {
             onChatError(message)
         case let .filesSent(conversationId, error):
             filesSent[conversationId] = FilesSent(error: error)
+        case let .discordDms(list, error):
+            discord.busy = false
+            discord.dms = list
+            discord.error = error
+        case let .discordPlan(messages, withFiles, error):
+            discord.busy = false
+            discord.error = error
+            if error == nil { discord.plan = (messages, withFiles) }
+        case let .discordProgress(_, progress):
+            discord.progress = progress
+        case let .discordDone(_, done):
+            if let error = done.error {
+                discord.error = error
+                discord.started = false
+                discord.progress = nil
+            } else {
+                discord.done = done
+            }
+        case let .dmImported(conversationId):
+            try? session?.send(.dmHistory(conversationId: conversationId))
         case let .pictureSaved(error):
             pictureSaving = false
             if let error { onChatError(error) }
