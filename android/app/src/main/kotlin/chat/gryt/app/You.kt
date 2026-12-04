@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -76,6 +76,7 @@ fun YouScreen(shell: Shell) {
         YouPage.Theme -> ThemeScreen(shell)
         YouPage.ThemeEditor -> ThemeEditorScreen(shell)
         YouPage.Notifications -> NotificationsScreen(shell)
+        YouPage.MicTest -> MicTestScreen(shell)
         null -> YouHome(shell)
     }
 }
@@ -107,6 +108,7 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Voice & video") {
             SwitchRow("Push to talk", "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", shell.pushToTalk) { shell.pickPushToTalk(it) }
+            YouRow("Microphone test", "Check the phone hears you, without joining a call", Icon.MicrophoneFill) { shell.youPage = YouPage.MicTest }
         }
         YouGroup("Appearance") {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }

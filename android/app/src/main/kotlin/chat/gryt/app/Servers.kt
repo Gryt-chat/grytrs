@@ -623,6 +623,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var appearance by mutableStateOf(prefs.getString("gryt.appearance", null) ?: "system")
         private set
 
+    val micCheck = MicCheck()
+
+    fun micTest(on: Boolean) {
+        micCheck.reset(on)
+        val send = { mic: Boolean -> you.send(JSONObject(mapOf("type" to "mic_test", "on" to mic) + (dev.mic?.let { mapOf("mic" to it) } ?: emptyMap()))) }
+        if (!on) return send(false)
+        if (dev.mic != null) return send(true)
+        askMic { allowed ->
+            if (micCheck.running) { if (allowed) send(true) else micCheck.blocked = true }
+        }
+    }
+
     var pushToTalk by mutableStateOf(prefs.getBoolean("gryt.pushToTalk", false))
         private set
 
@@ -853,6 +865,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
                 yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
             }
+            "mic_level" -> micCheck.push(e.getDouble("db"))
             "notify_prefs" -> {
                 val presets = { key: String -> e.getJSONArray(key).objects().map { it.getString("id") to it.getString("label") } }
                 notify = NotifyPrefs(

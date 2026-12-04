@@ -65,6 +65,29 @@ fn levels(call: &Call) -> [String; 2] {
     [format!("sending {}", u8::from(!call.muted && !call.deafened && !call.quiet)), format!("output {}", if call.deafened { 0 } else { 1 })]
 }
 
+// Monitor mode: the mic's levels with no call and nothing sent. Ignored by an engine that's in a call, so it gets its own.
+pub(crate) fn mic_test(slot: &Mutex<Option<Linked>>, events: &Events, command: &Value) -> Option<Value> {
+    let mut slot = slot.lock().expect("mic test");
+    *slot = None;
+    if !command.get("on").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    let events = events.clone();
+    let Some(engine) = Linked::new(move |line| {
+        if let Some(Line::Report(r)) = parse(line) {
+            push(&events, json!({ "type": "mic_level", "db": r.mic_db, "speaking": r.mic_speaking }));
+        }
+    }) else {
+        return error("this build has no voice engine");
+    };
+    if let Some(mic) = command.get("mic").and_then(Value::as_str) {
+        engine.command(&format!("mic {mic}"));
+    }
+    engine.command("monitor 1");
+    *slot = Some(engine);
+    None
+}
+
 pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
     let Some(channel) = command.get("channel_id").and_then(Value::as_str) else { return error("voice_join needs a channel_id") };
     let engine = {

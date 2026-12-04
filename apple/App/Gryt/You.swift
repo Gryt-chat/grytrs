@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications
+    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest
 }
 
 struct YouScreen: View {
@@ -32,6 +32,7 @@ struct YouScreen: View {
                     }
                     YouGroup("Voice & video") {
                         SwitchRow(label: "Push to talk", detail: "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", on: shell.pushToTalk) { shell.pushToTalk = $0 }
+                        YouRow(.microphoneFill, "Microphone test", detail: "Check the phone hears you, without joining a call") { shell.youPath.append(.micTest) }
                     }
                     YouGroup("Appearance") {
                         ForEach(Appearance.options, id: \.value) { option in
@@ -71,6 +72,7 @@ struct YouScreen: View {
                 case .theme: ThemeScreen()
                 case .themeEditor: ThemeEditorScreen()
                 case .notifications: NotificationsScreen()
+                case .micTest: MicTestScreen()
                 }
             }
         }
