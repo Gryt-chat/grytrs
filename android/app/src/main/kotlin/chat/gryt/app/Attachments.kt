@@ -1,10 +1,14 @@
 package chat.gryt.app
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,12 +40,28 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -54,6 +74,7 @@ fun Attachments(shell: Shell, files: List<MessageFile>) {
             // Two or more pictures go in one gallery, where the first of them would be.
             "image" -> if (pictures.size < 2) Picture(shell, file) { open = 0 } else if (file == pictures[0]) Gallery(shell, pictures) { open = it }
             "video" -> Clip(file)
+            "image_deleted", "deleted" -> DeletedFile(file)
             "checking" -> Checking(file)
             "refused" -> FileCard(file, "Couldn't be used")
             else -> FileCard(file)
@@ -166,22 +187,92 @@ private fun FileCard(file: MessageFile, note: String? = null) {
     }
 }
 
+// A file an owner deleted: its name struck through, or an empty tile where a picture was.
+@Composable
+private fun DeletedFile(file: MessageFile) {
+    val c = colors
+    val shape = RoundedCornerShape(Radius.md)
+    val box = Modifier.clip(shape).background(c.surface).border(1.dp, c.border, shape).semantics(mergeDescendants = true) {}
+    if (file.state == "image_deleted") Column(
+        box.size(240.dp, 140.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(space(1), Alignment.CenterVertically),
+    ) {
+        IconView(Icon.ImageFill, 20.dp, c.muted)
+        Txt("Image deleted", c.muted, 12.sp)
+    }
+    else Row(box.padding(space(2)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
+        IconView(Icon.FileFill, 18.dp, c.muted)
+        val struck = buildAnnotatedString {
+            withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(file.name) }
+            append(" · Deleted")
+        }
+        Txt(struck, c.muted, 13.sp, oneLine = true)
+    }
+}
+
 @Composable
 private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val pager = rememberPagerState(start) { files.size }
+    var zoomed by remember { mutableStateOf(false) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(rememberPagerState(start) { files.size }, Modifier.fillMaxSize()) { i ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { i ->
                 Box(Modifier.fillMaxSize()) {
                     val image = shell.image(files[i].full)
                     if (image == null) Box(Modifier.align(Alignment.Center)) { Spinner(Color.White) }
-                    else Image(image, files[i].name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    else Zoomable(image, files[i].name) { zoomed = it }
                 }
             }
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(space(4)).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
-                    .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close" },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.XBold, 20.dp, Color.White) }
+            Row(Modifier.fillMaxWidth().padding(space(4)), verticalAlignment = Alignment.CenterVertically) {
+                Chrome(Icon.XBold, "Close", onClose)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (files.size > 1) Txt("${pager.currentPage + 1} of ${files.size}", Color.White.copy(alpha = 0.6f), 12.sp)
+                }
+                Chrome(Icon.ShareFill, "Share") { shell.image(files[pager.currentPage].full)?.let { context.sharePicture(it.asAndroidBitmap(), files[pager.currentPage].name) } }
+            }
         }
     }
+}
+
+@Composable
+private fun Chrome(icon: Icon, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
+        .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+) { IconView(icon, 20.dp, Color.White) }
+
+// Pinch or double tap to zoom; while zoomed a drag moves the picture instead of paging.
+// shortcut: the drag isn't held to the picture's edges, and there's no drag-down to close as in TS.
+@Composable
+private fun Zoomable(image: ImageBitmap, name: String, onZoom: (Boolean) -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    fun zoom(to: Float) {
+        scale = to
+        if (to == 1f) offset = Offset.Zero
+        onZoom(to > 1f)
+    }
+    val state = rememberTransformableState { change, pan, _ ->
+        scale = (scale * change).coerceIn(1f, 4f)
+        offset += pan
+        if (change != 1f) zoom(if (scale <= 1.02f) 1f else scale)
+    }
+    Image(
+        image, name,
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom(if (scale > 1f) 1f else 2.4f) }) }
+            .transformable(state, canPan = { scale > 1f })
+            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+        contentScale = ContentScale.Fit,
+    )
+}
+
+// Drawn out as a PNG for the share sheet, since the picture only exists here as pixels.
+private fun Context.sharePicture(bitmap: Bitmap, name: String) {
+    val file = File(File(cacheDir, "shared").apply { mkdirs() }, name.substringBeforeLast('.') + ".png")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, shareable(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(send, null))
 }
