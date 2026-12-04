@@ -93,6 +93,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
         connection.open(channel.id)
     }
     BackHandler(!beside) { shell.channelId = null }
+    connection.thread?.let { return ThreadScreen(shell, connection, channel, it, beside) }
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
     Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
         ChannelHeader(shell, connection, channel, beside)
@@ -162,7 +163,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             Column {
                 place.day?.let { DayDivider(it) }
                 SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
-                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
+                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
                         shell.held = Held(message, it)
                     }
                 }
@@ -184,6 +185,7 @@ fun MessageRow(
     mine: Boolean = false,
     cards: (@Composable () -> Unit)? = null,
     files: (@Composable () -> Unit)? = null,
+    thread: (@Composable () -> Unit)? = null,
     links: ChannelLinks? = null,
     nameColor: Color? = null,
     reply: (@Composable () -> Unit)? = null,
@@ -253,6 +255,7 @@ fun MessageRow(
             }
             if (message.files.isNotEmpty()) files?.invoke()
             if (message.links.isNotEmpty()) cards?.invoke()
+            thread?.invoke()
             if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp)
         }
         if (face && right) avatar()
@@ -260,24 +263,25 @@ fun MessageRow(
 }
 
 @Composable
-private fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
+fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, threadId: String? = null) {
     val c = colors
+    val key = threadId?.let { "${channel.id}/$it" } ?: channel.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember(channel.id) { mutableStateOf("") }
-    var staged by remember(channel.id) { mutableStateOf(listOf<StagedFile>()) }
-    var uploading by remember(channel.id) { mutableStateOf(false) }
-    var problem by remember(channel.id) { mutableStateOf<String?>(null) }
+    var text by remember(key) { mutableStateOf("") }
+    var staged by remember(key) { mutableStateOf(listOf<StagedFile>()) }
+    var uploading by remember(key) { mutableStateOf(false) }
+    var problem by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(connection.replying[channel.id]?.id) { if (connection.replying[channel.id] != null) focus.requestFocus() }
-    val editing = connection.editing[channel.id]
+    LaunchedEffect(connection.replying[key]?.id) { if (connection.replying[key] != null) focus.requestFocus() }
+    val editing = connection.editing[key]
     LaunchedEffect(editing?.id) { if (editing != null) { text = editing.draft ?: editing.text; focus.requestFocus() } }
-    val stopEditing = { connection.editing.remove(channel.id); text = "" }
+    val stopEditing = { connection.editing.remove(key); text = "" }
     LaunchedEffect(connection.filesSent[channel.id]) {
         val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
         uploading = false
-        if (done.error != null) problem = done.error else { text = ""; staged = emptyList(); connection.replying.remove(channel.id) }
+        if (done.error != null) problem = done.error else { text = ""; staged = emptyList(); connection.replying.remove(key) }
     }
     val room = MAX_ATTACHMENTS - staged.size
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
@@ -311,22 +315,22 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
         ))
     }
-    val label = if (editing != null) "Edit your message" else "Message #${shortChannelName(channel.name)}"
+    val label = if (editing != null) "Edit your message" else if (threadId != null) "Reply in thread" else "Message #${shortChannelName(channel.name)}"
     val send = {
         val body = text.trim()
         if (editing != null) {
             connection.edit(channel.id, editing, body)
             stopEditing()
         } else if (!uploading) shell.whenTermsAgreed {
-            val replyTo = connection.replying[channel.id]?.id
+            val replyTo = connection.replying[key]?.id
             if (staged.isEmpty()) {
-                connection.send(channel.id, body, replyTo = replyTo)
-                connection.replying.remove(channel.id)
+                connection.send(channel.id, body, replyTo = replyTo, threadId = threadId)
+                connection.replying.remove(key)
                 text = ""
             } else {
                 uploading = true
                 problem = null
-                connection.send(channel.id, body, staged.map { it.json }, replyTo)
+                connection.send(channel.id, body, staged.map { it.json }, replyTo, threadId)
             }
         }
     }
@@ -338,7 +342,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         if (editing != null) EditBar(editing, stopEditing)
-        else connection.replying[channel.id]?.let { ReplyBar(it) { connection.replying.remove(channel.id) } }
+        else connection.replying[key]?.let { ReplyBar(it) { connection.replying.remove(key) } }
         Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)) {
             if (staged.isNotEmpty()) {
                 StagedStrip(staged, uploading) { gone ->
