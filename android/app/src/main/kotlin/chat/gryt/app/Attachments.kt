@@ -120,6 +120,8 @@ private fun Video(file: MessageFile, modifier: Modifier) = AndroidView(
     { context ->
         VideoView(context).apply {
             setMediaController(MediaController(context).also { it.setAnchorView(this) })
+            // true stops the system's "Can't play this video" dialog; the tile stays blank, as in the TS app.
+            setOnErrorListener { _, _, _ -> true }
             setVideoURI(Uri.parse(file.full))
             seekTo(1)
         }
