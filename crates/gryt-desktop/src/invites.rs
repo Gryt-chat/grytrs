@@ -1,12 +1,14 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::invites as inv;
 use gryt_core::server_overview::JoinPolicy;
 
+use crate::composer::Composer;
+use crate::server_overview::Fields;
 use crate::{icons, theme as t, ui, Client, Shared};
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let open = view.overview.join == JoinPolicy::Open;
     let mut page = div()
         .flex()
@@ -21,7 +23,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     if open {
         page = page.child(link_card(view, cx));
     }
-    page.child(form(view, cx)).child(list(view, cx)).into_any_element()
+    page.child(form(view, fields, cx)).child(list(view, cx)).into_any_element()
 }
 
 fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -67,7 +69,7 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn form(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let d = &view.invite_draft;
     let roles = if view.invite_roles.is_empty() {
         div()
@@ -121,36 +123,17 @@ fn form(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         )
                         .child(labelled(
                             inv::MAX_USES,
-                            if d.infinite { inv::INFINITE } else { d.max_uses.as_str() },
-                            "1",
-                            d.infinite,
+                            if d.infinite {
+                                field_box(inv::INFINITE, "1", true)
+                            } else {
+                                typed_box(&fields.invite_max, &d.max_uses, cx)
+                            },
                             140.0,
                             false,
                         ))
-                        .child(labelled(
-                            inv::EXPIRES,
-                            &d.expires_in_hours,
-                            inv::EXPIRES_PLACEHOLDER,
-                            false,
-                            180.0,
-                            false,
-                        ))
-                        .child(labelled(
-                            inv::CUSTOM_CODE,
-                            &d.custom_code,
-                            inv::CUSTOM_CODE_PLACEHOLDER,
-                            false,
-                            180.0,
-                            false,
-                        ))
-                        .child(labelled(
-                            inv::NOTE,
-                            &d.note,
-                            inv::NOTE_PLACEHOLDER,
-                            false,
-                            220.0,
-                            true,
-                        )),
+                        .child(labelled(inv::EXPIRES, typed_box(&fields.invite_hours, &d.expires_in_hours, cx), 180.0, false))
+                        .child(labelled(inv::CUSTOM_CODE, typed_box(&fields.invite_code, &d.custom_code, cx), 180.0, false))
+                        .child(labelled(inv::NOTE, typed_box(&fields.invite_note, &d.note, cx), 220.0, true)),
                 )
                 .child(roles)
                 .child(
@@ -289,14 +272,7 @@ fn switch(on: bool, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn labelled(
-    name: &str,
-    value: &str,
-    placeholder: &str,
-    disabled: bool,
-    min_w: f32,
-    grow: bool,
-) -> AnyElement {
+fn labelled(name: &str, body: AnyElement, min_w: f32, grow: bool) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -304,7 +280,30 @@ fn labelled(
         .min_w(px(min_w))
         .when(grow, |d| d.flex_1())
         .child(label(name))
-        .child(field_box(value, placeholder, disabled))
+        .child(body)
+        .into_any_element()
+}
+
+fn typed_box(field: &Entity<Composer>, value: &str, cx: &mut Context<Client>) -> AnyElement {
+    Composer::sync(field, value, cx);
+    let focus = field.read(cx).focus_handle.clone();
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .h(px(36.0))
+        .px_3()
+        .rounded(px(t::radius_md()))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .cursor(gpui::CursorStyle::IBeam)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            let focus = focus.clone();
+            window.defer(cx, move |w, cx| w.focus(&focus, cx));
+        })
+        .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
         .into_any_element()
 }
 

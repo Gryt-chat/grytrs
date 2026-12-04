@@ -1944,9 +1944,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       27 tests. Checked on the dev server: a real create came back as
       `bandnight` at the front, Copy refused on the loopback host, and Revoke
       set only the flag. See `findings/invites.md`.
-      Three gaps. The fields draw their text, the role picker draws its
-      current option with the menu its own row, and the expiry text is
-      worked out when the tab draws rather than on its own minute clock.
+      Two gaps. The role picker draws its current option with the menu its
+      own row, and the expiry text is worked out when the tab draws rather
+      than on its own minute clock.
 - [x] `ServerUserReplaceTab` as `user_replace.rs` in Core and in the
       client. It hands an existing membership to a different account, and
       needs `replace_identity`.
