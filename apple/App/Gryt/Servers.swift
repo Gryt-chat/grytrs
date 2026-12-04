@@ -244,8 +244,8 @@ final class ServerConnection {
 
     // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
     func edit(_ message: Message, _ text: String) {
-        if dms[message.conversationId] != nil { return ask(.dmChange(conversationId: message.conversationId, kind: "edit", id: message.messageId, text: text)) }
-        try? session?.send(.edit(conversationId: message.conversationId, messageId: message.messageId, text: text))
+        if dms[message.conversationId] != nil { return ask(.dmChange(conversationId: message.conversationId, kind: "edit", id: message.messageId, text: text, original: message.text)) }
+        try? session?.send(.edit(conversationId: message.conversationId, messageId: message.messageId, text: text, original: message.text))
     }
 
     func delete(_ message: Message) {
@@ -505,23 +505,25 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
             }
-        case let .dmSent(conversationId, id, text, createdAt, blocks, replyTo, quote):
+        case let .dmSent(conversationId, id, text, createdAt, blocks, replyTo, quote, draft):
             dmStates[id] = nil
-            if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote))
+            if let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id }) {
+                dms[conversationId]?[i].draft = draft
+            } else if let text {
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote).marked(edited: nil, draft: draft))
             }
-        case let .dmChange(conversationId, senderId, kind, id, text, blocks, quote):
+        case let .dmChange(conversationId, senderId, kind, id, text, blocks, quote, draft):
             guard let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id && $0.senderId == (senderId ?? me) }) else { break }
             if kind == "delete" {
                 dms[conversationId]?.remove(at: i)
@@ -529,7 +531,7 @@ final class ServerConnection {
                 if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
             } else if kind == "edit", let text, let old = dms[conversationId]?[i] {
                 dms[conversationId]?[i] = Message(conversationId: conversationId, messageId: id, senderId: old.senderId, nickname: nil, text: text, createdAt: old.createdAt, blocks: blocks, files: old.files)
-                    .replying(old.replyTo, quote).marked(edited: true)
+                    .replying(old.replyTo, quote).marked(edited: true, draft: draft)
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting

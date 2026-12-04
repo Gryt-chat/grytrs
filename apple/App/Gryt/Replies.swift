@@ -12,9 +12,9 @@ extension Message {
         (m.replyTo, m.quote) = (to, quote)
         return m
     }
-    func marked(edited: Bool?, sealed: String? = nil) -> Message {
+    func marked(edited: Bool?, sealed: String? = nil, draft: String? = nil) -> Message {
         var m = self
-        (m.edited, m.sealed) = (edited, sealed)
+        (m.edited, m.sealed, m.draft) = (edited, sealed, draft)
         return m
     }
     func named(_ name: String?) -> Message {
