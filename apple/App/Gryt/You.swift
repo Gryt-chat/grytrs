@@ -22,16 +22,22 @@ struct YouScreen: View {
                         YouRow(.fingerprintFill, "Your identity") { shell.youPath.append(.identity) }
                         YouRow(.devicesFill, "Your devices") { shell.youPath.append(.devices) }
                         YouRow(.qrCodeFill, "Link a device") { shell.youPath.append(.linkOther) }
-                        YouRow(nil, "Link this device") { shell.youPath.append(.linkThis) }
+                        YouRow(.qrCodeFill, "Link this device") { shell.youPath.append(.linkThis) }
                     }
                     YouGroup("Privacy") {
                         YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { shell.youPath.append(.privacy) }
                     }
+                    YouGroup("Appearance") {
+                        ForEach(Appearance.options, id: \.value) { option in
+                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.appearance == option.value) { shell.appearance = option.value }
+                        }
+                    }
                     YouGroup("About") {
-                        LinkRow(label: "Gryt.chat", url: "https://gryt.chat")
-                        LinkRow(label: "Documentation", url: "https://docs.gryt.chat")
-                        LinkRow(label: "Terms of use", url: "https://gryt.chat/terms")
-                        LinkRow(label: "Privacy policy", url: "https://gryt.chat/privacy")
+                        BuildRow()
+                        LinkRow(icon: .globeFill, label: "Gryt.chat", hint: "The site", url: "https://gryt.chat")
+                        LinkRow(icon: .bookOpenFill, label: "Documentation", hint: "docs.gryt.chat", url: "https://docs.gryt.chat")
+                        LinkRow(icon: .fileTextFill, label: "Terms of use", hint: "gryt.chat/terms", url: "https://gryt.chat/terms")
+                        LinkRow(icon: .lockFill, label: "Privacy policy", hint: "gryt.chat/privacy", url: "https://gryt.chat/privacy")
                     }
                     Text("© 2022–2026 Sivert Gullberg Hansen · AGPL-3.0-or-later")
                         .font(Theme.font(12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity)
@@ -167,11 +173,52 @@ struct YouRow: View {
 
 private struct LinkRow: View {
     @Environment(\.openURL) private var openURL
+    let icon: Icon
     let label: String
+    let hint: String
     let url: String
 
     var body: some View {
-        YouRow(nil, label, detail: url.replacingOccurrences(of: "https://", with: "")) { openURL(URL(string: url)!) }
+        YouRow(icon, label, detail: hint) { openURL(URL(string: url)!) }
+    }
+}
+
+enum Appearance {
+    static let options = [
+        (value: "system", label: "System", hint: "Follows the phone, and changes with it."),
+        (value: "light", label: "Light", hint: "Always light, even when the phone is dark."),
+        (value: "dark", label: "Dark", hint: "Always dark, even when the phone is light."),
+    ]
+}
+
+private struct BuildRow: View {
+    @State private var copied = false
+
+    private var details: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
+        let build = info?["CFBundleVersion"] as? String
+        return "Gryt \(build.map { "\(version) (\($0))" } ?? version) · iOS \(UIDevice.current.systemVersion)"
+    }
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = details
+            copied = true
+        } label: {
+            HStack(spacing: 12) {
+                IconView(copied ? .checkBold : .copy, size: 22, color: copied ? Theme.success : Theme.text)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(copied ? "Copied" : "Version").font(Theme.font(16, 500)).foregroundStyle(Theme.text)
+                    Text(details).font(Theme.font(13)).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
+        .accessibilityLabel("Copy build details: \(details)")
     }
 }
 

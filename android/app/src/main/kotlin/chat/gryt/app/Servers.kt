@@ -593,6 +593,13 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var welcomeSeen by mutableStateOf(prefs.getBoolean("gryt.welcome", false))
         private set
+    var appearance by mutableStateOf(prefs.getString("gryt.appearance", null) ?: "system")
+        private set
+
+    fun pickAppearance(value: String) {
+        appearance = value
+        prefs.edit().putString("gryt.appearance", value).apply()
+    }
     var tab by mutableStateOf(Tab.Server)
     var switcherOpen by mutableStateOf(false)
     var addServerOpen by mutableStateOf(false)

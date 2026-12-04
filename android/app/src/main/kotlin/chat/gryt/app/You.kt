@@ -1,5 +1,8 @@
 package chat.gryt.app
 
+import android.os.Build
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,16 +94,20 @@ private fun YouHome(shell: Shell) {
             YouRow("Your identity", icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
             YouRow("Your devices", icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
             YouRow("Link a device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }
-            YouRow("Link this device") { shell.youPage = YouPage.LinkThis }
+            YouRow("Link this device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkThis }
         }
         YouGroup("Privacy") {
             YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
         }
+        YouGroup("Appearance") {
+            for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
+        }
         YouGroup("About") {
-            LinkRow("Gryt.chat", "https://gryt.chat")
-            LinkRow("Documentation", "https://docs.gryt.chat")
-            LinkRow("Terms of use", "https://gryt.chat/terms")
-            LinkRow("Privacy policy", "https://gryt.chat/privacy")
+            BuildRow()
+            LinkRow(Icon.GlobeFill, "Gryt.chat", "The site", "https://gryt.chat")
+            LinkRow(Icon.BookOpenFill, "Documentation", "docs.gryt.chat", "https://docs.gryt.chat")
+            LinkRow(Icon.FileTextFill, "Terms of use", "gryt.chat/terms", "https://gryt.chat/terms")
+            LinkRow(Icon.LockFill, "Privacy policy", "gryt.chat/privacy", "https://gryt.chat/privacy")
         }
         Txt("© 2022–2026 Sivert Gullberg Hansen · AGPL-3.0-or-later", c.muted, 12.sp, Modifier.fillMaxWidth(), align = TextAlign.Center)
         Spacer(Modifier.height(Bar.space()))
@@ -182,9 +189,41 @@ fun YouRow(label: String, detail: String? = null, icon: Icon? = null, onClick: (
 }
 
 @Composable
-private fun LinkRow(label: String, url: String) {
+private fun LinkRow(icon: Icon, label: String, hint: String, url: String) {
     val context = LocalContext.current
-    YouRow(label, url.removePrefix("https://")) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    YouRow(label, hint, icon) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private val APPEARANCES = listOf(
+    Triple("system", "System", "Follows the phone, and changes with it."),
+    Triple("light", "Light", "Always light, even when the phone is dark."),
+    Triple("dark", "Dark", "Always dark, even when the phone is light."),
+)
+
+@Composable
+private fun BuildRow() {
+    val c = colors
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    val details = remember {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "Gryt ${info.versionName} (${info.longVersionCode}) · Android ${Build.VERSION.RELEASE}"
+    }
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Copy build details: $details" }
+            .clickable(role = Role.Button) {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Build", details))
+                copied = true
+            }.padding(horizontal = space(4), vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconView(if (copied) Icon.CheckBold else Icon.Copy, 22.dp, if (copied) c.success else c.text)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(if (copied) "Copied" else "Version", c.text, 16.sp, weight = FontWeight.W500)
+            Txt(details, c.muted, 13.sp)
+        }
+    }
 }
 
 @Composable

@@ -543,6 +543,7 @@ final class Shell {
     var servers: [JoinedServer] { didSet { save(servers, "gryt.servers") } }
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
+    var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     var tab = Tab.server
     var switcherOpen = false
     var addServerOpen = false
@@ -606,6 +607,7 @@ final class Shell {
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
+        appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
