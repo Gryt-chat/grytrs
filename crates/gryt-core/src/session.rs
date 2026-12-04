@@ -252,6 +252,7 @@ pub enum Command {
     SetContactPrefs(crate::contact_prefs::Prefs),
     SetBackground(bool),
     PushRegister(Value),
+    PushUnregister(Value),
     UpsertSidebarItem {
         item_id: String,
         kind: String,
@@ -1109,6 +1110,7 @@ impl Session {
                 self.presence_action()
             }
             Command::PushRegister(payload) => self.emit("push:register", payload),
+            Command::PushUnregister(payload) => self.emit("push:unregister", payload),
             Command::ListFriends => {
                 self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
             }

@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -75,6 +75,7 @@ fun YouScreen(shell: Shell) {
         YouPage.LinkOther -> LinkScreen(shell, LinkRole.Approver)
         YouPage.Theme -> ThemeScreen(shell)
         YouPage.ThemeEditor -> ThemeEditorScreen(shell)
+        YouPage.Notifications -> NotificationsScreen(shell)
         null -> YouHome(shell)
     }
 }
@@ -100,6 +101,9 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Privacy") {
             YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
+        }
+        YouGroup("Notifications") {
+            YouRow("Notifications", icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
         }
         YouGroup("Appearance") {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
@@ -300,7 +304,7 @@ private fun PrivacyScreen(shell: Shell) {
 }
 
 @Composable
-fun ChoiceRow(label: String, hint: String, chosen: Boolean, onClick: () -> Unit) {
+fun ChoiceRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().semantics { selected = chosen }.clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = space(4), vertical = space(3)),
@@ -308,7 +312,7 @@ fun ChoiceRow(label: String, hint: String, chosen: Boolean, onClick: () -> Unit)
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(label, c.text, 16.sp, weight = FontWeight.W500)
-            Txt(hint, c.muted, 13.sp, lineHeight = 18.sp)
+            hint?.let { Txt(it, c.muted, 13.sp, lineHeight = 18.sp) }
         }
         Box(Modifier.size(22.dp).clip(CircleShape).border(if (chosen) 7.dp else 2.dp, if (chosen) c.accent else c.border, CircleShape))
     }

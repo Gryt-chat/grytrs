@@ -35,6 +35,8 @@ data class GrytAccount(val email: String?)
 
 data class JoinedServer(val host: String, val name: String, val secure: Boolean)
 
+data class NotifyPrefs(val global: String, val servers: Map<String, String>, val dmText: Boolean)
+
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
 data class Channel(val id: String, val name: String, val kind: String)
@@ -142,6 +144,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var ownDevicesError by mutableStateOf<String?>(null)
     var onMlsReady: () -> Unit = {}
     var onReady: () -> Unit = {}
+    var onChannels: () -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
@@ -167,6 +170,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun setContactPrefs(prefs: ContactPrefs) {
         contact = prefs
         session?.send(JSONObject(mapOf("type" to "contact_prefs", "messages" to prefs.messages, "calls" to prefs.sentCalls)))
+    }
+
+    fun unregisterPush(relay: String?) {
+        session?.send(JSONObject(mapOf("type" to "push_unregister")).apply { relay?.let { put("relay", it) } })
     }
 
     fun registerPush(token: String, relay: String?) {
@@ -410,7 +417,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
             }
-            "channels" -> channels = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind")) }
+            "channels" -> {
+                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind")) }
+                val changed = list.map { it.id } != channels.map { it.id }
+                channels = list
+                if (changed) onChannels()
+            }
             "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture")) }
             "dropped" -> {
                 online = false
@@ -612,6 +624,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var themeReading by mutableStateOf<ThemeReading?>(null)
     var importingTheme by mutableStateOf(false)
     var themeEditor by mutableStateOf<ThemeEditorView?>(null)
+    var notify by mutableStateOf<NotifyPrefs?>(null)
     var editingColour by mutableStateOf<ColourRow?>(null)
     val themeName get() = (themePresets.flatMap { it.themes } + yourThemes).firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
 
@@ -622,6 +635,13 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     fun deleteTheme(id: String) {
         if (themeId == id) pickTheme(null)
         you.send(JSONObject(mapOf("type" to "theme_delete", "id" to id)))
+    }
+
+    fun openNotify() = you.send(JSONObject(mapOf("type" to "notify_prefs")))
+
+    fun setNotify(change: Map<String, Any>) {
+        you.send(JSONObject(mapOf("type" to "notify_set") + change))
+        connections.values.filter { pushChoice(it.server.host) == true }.forEach(::pushReady)
     }
 
     fun openThemeEditor(appearance: String) = you.send(JSONObject(mapOf("type" to "theme_editor", "id" to themeId, "appearance" to appearance)))
@@ -807,6 +827,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
                 yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
             }
+            "notify_prefs" -> notify = NotifyPrefs(e.getString("global"), e.getJSONObject("servers").let { s -> s.keys().asSequence().associateWith { s.getString(it) } }, e.getBoolean("dm_text"))
             "theme_editor" -> themeEditor = themeEditorView(e)
             "theme_edited" -> {
                 val view = themeEditorView(e.getJSONObject("editor"))
@@ -1281,6 +1302,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             sendReady(false)
             pushReady(connection)
         }
+        connection.onChannels = { pushReady(connection) }
         connection.onReady = {
             connection.setBackground(!foreground)
             pushReady(connection)
@@ -1317,9 +1339,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private val notificationsOn get() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    private fun pushChoices() = JSONObject(prefs.getString("gryt.pushChoice", null) ?: "{}")
+    var pushChoices by mutableStateOf(JSONObject(prefs.getString("gryt.pushChoice", null) ?: "{}").let { j -> j.keys().asSequence().associateWith { j.getBoolean(it) } })
+        private set
 
-    private fun pushChoice(host: String): Boolean? = pushChoices().takeIf { it.has(host) }?.getBoolean(host)
+    private fun pushChoice(host: String): Boolean? = pushChoices[host]
 
     private fun pushReady(connection: ServerConnection) {
         val host = connection.server.host
@@ -1332,8 +1355,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     fun answerPush(host: String, yes: Boolean) {
         pushAsks.remove(host)
-        prefs.edit().putString("gryt.pushChoice", pushChoices().put(host, yes).toString()).apply()
-        if (yes) connections[host]?.let(::pushReady)
+        pushChoices = pushChoices + (host to yes)
+        prefs.edit().putString("gryt.pushChoice", JSONObject(pushChoices).toString()).apply()
+        connections[host]?.let { if (yes) pushReady(it) else it.unregisterPush(dev.pushRelay) }
     }
 
     private fun askForPushToken() {

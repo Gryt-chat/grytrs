@@ -110,23 +110,28 @@ pub fn history(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value
     None
 }
 
-pub fn push_register(inputs: &UnboundedSender<Input>, host: &str, command: &Value) -> Option<Value> {
+pub fn push_register(inputs: &UnboundedSender<Input>, host: &str, command: &Value, lists: crate::notify::Push) -> Option<Value> {
     let Some(token) = command.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()) else {
         return Some(json!({ "type": "error", "message": "push_register needs the device's push token" }));
     };
     let flag = |key: &str, default: bool| command.get(key).and_then(Value::as_bool).unwrap_or(default);
-    let list = |key: &str| command.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
     let _ = inputs.send(Input::PushRegister(PushRequest {
         host: host.into(),
         relay_url: command.get("relay").and_then(Value::as_str).unwrap_or(PUSH_RELAY).into(),
         token: token.into(),
         android: flag("android", cfg!(target_os = "android")),
         sandbox: flag("sandbox", false),
-        muted: list("muted"),
-        loud: list("all"),
+        muted: lists.muted,
+        loud: lists.loud,
         everyone: flag("everyone", true),
-        dm_text: flag("dm_text", true),
+        dm_text: lists.dm_text,
     }));
+    None
+}
+
+pub fn push_unregister(inputs: &UnboundedSender<Input>, host: &str, command: &Value) -> Option<Value> {
+    let relay_url = command.get("relay").and_then(Value::as_str).unwrap_or(PUSH_RELAY).into();
+    let _ = inputs.send(Input::PushUnregister { host: host.into(), relay_url });
     None
 }
 
