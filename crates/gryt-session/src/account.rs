@@ -1,0 +1,253 @@
+use gryt_core::account_cert::{self, Certificate};
+use gryt_core::http::{self, Body};
+use gryt_core::identity::{Identity, SELF_ISSUER};
+use gryt_core::oidc::{self, Pkce, RefreshFailure, Tokens};
+use gryt_core::pairing_relay::now_ms;
+use gryt_core::seed::SEED_BYTES;
+use serde_json::{json, Value};
+
+use crate::storage::Storage;
+
+pub const KEY: &str = "account";
+pub const REDIRECT: &str = "gryt://auth/callback";
+pub const APPROVAL: &str = "Approve this device from one that's already signed in, then try again.";
+
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub tokens: Tokens,
+    key: [u8; 32],
+    pub certificate: Certificate,
+    pub at: Where,
+}
+
+#[derive(Clone, Debug)]
+pub struct Where {
+    pub issuer: String,
+    pub identity_service: String,
+    pub device: String,
+    pub device_type: String,
+}
+
+impl Where {
+    pub fn new(device: &str, device_type: &str) -> Self {
+        Where { issuer: oidc::DEFAULT_ISSUER.into(), identity_service: oidc::IDENTITY_SERVICE.into(), device: device.into(), device_type: device_type.into() }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<[u8; 32]> {
+    let bytes: Option<Vec<u8>> = (0..s.len()).step_by(2).map(|i| s.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok())).collect();
+    bytes?.try_into().ok()
+}
+
+pub fn load(store: &dyn Storage) -> Option<Account> {
+    let v: Value = serde_json::from_slice(&store.get(KEY).ok()??).ok()?;
+    Some(Account {
+        tokens: serde_json::from_value(v["tokens"].clone()).ok()?,
+        key: unhex(v["key"].as_str()?)?,
+        certificate: serde_json::from_value(v["certificate"].clone()).ok()?,
+        at: Where {
+            issuer: v["issuer"].as_str()?.into(),
+            identity_service: v["identity_service"].as_str()?.into(),
+            device: v["device"].as_str()?.into(),
+            device_type: v["device_type"].as_str()?.into(),
+        },
+    })
+}
+
+pub fn save(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
+    let Some(a) = account else { return store.delete(KEY) };
+    let v = json!({ "tokens": a.tokens, "key": hex(&a.key), "certificate": a.certificate, "issuer": a.at.issuer, "identity_service": a.at.identity_service, "device": a.at.device, "device_type": a.at.device_type });
+    store.put(KEY, v.to_string().as_bytes())
+}
+
+pub fn for_session(store: &dyn Storage) -> Option<(Identity, String, String)> {
+    let a = load(store)?;
+    Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))
+}
+
+pub fn status(store: &dyn Storage) -> Value {
+    let Some(a) = load(store) else { return json!({ "type": "account", "signed_in": false }) };
+    let id = oidc::claims(&a.tokens.id_token).or_else(|| oidc::claims(&a.tokens.access_token)).unwrap_or(Value::Null);
+    json!({ "type": "account", "signed_in": true, "sub": a.certificate.sub, "email": id["email"], "username": id["preferred_username"] })
+}
+
+pub fn sign_in_url(at: &Where, register: bool) -> (String, Pkce) {
+    let pkce = Pkce::new();
+    (oidc::authorize_url(&at.issuer, REDIRECT, &pkce, register, false, None), pkce)
+}
+
+async fn post_form(url: &str, form: &str) -> Result<(u16, Value), String> {
+    let body = Body { content_type: "application/x-www-form-urlencoded", bytes: form.as_bytes() };
+    let r = http::send("POST", url, 256 * 1024, None, Some(&body)).await.map_err(|e| e.0)?;
+    Ok((r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null)))
+}
+
+pub async fn exchange(at: &Where, query: &str, pkce: &Pkce) -> Result<Tokens, String> {
+    let code = oidc::callback_code(query, &pkce.state)?;
+    let (status, body) = post_form(&oidc::token_url(&at.issuer), &oidc::code_body(&code, REDIRECT, &pkce.verifier)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Signing in failed ({status})."));
+    }
+    oidc::tokens_from(&body, now_ms(), None)
+}
+
+pub async fn certify(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Result<Account, String> {
+    let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE)?;
+    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
+    let key = Identity::generate();
+    let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_ms() / 1000);
+    let sealed = gryt_core::device_name::seal(seed, &at.device);
+    let body = account_cert::request_body(key.public_jwk(), &proof, &sealed, &at.device_type).to_string();
+    let url = account_cert::certificate_url(&at.identity_service);
+    let r = http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&Body::json(body.as_bytes()))).await.map_err(|e| e.0)?;
+    let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+    if r.status == 403 && answer["error"] == "approval_required" {
+        return Err(APPROVAL.into());
+    }
+    if !(200..300).contains(&r.status) {
+        return Err(format!("The identity service said no ({}).", r.status));
+    }
+    let certificate = Certificate::from_response(&answer)?;
+    if certificate.sub != sub {
+        return Err("The certificate named another account.".into());
+    }
+    Ok(Account { tokens, key: key.secret_bytes(), certificate, at })
+}
+
+async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, RefreshFailure> {
+    let (status, body) = post_form(token_url, &oidc::refresh_body(&tokens.refresh_token)).await.map_err(|_| RefreshFailure::Unavailable)?;
+    if !(200..300).contains(&status) {
+        return Err(oidc::refresh_failure(status, &body));
+    }
+    oidc::tokens_from(&body, now_ms(), Some(&tokens.refresh_token)).map_err(|_| RefreshFailure::Unavailable)
+}
+
+pub async fn fresh(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
+    let mut a = load(store)?;
+    if oidc::needs_refresh(&a.tokens, now_ms()) {
+        match refresh(&a.tokens, &oidc::token_url(&a.at.issuer)).await {
+            Ok(tokens) => a.tokens = tokens,
+            Err(RefreshFailure::Rejected) => {
+                let _ = save(store, None);
+                return None;
+            }
+            Err(RefreshFailure::Unavailable) => return Some(a),
+        }
+        let _ = save(store, Some(&a));
+    }
+    let held = Identity::from_secret(&a.key, SELF_ISSUER).ok()?;
+    if !a.certificate.usable(&a.certificate.sub, held.public_jwk(), now_ms() / 1000) {
+        if let Ok(renewed) = certify(a.at.clone(), a.tokens.clone(), seed).await {
+            a = renewed;
+            let _ = save(store, Some(&a));
+        }
+    }
+    Some(a)
+}
+
+pub async fn sign_out(store: &dyn Storage) -> Result<(), String> {
+    if let Some(a) = load(store) {
+        let _ = post_form(&oidc::logout_url(&a.at.issuer), &oidc::logout_body(&a.tokens.refresh_token)).await;
+    }
+    save(store, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Memory(Mutex<HashMap<String, Vec<u8>>>);
+
+    impl Storage for Memory {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.lock().unwrap().get(key).cloned())
+        }
+        fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().insert(key.into(), value.into());
+            Ok(())
+        }
+        fn delete(&self, key: &str) -> Result<(), String> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Ok(None)
+        }
+        fn put_seed(&self, _: &[u8; SEED_BYTES]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn jwt(claims: Value) -> String {
+        format!("e30.{}.sig", gryt_core::identity::b64url(claims.to_string().as_bytes()))
+    }
+
+    fn serve(answer: impl FnOnce(&str) -> (u16, String) + Send + 'static) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut request = String::new();
+            while request.split_once("\r\n\r\n").is_none_or(|(_, body)| body.is_empty()) {
+                let n = stream.read(&mut buf).unwrap();
+                request.push_str(&String::from_utf8_lossy(&buf[..n]));
+            }
+            let (status, body) = answer(&request);
+            let _ = stream.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            request
+        });
+        (origin, served)
+    }
+
+    fn certificate_for(request: &str) -> (u16, String) {
+        let sent: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 86_400, "jwk": sent["jwk"] })) }).to_string())
+    }
+
+    #[tokio::test]
+    async fn signing_in_keeps_a_certificate_and_a_refused_refresh_signs_out() {
+        let store = Memory::default();
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let access = jwt(json!({ "sub": "u1" }));
+        let tokens = Tokens { access_token: access.clone(), refresh_token: "r1".into(), id_token: jwt(json!({ "email": "a@example.com" })), expires_at_ms: now_ms() + 600_000 };
+
+        let (origin, served) = serve(|_| (403, json!({ "error": "approval_required" }).to_string()));
+        let at = |origin: String| Where { issuer: origin.clone(), identity_service: origin, ..Where::new("Ada's phone", "iPhone") };
+        assert_eq!(certify(at(origin), tokens.clone(), &seed).await.unwrap_err(), APPROVAL);
+        served.join().unwrap();
+
+        let (origin, served) = serve(certificate_for);
+        let account = certify(at(origin), tokens, &seed).await.unwrap();
+        let request = served.join().unwrap();
+        assert!(request.starts_with("POST /api/v1/certificate") && request.contains(&format!("Bearer {access}")), "{request}");
+        assert!(!request.contains("Ada"), "the device name goes sealed");
+        save(&store, Some(&account)).unwrap();
+
+        let (key, certificate, sub) = for_session(&store).unwrap();
+        assert_eq!((certificate.as_str(), sub.as_str()), (account.certificate.token.as_str(), "u1"));
+        assert_eq!(key.public_jwk().x, account.certificate.x);
+        assert_eq!(status(&store)["email"], "a@example.com");
+
+        let mut stale = load(&store).unwrap();
+        stale.tokens.expires_at_ms = now_ms() - 1;
+        let (origin, served) = serve(|r| {
+            assert!(r.contains("grant_type=refresh_token"));
+            (400, json!({ "error": "invalid_grant" }).to_string())
+        });
+        stale.at.issuer = origin;
+        save(&store, Some(&stale)).unwrap();
+        assert!(fresh(&store, &seed).await.is_none());
+        served.join().unwrap();
+        assert_eq!(status(&store)["signed_in"], false);
+    }
+}
