@@ -34,6 +34,7 @@ public enum Command: Encodable, Sendable {
     case accountCallback(url: String)
     case accountSignOut
     case setNickname(String)
+    case setPicture(path: String, mime: String)
     case owl(nickname: String, px: Int)
     case contactPrefs(messages: String, calls: String)
     case qr(text: String, px: Int)
@@ -79,7 +80,7 @@ public enum Command: Encodable, Sendable {
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
-        case token, sandbox, background, tag, blob, device, register, url
+        case token, sandbox, background, tag, blob, device, register, url, path, mime
         case deviceId = "device_id"
         case role, add, phrase, duration
         case grytUserId = "gryt_user_id"
@@ -204,6 +205,10 @@ public enum Command: Encodable, Sendable {
         case let .setNickname(nickname):
             try c.encode("set_nickname", forKey: .type)
             try c.encode(nickname, forKey: .nickname)
+        case let .setPicture(path, mime):
+            try c.encode("set_picture", forKey: .type)
+            try c.encode(path, forKey: .path)
+            try c.encode(mime, forKey: .mime)
         case let .owl(nickname, px):
             try c.encode("owl", forKey: .type)
             try c.encode(nickname, forKey: .nickname)
@@ -625,6 +630,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case callError(String?)
     case callMembers(conversationId: String, people: [CallSeat])
     case profile(nickname: String)
+    case pictureSaved(error: String?)
     case account(signedIn: Bool, email: String?, error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
@@ -749,6 +755,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "call_error": self = .callError(try c.decodeIfPresent(String.self, forKey: .message))
         case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
         case "profile": self = .profile(nickname: try c.decode(String.self, forKey: .nickname))
+        case "picture_saved": self = .pictureSaved(error: try c.decodeIfPresent(String.self, forKey: .error))
         case "account":
             self = .account(
                 signedIn: try c.decode(Bool.self, forKey: .signedIn),

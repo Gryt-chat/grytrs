@@ -26,6 +26,7 @@ mod identity;
 mod lan;
 mod lookup;
 mod pairing;
+mod picture;
 mod scan;
 mod sidebar;
 #[cfg(test)]
@@ -152,6 +153,7 @@ struct Link {
     mls: Option<UnboundedSender<gryt_session::mls_dm::Input>>,
     host: String,
     call: voice::Calls,
+    upload: picture::Upload,
 }
 
 impl Drop for Link {
@@ -248,6 +250,7 @@ impl GrytSession {
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
             (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
+            (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
                 (None, _) => json!({ "type": "error", "message": "that needs a session with storage" }),
@@ -282,7 +285,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -297,6 +300,7 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
+            (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
             (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
             (Some("voice_leave"), Some(l)) => voice::leave(&l.call, &l.state, &l.commands),
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
@@ -455,6 +459,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let shared_pins = phone.pins.clone();
     let call = phone.call.clone();
     let in_call = call.clone();
+    let upload = picture::Upload::default();
+    let token = upload.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     std::thread::spawn(move || {
         let (_idle_tx, mut idle) = unbounded_channel();
@@ -478,6 +484,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 known_pins = save_pin_changes(storage, &known_pins, pins);
                 *shared.lock().expect("pins") = known_pins.clone();
             }
+            picture::signed_in(&token, &host, secure, s.access_token());
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
                 pairing::signed_in(&host, secure, s.access_token());
@@ -502,7 +509,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             true
         }));
     });
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload }
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
