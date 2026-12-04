@@ -116,7 +116,7 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
 private data class Action(val label: String, val icon: Icon, val danger: Boolean = false, val run: () -> Unit)
 
 @Composable
-fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, onClose: () -> Unit) {
+fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, ask: (Sheet) -> Unit = {}, onClose: () -> Unit) {
     val c = colors
     val context = LocalContext.current
     val m = held.message
@@ -125,15 +125,30 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
     val mine = m.sender == connection.me
     val mls = conversation in connection.dms
     val may = { p: String -> connection.may(conversation, p) }
+    val open = connection.thread.takeIf { channel }
+    val key = open?.let { "$conversation/${it.summary.threadId}" } ?: conversation
+    val root = m.id == open?.root?.id
+    val thread = connection.threads[m.id].takeIf { channel && open == null }
+    val replies = thread?.replies ?: 0
+    val delete = { connection.delete(conversation, m.id) }
     val actions = listOfNotNull(
-        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = m }.takeIf { canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
+        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[key] = m }.takeIf { !root && canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
+        when {
+            !channel || open != null || !ours -> null
+            thread != null -> Action(if (replies > 0) "Open thread ($replies)" else "Open thread", Icon.ChatsTeardropFill) { connection.openThread(thread) }
+            may("send_messages") -> Action("Start thread", Icon.ChatsTeardropFill) { connection.startThread(m) }
+            else -> null
+        },
         Action("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
         }.takeIf { m.text.isNotEmpty() },
         Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
-        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
+        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(key); connection.editing[key] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
         Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) && may("report_messages") },
-        Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine && may("delete_own_messages") },
+        Action("Delete", Icon.TrashSimpleFill, danger = true) {
+            if (replies == 0) delete()
+            else ask(Sheet("Delete message?", "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption("Delete", destructive = true, run = delete))))
+        }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
