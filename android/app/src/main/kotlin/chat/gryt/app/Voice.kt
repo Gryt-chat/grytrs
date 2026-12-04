@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
 data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null, val camera: Boolean = false, val shares: Int = 0)
@@ -282,9 +284,11 @@ private fun CallTiles(connection: ServerConnection, people: List<CallPerson>, im
 private fun ShareTile(connection: ServerConnection, person: CallPerson, track: Int, modifier: Modifier) {
     val c = colors
     var watching by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
         if (watching) {
-            VideoView(connection, person.id, track, Modifier.fillMaxSize())
+            VideoView(connection, person.id, track, Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Opens it fullscreen") { full = true })
+            if (full) FullscreenShare(connection, person.id, track) { full = false }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
                     .clickable(role = Role.Button) { watching = false }.semantics { contentDescription = "Stop watching ${person.name}" },
@@ -295,7 +299,21 @@ private fun ShareTile(connection: ServerConnection, person: CallPerson, track: I
                 Txt("Watch", c.text, 15.sp, weight = FontWeight.W600)
             }
         }
-        Txt(person.name, Color.White, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
+        Txt(person.name, if (watching) Color.White else c.text, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
+    }
+}
+
+// A watched share filling the screen, turned sideways when it's wider than a portrait phone.
+@Composable
+private fun FullscreenShare(connection: ServerConnection, user: String, track: Int, close: () -> Unit) {
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        VideoView(connection, user, track, Modifier.fillMaxSize(), turn = true) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(16.dp).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                    .clickable(role = Role.Button, onClick = close).semantics { contentDescription = "Exit fullscreen" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.CornersInBold, 20.dp, Color.White) }
+        }
     }
 }
 

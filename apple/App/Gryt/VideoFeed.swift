@@ -6,20 +6,26 @@ import SwiftUI
 nonisolated final class VideoFeed: @unchecked Sendable {
     static let shared = VideoFeed()
     private let lock = NSLock()
-    private var screens: [String: VideoSink] = [:]
+    private var screens: [String: [VideoSink]] = [:]
 
-    func show(_ screen: VideoSink?, user: String, track: Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        screens["\(user)/\(track)"] = screen
+    // Each new screen asks again, which brings a keyframe; the stream stops when the last one goes.
+    @MainActor func add(_ sink: VideoSink, connection: ServerConnection, user: String, track: Int) {
+        lock.withLock { screens["\(user)/\(track)", default: []].append(sink) }
+        connection.watch(user: user, track: track, on: true)
+    }
+
+    @MainActor func remove(_ sink: VideoSink, connection: ServerConnection, user: String, track: Int) {
+        let left = lock.withLock {
+            screens["\(user)/\(track)"]?.removeAll { $0 === sink }
+            return screens["\(user)/\(track)"]?.count ?? 0
+        }
+        if left == 0 { connection.watch(user: user, track: track, on: false) }
     }
 
     func frame(user: String, track: UInt8, codec: UInt8, data: UnsafeBufferPointer<UInt8>) {
         guard codec == 1 else { return }
-        lock.lock()
-        let screen = screens["\(user)/\(track)"]
-        lock.unlock()
-        screen?.enqueue(annexB: data)
+        let sinks = lock.withLock { screens["\(user)/\(track)"] ?? [] }
+        for sink in sinks { sink.enqueue(annexB: data) }
     }
 }
 
@@ -32,6 +38,7 @@ final class VideoScreen: UIView {
 nonisolated final class VideoSink: @unchecked Sendable {
     private let renderer: AVSampleBufferVideoRenderer
     private var format: CMVideoFormatDescription?
+    var sized: (@MainActor (CGSize) -> Void)?
 
     init(_ renderer: AVSampleBufferVideoRenderer) { self.renderer = renderer }
 
@@ -46,7 +53,13 @@ nonisolated final class VideoSink: @unchecked Sendable {
                 avcc += nal
             }
         }
-        if !sps.isEmpty, !pps.isEmpty { format = VideoSink.format(sps: sps, pps: pps) ?? format }
+        if !sps.isEmpty, !pps.isEmpty, let next = VideoSink.format(sps: sps, pps: pps) {
+            let (was, now) = (format.map(CMVideoFormatDescriptionGetDimensions), CMVideoFormatDescriptionGetDimensions(next))
+            format = next
+            if let sized, was?.width != now.width || was?.height != now.height {
+                Task { @MainActor in sized(CGSize(width: Int(now.width), height: Int(now.height))) }
+            }
+        }
         guard let format, !avcc.isEmpty, let sample = VideoSink.sample(avcc, format: format) else { return }
         if renderer.status == .failed { renderer.flush() }
         renderer.enqueue(sample)
@@ -103,13 +116,15 @@ struct VideoView: UIViewRepresentable {
     let user: String
     let track: Int
     var fill = false
+    var sized: (@MainActor (CGSize) -> Void)?
 
     func makeUIView(context: Context) -> VideoScreen {
         let screen = VideoScreen()
         screen.backgroundColor = .black
         (screen.layer as! AVSampleBufferDisplayLayer).videoGravity = fill ? .resizeAspectFill : .resizeAspect
-        VideoFeed.shared.show(screen.sink, user: user, track: track)
-        connection.watch(user: user, track: track, on: true)
+        screen.sink.sized = sized
+        context.coordinator.sink = screen.sink
+        VideoFeed.shared.add(screen.sink, connection: connection, user: user, track: track)
         return screen
     }
 
@@ -125,10 +140,10 @@ struct VideoView: UIViewRepresentable {
         let connection: ServerConnection
         let user: String
         let track: Int
+        var sink: VideoSink?
         init(connection: ServerConnection, user: String, track: Int) { (self.connection, self.user, self.track) = (connection, user, track) }
         @MainActor func stop() {
-            VideoFeed.shared.show(nil, user: user, track: track)
-            connection.watch(user: user, track: track, on: false)
+            if let sink { VideoFeed.shared.remove(sink, connection: connection, user: user, track: track) }
         }
     }
 }
