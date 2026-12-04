@@ -224,8 +224,8 @@ fun ShellView(shell: Shell) {
         MembersDrawer(shell)
         if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), channel = false) { shell.held = null } }
         else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true) { shell.held = null } }
-        if (connection != null && channel != null) {
-            if (shell.pinsOpen) PinsDrawer(connection, channel, { shell.pinsOpen = false }) { shell.jumpTo = it }
+        if (shell.pinsOpen) (dm?.let { it.first to it.second.id } ?: connection?.let { conn -> channel?.let { conn to it.id } })?.let { (conn, id) ->
+            PinsDrawer(conn, id, { shell.pinsOpen = false }) { shell.jumpTo = it }
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)

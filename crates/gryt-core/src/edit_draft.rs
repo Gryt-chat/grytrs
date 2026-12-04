@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use crate::edit_mentions::{find_mention_links, literal_ranges};
 use crate::mentions::{Target, PRIVATE_CHANNEL};
 
-// The phone's plain-text edit: `[@Ada](mention:user_1)` shows as `@Ada`, and each shown word
-// remembers its link in order, so saving unchanged stores the same bytes (TS editMentions.ts).
+// Each shown `@name` keeps its link in order, so saving unchanged stores the same bytes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditDraft {
     pub text: String,
