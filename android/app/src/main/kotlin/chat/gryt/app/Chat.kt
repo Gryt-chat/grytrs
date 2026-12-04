@@ -143,7 +143,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
     }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me) {
+            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }) {
                 shell.held = Held(message, it)
             }
         }
@@ -161,6 +161,7 @@ fun MessageRow(
     layout: String = "cozy",
     side: String = "left",
     mine: Boolean = false,
+    cards: (@Composable () -> Unit)? = null,
     onHold: (Float) -> Unit,
 ) {
     val c = colors
@@ -217,6 +218,7 @@ fun MessageRow(
             } else {
                 Txt(text, color, if (compact) 16.5.sp else 16.sp, lineHeight = if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start)
             }
+            if (message.links.isNotEmpty()) cards?.invoke()
             if (pinned) Txt("pinned", c.muted, 12.sp)
         }
         if (face && right) avatar()

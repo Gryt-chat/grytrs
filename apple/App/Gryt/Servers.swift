@@ -79,6 +79,7 @@ final class ServerConnection {
     var pins: [String: [Message]] = [:]
     var me: String?
     var pictureSaving = false
+    var linkCards: [String: LinkCard?] = [:]
     var mine: Member? { members.first { $0.id == me } }
     func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
     var conversations: [Conversation] = []
@@ -172,6 +173,10 @@ final class ServerConnection {
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
         fetchPins(channelId)
+    }
+
+    func preview(_ url: String, in conversationId: String) {
+        try? session?.send(.linkPreview(url: url, conversationId: conversationId))
     }
 
     func setContactPrefs(_ prefs: ContactPrefs) {
@@ -370,6 +375,7 @@ final class ServerConnection {
         switch event {
         case .connecting:
             if status != .ready { status = .connecting }
+        case let .linkPreview(url, card): linkCards[url] = .some(card)
         case let .ready(name, me):
             status = .ready
             online = true
@@ -562,6 +568,7 @@ final class Shell {
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
     var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
+    var trustedPictureHosts: [String] { didSet { UserDefaults.standard.set(trustedPictureHosts, forKey: "gryt.trustedPictureHosts") } }
     var authIssuer: String { didSet { UserDefaults.standard.set(authIssuer, forKey: "gryt.authIssuer") } }
     var authIdentity: String { didSet { UserDefaults.standard.set(authIdentity, forKey: "gryt.authIdentity") } }
     var pushToTalk: Bool {
@@ -674,6 +681,7 @@ final class Shell {
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
         ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
+        trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? []
         authIssuer = defaults.string(forKey: "gryt.authIssuer") ?? ""
         authIdentity = defaults.string(forKey: "gryt.authIdentity") ?? ""
         themeId = defaults.string(forKey: "gryt.theme")
