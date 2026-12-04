@@ -45,9 +45,11 @@ struct ChannelScreen: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
+                    let rows = MessageTimes.rows(list)
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
-                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection)
+                            if let day = rows[index].day { DayDivider(label: day) }
+                            MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection)
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }
@@ -159,6 +161,7 @@ struct MessageRow: View {
             HStack(spacing: 8) {
                 IconView(.signInBold, size: 14, color: Theme.muted)
                 Text(verbatim: message.text.withoutMentionMarkup).font(Theme.font(14)).foregroundStyle(Theme.muted)
+                if let time { Text(time).font(Theme.font(12)).foregroundStyle(Theme.muted) }
             }
             .padding(.leading, 16 + 52).padding(.trailing, 16).padding(.vertical, 6)
         } else {
@@ -168,11 +171,17 @@ struct MessageRow: View {
             HStack(alignment: .top, spacing: compact ? 0 : 12) {
                 if face && !right { avatar }
                 VStack(alignment: right ? .trailing : .leading, spacing: bubbles ? 4 : compact ? 2 : 0) {
-                    if showHeader && !(bubbles && right) {
-                        Text(compact ? name.uppercased() : name)
-                            .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
-                            .tracking(compact ? 0.7 : 0)
-                            .foregroundStyle(bubbles ? Theme.muted : Theme.text).lineLimit(1)
+                    if showHeader {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            // Your own bubbles on the right carry only the time.
+                            if !(bubbles && right) {
+                                Text(compact ? name.uppercased() : name)
+                                    .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
+                                    .tracking(compact ? 0.7 : 0)
+                                    .foregroundStyle(bubbles ? Theme.muted : Theme.text).lineLimit(1)
+                            }
+                            if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
+                        }
                     }
                     let body = Text(verbatim: message.sealedNote ?? message.text)
                         .font(Theme.font(compact ? 16.5 : 16)).italic(message.sealedNote != nil).lineSpacing(compact ? 8 : 6)
@@ -203,6 +212,7 @@ struct MessageRow: View {
     }
 
     private var name: String { message.nickname ?? message.senderId ?? "" }
+    private var time: String? { message.createdAt.map { MessageTimes.time(MessageTimes.date($0)) } }
 }
 
 private struct Composer: View {

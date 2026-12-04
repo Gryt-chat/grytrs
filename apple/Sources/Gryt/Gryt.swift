@@ -577,9 +577,10 @@ public struct Message: Decodable, Sendable, Equatable {
     public let text: String
     public let sealedNote: String?
     public let links: [String]?
+    public let createdAt: String?
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links) = (conversationId, messageId, senderId, nickname, text, sealedNote, links)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt)
     }
 }
 
