@@ -107,9 +107,9 @@ private fun YouHome(shell: Shell) {
 private fun CardHeader(shell: Shell) {
     val c = colors
     val focus = LocalFocusManager.current
-    var draft by remember { mutableStateOf(shell.nickname.orEmpty()) }
+    var draft by remember { mutableStateOf(shell.shownName.orEmpty()) }
     var editing by remember { mutableStateOf(false) }
-    LaunchedEffect(shell.nickname) { if (!editing) draft = shell.nickname.orEmpty() }
+    LaunchedEffect(shell.shownName) { if (!editing) draft = shell.shownName.orEmpty() }
     LaunchedEffect(shell.tab) { if (shell.tab != Tab.You) focus.clearFocus() }
     val shape = RoundedCornerShape(Radius.lg)
     Column(
@@ -117,7 +117,7 @@ private fun CardHeader(shell: Shell) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Avatar(96.dp, image = shell.owl)
+        Avatar(96.dp, image = shell.owl, picture = shell.picture)
         BasicTextField(
             draft,
             { draft = it },

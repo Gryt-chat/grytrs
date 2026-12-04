@@ -38,7 +38,7 @@ data class LanServer(val name: String, val host: String, val port: Int, val addr
 
 data class Channel(val id: String, val name: String, val kind: String)
 
-data class Member(val id: String, val name: String, val presence: String)
+data class Member(val id: String, val name: String, val presence: String, val picture: String? = null)
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null)
 
@@ -101,6 +101,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var channels by mutableStateOf(emptyList<Channel>())
     var members by mutableStateOf(emptyList<Member>())
     var me by mutableStateOf<String?>(null)
+    val mine: Member? get() = members.firstOrNull { it.id == me }
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
@@ -399,7 +400,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 mentions = event.optJSONObject("mentions").counts()
             }
             "channels" -> channels = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind")) }
-            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence")) }
+            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture")) }
             "dropped" -> {
                 online = false
                 if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
@@ -705,7 +706,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 if (changed) connections.values.forEach { it.reconnect() }
             }
             "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "art" -> if (e.optString("kind") == "owl" && e.optString("key") == nickname) {
+            "art" -> if (e.optString("kind") == "owl" && e.optString("key") == owlName) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
             }
             "seed_words" -> if (revealing) {
@@ -852,7 +853,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             approving = false
             if (!ok) return@askOwner show("Not linked yet", "Unlock to approve it, or tap They don't match.")
             linkCommitted = true
-            val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure)) })
+            val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure, "nickname" to connections[it.host]?.mine?.name)) })
             pairing?.send(JSONObject(mapOf("type" to "approve", "servers" to list, "name" to Build.MODEL)))
         }
     }
@@ -901,6 +902,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 val linked = e.optJSONArray("servers")?.objects().orEmpty()
                 linkHosts = linked.map { it.getString("host") }
                 you.send(JSONObject(mapOf("type" to "account")))
+                you.send(JSONObject(mapOf("type" to "profile")))
                 connections.values.forEach { it.reconnect() }
                 linked.filter { s -> servers.none { it.host == s.getString("host") } }.forEach {
                     val server = JoinedServer(it.getString("host"), it.optString("name"), it.text("scheme") != "http")
@@ -926,14 +928,24 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun named(name: String) {
         nickname = name
+        drawOwl()
+    }
+
+    val shownName: String? get() = connection?.mine?.name ?: nickname
+    val picture: String? get() = connection?.mine?.picture
+    private var owlName: String? = null
+
+    fun drawOwl() {
+        val name = shownName ?: return
+        if (name == owlName) return
+        owlName = name
         you.send(JSONObject(mapOf("type" to "owl", "nickname" to name, "px" to 192)))
     }
 
     fun rename(typed: String) {
         val name = typed.trim()
-        if (name.isEmpty() || name == nickname) return
-        you.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
-        connections.values.forEach { it.setNickname(name) }
+        if (name.isEmpty() || name == shownName) return
+        connection?.setNickname(name) ?: you.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
     }
 
     fun changeContact(next: ContactPrefs) {

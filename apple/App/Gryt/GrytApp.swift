@@ -118,7 +118,8 @@ struct TabBar: View {
                     slotButton(.messages, "Messages") { IconView(.chatTeardropText, size: 21.33, color: tint(.messages)) }
                     slotButton(.search, "Search") { IconView(.magnifyingGlass, size: 21.33, color: tint(.search)) }
                     slotButton(.you, "You") {
-                        Avatar(size: 25.33, image: shell.owl).overlay(Circle().strokeBorder(Theme.glassRing, lineWidth: 1.33))
+                        Avatar(size: 25.33, image: shell.owl, picture: shell.picture).overlay(Circle().strokeBorder(Theme.glassRing, lineWidth: 1.33))
+                            .onChange(of: shell.shownName, initial: true) { shell.drawOwl() }
                     }
                 }
             }
@@ -161,9 +162,13 @@ private extension View {
 struct Avatar: View {
     var size: CGFloat
     var image: UIImage?
+    var picture: URL?
 
     var body: some View {
-        if let image {
+        if let picture {
+            AsyncImage(url: picture) { $0.resizable().scaledToFill() } placeholder: { Avatar(size: size, image: image) }
+                .frame(width: size, height: size).clipShape(Circle())
+        } else if let image {
             Image(uiImage: image).resizable().frame(width: size, height: size).clipShape(Circle())
         } else {
             Circle().fill(Theme.surfaceHover).frame(width: size, height: size)

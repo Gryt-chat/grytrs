@@ -547,7 +547,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Members(ms) => {
             st.apply_members(ms);
-            Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence })).collect::<Vec<_>>() }))
+            let picture = |m: &gryt_session::state::MemberRow| m.avatar.as_ref().map(|id| s.file_access().url(host, secure, id, m.avatar_video, now_ms()));
+            Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m) })).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
             let out = message_json(&m);
