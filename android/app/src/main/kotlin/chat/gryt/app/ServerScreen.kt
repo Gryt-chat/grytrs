@@ -172,18 +172,6 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
         return
     }
     val offline = !connection.online
-    connection.notifyMenu?.let { menu ->
-        LaunchedEffect(menu) {
-            connection.notifyMenu = null
-            val host = menu.getString("host")
-            val id = menu.getString("conversation_id")
-            val choices = menu.getJSONArray("choices").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-            shell.sheet = Sheet("Notifications", menu.getString("message"), choices.map { ch ->
-                val level = ch.optString("level").takeIf { !ch.isNull("level") }
-                SheetOption(ch.getString("label")) { shell.setNotify(mapOf("host" to host, "conversation_id" to id) + (level?.let { mapOf("level" to it) } ?: emptyMap())) }
-            })
-        }
-    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = space(2), bottom = space(2) + Bar.space())) {
         val card = RoundedCornerShape(Radius.lg)
         Column(
