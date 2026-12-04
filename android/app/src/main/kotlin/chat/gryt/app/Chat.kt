@@ -149,7 +149,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             val place = places[messages.lastIndex - i]
             Column {
                 place.day?.let { DayDivider(it) }
-                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
+                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
                     shell.held = Held(message, it)
                 }
             }
@@ -169,6 +169,7 @@ fun MessageRow(
     side: String = "left",
     mine: Boolean = false,
     cards: (@Composable () -> Unit)? = null,
+    files: (@Composable () -> Unit)? = null,
     links: ChannelLinks? = null,
     nameColor: Color? = null,
     onHold: (Float) -> Unit,
@@ -220,7 +221,8 @@ fun MessageRow(
                     messageTime(message.createdAt)?.let { Txt(it, c.muted, if (compact) 11.sp else 13.sp, lineHeight = if (bubbles || compact) 17.sp else 21.sp) }
                 }
             }
-            if (bubbles) {
+            val filesOnly = message.text.isEmpty() && message.files.isNotEmpty()
+            if (bubbles && !filesOnly) {
                 val shape = RoundedCornerShape(Radius.md + 10.dp)
                 MessageText(
                     message, 16.sp, 22.sp,
@@ -228,9 +230,10 @@ fun MessageRow(
                         .clip(shape).background(if (mine) c.accent.copy(alpha = 0.2f) else c.surfaceRaised).padding(10.dp),
                     links = links,
                 )
-            } else {
+            } else if (!filesOnly) {
                 MessageText(message, if (compact) 16.5.sp else 16.sp, if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start, links = links)
             }
+            if (message.files.isNotEmpty()) files?.invoke()
             if (message.links.isNotEmpty()) cards?.invoke()
             if (pinned) Txt("pinned", c.muted, 12.sp)
         }
