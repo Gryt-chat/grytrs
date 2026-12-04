@@ -3,7 +3,7 @@ import SwiftUI
 
 private let cols = 8
 private let icons: [String: Icon] = [
-    "Recently used": .clockBold, "Smileys": .smileyWinkBold, "People": .handWavingBold, "Animals & Nature": .pawPrintBold,
+    "This server": .sparkleBold, "Recently used": .clockBold, "Smileys": .smileyWinkBold, "People": .handWavingBold, "Animals & Nature": .pawPrintBold,
     "Food & Drink": .forkKnifeBold, "Activities": .soccerBallBold, "Travel & Places": .airplaneTiltBold, "Objects": .lightbulbBold,
     "Symbols": .heartBold, "Flags": .flagBold,
 ]
@@ -24,7 +24,7 @@ struct EmojiPicker: View {
             return r.items.isEmpty ? [] : [("Results for “\(query)”", r.items)]
         }
         guard let p = connection.emojiPicker else { return [] }
-        return ([("Recently used", p.recent)] + p.groups.map { ($0.label, $0.items) }).filter { !$0.items.isEmpty }
+        return ([("This server", p.custom), ("Recently used", p.recent)] + p.groups.map { ($0.label, $0.items) }).filter { !$0.items.isEmpty }
     }
 
     var body: some View {
@@ -41,7 +41,7 @@ struct EmojiPicker: View {
                             ForEach(Array(stride(from: 0, to: s.items.count, by: cols)), id: \.self) { i in
                                 HStack(spacing: 0) {
                                     ForEach(s.items[i ..< min(i + cols, s.items.count)], id: \.n) { e in
-                                        Button { choose(e.e) } label: { Text(verbatim: e.e).font(.system(size: 28)).frame(width: cell, height: cell) }
+                                        Button { choose(e.e) } label: { EmojiGlyph(src: e.e, size: 28, picture: e.u.flatMap(URL.init(string:))).frame(width: cell, height: cell) }
                                             .buttonStyle(RowPress()).clipShape(RoundedRectangle(cornerRadius: 10))
                                             .accessibilityLabel("React with :\(e.n):")
                                     }

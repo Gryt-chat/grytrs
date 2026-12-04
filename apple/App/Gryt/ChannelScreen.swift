@@ -76,7 +76,7 @@ struct ChannelScreen: View {
                                setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil,
                                quick: connection.quickReactions,
                                react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
-                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil)
+                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil, emoji: connection.emojiPicture)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
@@ -279,7 +279,7 @@ struct MessageRow: View {
                     if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     if let connection, let r = message.reactions, !r.isEmpty {
                         let can = connection.may(message.conversationId, "add_reactions")
-                        ReactionChips(reactions: r, toggle: can ? { connection.react(message, $0) } : nil, add: can ? { connection.pickEmoji(for: message) } : nil) { connection.picture(of: $0) }
+                        ReactionChips(reactions: r, toggle: can ? { connection.react(message, $0) } : nil, add: can ? { connection.pickEmoji(for: message) } : nil, emoji: connection.emojiPicture) { connection.picture(of: $0) }
                     }
                     if showsThread, let connection, message.threadId == nil, let t = connection.threads[message.messageId], t.replies > 0 { RepliesLine(thread: t, connection: connection) }
                 }

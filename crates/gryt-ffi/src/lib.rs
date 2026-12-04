@@ -40,6 +40,7 @@ mod previews;
 mod theme;
 mod scan;
 mod sealed;
+mod custom_emoji;
 mod sidebar;
 #[cfg(test)]
 mod test_store;
@@ -179,6 +180,7 @@ struct Link {
     call: voice::Calls,
     upload: picture::Upload,
     files: sealed::Files,
+    emojis: custom_emoji::List,
 }
 
 impl Drop for Link {
@@ -402,7 +404,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -504,8 +506,8 @@ impl GrytSession {
                 }
                 _ => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id and message_id") })),
             },
-            (Some("emoji_picker"), Some(l)) => Some(reactions::picker(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host)),
-            (Some("emoji_search"), _) => Some(reactions::search(text("query").as_deref().unwrap_or(""))),
+            (Some("emoji_picker"), Some(l)) => Some(reactions::picker(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &l.emojis.lock().expect("emojis"))),
+            (Some("emoji_search"), Some(l)) => Some(reactions::search(text("query").as_deref().unwrap_or(""), &l.emojis.lock().expect("emojis"))),
             (Some("quick_reactions"), Some(l)) => Some(reactions::quick(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host)),
             (Some("react"), Some(l)) => match (text("conversation_id"), text("message_id"), text("src")) {
                 (Some(conversation_id), Some(message_id), Some(src)) => {
@@ -727,6 +729,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let call = phone.call.clone();
     let in_call = call.clone();
     let upload = picture::Upload::default();
+    let emojis = custom_emoji::List::default();
+    let emoji_list = emojis.clone();
     let token = upload.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     std::thread::spawn(move || {
@@ -752,6 +756,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 *shared.lock().expect("pins") = known_pins.clone();
             }
             picture::signed_in(&token, &host, secure, s.access_token());
+            if matches!(event, Event::Ready | Event::EmojisUpdated) {
+                custom_emoji::load(format!("{}://{host}", if secure { "https" } else { "http" }), emoji_list.clone(), events.clone());
+            }
             sealed::signed_in(&files, &host, secure, s.file_access());
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
@@ -796,7 +803,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             true
         }));
     });
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis }
 }
 
 fn channels_json(st: &ServerState) -> Value {

@@ -83,6 +83,10 @@ final class ServerConnection {
     var linkCards: [String: LinkCard?] = [:]
     var cards: [String: MemberCardArt] = [:]
     var mine: Member? { members.first { $0.id == me } }
+    func emojiPicture(_ src: String) -> URL? {
+        src.count > 2 && src.hasPrefix(":") && src.hasSuffix(":") ? customEmojis[String(src.dropFirst().dropLast())] : nil
+    }
+
     func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
     var conversations: [Conversation] = []
     var dms: [String: [Message]] = [:]
@@ -108,7 +112,8 @@ final class ServerConnection {
     var pollRoles: [PollRole]?
     var quickReactions: [String] = []
     var picking: Message?
-    var emojiPicker: (recent: [EmojiItem], groups: [EmojiGroup])?
+    var emojiPicker: (custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])?
+    var customEmojis: [String: URL] = [:]
     var emojiResults: (query: String, items: [EmojiItem])?
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
@@ -526,7 +531,8 @@ final class ServerConnection {
                 startAudio(system: system)
             }
         case let .quickReactions(list): quickReactions = list
-        case let .emojiPicker(recent, groups): emojiPicker = (recent, groups)
+        case let .emojiPicker(custom, recent, groups): emojiPicker = (custom, recent, groups)
+        case let .customEmojis(list): customEmojis = Dictionary(list.compactMap { e in URL(string: e.url).map { (e.name, $0) } }) { a, _ in a }
         case let .emojiResults(query, items): emojiResults = (query, items)
         case let .channels(list, may, roles):
             serverMay = may

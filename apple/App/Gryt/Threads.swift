@@ -177,7 +177,7 @@ struct ThreadScreen: View {
                                close: { self.held = nil },
                                quick: connection.quickReactions,
                                react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
-                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil)
+                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil, emoji: connection.emojiPicture)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
