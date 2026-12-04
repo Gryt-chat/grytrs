@@ -596,6 +596,8 @@ public struct Span: Decodable, Sendable, Equatable {
     public let text: String
     public var style: String? = nil
     public var href: String? = nil
+    public var channel: String? = nil
+    public var color: String? = nil
     public var bold: Bool? = nil
     public var italic: Bool? = nil
     public var strike: Bool? = nil

@@ -2,6 +2,7 @@ import Gryt
 import SwiftUI
 
 struct MessageText: View {
+    @Environment(Shell.self) private var shell
     let message: Message
     let size: CGFloat
     let lineSpacing: CGFloat
@@ -15,6 +16,11 @@ struct MessageText: View {
                     row(block).padding(.top, (block.top ?? 0) * size)
                 }
             }
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == channelScheme, let host = shell.activeHost else { return .systemAction }
+                shell.openChannels[host] = url.absoluteString.dropFirst(channelScheme.count + 1).removingPercentEncoding
+                return .handled
+            })
         } else {
             Text(verbatim: message.text).font(Theme.font(size)).lineSpacing(lineSpacing).foregroundStyle(Theme.text)
         }
@@ -54,6 +60,8 @@ struct MessageText: View {
     }
 }
 
+private let channelScheme = "gryt-channel"
+
 // A mention of you gets a tint behind it, like the phone app; an unknown channel reads as private.
 @MainActor func styled(_ runs: [Span], size: CGFloat, weight: Int = 400) -> AttributedString {
     runs.reduce(into: AttributedString()) { out, span in
@@ -63,13 +71,17 @@ struct MessageText: View {
         if span.code == true { (run.font, run.backgroundColor) = (.system(size: size - 2, design: .monospaced), Theme.surfaceHover) }
         switch span.style {
         case "hit": (run.foregroundColor, run.font, run.backgroundColor) = (Theme.accent, Theme.font(size, 800), Theme.surfaceHover)
-        case "token", "channel": (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
+        case "token": (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
+        case "channel":
+            (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
+            run.link = span.channel?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).flatMap { URL(string: "\(channelScheme):\($0)") }
         case "private": (run.foregroundColor, run.font) = (Theme.muted, Theme.font(size, 600))
         case "link":
             run.link = span.href.flatMap(URL.init(string:))
             (run.foregroundColor, run.underlineStyle) = (Theme.accent, .single)
         default: break
         }
+        if let color = span.color.flatMap(UIColor.init(hex:)) { run.foregroundColor = Color(uiColor: color) }
         out += run
     }
 }

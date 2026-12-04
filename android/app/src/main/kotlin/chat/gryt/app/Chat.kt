@@ -147,7 +147,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             val place = places[messages.lastIndex - i]
             Column {
                 place.day?.let { DayDivider(it) }
-                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }) {
+                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, onChannel = { shell.channelId = it }) {
                     shell.held = Held(message, it)
                 }
             }
@@ -167,6 +167,7 @@ fun MessageRow(
     side: String = "left",
     mine: Boolean = false,
     cards: (@Composable () -> Unit)? = null,
+    onChannel: (String) -> Unit = {},
     onHold: (Float) -> Unit,
 ) {
     val c = colors
@@ -222,9 +223,10 @@ fun MessageRow(
                     message, 16.sp, 22.sp,
                     Modifier.padding(start = if (right) 40.dp else 0.dp, end = if (right) 0.dp else 40.dp)
                         .clip(shape).background(if (mine) c.accent.copy(alpha = 0.2f) else c.surfaceRaised).padding(10.dp),
+                    onChannel = onChannel,
                 )
             } else {
-                MessageText(message, if (compact) 16.5.sp else 16.sp, if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start)
+                MessageText(message, if (compact) 16.5.sp else 16.sp, if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start, onChannel = onChannel)
             }
             if (message.links.isNotEmpty()) cards?.invoke()
             if (pinned) Txt("pinned", c.muted, 12.sp)
