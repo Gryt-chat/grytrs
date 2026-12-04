@@ -276,7 +276,7 @@ private fun ThreadList(shell: Shell, connection: ServerConnection, open: OpenThr
         MessageRow(
             m, showHeader = header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me,
             cards = { LinkCards(shell, connection, m.links, m.conversation) }, files = { Attachments(shell, m.files) }, links = shell.channelLinks(connection.server.host),
-            nameColor = connection.nameColor(m.sender, c.bg.luminance() < 0.5f), reply = m.replyTo?.takeIf { stub }?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, answer = m.id == open.summary.answer,
+            nameColor = connection.nameColor(m.sender, c.bg.luminance() < 0.5f), reply = m.replyTo?.takeIf { stub }?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, answer = m.id == open.summary.answer, onVote = { connection.vote(m, it) },
             onOpen = connection.members.firstOrNull { it.id == m.sender }?.let { mem -> { shell.card = CardOpen(connection.server.host, mem) } },
         ) { shell.held = Held(m, it) }
     }
