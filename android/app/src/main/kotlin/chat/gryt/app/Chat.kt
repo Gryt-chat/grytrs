@@ -1,6 +1,9 @@
 package chat.gryt.app
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -37,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +55,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +72,9 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val NAME_LIMIT = 28
 
@@ -244,27 +253,75 @@ fun MessageRow(
 @Composable
 private fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
     val c = colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var text by remember(channel.id) { mutableStateOf("") }
+    var staged by remember(channel.id) { mutableStateOf(listOf<StagedFile>()) }
+    var uploading by remember(channel.id) { mutableStateOf(false) }
+    var problem by remember(channel.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
+    LaunchedEffect(connection.filesSent[channel.id]) {
+        val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
+        uploading = false
+        if (done.error != null) problem = done.error else { text = ""; staged = emptyList() }
+    }
+    val room = MAX_ATTACHMENTS - staged.size
+    val take = { uris: List<android.net.Uri>, photo: Boolean ->
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) { uris.take(room).map { stage(context, it, photo) } }
+            if (null in picked) problem = if (photo) "Couldn’t read that picture." else "Couldn’t read that file."
+            staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
+        }
+        Unit
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
+    val add = {
+        if (room <= 0 || uploading) shell.show(if (uploading) "Still sending the last files" else "You can send up to $MAX_ATTACHMENTS files at once")
+        else shell.sheet = Sheet("Add a picture or a file", null, listOf(
+            SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
+        ))
+    }
     val label = "Message #${shortChannelName(channel.name)}"
     val send = {
         val body = text.trim()
-        shell.whenTermsAgreed {
-            connection.send(channel.id, body)
-            text = ""
+        if (!uploading) shell.whenTermsAgreed {
+            if (staged.isEmpty()) {
+                connection.send(channel.id, body)
+                text = ""
+            } else {
+                uploading = true
+                problem = null
+                connection.send(channel.id, body, staged.map { it.json })
+            }
         }
     }
     val bottom = if (beside) Bar.space() else 0.dp
+    val shape = RoundedCornerShape(if (staged.isEmpty()) Radius.xl else 20.dp)
     Column(
         Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues())
-            .padding(start = space(3), end = space(3), bottom = space(2) + bottom),
+            .padding(start = space(3), end = space(3), bottom = space(2) + bottom)
+            .fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape),
     ) {
+        if (staged.isNotEmpty()) {
+            StagedStrip(staged, uploading) { gone ->
+                if (staged.size == 1) problem = null
+                staged = staged - gone
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+        }
+        problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.xl)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.xl))
-                .padding(space(1.5f)),
+            Modifier.fillMaxWidth().padding(space(1.5f)),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(space(1)),
         ) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(c.surfaceRaised).clickable(role = Role.Button, onClick = add)
+                    .semantics { contentDescription = "Add a picture or a file" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.PlusBold, 18.dp, c.text) }
             BasicTextField(
                 text,
                 { text = it },
@@ -278,12 +335,12 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
                     }
                 },
             )
-            if (text.isNotBlank()) {
+            if (text.isNotBlank() || staged.isNotEmpty()) {
                 Box(
                     Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
-                        .semantics { contentDescription = "Send" }.clickable(role = Role.Button, onClick = send),
+                        .semantics { contentDescription = if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
                     contentAlignment = Alignment.Center,
-                ) { IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+                ) { if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
             }
         }
     }

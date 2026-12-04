@@ -1,0 +1,110 @@
+package chat.gryt.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+const val MAX_ATTACHMENTS = 10
+
+class FilesSent(val error: String?)
+
+class StagedFile(val name: String, val json: JSONObject, val preview: ImageBitmap?) {
+    val id: String = UUID.randomUUID().toString()
+}
+
+// Copies go in their own folder, so the name the server sees is the one picked.
+fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = runCatching {
+    val resolver = context.contentResolver
+    val picked = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    val type = resolver.getType(uri) ?: "application/octet-stream"
+    val folder = File(context.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+    val original = File(folder, picked)
+    resolver.openInputStream(uri)!!.use { input -> original.outputStream().use { input.copyTo(it) } }
+    val (file, mime) = if (photo && type != "image/gif") redrawn(original, type == "image/png") else original to type
+    val json = JSONObject(mapOf("path" to file.path, "name" to file.name, "mime" to mime))
+    var preview: ImageBitmap? = null
+    if (mime.startsWith("image/")) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val turned = ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) in 5..8
+        if (bounds.outWidth > 0) {
+            json.put("width", if (turned) bounds.outHeight else bounds.outWidth).put("height", if (turned) bounds.outWidth else bounds.outHeight)
+            val sample = Integer.highestOneBit(maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 168))
+            preview = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
+    }
+    StagedFile(file.name, json, preview)
+}.getOrNull()
+
+// Drawn again rather than passed through, which drops the location a camera writes into the file.
+// shortcut: mirrored orientations (2, 4, 5, 7) come out unflipped; front cameras rarely write them.
+private fun redrawn(original: File, png: Boolean): Pair<File, String> {
+    val degrees = when (ExifInterface(original.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f }
+    val bitmap = BitmapFactory.decodeFile(original.path)!!.let { Bitmap.createBitmap(it, 0, 0, it.width, it.height, Matrix().apply { postRotate(degrees) }, true) }
+    val file = File(original.parentFile, if (png) "photo.png" else "photo.jpg")
+    file.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, it) }
+    if (file != original) original.delete()
+    return file to if (png) "image/png" else "image/jpeg"
+}
+
+@Composable
+fun StagedStrip(files: List<StagedFile>, busy: Boolean, onRemove: (StagedFile) -> Unit) {
+    val c = colors
+    val shape = RoundedCornerShape(Radius.md)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = space(3), vertical = space(2)), horizontalArrangement = Arrangement.spacedBy(space(2))) {
+        for (f in files) Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
+            val tile = Modifier.size(56.dp).clip(shape).alpha(if (busy) 0.5f else 1f)
+            if (f.preview != null) Image(f.preview, f.name, tile, contentScale = ContentScale.Crop)
+            else Column(
+                tile.background(c.surfaceRaised).border(1.dp, c.border, shape).padding(4.dp).semantics(mergeDescendants = true) {},
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                IconView(Icon.FileFill, 18.dp, c.muted)
+                Txt(f.name, c.muted, 9.sp, oneLine = true)
+            }
+            if (busy) Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Spinner(c.text, 18.dp) }
+            else Box(
+                Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(22.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
+                    .clickable(role = Role.Button) { onRemove(f) }.semantics { contentDescription = "Remove ${f.name}" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.XBold, 12.dp, c.text) }
+        }
+    }
+}
