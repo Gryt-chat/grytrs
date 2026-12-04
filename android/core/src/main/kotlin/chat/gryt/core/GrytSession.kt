@@ -16,6 +16,7 @@ internal object GrytNative {
     external fun sessionFree(session: Long)
     external fun sessionSetEventReceiver(session: Long, receiver: Any): Long
     external fun sessionSetVideoReceiver(session: Long, receiver: Any): Long
+    external fun sessionSendVideo(session: Long, track: Int, keyframe: Boolean, data: ByteArray): Int
     external fun receiverFree(receiver: Long)
     external fun storeNew(storage: DeviceStorage): Long
     external fun storeFree(store: Long)
@@ -53,6 +54,12 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
     fun send(command: JSONObject): Unit = synchronized(this) {
         check(handle != 0L) { "the session is closed" }
         check(GrytNative.sessionSendJson(handle, command.toString().toByteArray()) == 0) { "gryt_session_send_json refused $command" }
+    }
+
+    // Your own encoded frame, H.264 Annex B; null outside a call, true when the next one should be a keyframe.
+    fun sendVideo(track: Int, keyframe: Boolean, data: ByteArray): Boolean? = synchronized(this) {
+        if (handle == 0L) return null
+        when (GrytNative.sessionSendVideo(handle, track, keyframe, data)) { -1 -> null; 1 -> true; else -> false }
     }
 
     val events: Flow<JSONObject> = received.receiveAsFlow()

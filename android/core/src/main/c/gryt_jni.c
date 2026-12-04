@@ -238,6 +238,15 @@ JNIEXPORT jint JNICALL Java_chat_gryt_core_GrytNative_sessionSendJson(JNIEnv *en
     return r;
 }
 
+JNIEXPORT jint JNICALL Java_chat_gryt_core_GrytNative_sessionSendVideo(JNIEnv *env, jobject self, jlong session, jint track, jboolean keyframe, jbyteArray data) {
+    jsize n = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (bytes == NULL) return -1;
+    int r = gryt_session_send_video((GrytSession *)(intptr_t)session, (uint8_t)track, keyframe ? 1 : 0, (const uint8_t *)bytes, (size_t)n);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return r;
+}
+
 JNIEXPORT jbyteArray JNICALL Java_chat_gryt_core_GrytNative_sessionPollEventJson(JNIEnv *env, jobject self, jlong session) {
     char *e = gryt_session_poll_event_json((GrytSession *)(intptr_t)session);
     if (e == NULL) return NULL;
