@@ -652,6 +652,27 @@ public struct CardLook: Decodable, Sendable, Equatable {
     public let button: Button
 }
 
+public struct CardGame: Decodable, Sendable, Equatable {
+    public struct Party: Decodable, Sendable, Equatable {
+        public let size: Int
+        public let max: Int?
+        public let text: String
+    }
+    public struct Link: Decodable, Sendable, Equatable {
+        public let label: String
+        public let href: String
+        public let host: String
+    }
+    public let heading: String
+    public let name: String
+    public let details: String?
+    public let state: String?
+    public let startedAt: Int64?
+    public let icon: String?
+    public let party: Party?
+    public let links: [Link]
+}
+
 public struct MemberCardArt: Decodable, Sendable, Equatable {
     public let memberId: String
     public let look: CardLook
@@ -663,6 +684,7 @@ public struct MemberCardArt: Decodable, Sendable, Equatable {
     public let bio: String?
     public let pronouns: String?
     public let statusLine: String?
+    public let game: CardGame?
 }
 
 public struct Message: Decodable, Sendable, Equatable {

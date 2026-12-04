@@ -69,6 +69,9 @@ struct MemberCard: View {
         let textHex = look?.text ?? hexOf(Theme.text, scheme)
         let heading = color(look.map { blend(String(textHex.prefix(7)), $0.accent, 0.75) }) ?? text
         let hasBanner = member.banner != nil
+        let game = member.presence == "offline" ? nil : art?.game
+        let under = game != nil ? color(look?.band?.colour) ?? Theme.surface : Theme.surface
+        let overInk = game != nil ? color(look?.band?.ink) : nil
 
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
@@ -83,7 +86,7 @@ struct MemberCard: View {
                 }
                 if let image = png(art?.patternPng) { Image(uiImage: image).resizable() }
                 if !full {
-                    LinearGradient(stops: [.init(color: Theme.surface.opacity(0), location: 0), .init(color: Theme.surface.opacity(0.82), location: 0.55), .init(color: Theme.surface, location: 1)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: under.opacity(0), location: 0), .init(color: under.opacity(0.82), location: 0.55), .init(color: under, location: 1)], startPoint: .top, endPoint: .bottom)
                         .frame(height: 112).frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 HStack(alignment: .bottom, spacing: 12) {
@@ -93,8 +96,8 @@ struct MemberCard: View {
                         .background(ring, in: Circle())
                     VStack(alignment: .leading, spacing: 0) {
                         (Text(verbatim: member.name) + Text(verbatim: member.tag.map { " \($0)" } ?? "").font(Theme.font(13, 600)).foregroundColor(muted))
-                            .font(Theme.font(21, 800)).foregroundStyle(text).lineLimit(2)
-                        (Text(statusLabel[member.presence] ?? "Online").foregroundColor(statusInk)
+                            .font(Theme.font(21, 800)).foregroundStyle(overInk ?? text).lineLimit(2)
+                        (Text(statusLabel[member.presence] ?? "Online").foregroundColor(overInk ?? statusInk)
                             + Text(verbatim: member.presence == "in_voice" ? channelName.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
                             .font(Theme.font(12.5))
                     }
@@ -104,7 +107,10 @@ struct MemberCard: View {
             .frame(width: width, height: bannerHeight, alignment: .bottomLeading)
             .clipped()
 
-            if let line = art?.statusLine {
+            if let game {
+                GameBand(game: game, pip: color(look?.pip) ?? text, button: look?.button, heading: heading, text: text, muted: muted,
+                         line: !full && look?.band != nil ? color(blend(hexOf(Theme.border, scheme), look?.accent ?? "#000000", 0.32)) : nil)
+            } else if let line = art?.statusLine {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Status").font(Theme.font(12, 700)).foregroundStyle(heading)
                     Text(verbatim: line).font(Theme.font(17, 700)).foregroundStyle(text)
@@ -142,6 +148,76 @@ struct MemberCard: View {
         .task(id: "\(member.id)|\(scheme)|\(width)|\(cardHeight)") {
             connection.ask(.memberCard(memberId: member.id, width: width, cardHeight: cardHeight > 0 ? cardHeight : nil, scale: UIScreen.main.scale, light: scheme == .light, surface: hexOf(Theme.surface, scheme)))
         }
+    }
+}
+
+private func elapsed(_ startedAt: Int64?, _ now: Date) -> String? {
+    guard let startedAt else { return nil }
+    let total = (Int64(now.timeIntervalSince1970 * 1000) - startedAt) / 1000
+    guard total >= 0 else { return nil }
+    let (h, m, s) = (total / 3600, total % 3600 / 60, total % 60)
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+}
+
+// A game's Rich Presence, between the banner and the rest of the card, on the card's own colour.
+private struct GameBand: View {
+    @Environment(\.openURL) private var openURL
+    let game: CardGame
+    let pip: Color
+    let button: CardLook.Button?
+    let heading: Color
+    let text: Color
+    let muted: Color
+    let line: Color?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: game.heading).font(Theme.font(12, 700)).foregroundStyle(heading)
+                Spacer()
+                TimelineView(.periodic(from: .now, by: 1)) { t in
+                    if let time = elapsed(game.startedAt, t.date) { Text(time).font(.system(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(text) }
+                }
+            }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: game.name).font(Theme.font(20, 800)).foregroundStyle(text)
+                    if let details = game.details { Text(verbatim: details).font(Theme.font(12.5)).foregroundStyle(text) }
+                    if let state = game.state { Text(verbatim: state).font(Theme.font(12.5)).foregroundStyle(muted) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let icon = game.icon.flatMap(URL.init(string:)) {
+                    AsyncImage(url: icon) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                        .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: min(13, Theme.radiusMd)))
+                }
+            }
+            if let party = game.party {
+                HStack(spacing: 8) {
+                    if let max = party.max, max <= 16 {
+                        HStack(spacing: 3) {
+                            ForEach(0..<max, id: \.self) { i in Capsule().fill(i < party.size ? pip : Theme.border).frame(width: 14, height: 6) }
+                        }
+                    }
+                    Text(verbatim: party.text).font(Theme.font(12)).foregroundStyle(muted)
+                }
+            }
+            ForEach(game.links, id: \.href) { link in
+                Button { if let url = URL(string: link.href) { openURL(url) } } label: {
+                    HStack(spacing: 10) {
+                        Text(verbatim: link.label).font(Theme.font(13, 700))
+                        Spacer(minLength: 0)
+                        Text(verbatim: link.host).font(Theme.font(13)).lineLimit(1).opacity(0.8)
+                    }
+                    .foregroundStyle(color(button?.fg) ?? Theme.text)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(color(button?.bg) ?? Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(PressScale())
+                .accessibilityAddTraits(.isLink)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .overlay(alignment: .bottom) { if let line { line.frame(height: 1) } }
     }
 }
 
