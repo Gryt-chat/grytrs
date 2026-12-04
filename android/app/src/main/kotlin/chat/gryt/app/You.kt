@@ -103,6 +103,8 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Privacy") {
             YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+            LinkPicturesRow(shell)
         }
         YouGroup("Messages") {
             for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(label, hint, shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }

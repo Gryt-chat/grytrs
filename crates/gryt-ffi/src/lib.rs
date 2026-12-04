@@ -28,6 +28,7 @@ mod lookup;
 mod notify;
 mod pairing;
 mod picture;
+mod previews;
 mod theme;
 mod scan;
 mod sidebar;
@@ -185,6 +186,8 @@ fn message_json(m: &Message) -> Value {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
         out["sealed_note"] = json!(sealed_message::placeholder(state));
+    } else if m.sender_id.as_deref() != Some("system") {
+        out["links"] = json!(previews::urls(&m.body()));
     }
     out
 }
@@ -313,6 +316,8 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
+            (Some("link_preview"), Some(l)) => previews::fetch(&l.upload, &l.state, &self.events, &command),
+            (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
             (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
             (Some("voice_leave"), Some(l)) => voice::leave(&l.call, &l.state, &l.commands),

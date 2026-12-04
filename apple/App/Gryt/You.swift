@@ -26,6 +26,8 @@ struct YouScreen: View {
                     }
                     YouGroup("Privacy") {
                         YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { shell.youPath.append(.privacy) }
+                        Rectangle().fill(Theme.border).frame(height: 1)
+                        LinkPicturesRow()
                     }
                     YouGroup("Messages") {
                         ForEach(MessageStyle.layouts, id: \.value) { option in
