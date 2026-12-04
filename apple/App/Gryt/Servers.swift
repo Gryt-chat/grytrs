@@ -562,6 +562,8 @@ final class Shell {
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
     var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
+    var authIssuer: String { didSet { UserDefaults.standard.set(authIssuer, forKey: "gryt.authIssuer") } }
+    var authIdentity: String { didSet { UserDefaults.standard.set(authIdentity, forKey: "gryt.authIdentity") } }
     var pushToTalk: Bool {
         didSet {
             UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
@@ -672,6 +674,8 @@ final class Shell {
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
         ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
+        authIssuer = defaults.string(forKey: "gryt.authIssuer") ?? ""
+        authIdentity = defaults.string(forKey: "gryt.authIdentity") ?? ""
         themeId = defaults.string(forKey: "gryt.theme")
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
@@ -755,7 +759,12 @@ final class Shell {
 
     func signIn(register: Bool = false) {
         let env = ProcessInfo.processInfo.environment
-        try? you?.send(.accountSignIn(device: UIDevice.current.name, platform: "ios", register: register, issuer: env["GRYT_DEV_ISSUER"], identityService: env["GRYT_DEV_IDENTITY_SERVICE"]))
+        try? you?.send(.accountSignIn(device: UIDevice.current.name, platform: "ios", register: register, issuer: env["GRYT_DEV_ISSUER"] ?? authIssuer, identityService: env["GRYT_DEV_IDENTITY_SERVICE"] ?? authIdentity))
+    }
+
+    func setAuthServer(_ issuer: String, _ identity: String) {
+        (authIssuer, authIdentity) = (issuer, identity)
+        if account != nil { signOut() }
     }
 
     func signOut() {
