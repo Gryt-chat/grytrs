@@ -332,7 +332,7 @@ struct DmScreen: View {
                                reply: held.canReply && connection.dmStates[held.messageId] == nil ? { connection.replying[conversation.id] = held } : nil,
                                edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealed == nil
                                    ? { (connection.replying[conversation.id], connection.editing[conversation.id]) = (nil, held) } : nil,
-                               report: ours && !mine && conversation.kind == "group" ? { connection.report(held) } : nil,
+                               report: ours && !mine && (connection.dms[conversation.id] == nil || connection.mlsReports) ? { connection.report(held) } : nil,
                                delete: ours && mine ? { connection.delete(held) } : nil) {
                     self.held = nil
                 }

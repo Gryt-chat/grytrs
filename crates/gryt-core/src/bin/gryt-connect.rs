@@ -524,6 +524,10 @@ async fn main() {
             println!("join     policy {policy}");
             true
         }
+        Event::MlsReports(taken) => {
+            println!("reports  mls copies {}", if taken { "taken" } else { "refused" });
+            true
+        }
         Event::Reachable(ids) => {
             println!("reach    {} would take a direct message", ids.len());
             true
