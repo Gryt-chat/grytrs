@@ -9,6 +9,7 @@ struct IncomingShare: Equatable {
 
     let text: String?
     let files: [File]
+    let dropped: Int
 }
 
 enum ShareInbox {
@@ -33,7 +34,7 @@ enum ShareInbox {
             return IncomingShare.File(url: url, name: entry["name"] as? String ?? url.lastPathComponent)
         }
         let text = (raw["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let share = IncomingShare(text: text?.isEmpty == false ? text : nil, files: Array(files.prefix(4)))
+        let share = IncomingShare(text: text?.isEmpty == false ? text : nil, files: Array(files.prefix(maxAttachments)), dropped: max(files.count - maxAttachments, 0))
         return share.text == nil && share.files.isEmpty ? nil : share
     }
 
@@ -46,11 +47,14 @@ enum ShareInbox {
 
 extension Shell {
     func takeShare() {
-        if let incoming = ShareInbox.consume() { share = incoming }
+        guard let incoming = ShareInbox.consume() else { return }
+        share = incoming
+        let d = incoming.dropped
+        if d > 0 { show("Only \(maxAttachments) at a time", "\(d) more \(d == 1 ? "file was" : "files were") left out.") }
     }
 
     func shareTo(host: String, channel: Channel) {
-        connections[host]?.returned[channel.id] = share?.text
+        connections[host]?.shared[channel.id] = share
         share = nil
         activeHost = host
         openChannels[host] = channel.id
@@ -76,18 +80,10 @@ struct ShareSheet: View {
                     .accessibilityLabel("Close")
                 }
                 preview
-                if share.text == nil {
-                    Text("Gryt can’t send files from this app yet. Share them from the Gryt app on your computer for now.")
-                        .font(Theme.font(13)).foregroundStyle(Theme.muted)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) { destinations }
-                    }
-                    .frame(maxHeight: 340)
-                    if !share.files.isEmpty {
-                        Text("Gryt can’t send files from this app yet, so only the text goes.").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                    }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) { destinations }
                 }
+                .frame(maxHeight: 340)
             }
             .padding(20)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))

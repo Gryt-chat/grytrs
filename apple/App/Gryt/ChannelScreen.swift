@@ -282,6 +282,14 @@ private struct Composer: View {
         .onChange(of: connection.returned[channel.id], initial: true) { _, text in
             if let text { (draft, connection.returned[channel.id]) = (text, nil) }
         }
+        .onChange(of: connection.shared[channel.id], initial: true) { _, incoming in
+            guard let incoming else { return }
+            connection.shared[channel.id] = nil
+            if trimmed(draft).isEmpty, let text = incoming.text { draft = text }
+            let picked = incoming.files.compactMap(stagedShared)
+            if picked.count < incoming.files.count { problem = "Couldn’t read that file." }
+            staged = Array((staged + picked).prefix(maxAttachments))
+        }
         .onChange(of: connection.filesSent[channel.id]) { _, done in
             guard let done else { return }
             uploading = false
@@ -295,7 +303,7 @@ private struct Composer: View {
         }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let urls = (try? result.get()) ?? []
-            staged = Array((staged + urls.prefix(room).compactMap(stagedFile)).prefix(maxAttachments))
+            staged = Array((staged + urls.prefix(room).compactMap { stagedFile($0) }).prefix(maxAttachments))
         }
     }
 

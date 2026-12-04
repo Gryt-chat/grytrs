@@ -163,7 +163,10 @@ class MainActivity : ComponentActivity() {
         }
         answerFrom(intent)
         intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
-        readShare(this, intent)?.let { kept?.share = it }
+        readShare(this, intent)?.let { s ->
+            kept?.share = s
+            if (s.dropped > 0) kept?.show("Only $MAX_ATTACHMENTS at a time", "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
+        }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
 
