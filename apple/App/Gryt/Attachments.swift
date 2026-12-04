@@ -1,3 +1,4 @@
+import AVKit
 import Gryt
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct Attachments: View {
                     // Two or more pictures go in one gallery, where the first of them would be.
                     if pictures.count < 2 { Picture(file: file) { openAt = 0 } }
                     else if file.id == pictures[0].id { Gallery(files: pictures) { openAt = $0 } }
+                case "video": Clip(file: file)
                 case "checking": Checking(file: file)
                 case "refused": FileCard(file: file, note: "Couldn't be used")
                 default: FileCard(file: file)
@@ -34,6 +36,29 @@ private func box(_ file: MessageFile, available: CGFloat = 300) -> CGSize {
     }
     let scale = min(available / w, 320 / h, 1)
     return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+}
+
+// A video plays in the row with the system's own controls, and goes full screen from there.
+private struct Clip: View {
+    let file: MessageFile
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        let size = (file.width ?? 0) > 0 && (file.height ?? 0) > 0 ? box(file) : CGSize(width: 300, height: 169)
+        Player(player: player)
+            .frame(width: size.width, height: size.height)
+            .background(Theme.surfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+            .accessibilityLabel(file.name)
+            .onAppear { if player == nil { player = file.full.flatMap(URL.init(string:)).map(AVPlayer.init(url:)) } }
+    }
+}
+
+// AVKit's controller rather than SwiftUI's VideoPlayer, which has no full-screen button.
+private struct Player: UIViewControllerRepresentable {
+    let player: AVPlayer?
+    func makeUIViewController(context: Context) -> AVPlayerViewController { AVPlayerViewController() }
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) { controller.player = player }
 }
 
 private struct Picture: View {

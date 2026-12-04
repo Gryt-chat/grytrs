@@ -1,5 +1,8 @@
 package chat.gryt.app
 
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +39,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.min
@@ -49,6 +53,7 @@ fun Attachments(shell: Shell, files: List<MessageFile>) {
         for (file in files) when (file.state) {
             // Two or more pictures go in one gallery, where the first of them would be.
             "image" -> if (pictures.size < 2) Picture(shell, file) { open = 0 } else if (file == pictures[0]) Gallery(shell, pictures) { open = it }
+            "video" -> Clip(file)
             "checking" -> Checking(file)
             "refused" -> FileCard(file, "Couldn't be used")
             else -> FileCard(file)
@@ -63,6 +68,44 @@ private fun box(file: MessageFile, available: Float = 300f): Pair<Dp, Dp> {
     val scale = minOf(available / file.width, 320f / file.height, 1f)
     return (file.width * scale).roundToInt().dp to (file.height * scale).roundToInt().dp
 }
+
+// A video plays in the row with the system's own controls, and goes full screen from there.
+@Composable
+private fun Clip(file: MessageFile) {
+    val (w, h) = if (file.width > 0 && file.height > 0) box(file) else 300.dp to 169.dp
+    var full by remember { mutableStateOf(false) }
+    Box(Modifier.size(w, h).background(colors.surfaceRaised)) {
+        Video(file, Modifier.fillMaxSize())
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
+                .clickable(role = Role.Button) { full = true }.semantics { contentDescription = "Full screen" },
+            contentAlignment = Alignment.Center,
+        ) { IconView(Icon.CornersOutFill, 18.dp, Color.White) }
+    }
+    if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Video(file, Modifier.fillMaxSize())
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(space(4)).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
+                    .clickable(role = Role.Button) { full = false }.semantics { contentDescription = "Close" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.XBold, 20.dp, Color.White) }
+        }
+    }
+}
+
+@Composable
+private fun Video(file: MessageFile, modifier: Modifier) = AndroidView(
+    { context ->
+        VideoView(context).apply {
+            setMediaController(MediaController(context).also { it.setAnchorView(this) })
+            setVideoURI(Uri.parse(file.full))
+            seekTo(1)
+        }
+    },
+    modifier.semantics { contentDescription = file.name },
+    onRelease = { it.stopPlayback() },
+)
 
 @Composable
 private fun Picture(shell: Shell, file: MessageFile, size: Pair<Dp, Dp> = box(file), onTap: () -> Unit) {
