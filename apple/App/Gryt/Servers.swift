@@ -90,6 +90,7 @@ final class ServerConnection {
     var dmLoaded: Set<String> = []
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
+    private var serverMay: [String] = []
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -239,6 +240,7 @@ final class ServerConnection {
     }
 
     func acknowledged(_ id: String) -> Bool { !echoes.contains(id) && dmStates[id] == nil }
+    func may(_ conversation: String, _ permission: String) -> Bool { (channels.first { $0.id == conversation }?.may ?? serverMay).contains(permission) }
 
     // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
     func edit(_ message: Message, _ text: String) {
@@ -441,7 +443,8 @@ final class ServerConnection {
                 audioWhenReady = nil
                 startAudio(system: system)
             }
-        case let .channels(list):
+        case let .channels(list, may):
+            serverMay = may
             let changed = list.map(\.id) != channels.map(\.id)
             channels = list
             if changed { onChannels() }
