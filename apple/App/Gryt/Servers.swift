@@ -106,6 +106,7 @@ final class ServerConnection {
     var mlsReports = false
     private var serverMay: [String] = []
     var pollRoles: [PollRole]?
+    var quickReactions: [String] = []
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -254,6 +255,10 @@ final class ServerConnection {
 
     func ask(_ command: Command) {
         try? session?.send(command)
+    }
+
+    func react(_ message: Message, _ src: String, record: Bool = false) {
+        ask(.react(conversationId: message.conversationId, messageId: message.messageId, src: src, record: record))
     }
 
     func openScope(_ channel: Channel) {
@@ -503,6 +508,7 @@ final class ServerConnection {
             self.me = me
             try? session?.send(.friends)
             try? session?.send(.unread)
+            try? session?.send(.quickReactions)
             onName(name)
             onReady()
             if let openChannel { open(openChannel) }
@@ -511,6 +517,7 @@ final class ServerConnection {
                 audioWhenReady = nil
                 startAudio(system: system)
             }
+        case let .quickReactions(list): quickReactions = list
         case let .channels(list, may, roles):
             serverMay = may
             pollRoles = roles
