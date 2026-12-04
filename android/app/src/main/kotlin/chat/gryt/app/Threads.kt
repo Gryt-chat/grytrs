@@ -140,10 +140,11 @@ fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
     val c = colors
     val faces = t.recentRepliers.take(3).filter { id -> connection.members.any { it.id == id } }
     val unread = connection.threadUnread[t.threadId] ?: 0
-    val tint = if (unread > 0) c.accent else c.text
+    val mentions = connection.threadMentions[t.threadId] ?: 0
+    val tint = if (unread + mentions > 0) c.accent else c.text
     Row(
         Modifier.padding(top = space(2)).height(32.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}${if (unread > 0) ", $unread new" else ""}. Open thread" }
+            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}${if (mentions > 0) ", $mentions naming you" else if (unread > 0) ", $unread new" else ""}. Open thread" }
             .clickable(role = Role.Button) { connection.openThread(t) }.padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -154,7 +155,7 @@ fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
         }
         Txt(repliesLabel(t.replies), tint, 13.sp, weight = FontWeight.W600)
         messageTime(t.lastMessageAt)?.let { Txt("· $it", c.muted, 13.sp) }
-        UnreadPill(unread)
+        UnreadPill(unread, mentions)
     }
 }
 

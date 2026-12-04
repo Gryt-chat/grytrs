@@ -12082,7 +12082,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(seen);
                             }
                         }
-                        Event::MentionNew(id, kind) => {
+                        Event::MentionNew(id, kind, _) => {
                             let suppress = notify_prefs::suppress_everyone(&st.host);
                             if let Some(seen) = st.state.apply_mention_new(&id, kind.as_deref(), suppress) {
                                 let _ = auto_tx.send(seen);

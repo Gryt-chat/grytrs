@@ -136,6 +136,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         }
     var threadUnread by mutableStateOf(emptyMap<String, Int>())
     var threadUnreadIn by mutableStateOf(emptyMap<String, Int>())
+    var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
@@ -613,6 +614,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 mentions = event.optJSONObject("mentions").counts()
                 threadUnread = event.optJSONObject("threads").counts()
                 threadUnreadIn = event.optJSONObject("thread_unread").counts()
+                threadMentions = event.optJSONObject("thread_mentions").counts()
             }
             "channels" -> {
                 val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty()) }

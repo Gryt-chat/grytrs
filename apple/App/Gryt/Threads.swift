@@ -75,7 +75,8 @@ struct RepliesLine: View {
     var body: some View {
         let faces = (thread.recentRepliers ?? []).prefix(3).compactMap { id in connection.members.first { $0.id == id } }
         let unread = connection.threadUnread[thread.threadId] ?? 0
-        let tint = unread > 0 ? Theme.accent : Theme.text
+        let mentions = connection.unread.threadMentions[thread.threadId] ?? 0
+        let tint = unread + mentions > 0 ? Theme.accent : Theme.text
         Button { connection.openThread(thread) } label: {
             HStack(spacing: 6) {
                 if faces.isEmpty {
@@ -89,7 +90,7 @@ struct RepliesLine: View {
                 }
                 Text(repliesLabel(thread.replies)).font(Theme.font(13, 600)).foregroundStyle(tint)
                 if let at = thread.lastMessageAt { Text("· \(MessageTimes.time(MessageTimes.date(at)))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
-                UnreadPill(count: unread)
+                UnreadPill(count: unread, mentions: mentions)
             }
             .padding(.leading, 10).padding(.trailing, 12).frame(height: 32)
             .background(Theme.surface, in: Capsule())
@@ -97,7 +98,7 @@ struct RepliesLine: View {
         }
         .buttonStyle(PressScale())
         .padding(.top, 8)
-        .accessibilityLabel("\(repliesLabel(thread.replies))\(unread > 0 ? ", \(unread) new" : ""). Open thread")
+        .accessibilityLabel("\(repliesLabel(thread.replies))\(mentions > 0 ? ", \(mentions) naming you" : unread > 0 ? ", \(unread) new" : ""). Open thread")
     }
 }
 

@@ -56,6 +56,7 @@ pub enum Emit {
         conversation_id: Option<String>,
         include_threads: bool,
     },
+    ThreadMentionsSeen { conversation_id: String, thread_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
