@@ -25,6 +25,7 @@ mod dm;
 mod identity;
 mod lan;
 mod lookup;
+mod markdown;
 mod notify;
 mod pairing;
 mod picture;
@@ -181,36 +182,6 @@ fn push(events: &Events, event: Value) {
 }
 
 // Mentions and channel links as runs to draw, with names looked up and whether each one means you.
-pub(crate) fn spans(st: &ServerState, text: &str) -> Option<Value> {
-    use gryt_core::mentions::{tokens, Target, PRIVATE_CHANNEL};
-    let found = tokens(text);
-    if found.is_empty() {
-        return None;
-    }
-    let roles = gryt_core::permissions::held_role_ids(&st.role, st.role_ids.as_deref());
-    let (mut out, mut at) = (Vec::new(), 0);
-    for (range, label, target) in found {
-        if range.start > at {
-            out.push(json!({ "text": &text[at..range.start] }));
-        }
-        let hit = |yes: bool| if yes { "hit" } else { "token" };
-        out.push(match target {
-            Target::User(id) => json!({ "text": label, "style": hit(id == st.me) }),
-            Target::Everyone | Target::Here => json!({ "text": label, "style": "hit" }),
-            Target::Role(id) => json!({ "text": label, "style": hit(roles.contains(&id)) }),
-            Target::Channel { id, host } => match st.channels.iter().find(|c| c.id == id && host.is_none()) {
-                Some(c) => json!({ "text": format!("#{}", c.name), "style": "channel", "channel": id }),
-                None => json!({ "text": PRIVATE_CHANNEL, "style": "private" }),
-            },
-        });
-        at = range.end;
-    }
-    if at < text.len() {
-        out.push(json!({ "text": &text[at..] }));
-    }
-    Some(json!(out))
-}
-
 fn message_json(st: &ServerState, m: &Message) -> Value {
     let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at });
     if m.sealed.is_some() {
@@ -221,7 +192,7 @@ fn message_json(st: &ServerState, m: &Message) -> Value {
         if m.sender_id.as_deref() != Some("system") {
             out["links"] = json!(previews::urls(&m.body()));
         }
-        out["spans"] = spans(st, m.body()).unwrap_or(Value::Null);
+        out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
     }
     out
 }
@@ -1019,17 +990,6 @@ mod tests {
         let v = serde_json::from_str(unsafe { CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
         gryt_string_free(p);
         Some(v)
-    }
-
-    #[test]
-    fn spans_name_who_a_mention_means_and_hide_unknown_channels() {
-        let st = ServerState { me: "me".into(), ..Default::default() };
-        let got = spans(&st, "[@Me](mention:me), [@Kari](mention:u1) see [#x](channel:c9)").unwrap();
-        assert_eq!(got, json!([
-            { "text": "@Me", "style": "hit" }, { "text": ", " }, { "text": "@Kari", "style": "token" },
-            { "text": " see " }, { "text": gryt_core::mentions::PRIVATE_CHANNEL, "style": "private" },
-        ]));
-        assert!(spans(&st, "no mentions `[@Me](mention:me)`").is_none());
     }
 
     #[test]

@@ -39,7 +39,8 @@ enum Theme {
 
     static func space(_ steps: CGFloat) -> CGFloat { steps * 4 }
 
-    static func font(_ size: CGFloat, _ weight: Int = 400) -> Font {
+    static func font(_ size: CGFloat, _ weight: Int = 400, italic: Bool = false) -> Font {
+        if italic { return .custom(weight >= 700 ? "AtkinsonHyperlegibleNext-BoldItalic" : "AtkinsonHyperlegibleNext-Italic", fixedSize: size) }
         let face = switch weight {
         case 800...: "ExtraBold"
         case 700...: "Bold"

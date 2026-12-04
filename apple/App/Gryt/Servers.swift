@@ -437,21 +437,21 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, spans: $0.spans) }
-                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, spans: $0.spans) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks) }
+                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, spans: message.spans))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
             }
-        case let .dmSent(conversationId, id, text, createdAt, spans):
+        case let .dmSent(conversationId, id, text, createdAt, blocks):
             dmStates[id] = nil
             if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, spans: spans))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks))
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting

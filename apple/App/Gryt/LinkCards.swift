@@ -59,7 +59,7 @@ private struct LinkCardView: View {
                                 Text(verbatim: description).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(3)
                             }
                             if let failure = card.failure {
-                                Text(verbatim: failure).font(Theme.font(12.5)).italic().foregroundStyle(Theme.muted)
+                                Text(verbatim: failure).font(Theme.font(12.5, italic: true)).foregroundStyle(Theme.muted)
                             }
                             if card.image != nil && !picturesOk {
                                 HStack(spacing: 12) {

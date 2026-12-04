@@ -119,6 +119,7 @@ pub mod thread_summaries;
 pub mod tile_tint;
 pub mod md_blocks;
 pub mod md_image;
+pub mod md_inline;
 pub mod message_cache;
 pub mod history_window;
 pub mod message_merge;
