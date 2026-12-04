@@ -313,6 +313,17 @@ final class ServerConnection {
         try? session?.send(.groupSend(conversationId: conversationId, id: id, text: text, plaintextOk: false, replyTo: replyTo))
     }
 
+    func discardSend(_ id: String, in conversationId: String) {
+        dmStates[id] = nil
+        dms[conversationId]?.removeAll { $0.messageId == id }
+        messages[conversationId]?.removeAll { $0.messageId == id }
+    }
+
+    func retrySend(_ m: Message, group: Bool) {
+        discardSend(m.messageId, in: m.conversationId)
+        if group { sendGroup(m.text, to: m.conversationId, replyTo: m.replyTo) } else { sendDm(m.text, to: m.conversationId, replyTo: m.replyTo) }
+    }
+
     private func echo(_ id: String, _ conversationId: String, _ text: String, _ replyTo: String?) -> Message {
         var m = Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601))
         (m.replyTo, m.quote) = (replyTo, text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
@@ -531,9 +542,11 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
+            let failed = (dms[conversationId] ?? []).filter { if case .failed = dmStates[$0.messageId] { true } else { false } }
             dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft, imported: $0.importedFrom) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
+            dms[conversationId, default: []] += failed.filter { f in !list.contains { $0.id == f.messageId } }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
