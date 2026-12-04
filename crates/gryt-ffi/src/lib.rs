@@ -25,6 +25,7 @@ mod dm;
 mod identity;
 mod lan;
 mod lookup;
+mod notify;
 mod pairing;
 mod picture;
 mod theme;
@@ -253,6 +254,8 @@ impl GrytSession {
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
+            (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_presets"), _) => Some(theme::presets(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("theme"), _) => Some(theme::resolve(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_read"), _) => Some(theme::read(&command)),
@@ -293,7 +296,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -348,8 +351,13 @@ impl GrytSession {
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
             (Some("dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign"), Some(Link { mls: Some(mls), .. })) => dm::own(mls, &command),
-            (Some("push_register"), Some(Link { mls: Some(mls), host, .. })) => dm::push_register(mls, host, &command),
-            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("push_register"), Some(Link { mls: Some(mls), host, state, .. })) => {
+                let ids: Vec<String> = state.lock().expect("state").channels.iter().map(|c| c.id.clone()).collect();
+                let push = notify::push(self.storage.as_deref().map(|s| s as &dyn Storage), host, &ids);
+                if push.off { dm::push_unregister(mls, host, &command) } else { dm::push_register(mls, host, &command, push) }
+            }
+            (Some("push_unregister"), Some(Link { mls: Some(mls), host, .. })) => dm::push_unregister(mls, host, &command),
+            (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);

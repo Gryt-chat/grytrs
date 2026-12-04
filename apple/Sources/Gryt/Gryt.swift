@@ -76,6 +76,10 @@ public enum Command: Encodable, Sendable {
     case pushRegister(token: String, relay: String?, sandbox: Bool)
     case pushPresence(background: Bool)
     case pushOpen(tag: String, blob: String)
+    case pushUnregister(relay: String?)
+    case notifyPrefs
+    case notifySet(host: String?, level: String?)
+    case notifyDmText(Bool)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -95,6 +99,8 @@ public enum Command: Encodable, Sendable {
         case issuer
         case identityService = "identity_service"
         case deleteContent = "delete_content"
+        case level
+        case dmText = "dm_text"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -366,6 +372,17 @@ public enum Command: Encodable, Sendable {
             try c.encode("push_open", forKey: .type)
             try c.encode(tag, forKey: .tag)
             try c.encode(blob, forKey: .blob)
+        case let .pushUnregister(relay):
+            try c.encode("push_unregister", forKey: .type)
+            try c.encodeIfPresent(relay, forKey: .relay)
+        case .notifyPrefs: try c.encode("notify_prefs", forKey: .type)
+        case let .notifySet(host, level):
+            try c.encode("notify_set", forKey: .type)
+            try c.encodeIfPresent(host, forKey: .host)
+            try c.encodeIfPresent(level, forKey: .level)
+        case let .notifyDmText(on):
+            try c.encode("notify_set", forKey: .type)
+            try c.encode(on, forKey: .dmText)
         }
     }
 }
@@ -587,6 +604,12 @@ public struct ThemeCollection: Decodable, Sendable, Equatable {
     public let themes: [Entry]
 }
 
+public struct NotifyPrefs: Decodable, Sendable, Equatable {
+    public let global: String
+    public let servers: [String: String]
+    public let dmText: Bool
+}
+
 public struct ThemeEditor: Decodable, Sendable, Equatable {
     public struct Row: Decodable, Sendable, Equatable, Identifiable {
         public let kind: String
@@ -725,6 +748,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case reportUser(id: String, message: String)
     case memberRoles(roles: [ServerRole], held: [HeldRoles], mine: String)
     case pushPreview(PushOpened)
+    case notifyPrefs(NotifyPrefs)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -842,6 +866,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 swatches: try c.decodeIfPresent([String?].self, forKey: .swatches) ?? [],
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
+        case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)
         case "theme_edited": self = .themeEditor(try c.decode(ThemeEditor.self, forKey: .editor), edited: true)
         case "theme_saved": self = .themeSaved(id: try c.decodeIfPresent(String.self, forKey: .id), error: try c.decodeIfPresent(String.self, forKey: .error))

@@ -117,6 +117,7 @@ final class ServerConnection {
     var ownDevices: [OwnDevice]?
     var ownDevicesError: String?
     var onMlsReady: () -> Void = {}
+    var onChannels: () -> Void = {}
     var rights: Rights?
     var overview: ServerOverview?
     var inviteList: InviteList?
@@ -145,6 +146,10 @@ final class ServerConnection {
                 self?.apply(event)
             }
         }
+    }
+
+    func unregisterPush() {
+        try? session?.send(.pushUnregister(relay: ProcessInfo.processInfo.environment["GRYT_DEV_PUSH_RELAY"]))
     }
 
     func registerPush(_ token: String) {
@@ -370,7 +375,9 @@ final class ServerConnection {
                 startAudio(system: system)
             }
         case let .channels(list):
+            let changed = list.map(\.id) != channels.map(\.id)
             channels = list
+            if changed { onChannels() }
         case let .members(list):
             members = list
         case let .message(message):
@@ -555,6 +562,7 @@ final class Shell {
     var themeReading: ThemeReading?
     var importingTheme = false
     var themeEditor: ThemeEditor?
+    var notify: NotifyPrefs?
     var themeName: String { (themePresets.flatMap(\.themes) + yourThemes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
 
     func loadThemePresets() {
@@ -610,7 +618,7 @@ final class Shell {
     var nickname: String?
     var owl: UIImage?
     var contact: ContactPrefs { didSet { save(contact, "gryt.contactPrefs"); connections.values.forEach { $0.setContactPrefs(contact) } } }
-    private var you: GrytSession?
+    private(set) var you: GrytSession?
     var account: GrytAccount?
     private var accountKnown = false
     private var webSignIn: ASWebAuthenticationSession?
@@ -688,6 +696,7 @@ final class Shell {
             themePresets = list
             yourThemes = yours
         case let .themeRead(name, swatches, error): themeReading = ThemeReading(name: name, swatches: swatches, error: error)
+        case let .notifyPrefs(prefs): notify = prefs
         case let .themeEditor(editor, edited):
             themeEditor = editor
             guard edited else { break }
@@ -1120,6 +1129,7 @@ final class Shell {
             self?.sendReady(force: false)
             self?.pushReady(connection)
         }
+        connection.onChannels = { [weak self] in self?.pushReady(connection) }
         connection.onReady = { [weak self] in
             guard let self else { return }
             connection.setBackground(background)

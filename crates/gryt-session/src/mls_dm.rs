@@ -24,6 +24,7 @@ pub enum Input {
     Mode { conversation_id: String, peer: String },
     History { conversation_id: String },
     PushRegister(PushRequest),
+    PushUnregister { host: String, relay_url: String },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<OwnDeviceAdd>, &'static str>> },
     OwnDevices,
     RemoveOwnDevice { device_id: String },
@@ -327,6 +328,14 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                             out(DmEvent::PushRegistered { dm_preview });
                         }
                         Err(e) => out(DmEvent::Error(e)),
+                    }
+                }
+                Some(Input::PushUnregister { host, relay_url }) => {
+                    let mut state = load_push(&*store);
+                    let Ok(install_id) = install_id(&*store) else { continue };
+                    if let Some(payload) = push_client::unregister(&mut state, &relay_url, &host, "", &install_id).await {
+                        let _ = save_push(&*store, &state);
+                        let _ = commands.send(Command::PushUnregister(payload));
                     }
                 }
                 Some(Input::AddOwnDevice { device_id, done }) => {
