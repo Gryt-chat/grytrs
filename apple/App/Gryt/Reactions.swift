@@ -6,13 +6,14 @@ struct ReactionChips: View {
     let reactions: [ReactionView]
     var toggle: ((String) -> Void)?
     var add: (() -> Void)?
+    var emoji: (String) -> URL? = { _ in nil }
     let picture: (String) -> URL?
     @State private var shown: String?
 
     var body: some View {
         Flow(spacing: 6) {
             ForEach(reactions) { r in
-                chip(r.src, r.count, on: r.mine, label: 15)
+                chip(r.src, r.count, on: r.mine, label: 15, emoji: emoji(r.src))
                     .onTapGesture { toggle?(r.src) }
                     .onLongPressGesture { shown = r.src }
                     .accessibilityElement(children: .ignore)
@@ -27,7 +28,7 @@ struct ReactionChips: View {
         }
         .padding(.top, 6)
         .sheet(isPresented: Binding { shown != nil && !reactions.isEmpty } set: { if !$0 { shown = nil } }) {
-            ReactionPeople(reactions: reactions, tab: $shown, picture: picture)
+            ReactionPeople(reactions: reactions, tab: $shown, emoji: emoji, picture: picture)
         }
     }
 }
@@ -35,6 +36,7 @@ struct ReactionChips: View {
 private struct ReactionPeople: View {
     let reactions: [ReactionView]
     @Binding var tab: String?
+    let emoji: (String) -> URL?
     let picture: (String) -> URL?
 
     var body: some View {
@@ -42,7 +44,7 @@ private struct ReactionPeople: View {
         VStack(alignment: .leading, spacing: 0) {
             Flow(spacing: 6) {
                 ForEach(reactions) { x in
-                    chip(x.src, x.count, on: x.src == r.src, label: 16)
+                    chip(x.src, x.count, on: x.src == r.src, label: 16, emoji: emoji(x.src))
                         .onTapGesture { tab = x.src }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(x.src), \(x.count)")
@@ -74,9 +76,24 @@ private struct ReactionPeople: View {
     }
 }
 
-@MainActor private func chip(_ src: String, _ count: Int, on: Bool, label: CGFloat) -> some View {
+// A server's own emoji is its picture; anything else, or one not loaded yet, is the text.
+struct EmojiGlyph: View {
+    let src: String
+    let size: CGFloat
+    var picture: URL?
+
+    var body: some View {
+        if let picture {
+            AsyncImage(url: picture) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(width: size * 1.2, height: size * 1.2)
+        } else {
+            Text(verbatim: src).font(.system(size: size))
+        }
+    }
+}
+
+@MainActor private func chip(_ src: String, _ count: Int, on: Bool, label: CGFloat, emoji: URL?) -> some View {
     HStack(spacing: 6) {
-        Text(verbatim: src).font(.system(size: label))
+        EmojiGlyph(src: src, size: label, picture: emoji)
         Text("\(count)").font(Theme.font(13, 600)).foregroundStyle(on ? Theme.accent : Theme.muted)
     }
     .padding(.horizontal, 10).frame(height: 30)
@@ -90,11 +107,12 @@ struct QuickReactions: View {
     let list: [String]
     let pick: (String) -> Void
     var more: (() -> Void)?
+    var emoji: (String) -> URL? = { _ in nil }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(list, id: \.self) { src in
-                Button { pick(src) } label: { Text(verbatim: src).font(.system(size: 22)).frame(width: 40, height: 40).contentShape(Circle()) }
+                Button { pick(src) } label: { EmojiGlyph(src: src, size: 22, picture: emoji(src)).frame(width: 40, height: 40).contentShape(Circle()) }
                     .buttonStyle(RowPress())
                     .clipShape(Circle())
                     .accessibilityLabel("React with \(src)")

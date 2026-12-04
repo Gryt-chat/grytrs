@@ -112,7 +112,7 @@ pub fn fetch(upload: &Upload, state: &Arc<Mutex<ServerState>>, events: &Events, 
     None
 }
 
-fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     value.bytes().map(|b| match b {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
         _ => format!("%{b:02X}"),
