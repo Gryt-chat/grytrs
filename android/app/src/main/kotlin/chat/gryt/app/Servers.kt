@@ -896,7 +896,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 e.text("error")?.let { show(it) }
                 if (changed) connections.values.forEach { it.reconnect() }
             }
-            "image" -> e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }?.let { images[e.getString("url").substringBefore('?')] = it }
+            "image" -> e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { decodeUpright(it)?.asImageBitmap() }?.let { images[e.getString("url").substringBefore('?')] = it }
             "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == owlName) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
