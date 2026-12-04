@@ -105,6 +105,7 @@ final class ServerConnection {
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
     private var serverMay: [String] = []
+    var pollRoles: [PollRole]?
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -510,8 +511,9 @@ final class ServerConnection {
                 audioWhenReady = nil
                 startAudio(system: system)
             }
-        case let .channels(list, may):
+        case let .channels(list, may, roles):
             serverMay = may
+            pollRoles = roles
             let changed = list.map(\.id) != channels.map(\.id)
             channels = list
             if changed { onChannels() }

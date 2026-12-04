@@ -315,6 +315,7 @@ struct Composer: View {
     @State private var choosingPhotos = false
     @State private var choosingCamera = false
     @State private var choosingFiles = false
+    @State private var polling = false
     @State private var photos: [PhotosPickerItem] = []
     @FocusState private var focused: Bool
 
@@ -404,6 +405,7 @@ struct Composer: View {
             }
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $polling) { PollSheet(roles: connection.pollRoles ?? [], post: { connection.ask($0) }, conversationId: channel.id) }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let urls = (try? result.get()) ?? []
             staged = Array((staged + urls.prefix(room).compactMap { stagedFile($0) }).prefix(maxAttachments))
@@ -430,6 +432,9 @@ struct Composer: View {
                 Button("Camera") { problem = nil; openCamera() }
                 Button("Photos") { problem = nil; choosingPhotos = true }
                 Button("Files") { problem = nil; choosingFiles = true }
+                if threadId == nil, connection.pollRoles != nil, connection.may(channel.id, "send_messages") {
+                    Button("Poll") { problem = nil; polling = true }
+                }
             } label: { label }
             .accessibilityLabel("Add a picture or a file")
         }

@@ -24,6 +24,7 @@ public enum Command: Encodable, Sendable {
     case forumCreate(title: String, text: String, tagIds: [String])
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
+    case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
     case delete(conversationId: String, messageId: String)
@@ -133,7 +134,9 @@ public enum Command: Encodable, Sendable {
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
-        case appearance, kind, key, value, choices
+        case appearance, kind, key, value, choices, question, options, multi, anonymous
+        case endsInSeconds = "ends_in_seconds"
+        case allowedRoles = "allowed_roles"
         case deviceId = "device_id"
         case role, add, phrase, duration, on, everything
         case grytUserId = "gryt_user_id"
@@ -235,6 +238,15 @@ public enum Command: Encodable, Sendable {
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(messageId, forKey: .messageId)
             try c.encode(choices, forKey: .choices)
+        case let .poll(conversationId, question, options, multi, anonymous, endsInSeconds, allowedRoles):
+            try c.encode("poll", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(question, forKey: .question)
+            try c.encode(options, forKey: .options)
+            try c.encode(multi, forKey: .multi)
+            try c.encode(anonymous, forKey: .anonymous)
+            try c.encode(endsInSeconds, forKey: .endsInSeconds)
+            try c.encode(allowedRoles, forKey: .allowedRoles)
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -727,6 +739,12 @@ public struct Channel: Decodable, Sendable, Equatable {
     public var tags: [ForumTag]? = nil
 }
 
+public struct PollRole: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public var color: String? = nil
+}
+
 public struct ForumTag: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -1178,7 +1196,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case connecting
     case dropped(error: String, misses: Int, gaveUp: Bool)
     case ready(server: String, me: String?)
-    case channels([Channel], may: [String])
+    case channels([Channel], may: [String], pollRoles: [PollRole]?)
     case members([Member])
     case message(Message)
     case history([Message])
@@ -1282,7 +1300,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles
     }
 
     public init(from decoder: Decoder) throws {
@@ -1299,7 +1317,9 @@ public enum Event: Decodable, Sendable, Equatable {
                 gaveUp: try c.decode(Bool.self, forKey: .gaveUp)
             )
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
-        case "channels": self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [])
+        case "channels":
+            let polls = try c.decodeIfPresent(Bool.self, forKey: .polls) ?? false
+            self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil)
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
         case "history": self = .history(try c.decode([Message].self, forKey: .messages))

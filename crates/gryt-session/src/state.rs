@@ -59,6 +59,7 @@ pub struct ServerState {
     pub avatar_max_bytes: Option<f64>,
     pub upload_max_bytes: Option<f64>,
     pub takes_video: bool,
+    pub polls: bool,
     pub discord_bridge: bool,
     pub discord_offer: bool,
     pub discord_live: bool,
@@ -319,6 +320,7 @@ impl ServerState {
             r.member_count = counts.get(&r.id).copied().unwrap_or(0);
         }
         self.is_owner = info.is_owner;
+        self.polls = info.polls;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
     }
 
