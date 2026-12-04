@@ -83,8 +83,10 @@ public enum Command: Encodable, Sendable {
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
     case linkPreview(url: String, conversationId: String)
+    case openFile(id: String, dir: String)
 
     private enum Key: String, CodingKey {
+        case dir
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files
         case conversationId = "conversation_id"
         case messageId = "message_id"
@@ -142,6 +144,10 @@ public enum Command: Encodable, Sendable {
         case let .dmOpen(serverUserId):
             try c.encode("dm_open", forKey: .type)
             try c.encode(serverUserId, forKey: .serverUserId)
+        case let .openFile(id, dir):
+            try c.encode("open_file", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(dir, forKey: .dir)
         case let .dmHistory(conversationId):
             try c.encode("dm_history", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -585,8 +591,8 @@ public struct Message: Decodable, Sendable, Equatable {
     public var blocks: [MdBlock]? = nil
     public var files: [MessageFile]? = nil
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
     }
 }
 
@@ -610,6 +616,7 @@ public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
     public var height: Int? = nil
     public var url: String? = nil
     public var full: String? = nil
+    public var sealed: Bool? = nil
 }
 
 public struct MdBlock: Decodable, Sendable, Equatable {
@@ -767,6 +774,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public let createdAt: String?
     public var notice: Notice? = nil
     public var blocks: [MdBlock]? = nil
+    public var files: [MessageFile]? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
@@ -858,6 +866,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case notifyPrefs(NotifyPrefs)
     case micLevel(db: Double, speaking: Bool)
     case linkPreview(url: String, card: LinkCard?)
+    case fileOpened(id: String, path: String?)
     case sound(String)
     case unknown(String)
 
@@ -867,7 +876,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
-        case signedIn, email, url
+        case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks
     }
 
@@ -981,6 +990,7 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
+        case "file_opened": self = .fileOpened(id: try c.decode(String.self, forKey: .id), path: try c.decodeIfPresent(String.self, forKey: .path))
         case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))
         case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)

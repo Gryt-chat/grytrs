@@ -1,0 +1,123 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use gryt_core::files::Access;
+use gryt_core::protocol::Attachment;
+use gryt_core::sealed_attachment::{self, SealedAttachmentKey};
+use serde_json::{json, Map, Value};
+
+use crate::{push, Events};
+
+const CAP: usize = 100 * 1024 * 1024;
+
+#[derive(Default)]
+pub struct Held {
+    access: Option<(String, bool, Access)>,
+    keys: HashMap<String, (String, SealedAttachmentKey)>,
+}
+
+pub type Files = Arc<Mutex<Held>>;
+
+pub fn signed_in(files: &Files, host: &str, secure: bool, access: &Access) {
+    let mut held = files.lock().expect("sealed files");
+    if held.access.as_ref().map(|a| &a.2) != Some(access) {
+        held.access = Some((host.into(), secure, access.clone()));
+    }
+}
+
+pub fn keep(files: &Files, conversation_id: &str, keys: impl IntoIterator<Item = (String, SealedAttachmentKey)>) {
+    let mut held = files.lock().expect("sealed files");
+    for (id, key) in keys {
+        held.keys.insert(id, (conversation_id.into(), key));
+    }
+}
+
+pub fn dm_keys(attachments: Option<&Map<String, Value>>) -> Vec<(String, SealedAttachmentKey)> {
+    attachments.into_iter().flatten().filter_map(|(id, k)| Some((id.clone(), serde_json::from_value(k.clone()).ok()?))).collect()
+}
+
+pub fn row(id: &str, k: &SealedAttachmentKey) -> Attachment {
+    Attachment { file_id: id.into(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, open_sealed: true, ..Default::default() }
+}
+
+// Opened into the app's own folder and kept there, so each file downloads once a session.
+pub fn open(files: &Files, events: &Events, command: &Value) -> Option<Value> {
+    let (Some(id), Some(dir)) = (command["id"].as_str(), command["dir"].as_str()) else {
+        return Some(json!({ "type": "error", "message": "open_file needs an id and a dir" }));
+    };
+    let failed = |message: &str| Some(json!({ "type": "file_opened", "id": id, "error": message }));
+    let held = files.lock().expect("sealed files");
+    let Some((conversation_id, key)) = held.keys.get(id).cloned() else { return failed("not a sealed file") };
+    let Some((host, secure, access)) = held.access.clone() else { return failed("Wait until you're connected.") };
+    drop(held);
+    let name = key.name.as_deref().and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let path = Path::new(dir).join(id).join(name);
+    let opened = |path: &Path| json!({ "type": "file_opened", "id": id, "path": path.to_string_lossy() });
+    if path.exists() {
+        return Some(opened(&path));
+    }
+    let url = access.url(&host, secure, id, false, crate::now_ms());
+    let (id, events) = (id.to_string(), events.clone());
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let done = match rt.block_on(gryt_core::http::get(&url, CAP)) {
+            Ok(r) if r.status == 200 => sealed_attachment::open(&r.body, &conversation_id, &key)
+                .and_then(|plain| path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, plain)).map_err(|e| e.to_string())),
+            Ok(r) => Err(format!("HTTP {}", r.status)),
+            Err(e) => Err(e.to_string()),
+        };
+        push(&events, match done {
+            Ok(()) => json!({ "type": "file_opened", "id": id, "path": path.to_string_lossy() }),
+            Err(error) => json!({ "type": "file_opened", "id": id, "error": error }),
+        });
+    });
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dm_key_is_kept_and_an_unknown_file_or_missing_access_is_refused() {
+        let files = Files::default();
+        let (_, key) = sealed_attachment::seal(b"hi", "c", Some("../hei.txt"), Some("text/plain"), None);
+        let map: Map<String, Value> = [("f1".to_string(), serde_json::to_value(&key).unwrap()), ("junk".to_string(), json!(1))].into_iter().collect();
+        let keys = dm_keys(Some(&map));
+        assert_eq!(keys.len(), 1);
+        keep(&files, "c", keys);
+        let ask = |id: &str| open(&files, &Events::default(), &json!({ "id": id, "dir": "/nowhere" })).unwrap();
+        assert_eq!(ask("f2")["error"], "not a sealed file");
+        assert!(ask("f1")["error"].as_str().unwrap().contains("connected"));
+        assert!(row("f1", &key).open_sealed);
+    }
+
+    #[test]
+    fn a_file_downloads_opens_and_lands_under_its_own_name_in_the_folder() {
+        use std::io::{Read, Write};
+        let (ciphertext, key) = sealed_attachment::seal(b"hello", "c", Some("../../notes.txt"), Some("text/plain"), None);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = server.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]);
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", ciphertext.len()).as_bytes());
+            let _ = s.write_all(&ciphertext);
+        });
+        let (files, events) = (Files::default(), Events::default());
+        signed_in(&files, &host, false, &Access::None);
+        keep(&files, "c", [("f1".to_string(), key)]);
+        let dir = std::env::temp_dir().join(format!("gryt-sealed-test-{}", std::process::id()));
+        assert!(open(&files, &events, &json!({ "id": "f1", "dir": dir.to_string_lossy() })).is_none());
+        let got = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            events.lock().unwrap().queue.pop_front()
+        });
+        let path = dir.join("f1").join("notes.txt");
+        assert_eq!(got.unwrap()["path"], json!(path.to_string_lossy()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        assert_eq!(open(&files, &events, &json!({ "id": "f1", "dir": dir.to_string_lossy() })).unwrap()["path"], json!(path.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

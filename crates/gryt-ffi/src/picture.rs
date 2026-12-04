@@ -53,12 +53,20 @@ pub fn set(upload: &Upload, commands: &UnboundedSender<Command>, events: &Events
 }
 
 pub fn fetch(events: &Events, command: &Value) -> Option<Value> {
+    use base64::Engine as _;
+    // A sealed file open_file already wrote to the app's cache.
+    if let Some((url, path)) = command["url"].as_str().and_then(|u| Some((u, u.strip_prefix("file://")?))) {
+        push(events, match std::fs::read(path) {
+            Ok(bytes) => json!({ "type": "image", "url": url, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }),
+            Err(e) => json!({ "type": "image", "url": url, "error": e.to_string() }),
+        });
+        return None;
+    }
     let Some(url) = command["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://")) else {
         return Some(json!({ "type": "error", "message": "fetch_image needs an http(s) url" }));
     };
     let (url, events) = (url.to_string(), events.clone());
     std::thread::spawn(move || {
-        use base64::Engine as _;
         let got = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string()).and_then(|rt| rt.block_on(gryt_core::http::get(&url, 16 << 20)).map_err(|e| e.to_string()));
         push(&events, match got {
             Ok(r) if (200..300).contains(&r.status) => json!({ "type": "image", "url": url, "data": base64::engine::general_purpose::STANDARD.encode(&r.body) }),

@@ -48,7 +48,7 @@ data class Member(val id: String, val name: String, val presence: String, val pi
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList())
 
-data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?)
+data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
 data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val host: String? = null, val color: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
 
@@ -124,6 +124,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
+    private val opened = mutableStateMapOf<String, String>()
+    private val opening = mutableSetOf<String>()
     val dmModes = mutableStateMapOf<String, DmMode>()
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
@@ -241,6 +243,17 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun preview(url: String, conversation: String) {
         session?.send(JSONObject(mapOf("type" to "link_preview", "url" to url, "conversation_id" to conversation)))
+    }
+
+    // A sealed picture or video opens into the cache the first time it's drawn, and draws from there.
+    fun opened(files: List<MessageFile>, dir: String): List<MessageFile> = files.map { f ->
+        if (!f.sealed || f.state != "image" && f.state != "video") return@map f
+        val path = opened[f.id]
+        if (path == null) {
+            if (opening.add(f.id)) session?.send(JSONObject(mapOf("type" to "open_file", "id" to f.id, "dir" to dir)))
+            return@map f
+        }
+        "file://$path".let { f.copy(url = it, full = it) }
     }
 
     fun send(conversation: String, text: String, files: List<JSONObject> = emptyList()) {
@@ -492,13 +505,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_history" -> {
                 val id = event.getString("conversation_id")
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it)) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it)) } + pending
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it)) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
@@ -511,6 +524,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), blocks = blocks(event))
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
+            "file_opened" -> event.text("path")?.let { opened[event.getString("id")] = it } ?: opening.remove(event.getString("id"))
             "dm_failed" -> {
                 dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
                 echoes -= event.getString("id")
@@ -592,7 +606,11 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), m.optJSONArray("files")?.objects()?.map { MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full")) }.orEmpty())
+        blocks(m), files(m))
+
+private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
+    MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))
+}.orEmpty()
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
@@ -632,6 +650,7 @@ class DevSettings(val seed: String?, val nickname: String?, val open: String?, v
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
     private val storage = DeviceStorage(context)
+    val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val dev = DevSettings(
         intent.getStringExtra("GRYT_DEV_SEED"),
