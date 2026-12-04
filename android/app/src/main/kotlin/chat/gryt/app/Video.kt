@@ -33,14 +33,14 @@ object VideoFeed {
     // Each new screen asks again, which brings a keyframe; the stream stops when the last one goes.
     fun add(decoder: VideoDecoder, connection: ServerConnection, user: String, track: Int) {
         screens.getOrPut("$user/$track") { CopyOnWriteArrayList() }.add(decoder)
-        connection.watch(user, track, true)
+        if (user == connection.me) connection.cameraSender?.keyframe() else connection.watch(user, track, true)
     }
 
     fun remove(decoder: VideoDecoder, connection: ServerConnection, user: String, track: Int) {
         val list = screens["$user/$track"] ?: return
         if (!list.remove(decoder)) return
         decoder.close()
-        if (list.isEmpty()) connection.watch(user, track, false)
+        if (list.isEmpty() && user != connection.me) connection.watch(user, track, false)
     }
 
     fun frame(user: String, track: Int, codec: Int, data: ByteArray) {
