@@ -544,6 +544,18 @@ final class Shell {
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
+    var themeId: String? {
+        didSet {
+            UserDefaults.standard.set(themeId, forKey: "gryt.theme")
+            try? you?.send(.theme(id: themeId))
+        }
+    }
+    var themePresets: [ThemeCollection] = []
+    var themeName: String { themePresets.flatMap(\.themes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
+
+    func loadThemePresets() {
+        if themePresets.isEmpty { try? you?.send(.themePresets) }
+    }
     var tab = Tab.server
     var switcherOpen = false
     var addServerOpen = false
@@ -608,6 +620,7 @@ final class Shell {
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
+        themeId = defaults.string(forKey: "gryt.theme")
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
@@ -629,6 +642,8 @@ final class Shell {
         }
         if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] { named(dev) } else { try? session.send(.profile) }
         try? session.send(.account)
+        try? session.send(.theme(id: themeId))
+        try? session.send(.themePresets)
     }
 
     private func applyYou(_ event: Event) {
@@ -641,6 +656,11 @@ final class Shell {
             if let error { show(error) }
             if changed { connections.values.forEach { $0.reconnect() } }
         case let .accountSignIn(url): openSignIn(url)
+        case let .theme(id, _, _, error?) where id == themeId:
+            show(error)
+            themeId = nil
+        case let .theme(id, dark, light, nil) where id == themeId: Palette.shared.apply(dark: dark, light: light)
+        case let .themePresets(list): themePresets = list
         case let .art("owl", key, png?) where key == owlName: owl = UIImage(data: png)
         case let .seedWords(list) where revealing:
             revealing = false

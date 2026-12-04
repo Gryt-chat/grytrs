@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -73,6 +73,7 @@ fun YouScreen(shell: Shell) {
         YouPage.Devices -> DevicesScreen(shell)
         YouPage.LinkThis -> LinkScreen(shell, LinkRole.NewDevice)
         YouPage.LinkOther -> LinkScreen(shell, LinkRole.Approver)
+        YouPage.Theme -> ThemeScreen(shell)
         null -> YouHome(shell)
     }
 }
@@ -101,6 +102,9 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Appearance") {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
+        }
+        YouGroup("Theme") {
+            YouRow("Theme", shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
         }
         YouGroup("About") {
             BuildRow()

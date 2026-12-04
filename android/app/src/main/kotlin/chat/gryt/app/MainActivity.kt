@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
             if (e == Lifecycle.Event.ON_STOP) shell.foreground = false
         })
         if (savedInstanceState == null) opened(intent)
-        setContent { GrytTheme(shell.appearance) { ShellView(shell) } }
+        setContent { GrytTheme(shell.appearance, shell.palette) { ShellView(shell) } }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
