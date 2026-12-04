@@ -398,7 +398,10 @@ final class ServerConnection {
         case let .members(list):
             members = list
         case let .message(message):
-            guard messages[message.conversationId]?.contains(where: { $0.messageId == message.messageId }) != true else { break }
+            if let i = messages[message.conversationId]?.firstIndex(where: { $0.messageId == message.messageId }) {
+                messages[message.conversationId]![i] = message
+                break
+            }
             if message.senderId == me, let i = messages[message.conversationId]?.firstIndex(where: { echoes.contains($0.messageId) }) {
                 echoes.remove(messages[message.conversationId]![i].messageId)
                 messages[message.conversationId]![i] = message

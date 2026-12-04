@@ -46,7 +46,9 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList())
+
+data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?)
 
 data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val host: String? = null, val color: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
 
@@ -418,7 +420,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "message" -> {
                 val m = chatMessage(event)
-                messages[m.conversation]?.takeIf { list -> list.none { it.id == m.id } }?.let { list ->
+                val list = messages[m.conversation]
+                val known = list?.indexOfFirst { it.id == m.id } ?: -1
+                if (list != null && known >= 0) messages[m.conversation] = list.toMutableList().also { it[known] = m }
+                else if (list != null) {
                     val echo = if (m.sender == me) list.indexOfFirst { it.id in echoes } else -1
                     messages[m.conversation] = if (echo < 0) list + m else list.toMutableList().also { echoes -= it[echo].id; it[echo] = m }
                 }
@@ -582,7 +587,7 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m))
+        blocks(m), m.optJSONArray("files")?.objects()?.map { MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full")) }.orEmpty())
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))

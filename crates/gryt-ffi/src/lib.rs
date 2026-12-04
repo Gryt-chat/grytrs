@@ -188,8 +188,21 @@ fn name_colors(st: &ServerState, role: &str) -> (Option<String>, Option<String>)
     (hex(true), hex(false))
 }
 
-fn message_json(st: &ServerState, m: &Message) -> Value {
-    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at });
+type FileUrl<'a> = &'a dyn Fn(&str, bool) -> String;
+
+// Links are signed now and lapse after five to ten minutes, as the desktop's do.
+fn files_json(m: &Message, url: FileUrl) -> Value {
+    let files = m.files().iter().map(|a| {
+        let state = if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else { "file" };
+        let image = state == "image";
+        json!({ "id": a.file_id, "name": a.name(), "state": state, "size": a.human_size(), "width": a.width, "height": a.height,
+                "url": image.then(|| url(&a.file_id, a.has_thumbnail)), "full": image.then(|| url(&a.file_id, false)) })
+    });
+    files.collect()
+}
+
+fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url) });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
@@ -566,6 +579,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let _ = tx.send(c);
         }
     };
+    let url = |id: &str, thumb: bool| s.file_access().url(host, secure, id, thumb, now_ms());
     match event {
         Event::Ready => {
             at.came_up = true;
@@ -609,7 +623,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             }).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
-            let out = message_json(st, &m);
+            let out = message_json(st, &m, &url);
             send(st.apply_message_arrival(m, now_ms()).1);
             Some(out)
         }
@@ -682,7 +696,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
-        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m)).collect::<Vec<_>>() })),
+        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
@@ -702,7 +716,12 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
                 Some(other) => other.items,
                 None => st.pins.clone(),
             };
-            Some(json!({ "type": "pins", "conversation_id": id, "messages": items.iter().map(|m| message_json(st, m)).collect::<Vec<_>>() }))
+            Some(json!({ "type": "pins", "conversation_id": id, "messages": items.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>() }))
+        }
+        Event::AttachmentsSettled(a) => {
+            st.apply_attachments(&a);
+            let mut lists = std::iter::once(&st.messages).chain(st.cache.get(&a.conversation_id));
+            lists.find_map(|l| l.iter().find(|m| m.message_id == a.message_id)).map(|m| message_json(st, m, &url))
         }
         Event::Pinned(ps) => {
             st.apply_pinned(&ps);
@@ -998,6 +1017,19 @@ mod tests {
         let (dark, light) = name_colors(&st, "mod");
         assert!(dark.is_some() && light.is_some() && dark != light);
         assert_eq!(name_colors(&st, "member"), (None, None));
+    }
+
+    #[test]
+    fn files_say_how_to_draw_them_and_only_pictures_get_links() {
+        let m: Message = serde_json::from_value(json!({ "conversation_id": "c", "message_id": "m", "text": "", "enriched_attachments": [
+            { "file_id": "a", "mime": "image/png", "has_thumbnail": true, "width": 4, "height": 3 },
+            { "file_id": "b", "mime": "application/pdf", "original_name": "plan.pdf", "size": 2048 },
+            { "file_id": "c", "mime": "image/png", "processing": true },
+        ] })).unwrap();
+        let files = files_json(&m, &|id, thumb| format!("{id}{}", if thumb { "?thumb" } else { "" }));
+        assert_eq!((&files[0]["state"], &files[0]["url"], &files[0]["full"]), (&json!("image"), &json!("a?thumb"), &json!("a")));
+        assert_eq!((&files[1]["state"], &files[1]["name"], &files[1]["url"]), (&json!("file"), &json!("plan.pdf"), &Value::Null));
+        assert_eq!(files[2]["state"], "checking");
     }
 
     fn poll(s: *mut GrytSession) -> Option<Value> {

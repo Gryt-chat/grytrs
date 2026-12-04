@@ -185,13 +185,15 @@ struct MessageRow: View {
                         }
                     }
                     let body = MessageText(message: message, host: connection?.server.host, size: compact ? 16.5 : 16, lineSpacing: compact ? 8 : 6)
-                    if bubbles {
+                    let filesOnly = message.text.isEmpty && message.files?.isEmpty == false
+                    if bubbles && !filesOnly {
                         body.padding(10)
                             .background(mine ? Theme.accent.opacity(0.2) : Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd + 10))
                             .padding(right ? .leading : .trailing, 40)
-                    } else {
+                    } else if !filesOnly {
                         body.multilineTextAlignment(right ? .trailing : .leading)
                     }
+                    if let files = message.files, !files.isEmpty { Attachments(files: files) }
                     if let connection, let links = message.links, !links.isEmpty {
                         LinkCards(urls: links, conversationId: message.conversationId, connection: connection)
                     }
