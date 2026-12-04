@@ -1,3 +1,4 @@
+import AVFoundation
 import Gryt
 import PhotosUI
 import SwiftUI
@@ -21,7 +22,30 @@ private func copy(_ write: (URL) throws -> Void, name: String, mime: String) -> 
     return StagedFile(file: OutgoingFile(path: url.path, name: name, mime: mime, width: size?.0, height: size?.1), preview: image)
 }
 
+// The picker deletes its file when the import returns, so the copy is made inside it.
+private struct Movie: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let url = folder.appendingPathComponent(received.file.lastPathComponent)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: received.file, to: url)
+            return Movie(url: url)
+        }
+    }
+}
+
 @MainActor func stagedPhoto(_ item: PhotosPickerItem) async -> StagedFile? {
+    if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+        guard let url = try? await item.loadTransferable(type: Movie.self)?.url else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        let frame = try? await generator.image(at: .zero).image
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "video/mp4"
+        let file = OutgoingFile(path: url.path, name: url.lastPathComponent, mime: mime, width: frame?.width, height: frame?.height)
+        return StagedFile(file: file, preview: frame.map(UIImage.init(cgImage:)))
+    }
     guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
     return redrawn(data)
 }

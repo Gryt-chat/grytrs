@@ -297,7 +297,7 @@ private struct Composer: View {
             uploading = false
             if let error = done.error { problem = error } else { (draft, staged) = ("", []) }
         }
-        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .images, preferredItemEncoding: .compatible)
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
@@ -344,7 +344,7 @@ private struct Composer: View {
 
     private func stage(_ items: [PhotosPickerItem]) async {
         var picked: [StagedFile] = []
-        for item in items { if let file = await stagedPhoto(item) { picked.append(file) } else { problem = "Couldn’t read that picture." } }
+        for item in items { if let file = await stagedPhoto(item) { picked.append(file) } else { problem = "Couldn’t read that file." } }
         staged = Array((staged + picked).prefix(maxAttachments))
     }
 
