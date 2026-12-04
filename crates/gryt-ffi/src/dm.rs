@@ -186,7 +186,7 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
     };
     let text = |v: &Value| v.as_str().map(str::to_string);
     match event["type"].as_str() {
-        Some("dm_message" | "dm_sent") => {
+        Some("dm_message" | "dm_sent" | "dm_change") => {
             let t = text(&event["text"]).or_else(|| text(&event["content"]["text"]));
             fill(event, t);
         }
@@ -213,7 +213,7 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to })).collect();
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some() })).collect();
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at), "reply_to": o.reply_to })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
@@ -292,6 +292,22 @@ mod tests {
         let mut h = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
         with_blocks(&st, &mut h);
         assert_eq!((&h["pending"][0]["reply_to"], &h["pending"][0]["quote"]), (&json!("m2"), &json!("a message")));
+    }
+
+    #[test]
+    fn an_edit_carries_its_new_blocks_and_history_says_what_was_edited() {
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        let content = Content::Edit { id: "m1".into(), text: "now **bold**".into() };
+        let mut e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 3, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
+        with_blocks(&st, &mut e);
+        assert_eq!((&e["type"], &e["id"], &e["content"]["type"], &e["quote"]), (&json!("dm_change"), &json!("m1"), &json!("edit"), &json!("now bold")));
+        assert!(e["blocks"].is_array());
+        let mut archive = dm_archive::Archive::default();
+        archive.apply("c", "u", None, Content::Message { id: "m1".into(), text: "old".into(), reply_to: None, attachments: None }, 1);
+        archive.apply("c", "u", None, Content::Edit { id: "m1".into(), text: "new".into() }, 2);
+        let messages = archive.conversations.get("c").cloned().unwrap_or_default();
+        let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![] });
+        assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));
     }
 
     #[test]

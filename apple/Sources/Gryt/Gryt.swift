@@ -16,6 +16,7 @@ public enum Command: Encodable, Sendable {
     case dmHistory(conversationId: String)
     case dmMode(conversationId: String, peer: String)
     case dmSend(conversationId: String, id: String, text: String, replyTo: String? = nil)
+    case dmChange(conversationId: String, kind: String, id: String, text: String? = nil)
     case reachable(ids: [String])
     case friends
     case friend(action: String, serverUserId: String)
@@ -91,7 +92,7 @@ public enum Command: Encodable, Sendable {
     private enum Key: String, CodingKey {
         case dir
         case replyTo = "reply_to"
-        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files
+        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content
         case conversationId = "conversation_id"
         case messageId = "message_id"
         case serverUserId = "server_user_id"
@@ -175,6 +176,10 @@ public enum Command: Encodable, Sendable {
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
             try c.encodeIfPresent(replyTo, forKey: .replyTo)
+        case let .dmChange(conversationId, kind, id, text):
+            try c.encode("dm_send", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(DmChange(type: kind, id: id, text: text), forKey: .content)
         case let .reachable(ids):
             try c.encode("reachable", forKey: .type)
             try c.encode(ids, forKey: .ids)
@@ -609,6 +614,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var replyTo: String? = nil
     public var quote: String? = nil
     public var edited: Bool? = nil
+    public var sealed: String? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
@@ -796,6 +802,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var files: [MessageFile]? = nil
     public var replyTo: String? = nil
     public var quote: String? = nil
+    public var edited: Bool? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
@@ -808,8 +815,16 @@ public struct WaitingMessage: Decodable, Sendable, Equatable {
 }
 
 private struct SentContent: Decodable {
+    let type: String?
+    let id: String?
     let text: String?
     let replyTo: String?
+}
+
+private struct DmChange: Encodable {
+    let type: String
+    let id: String
+    let text: String?
 }
 
 public enum Event: Decodable, Sendable, Equatable {
@@ -837,6 +852,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
     case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil)
+    case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?)
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
@@ -904,7 +920,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url, path
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
     }
 
     public init(from decoder: Decoder) throws {
@@ -956,6 +972,17 @@ public enum Event: Decodable, Sendable, Equatable {
                 pending: try c.decode([WaitingMessage].self, forKey: .pending)
             )
         case "dm_message": self = .dmMessage(conversationId: try c.decode(String.self, forKey: .conversationId), message: try DirectMessage(from: decoder))
+        case "dm_change", "dm_sent" where ["edit", "delete"].contains((try? c.decode(SentContent.self, forKey: .content))?.type ?? ""):
+            let content = try c.decode(SentContent.self, forKey: .content)
+            self = .dmChange(
+                conversationId: try c.decode(String.self, forKey: .conversationId),
+                senderId: type == "dm_change" ? try c.decode(String.self, forKey: .senderId) : nil,
+                kind: content.type ?? "",
+                id: content.id ?? "",
+                text: content.text,
+                blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks),
+                quote: try c.decodeIfPresent(String.self, forKey: .quote)
+            )
         case "dm_sent":
             let content = try c.decodeIfPresent(SentContent.self, forKey: .content)
             self = .dmSent(

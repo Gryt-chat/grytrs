@@ -416,10 +416,16 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
     val focus = remember { FocusRequester() }
     val replying = connection.replying[conversation.id]
     LaunchedEffect(replying?.id) { if (replying != null) focus.requestFocus() }
-    val label = "Message ${conversation.title}"
+    val editing = connection.editing[conversation.id]
+    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.text; focus.requestFocus() } }
+    val stopEditing = { connection.editing.remove(conversation.id); text = "" }
+    val label = if (editing != null) "Edit your message" else "Message ${conversation.title}"
     val send = {
         val body = text.trim()
-        if (notice != null) shell.show(notice, "Your message is still in the box.")
+        if (editing != null) {
+            connection.edit(conversation.id, editing.id, body)
+            stopEditing()
+        } else if (notice != null) shell.show(notice, "Your message is still in the box.")
         else shell.whenTermsAgreed {
             if (conversation.kind == "group") connection.sendGroup(conversation.id, body, replying?.id) else connection.sendDm(conversation.id, body, replying?.id)
             text = ""
@@ -430,7 +436,8 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
         Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues()).padding(start = space(3), end = space(3), bottom = space(2)),
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        replying?.let { ReplyBar(it) { connection.replying.remove(conversation.id) } }
+        if (editing != null) EditBar(editing, stopEditing)
+        else replying?.let { ReplyBar(it) { connection.replying.remove(conversation.id) } }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.xl)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.xl)).padding(space(1.5f)),
             verticalAlignment = Alignment.Bottom,
@@ -452,9 +459,9 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
             if (text.isNotBlank()) {
                 Box(
                     Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
-                        .semantics { contentDescription = "Send" }.clickable(role = Role.Button, onClick = send),
+                        .semantics { contentDescription = if (editing != null) "Save" else "Send" }.clickable(role = Role.Button, onClick = send),
                     contentAlignment = Alignment.Center,
-                ) { IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+                ) { IconView(if (editing != null) Icon.CheckBold else Icon.ArrowUpBold, if (editing != null) 20.dp else 18.dp, c.onAccent) }
             }
         }
     }
