@@ -115,6 +115,7 @@ final class ServerConnection {
     var emojiPicker: (custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])?
     var customEmojis: [String: URL] = [:]
     var emojiResults: (query: String, items: [EmojiItem])?
+    var typing: (conversationId: String, label: String)?
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -652,6 +653,8 @@ final class ServerConnection {
             } else if let text {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote).marked(edited: nil, draft: draft))
             }
+        case let .typing(conversationId, label):
+            typing = conversationId.flatMap { c in label.map { (c, $0) } }
         case let .dmReactions(conversationId, id, reactions):
             if let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id }) { dms[conversationId]?[i].reactions = reactions }
         case let .dmChange(conversationId, senderId, kind, id, text, blocks, quote, draft):
