@@ -29,6 +29,10 @@ public enum Command: Encodable, Sendable {
     case callDecline(conversationId: String)
     case callCancel(conversationId: String)
     case profile
+    case account
+    case accountSignIn(device: String, platform: String, register: Bool, issuer: String? = nil, identityService: String? = nil)
+    case accountCallback(url: String)
+    case accountSignOut
     case setNickname(String)
     case owl(nickname: String, px: Int)
     case contactPrefs(messages: String, calls: String)
@@ -75,10 +79,12 @@ public enum Command: Encodable, Sendable {
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
-        case token, sandbox, background, tag, blob
+        case token, sandbox, background, tag, blob, device, register, url
         case deviceId = "device_id"
         case role, add, phrase, duration
         case grytUserId = "gryt_user_id"
+        case issuer
+        case identityService = "identity_service"
         case deleteContent = "delete_content"
     }
 
@@ -181,6 +187,20 @@ public enum Command: Encodable, Sendable {
             try c.encode(conversationId, forKey: .conversationId)
         case .profile:
             try c.encode("profile", forKey: .type)
+        case .account:
+            try c.encode("account", forKey: .type)
+        case let .accountSignIn(device, platform, register, issuer, identityService):
+            try c.encode("account_sign_in", forKey: .type)
+            try c.encode(device, forKey: .device)
+            try c.encode(platform, forKey: .platform)
+            try c.encode(register, forKey: .register)
+            try c.encodeIfPresent(issuer, forKey: .issuer)
+            try c.encodeIfPresent(identityService, forKey: .identityService)
+        case let .accountCallback(url):
+            try c.encode("account_callback", forKey: .type)
+            try c.encode(url, forKey: .url)
+        case .accountSignOut:
+            try c.encode("account_sign_out", forKey: .type)
         case let .setNickname(nickname):
             try c.encode("set_nickname", forKey: .type)
             try c.encode(nickname, forKey: .nickname)
@@ -602,6 +622,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case callError(String?)
     case callMembers(conversationId: String, people: [CallSeat])
     case profile(nickname: String)
+    case account(signedIn: Bool, email: String?, error: String?)
+    case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
     case seedWords(String)
     case seedRestored(ok: Bool, message: String?)
@@ -631,6 +653,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
+        case signedIn, email, url
     }
 
     public init(from decoder: Decoder) throws {
@@ -723,6 +746,13 @@ public enum Event: Decodable, Sendable, Equatable {
         case "call_error": self = .callError(try c.decodeIfPresent(String.self, forKey: .message))
         case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
         case "profile": self = .profile(nickname: try c.decode(String.self, forKey: .nickname))
+        case "account":
+            self = .account(
+                signedIn: try c.decode(Bool.self, forKey: .signedIn),
+                email: try c.decodeIfPresent(String.self, forKey: .email),
+                error: try c.decodeIfPresent(String.self, forKey: .error)
+            )
+        case "account_sign_in": self = .accountSignIn(url: try c.decode(URL.self, forKey: .url))
         case "art":
             self = .art(
                 kind: try c.decode(String.self, forKey: .kind),

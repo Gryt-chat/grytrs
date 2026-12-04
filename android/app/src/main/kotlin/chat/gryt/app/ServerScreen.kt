@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val LATER = "Not in this build yet"
 
 @Composable
 fun ServerScreen(shell: Shell) {
@@ -156,7 +155,7 @@ private fun Status(shell: Shell, connection: ServerConnection, status: Connectio
         if (status == ConnectionStatus.Connecting) Spinner(c.muted) else IconView(Icon.Plugs, 36.dp, c.muted)
         Txt(title, c.text, 18.sp, weight = FontWeight.W600, align = TextAlign.Center)
         Txt(detail, c.muted, 15.sp, lineHeight = 21.sp, align = TextAlign.Center)
-        if (needsAccount) GrytButton("Sign in to join") { shell.show(LATER) }
+        if (needsAccount) GrytButton("Sign in to join") { shell.signIn() }
     }
 }
 

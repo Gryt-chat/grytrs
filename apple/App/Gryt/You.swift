@@ -6,6 +6,7 @@ enum YouPage: Hashable {
 
 struct YouScreen: View {
     @Environment(Shell.self) private var shell
+    @State private var signingOut = false
 
     var body: some View {
         @Bindable var shell = shell
@@ -14,6 +15,9 @@ struct YouScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     CardHeader()
                     YouGroup("Account & security") {
+                        YouRow(.userCircleFill, "Gryt account", detail: shell.account.map { $0.email ?? "Signed in" } ?? "Not signed in") {
+                            if shell.account == nil { shell.signIn() } else { signingOut = true }
+                        }
                         YouRow(.fingerprintFill, "Your identity") { shell.youPath.append(.identity) }
                         YouRow(.devicesFill, "Your devices") { shell.youPath.append(.devices) }
                         YouRow(.qrCodeFill, "Link a device") { shell.youPath.append(.linkOther) }
@@ -36,6 +40,11 @@ struct YouScreen: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .confirmationDialog("Sign out of your Gryt account?", isPresented: $signingOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { shell.signOut() }
+            } message: {
+                Text("Servers that need an account will stop letting you in on this phone.")
+            }
             .navigationDestination(for: YouPage.self) { page in
                 switch page {
                 case .privacy: PrivacyScreen()

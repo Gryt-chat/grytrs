@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
             setTurnScreenOn(true)
         }
         answerFrom(intent)
+        intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
         readShare(this, intent)?.let { kept?.share = it }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
