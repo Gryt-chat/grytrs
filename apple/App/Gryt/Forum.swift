@@ -30,13 +30,13 @@ private struct ToggleChip<Label: View>: View {
 struct TagRow: View {
     let palette: [ForumTag]
     let picked: Set<String>
-    let toggle: (String) -> Void
+    var toggle: ((String) -> Void)?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(palette) { tag in
-                    ToggleChip(on: picked.contains(tag.id), small: true, action: { toggle(tag.id) }) {
+                    ToggleChip(on: picked.contains(tag.id), small: true, action: { toggle?(tag.id) }) {
                         HStack(spacing: 6) {
                             Swatch(color: tag.color)
                             Text(tagLabel(tag)).font(Theme.font(12, 600)).foregroundStyle(picked.contains(tag.id) ? Theme.text : Theme.muted)
@@ -47,6 +47,7 @@ struct TagRow: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
+        .allowsHitTesting(toggle != nil)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 }

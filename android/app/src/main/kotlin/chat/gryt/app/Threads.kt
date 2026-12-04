@@ -52,6 +52,8 @@ data class ThreadSummary(
     val locked: Boolean,
     val lastMessageAt: String?,
     val recentRepliers: List<String>,
+    val tags: List<String> = emptyList(),
+    val answer: String? = null,
 ) {
     // What chat:send checks before it takes a reply.
     val takesReplies get() = status != "closed" && !locked
@@ -70,6 +72,7 @@ data class OpenThread(
 fun threadSummary(j: JSONObject) = ThreadSummary(
     j.getString("thread_id"), j.optString("root_message_id"), j.text("conversation_id"), j.text("title"), j.text("created_by"), j.text("status"),
     j.optInt("reply_count"), j.optBoolean("locked"), j.text("last_message_at"), j.optJSONArray("recent_repliers")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(),
+    j.optJSONArray("tags")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), j.text("answer_message_id"),
 )
 
 fun repliesLabel(n: Int) = "$n ${if (n == 1) "reply" else "replies"}"
@@ -96,9 +99,14 @@ fun ServerConnection.olderReplies() {
     ask(JSONObject(mapOf("type" to "thread_fetch", "conversation_id" to conversationOf(t.summary), "thread_id" to t.summary.threadId, "before" to first.id)))
 }
 
-fun ServerConnection.setThreadStatus(status: String) {
+fun ServerConnection.setThreadStatus(status: String, answer: String? = null) {
     val t = thread?.summary ?: return
-    ask(JSONObject(mapOf("type" to "thread_status", "conversation_id" to conversationOf(t), "thread_id" to t.threadId, "status" to status)))
+    ask(JSONObject(mapOf("type" to "thread_status", "conversation_id" to conversationOf(t), "thread_id" to t.threadId, "status" to status, "answer_message_id" to answer)))
+}
+
+fun ServerConnection.setThreadTags(tags: List<String>) {
+    val t = thread?.summary ?: return
+    ask(JSONObject().put("type", "thread_tags").put("conversation_id", conversationOf(t)).put("thread_id", t.threadId).put("tag_ids", org.json.JSONArray(tags)))
 }
 
 fun ServerConnection.threadsChanged(kind: String, list: List<ThreadSummary>) {
@@ -155,6 +163,10 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel, o
     BackHandler { connection.thread = null }
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ThreadHeader(shell, connection, channel, open)
+        if (channel.tags.isNotEmpty() && open.gone == null) Box(Modifier.drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }) {
+            val picked = open.summary.tags
+            TagRow(channel.tags, picked, if (moderates(connection, channel, open)) { id -> connection.setThreadTags(if (id in picked) picked - id else picked + id) } else null)
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val center = Modifier.align(Alignment.Center).padding(space(8))
             when {
@@ -168,6 +180,7 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel, o
             }
         }
         if (open.gone == null) {
+            offered(connection, channel, open)?.let { SolvedOffer(connection, it) }
             if (open.summary.takesReplies) Composer(shell, connection, channel, beside, open.summary.threadId)
             else Txt(
                 "This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.", c.muted, 13.sp,
@@ -177,11 +190,34 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel, o
     }
 }
 
+private fun moderates(connection: ServerConnection, channel: Channel, open: OpenThread) =
+    open.summary.createdBy == connection.me || connection.may(channel.id, "manage_messages")
+
+// The newest reply from someone else, offered as the answer while the topic is open.
+private fun offered(connection: ServerConnection, channel: Channel, open: OpenThread) =
+    if (!channel.forum || !moderates(connection, channel, open) || open.summary.status != "open") null
+    else open.replies.lastOrNull { it.sender != connection.me && it.id != open.root?.id }
+
+@Composable
+private fun SolvedOffer(connection: ServerConnection, m: ChatMessage) {
+    val c = colors
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = space(4)).padding(bottom = space(2)).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)
+            .padding(start = space(4), end = space(2.5f), top = space(2.5f), bottom = space(2.5f)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        Txt(m.name.takeIf { it.isNotEmpty() }?.let { "Did $it’s reply answer it?" } ?: "Did the last reply answer it?", c.text, 14.sp, Modifier.weight(1f), lineHeight = 19.sp, maxLines = 2)
+        GrytButton("Mark solved", size = ButtonSize.Small, icon = { IconView(Icon.CheckBold, 14.dp, c.onAccent) }) { connection.setThreadStatus("solved", m.id) }
+    }
+}
+
 @Composable
 private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Channel, open: OpenThread) {
     val c = colors
     val t = open.summary
-    val moderate = t.createdBy == connection.me || connection.may(channel.id, "manage_messages")
+    val moderate = moderates(connection, channel, open)
     Row(
         Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
             .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = space(4)),
@@ -237,7 +273,7 @@ private fun ThreadList(shell: Shell, connection: ServerConnection, open: OpenThr
         MessageRow(
             m, showHeader = header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me,
             cards = { LinkCards(shell, connection, m.links, m.conversation) }, files = { Attachments(shell, m.files) }, links = shell.channelLinks(connection.server.host),
-            nameColor = connection.nameColor(m.sender, c.bg.luminance() < 0.5f), reply = m.replyTo?.takeIf { stub }?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } },
+            nameColor = connection.nameColor(m.sender, c.bg.luminance() < 0.5f), reply = m.replyTo?.takeIf { stub }?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, answer = m.id == open.summary.answer,
             onOpen = connection.members.firstOrNull { it.id == m.sender }?.let { mem -> { shell.card = CardOpen(connection.server.host, mem) } },
         ) { shell.held = Held(m, it) }
     }

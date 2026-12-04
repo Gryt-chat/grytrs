@@ -79,12 +79,12 @@ fun ServerConnection.forumFilter(filter: String? = null, tags: List<String>? = n
     ask(JSONObject().put("type", "forum_filter").apply { filter?.let { put("filter", it) }; tags?.let { put("tags", JSONArray(it)) } })
 
 @Composable
-private fun ToggleChip(label: String, on: Boolean, small: Boolean = false, color: String? = null, onClick: () -> Unit) {
+private fun ToggleChip(label: String, on: Boolean, small: Boolean = false, color: String? = null, onClick: (() -> Unit)?) {
     val c = colors
     Row(
         Modifier.height(if (small) 26.dp else 32.dp).clip(CircleShape).background(if (on) c.surfaceRaised else c.bg)
             .border(1.dp, if (on) c.muted.copy(alpha = 0.5f) else c.border, CircleShape)
-            .semantics { selected = on }.clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (small) 10.dp else 12.dp),
+            .semantics { selected = on }.then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = if (small) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -94,12 +94,12 @@ private fun ToggleChip(label: String, on: Boolean, small: Boolean = false, color
 }
 
 @Composable
-private fun TagRow(palette: List<ForumTag>, picked: List<String>, toggle: (String) -> Unit) {
+fun TagRow(palette: List<ForumTag>, picked: List<String>, toggle: ((String) -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = space(3), vertical = space(2)),
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        palette.forEach { tag -> ToggleChip(tag.label, tag.id in picked, small = true, color = tag.color) { toggle(tag.id) } }
+        palette.forEach { tag -> ToggleChip(tag.label, tag.id in picked, small = true, color = tag.color, onClick = toggle?.let { { it(tag.id) } }) }
     }
 }
 
