@@ -611,6 +611,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var themeReading by mutableStateOf<ThemeReading?>(null)
     var importingTheme by mutableStateOf(false)
+    var themeEditor by mutableStateOf<ThemeEditorView?>(null)
+    var editingColour by mutableStateOf<ColourRow?>(null)
     val themeName get() = (themePresets.flatMap { it.themes } + yourThemes).firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
 
     fun readTheme(input: String) = you.send(JSONObject(mapOf("type" to "theme_read", "input" to input)))
@@ -621,6 +623,11 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         if (themeId == id) pickTheme(null)
         you.send(JSONObject(mapOf("type" to "theme_delete", "id" to id)))
     }
+
+    fun openThemeEditor(appearance: String) = you.send(JSONObject(mapOf("type" to "theme_editor", "id" to themeId, "appearance" to appearance)))
+
+    fun editColour(row: ColourRow, value: String, appearance: String) =
+        you.send(JSONObject(mapOf("type" to "theme_edit", "id" to themeId, "appearance" to appearance, "kind" to row.kind, "key" to row.key, "value" to value)))
 
     fun copyThemeLink(link: String) {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Theme link", link))
@@ -799,6 +806,13 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             "theme_presets" -> {
                 themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
                 yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
+            }
+            "theme_editor" -> themeEditor = themeEditorView(e)
+            "theme_edited" -> {
+                val view = themeEditorView(e.getJSONObject("editor"))
+                themeEditor = view
+                if (view.id != null && view.id != themeId) pickTheme(view.id) else you.send(JSONObject(mapOf("type" to "theme", "id" to themeId)))
+                you.send(JSONObject(mapOf("type" to "theme_presets")))
             }
             "theme_read" -> themeReading = ThemeReading(e.text("name"), e.optJSONArray("swatches")?.let { a -> (0 until a.length()).map { a.optString(it).let(::parseHex) } }.orEmpty(), e.text("error"))
             "theme_saved" -> e.text("error")?.let { show(it) } ?: run {
@@ -1378,6 +1392,14 @@ data class ThemeEntry(val id: String, val name: String, val note: String, val so
 data class ThemeReading(val name: String?, val swatches: List<Color?>, val error: String?)
 
 private fun themeEntry(it: JSONObject) = ThemeEntry(it.getString("id"), it.getString("name"), it.optString("note"), it.text("source"), it.text("accent")?.let(::parseHex), it.text("link"))
+data class ColourRow(val kind: String, val key: String, val label: String, val value: String?)
+data class ColourGroup(val title: String, val rows: List<ColourRow>)
+data class ThemeEditorView(val id: String?, val name: String, val appearance: String, val groups: List<ColourGroup>)
+
+private fun themeEditorView(e: JSONObject) = ThemeEditorView(
+    e.text("id"), e.getString("name"), e.getString("appearance"),
+    e.getJSONArray("groups").objects().map { g -> ColourGroup(g.getString("title"), g.getJSONArray("rows").objects().map { ColourRow(it.getString("kind"), it.getString("key"), it.getString("label"), it.text("value")) }) },
+)
 data class ThemeCollection(val name: String, val note: String, val themes: List<ThemeEntry>)
 
 fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()

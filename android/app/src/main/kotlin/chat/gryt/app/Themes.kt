@@ -93,6 +93,7 @@ fun ThemeScreen(shell: Shell) {
                     style = TextStyle(color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.W600, fontFamily = Atkinson, textDecoration = TextDecoration.Underline),
                 )
             }
+            GrytButton("Edit colours", Tone.Neutral, size = ButtonSize.Small, icon = { IconView(Icon.PaletteFill, 15.dp, c.text) }) { shell.youPage = YouPage.ThemeEditor }
             Spacer(Modifier.height(Bar.space()))
         }
     }
@@ -210,7 +211,7 @@ fun ThemeImportSheet(shell: Shell) {
 }
 
 @Composable
-private fun ImportField(value: String, placeholder: String, label: String, multiline: Boolean = false, onChange: (String) -> Unit) {
+fun ImportField(value: String, placeholder: String, label: String, multiline: Boolean = false, onChange: (String) -> Unit) {
     val c = colors
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radius.md)
