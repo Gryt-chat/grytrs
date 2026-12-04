@@ -49,7 +49,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null)
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -126,6 +126,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
     val pins = mutableStateMapOf<String, List<ChatMessage>>()
+    val threads = mutableStateMapOf<String, ThreadSummary>()
+    var thread by mutableStateOf<OpenThread?>(null)
+    var pendingRoot: String? = null
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
@@ -182,7 +185,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var memberActions by mutableStateOf<MemberActions?>(null)
     var onMemberActions: (String) -> Unit = {}
     private var session: GrytSession? = null
-    private var joined: String? = null
+    var joined: String? = null
+        private set
     private var listener: Job? = null
 
     fun start() {
@@ -236,6 +240,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun open(conversation: String) {
+        if (conversation != joined) thread = null
         joined = conversation
         session?.send(JSONObject(mapOf("type" to "join", "conversation_id" to conversation)))
         fetchPins(conversation)
@@ -302,9 +307,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         "file://$path".let { f.copy(url = it, full = it) }
     }
 
-    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null) {
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null) {
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
         replyTo?.let { command.put("reply_to", it) }
+        threadId?.let { command.put("thread_id", it) }
         if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
         session?.send(command)
     }
@@ -510,6 +516,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 session?.send(JSONObject(mapOf("type" to "unread")))
                 session?.send(JSONObject(mapOf("type" to "friends")))
                 joined?.let(::open)
+                thread?.let { openThread(it.summary) }
                 answerWhenReady?.let { (id, name) ->
                     answerWhenReady = null
                     joinVoice(id, name, true)
@@ -521,7 +528,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "message" -> {
                 val m = chatMessage(event)
-                val list = messages[m.conversation]
+                val list = messages[m.conversation].takeIf { m.threadId == null }
+                thread?.takeIf { it.summary.threadId == m.threadId }?.let { t ->
+                    val at = t.replies.indexOfFirst { it.id == m.id }
+                    thread = t.copy(replies = if (at < 0) t.replies + m else t.replies.toMutableList().also { it[at] = m })
+                }
                 val known = list?.indexOfFirst { it.id == m.id } ?: -1
                 if (list != null && known >= 0) messages[m.conversation] = list.toMutableList().also { it[known] = m }
                 else if (list != null) {
@@ -533,15 +544,25 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "message_edited" -> {
                 val m = chatMessage(event)
                 for (map in listOf(messages, pins)) map[m.conversation]?.let { list -> map[m.conversation] = list.map { if (it.id == m.id) m else it } }
+                thread?.let { t -> thread = t.copy(root = if (t.root?.id == m.id) m else t.root, replies = t.replies.map { if (it.id == m.id) m else it }) }
             }
             "message_deleted" -> {
                 val (conversation, id) = event.getString("conversation_id") to event.getString("message_id")
                 for (map in listOf(messages, pins)) map[conversation]?.let { list -> map[conversation] = list.filter { it.id != id } }
+                thread?.let { t -> thread = t.copy(root = t.root?.takeIf { it.id != id }, replies = t.replies.filter { it.id != id }) }
                 if (editing[conversation]?.id == id) editing.remove(conversation)
                 if (replying[conversation]?.id == id) replying.remove(conversation)
             }
             "message_reported" -> event.text("message")?.let(onToast)
             "mls_reports" -> mlsReports = event.optBoolean("taken")
+            "threads" -> threadsChanged(event.optString("kind"), event.optJSONArray("threads")?.objects()?.map(::threadSummary).orEmpty())
+            "thread_history" -> thread?.takeIf { it.summary.threadId == event.getJSONObject("thread").getString("thread_id") }?.let { t ->
+                val page = event.getJSONArray("messages").objects().map(::chatMessage)
+                val more = event.optBoolean("has_more")
+                thread = if (event.optBoolean("older")) t.copy(replies = page + t.replies, loading = false, hasOlder = more, error = null)
+                else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
+            }
+            "thread_error" -> threadError(event.optString("message"))
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
@@ -717,7 +738,7 @@ fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.l
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"))
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))

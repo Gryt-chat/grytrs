@@ -223,7 +223,7 @@ fun ShellView(shell: Shell) {
         shell.inCall?.let { c -> c.call?.let { call -> if (!shell.callOpen) CallButton(shell, c, call) } }
         MembersDrawer(shell)
         if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), channel = false) { shell.held = null } }
-        else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true) { shell.held = null } }
+        else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true, ask = { s -> shell.sheet = s }) { shell.held = null } }
         if (dm != null) {
             if (shell.dmInfoOpen) DmInfoSheet(shell, dm.first, dm.second, { shell.dmInfoOpen = false }) { shell.jumpTo = it }
             if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
