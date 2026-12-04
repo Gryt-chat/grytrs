@@ -65,7 +65,7 @@ private struct CardHeader: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Avatar(size: 96, image: shell.owl)
+            Avatar(size: 96, image: shell.owl, picture: shell.picture)
             TextField("Nickname", text: $draft)
                 .font(Theme.font(22, 700)).foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
@@ -79,8 +79,8 @@ private struct CardHeader: View {
         .frame(maxWidth: .infinity)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
-        .onChange(of: shell.nickname, initial: true) { if !editing { draft = shell.nickname ?? "" } }
-        .onChange(of: editing) { if !editing { shell.setNickname(draft); draft = shell.nickname ?? draft } }
+        .onChange(of: shell.shownName, initial: true) { if !editing { draft = shell.shownName ?? "" } }
+        .onChange(of: editing) { if !editing { shell.setNickname(draft); draft = shell.shownName ?? draft } }
     }
 
     private var servers: String {

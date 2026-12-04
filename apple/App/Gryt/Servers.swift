@@ -78,6 +78,7 @@ final class ServerConnection {
     var loaded: Set<String> = []
     var pins: [String: [Message]] = [:]
     var me: String?
+    var mine: Member? { members.first { $0.id == me } }
     var conversations: [Conversation] = []
     var dms: [String: [Message]] = [:]
     var dmLoaded: Set<String> = []
@@ -628,7 +629,7 @@ final class Shell {
             if let error { show(error) }
             if changed { connections.values.forEach { $0.reconnect() } }
         case let .accountSignIn(url): openSignIn(url)
-        case let .art("owl", key, png?) where key == nickname: owl = UIImage(data: png)
+        case let .art("owl", key, png?) where key == owlName: owl = UIImage(data: png)
         case let .seedWords(list) where revealing:
             revealing = false
             words = list.split(separator: " ").map(String.init)
@@ -769,7 +770,7 @@ final class Shell {
             approving = false
             guard ok else { return show("Not linked yet", "Unlock to approve it, or tap They don't match.") }
             linkCommitted = true
-            let servers = servers.map { ApprovedServer(host: $0.host, name: $0.name, secure: $0.secure) }
+            let servers = servers.map { ApprovedServer(host: $0.host, name: $0.name, secure: $0.secure, nickname: connections[$0.host]?.mine?.name) }
             try? pairing?.send(.approve(servers: servers, name: UIDevice.current.name))
         }
     }
@@ -811,6 +812,7 @@ final class Shell {
             linkCommitted = true
             linkHosts = linked.map(\.host)
             try? you?.send(.account)
+            try? you?.send(.profile)
             connections.values.forEach { $0.reconnect() }
             for s in linked where !servers.contains(where: { $0.host == s.host }) {
                 let server = JoinedServer(host: s.host, name: s.name, secure: s.scheme != "http")
@@ -835,14 +837,23 @@ final class Shell {
 
     private func named(_ name: String) {
         nickname = name
+        drawOwl()
+    }
+
+    var shownName: String? { connection?.mine?.name ?? nickname }
+    var picture: URL? { connection?.mine?.picture.flatMap(URL.init(string:)) }
+    private var owlName: String?
+
+    func drawOwl() {
+        guard let name = shownName, name != owlName else { return }
+        owlName = name
         try? you?.send(.owl(nickname: name, px: 192))
     }
 
     func setNickname(_ typed: String) {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != nickname else { return }
-        try? you?.send(.setNickname(name))
-        connections.values.forEach { $0.setNickname(name) }
+        guard !name.isEmpty, name != shownName else { return }
+        if let connection { connection.setNickname(name) } else { try? you?.send(.setNickname(name)) }
     }
 
     var server: JoinedServer? { servers.first { $0.host == activeHost } }

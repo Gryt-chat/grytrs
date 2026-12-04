@@ -258,6 +258,9 @@ fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Resul
     let keys = identity_backup::restore(&json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": envelope.keys }).to_string())?.keys;
     crate::identity::new_seed(store, &envelope.seed, envelope.servers.iter().map(|s| s.host.clone()).chain(own_hosts.iter().cloned()))?;
     put_imported_keys(store, &envelope.seed, &keys)?;
+    if let Some(name) = envelope.servers.iter().find_map(|s| s.nickname.as_deref().filter(|n| !n.trim().is_empty())) {
+        gryt_session::storage::set_nickname(store, name)?;
+    }
     let before = load_peer_pins(store);
     let mut after = before.clone();
     for (scope, members) in &envelope.pins {
@@ -278,7 +281,7 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
         let host = s["host"].as_str()?.to_string();
         let scope = gryt_core::seed::identity_scope_for(&host, pins.origin_key_id(&host).as_deref());
         let scheme = if s["secure"].as_bool().unwrap_or(true) { "https" } else { "http" };
-        Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: None, scheme: Some(scheme.into()) })
+        Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: s["nickname"].as_str().map(Into::into), scheme: Some(scheme.into()) })
     });
     let mut peer = std::collections::BTreeMap::<String, std::collections::BTreeMap<String, Value>>::new();
     for (key, pin) in load_peer_pins(store) {
@@ -479,7 +482,7 @@ mod tests {
         put_imported_keys(&approver, &seed_or_create(&approver).unwrap().bytes, &[key]).unwrap();
         let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None };
         save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into());
-        let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false }]);
+        let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false, "nickname": "Kari" }]);
         let envelope = envelope_from(&approver, &json!({ "servers": servers, "name": "Kari's phone" })).unwrap();
         assert_eq!(envelope.from, "Kari's phone");
         assert_eq!(envelope.keys.len(), 1);
@@ -497,6 +500,7 @@ mod tests {
         phone.put(&own_state, b"sealed by the old seed").unwrap();
         keep(&phone, &more, &["own.example".to_string()]).unwrap();
         assert!(phone.get(&own_state).unwrap().is_none(), "the phone's own servers reset too");
+        assert_eq!(gryt_session::storage::nickname(&phone).unwrap(), "Kari", "the name you have on your servers came along");
         assert_eq!(*phone.seed.lock().unwrap(), *approver.seed.lock().unwrap());
         let seed = phone.seed.lock().unwrap().unwrap();
         assert_eq!(gryt_session::storage::identity_for(&phone, &seed, "srv:abc").unwrap().subject(), subject, "the approver's imported key came along");
