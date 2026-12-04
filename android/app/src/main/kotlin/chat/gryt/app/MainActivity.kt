@@ -56,6 +56,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -202,6 +205,15 @@ fun ShellView(shell: Shell) {
     BackHandler(shell.settingsOpen) { if (shell.settingsPage != null) shell.settingsPage = null else shell.settingsOpen = false }
     BackHandler(shell.sheet != null) { shell.dismissSheet() }
 
+    val empty = shell.servers.isEmpty()
+    var wasEmpty by remember { mutableStateOf(empty) }
+    LaunchedEffect(empty) {
+        if (wasEmpty && !empty && !shell.tourSeen) shell.touring = TourKind.First
+        wasEmpty = empty
+    }
+    val ownerDue = shell.connection?.owner == true && shell.touring == null && !shell.ownerTourSeen
+    LaunchedEffect(ownerDue) { if (ownerDue) shell.touring = TourKind.Owner }
+
     val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
@@ -247,6 +259,7 @@ fun ShellView(shell: Shell) {
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
+        shell.touring?.let { key(it) { TourOverlay(shell, it) } }
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         shell.sheet?.let { ActionSheet(shell, it) }
         PushPrompt(shell)
@@ -329,7 +342,7 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
             for (tab in Tab.entries) {
                 val tint = if (shell.tab == tab) c.accent else c.text
                 Box(
-                    Modifier.weight(1f).fillMaxHeight()
+                    Modifier.weight(1f).fillMaxHeight().tourTarget(if (tab == Tab.You) "you-tab" else null)
                         .semantics { contentDescription = tab.name; selected = shell.tab == tab }
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { selectTab(shell, tab) },
                     contentAlignment = Alignment.Center,

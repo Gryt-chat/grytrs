@@ -78,7 +78,7 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         Row(
-            Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.md))
+            Modifier.weight(1f).heightIn(min = 44.dp).tourTarget("server-switcher").clip(RoundedCornerShape(Radius.md))
                 .combinedClickable(onLongClick = { serverMenu(shell, server) }) { shell.switcherOpen = true }
                 .padding(space(1)),
             verticalAlignment = Alignment.CenterVertically,

@@ -133,7 +133,10 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
     }
     val pages = pagesFor(connection.rights)
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
-    pages.forEach { (label, page) -> AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } }
+    pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
+    if (connection.owner) {
+        Txt("Show me around", colors.accent, 14.sp, Modifier.clickable(role = Role.Button) { shell.touring = TourKind.Owner }.padding(vertical = 4.dp), weight = FontWeight.W600)
+    }
 }
 
 @Composable
