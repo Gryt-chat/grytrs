@@ -138,6 +138,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadUnreadIn by mutableStateOf(emptyMap<String, Int>())
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var notifyMenu by mutableStateOf<JSONObject?>(null)
+    var scopeView by mutableStateOf<JSONObject?>(null)
+    var scopeChannel by mutableStateOf<Channel?>(null)
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
@@ -278,6 +280,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun acknowledged(id: String) = id !in echoes && dmStates[id] == null
+    fun openScope(channel: Channel) {
+        scopeView = null
+        scopeChannel = channel
+        ask(JSONObject().put("type", "scope_open").put("channel_id", channel.id))
+    }
+
     fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
 
     // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
@@ -611,6 +619,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 event.text("error")?.let(onToast)
             }
             "notify_menu" -> notifyMenu = event
+            "scope" -> scopeView = event
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()

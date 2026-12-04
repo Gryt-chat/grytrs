@@ -239,6 +239,7 @@ fun ShellView(shell: Shell) {
         shell.share?.let { ShareSheet(shell, it) }
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
         if (shell.settingsOpen) connection?.let { ServerSettingsScreen(shell, it.server, it) }
+        connection?.scopeChannel?.let { ChannelPermissionsScreen(connection, it) }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
