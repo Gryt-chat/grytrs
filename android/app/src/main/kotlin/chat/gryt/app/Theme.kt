@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -105,6 +106,20 @@ val colors: GrytColors
 @Composable
 fun Txt(
     text: String,
+    color: Color,
+    size: TextUnit,
+    modifier: Modifier = Modifier,
+    weight: FontWeight = FontWeight.W400,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    align: TextAlign = TextAlign.Unspecified,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    oneLine: Boolean = false,
+    maxLines: Int = if (oneLine) 1 else Int.MAX_VALUE,
+) = Txt(AnnotatedString(text), color, size, modifier, weight, lineHeight, align, letterSpacing, oneLine, maxLines)
+
+@Composable
+fun Txt(
+    text: AnnotatedString,
     color: Color,
     size: TextUnit,
     modifier: Modifier = Modifier,
