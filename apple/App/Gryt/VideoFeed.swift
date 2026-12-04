@@ -11,7 +11,7 @@ nonisolated final class VideoFeed: @unchecked Sendable {
     // Each new screen asks again, which brings a keyframe; the stream stops when the last one goes.
     @MainActor func add(_ sink: VideoSink, connection: ServerConnection, user: String, track: Int) {
         lock.withLock { screens["\(user)/\(track)", default: []].append(sink) }
-        connection.watch(user: user, track: track, on: true)
+        if user != connection.me { connection.watch(user: user, track: track, on: true) }
     }
 
     @MainActor func remove(_ sink: VideoSink, connection: ServerConnection, user: String, track: Int) {
@@ -19,7 +19,7 @@ nonisolated final class VideoFeed: @unchecked Sendable {
             screens["\(user)/\(track)"]?.removeAll { $0 === sink }
             return screens["\(user)/\(track)"]?.count ?? 0
         }
-        if left == 0 { connection.watch(user: user, track: track, on: false) }
+        if left == 0, user != connection.me { connection.watch(user: user, track: track, on: false) }
     }
 
     func frame(user: String, track: UInt8, codec: UInt8, data: UnsafeBufferPointer<UInt8>) {

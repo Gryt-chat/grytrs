@@ -49,6 +49,10 @@ typedef void (*GrytVideoCallback)(void *user_data, const char *user, uint8_t tra
 /* Threads: called one at a time from the call's thread, never after gryt_session_free returns; user and data live for the call. */
 void gryt_session_set_video_callback(GrytSession *session, GrytVideoCallback callback, void *user_data);
 
+/* Your own video, already encoded: H.264 in Annex B, one whole frame per call, on track 0 for the camera. Say the camera is on first
+   with {"type":"camera","on":true}. Returns -1 outside a call, 1 when the next frame should be a keyframe, else 0. Any thread. */
+int gryt_session_send_video(GrytSession *session, uint8_t track, int keyframe, const uint8_t *data, size_t len);
+
 void gryt_string_free(char *s);
 void gryt_session_free(GrytSession *session);
 

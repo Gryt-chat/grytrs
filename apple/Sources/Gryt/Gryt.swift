@@ -57,6 +57,7 @@ public enum Command: Encodable, Sendable {
     case voiceLeave
     case voiceMute(muted: Bool, deafened: Bool)
     case videoWatch(user: String, track: Int, on: Bool)
+    case camera(on: Bool)
     case callRing(conversationId: String)
     case callDecline(conversationId: String)
     case callCancel(conversationId: String)
@@ -397,6 +398,9 @@ public enum Command: Encodable, Sendable {
             try c.encode("video_watch", forKey: .type)
             try c.encode(user, forKey: .user)
             try c.encode(track, forKey: .track)
+            try c.encode(on, forKey: .on)
+        case let .camera(on):
+            try c.encode("camera", forKey: .type)
             try c.encode(on, forKey: .on)
         case let .callRing(conversationId):
             try c.encode("call_ring", forKey: .type)
@@ -1691,6 +1695,15 @@ public final class GrytSession: @unchecked Sendable {
         }, box.toOpaque())
         video?.release()
         video = box
+    }
+
+    // Your own video, encoded as H.264 in Annex B; nil outside a call, true when the next frame should be a keyframe.
+    public func sendVideo(track: UInt8, keyframe: Bool, data: UnsafeRawBufferPointer) -> Bool? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle, let bytes = data.bindMemory(to: UInt8.self).baseAddress else { return nil }
+        let r = gryt_session_send_video(handle, track, keyframe ? 1 : 0, bytes, data.count)
+        return r < 0 ? nil : r == 1
     }
 
     public func send(_ command: Command) throws {

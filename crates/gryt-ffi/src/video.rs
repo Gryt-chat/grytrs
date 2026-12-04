@@ -7,7 +7,7 @@ use base64::Engine as _;
 use gryt_core::sfu::VideoOffer;
 use gryt_core::video_assembly::{Assembler, Frame, KEYFRAME_EVERY};
 use gryt_core::video_link::{Incoming, VideoLink};
-use gryt_core::video_wire::{self, Codec, AUDIO_TRACK, LAYERS_ALL, LAYERS_NONE};
+use gryt_core::video_wire::{self, Codec, Header, AUDIO_TRACK, LAYERS_ALL, LAYERS_NONE};
 use gryt_voice_engine::Engine;
 use serde_json::Value;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -29,6 +29,10 @@ pub(crate) struct State {
     senders: HashMap<u64, String>,
     watched: HashSet<(String, u8)>,
     started: HashSet<(u32, u8)>,
+    sending: Option<UnboundedSender<(Header, Vec<u8>)>>,
+    frame_no: HashMap<u8, u16>,
+    wants_key: u64,
+    unwatched: u64,
 }
 
 pub(crate) type Video = Arc<Mutex<State>>;
@@ -67,6 +71,40 @@ impl State {
     }
 }
 
+pub(crate) const KEYFRAME_WANTED: i32 = 1;
+
+// Your own camera or window, already encoded; -1 outside a call, else KEYFRAME_WANTED when the next one should be a keyframe.
+pub(crate) fn send(video: &Video, track: u8, keyframe: bool, data: &[u8]) -> i32 {
+    let mut v = video.lock().expect("video");
+    let Some(out) = v.sending.clone() else { return -1 };
+    let bit = 1u64 << (track & 63);
+    if keyframe {
+        v.wants_key &= !bit;
+    }
+    if v.unwatched & bit == 0 {
+        let no = v.frame_no.entry(track).or_default();
+        let frame = std::mem::replace(no, no.wrapping_add(1));
+        // shortcut: wall-clock microseconds without the server clock offset the desktop adds; viewers' delay numbers are off by the clock skew.
+        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32);
+        let head = Header { keyframe, track, codec: Codec::H264 as u8, frame, piece: 0, pieces: 1, layer: 0, timestamp };
+        let _ = out.send((head, data.to_vec()));
+    }
+    if v.wants_key & bit != 0 { KEYFRAME_WANTED } else { 0 }
+}
+
+fn viewers_changed(video: &Video, track: u8, watchers: Option<u8>) {
+    let mut v = video.lock().expect("video");
+    let bit = 1u64 << (track & 63);
+    match watchers {
+        Some(0) => v.unwatched |= bit,
+        Some(_) if v.unwatched & bit == 0 => {}
+        _ => {
+            v.unwatched &= !bit;
+            v.wants_key |= bit;
+        }
+    }
+}
+
 pub(crate) fn set_sink(video: &Video, callback: Option<FrameCallback>, user_data: *mut c_void) {
     video.lock().expect("video").sink = callback.map(|callback| Sink { callback, user_data });
 }
@@ -99,9 +137,12 @@ const DECODES: u8 = 0;
 pub(crate) async fn run(offer: VideoOffer, video: Video, engine: Arc<Engine>) {
     let Ok(link) = VideoLink::connect(&offer).await else { return };
     let (out, mut outgoing) = unbounded_channel();
+    let (frames, mut sending) = unbounded_channel();
     let watched = {
         let mut v = video.lock().expect("video");
         v.out = Some(out);
+        v.sending = Some(frames);
+        (v.wants_key, v.unwatched) = (u64::MAX, 0);
         v.started.clear();
         v.watched.clone()
     };
@@ -118,7 +159,9 @@ pub(crate) async fn run(offer: VideoOffer, video: Video, engine: Arc<Engine>) {
             got = link.recv() => {
                 let (sender, bytes) = match got {
                     Ok(Incoming::Piece { sender, bytes }) => (sender, bytes),
-                    Ok(_) => continue,
+                    Ok(Incoming::KeyframeAsked { track }) => { viewers_changed(&video, track, None); continue }
+                    Ok(Incoming::Demanded { track, watchers, .. }) => { viewers_changed(&video, track, Some(watchers)); continue }
+                    Ok(Incoming::Codecs { .. }) => continue,
                     Err(_) => break,
                 };
                 let track = bytes[2];
@@ -170,9 +213,11 @@ pub(crate) async fn run(offer: VideoOffer, video: Video, engine: Arc<Engine>) {
             }
             _ = hello.tick() => { let _ = link.keep_alive().await; }
             Some(req) = outgoing.recv() => { let _ = link.request(&req).await; }
+            Some((head, data)) = sending.recv() => { let _ = link.send_frame(head, &data).await; }
         }
     }
-    video.lock().expect("video").out = None;
+    let mut v = video.lock().expect("video");
+    (v.out, v.sending) = (None, None);
 }
 
 #[cfg(test)]
@@ -195,5 +240,23 @@ mod tests {
         watch(&video, &serde_json::json!({ "user": "kari", "track": 1, "on": false }));
         assert_eq!(rx.try_recv().unwrap(), video_wire::layers_request(7, 1, LAYERS_NONE));
         assert!(!video.lock().unwrap().is_watched(7, 1));
+    }
+
+    #[test]
+    fn sending_numbers_frames_drops_them_while_nobody_watches_and_asks_for_a_keyframe_on_return() {
+        let video = Video::default();
+        assert_eq!(send(&video, 0, true, b"x"), -1, "outside a call");
+        let (tx, mut rx) = unbounded_channel();
+        video.lock().unwrap().sending = Some(tx);
+        video.lock().unwrap().wants_key = 1;
+        assert_eq!(send(&video, 0, false, b"a"), KEYFRAME_WANTED);
+        assert_eq!(send(&video, 0, true, b"b"), 0);
+        let (first, second) = (rx.try_recv().unwrap().0, rx.try_recv().unwrap().0);
+        assert_eq!((first.frame, second.frame, second.keyframe), (0, 1, true));
+        viewers_changed(&video, 0, Some(0));
+        assert_eq!(send(&video, 0, false, b"c"), 0);
+        assert!(rx.try_recv().is_err(), "nobody is watching");
+        viewers_changed(&video, 0, Some(2));
+        assert_eq!(send(&video, 0, false, b"d"), KEYFRAME_WANTED);
     }
 }
