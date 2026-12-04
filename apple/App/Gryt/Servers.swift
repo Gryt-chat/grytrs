@@ -633,7 +633,7 @@ final class ServerConnection {
             }
         case let .dmHistory(conversationId, list, pending):
             let failed = (dms[conversationId] ?? []).filter { if case .failed = dmStates[$0.messageId] { true } else { false } }
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft, imported: $0.importedFrom) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files, reactions: $0.reactions).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft, imported: $0.importedFrom) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dms[conversationId, default: []] += failed.filter { f in !list.contains { $0.id == f.messageId } }
@@ -652,6 +652,8 @@ final class ServerConnection {
             } else if let text {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote).marked(edited: nil, draft: draft))
             }
+        case let .dmReactions(conversationId, id, reactions):
+            if let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id }) { dms[conversationId]?[i].reactions = reactions }
         case let .dmChange(conversationId, senderId, kind, id, text, blocks, quote, draft):
             guard let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id && $0.senderId == (senderId ?? me) }) else { break }
             if kind == "delete" {
@@ -659,7 +661,7 @@ final class ServerConnection {
                 if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
                 if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
             } else if kind == "edit", let text, let old = dms[conversationId]?[i] {
-                dms[conversationId]?[i] = Message(conversationId: conversationId, messageId: id, senderId: old.senderId, nickname: nil, text: text, createdAt: old.createdAt, blocks: blocks, files: old.files)
+                dms[conversationId]?[i] = Message(conversationId: conversationId, messageId: id, senderId: old.senderId, nickname: nil, text: text, createdAt: old.createdAt, blocks: blocks, files: old.files, reactions: old.reactions)
                     .replying(old.replyTo, quote).marked(edited: true, draft: draft)
             }
         case let .dmWaiting(_, id):

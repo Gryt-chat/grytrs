@@ -9,6 +9,7 @@ use gryt_core::push_rules::{tap_target, Tap};
 use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
 use gryt_session::storage::{load_push, Storage};
 use base64::Engine as _;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
@@ -16,8 +17,11 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use crate::{push, Events};
 
+pub type Reactions = Arc<Mutex<HashMap<String, HashMap<String, Vec<dm_archive::Reaction>>>>>;
+
 pub struct Mls {
     pub inputs: UnboundedSender<Input>,
+    pub reactions: Reactions,
     pub requests: UnboundedReceiver<Request>,
     pub pushes: UnboundedSender<Push>,
 }
@@ -28,6 +32,8 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let (pushes, pushes_rx) = unbounded_channel();
     let prefs = store.clone();
     let bundles = inputs.clone();
+    let reactions = Reactions::default();
+    let kept = reactions.clone();
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         match &e {
             DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
@@ -39,12 +45,64 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
             }
             _ => {}
         }
-        let mut event = event_json(e);
+        let st = state.lock().expect("state");
+        let mut event = match track(&kept, &st.me, &e) {
+            Some((conversation_id, id)) => reactions_json(&st, &kept, &conversation_id, &id),
+            None => event_json(e),
+        };
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
-        with_blocks(&state.lock().expect("state"), &mut event);
+        with_blocks(&st, &mut event);
+        with_reactions(&st, &kept, &mut event);
+        drop(st);
         push(&events, event)
     }));
-    Mls { inputs, requests, pushes }
+    Mls { inputs, reactions, requests, pushes }
+}
+
+// A 1:1 reaction goes over MLS, as TS mls.react, and takes yours back when you already have it.
+pub fn react(inputs: &UnboundedSender<Input>, reactions: &Reactions, me: &str, conversation_id: &str, id: &str, src: &str) -> bool {
+    let all = reactions.lock().expect("reactions");
+    let Some(messages) = all.get(conversation_id) else { return false };
+    let add = !messages.get(id).is_some_and(|list| list.iter().any(|r| r.src == src && r.users.iter().any(|u| u == me)));
+    let _ = inputs.send(Input::Send { conversation_id: conversation_id.into(), content: Content::Reaction { id: id.into(), emoji: src.into(), add } });
+    true
+}
+
+fn track(reactions: &Reactions, me: &str, e: &DmEvent) -> Option<(String, String)> {
+    let mut all = reactions.lock().expect("reactions");
+    let (conversation_id, user, id, emoji, add) = match e {
+        DmEvent::History { conversation_id, messages, .. } => {
+            all.insert(conversation_id.clone(), messages.iter().map(|m| (m.message_id.clone(), m.reactions.clone())).collect());
+            return None;
+        }
+        DmEvent::Message { conversation_id, sender, content: Content::Reaction { id, emoji, add }, .. } => (conversation_id, sender.as_str(), id, emoji, *add),
+        DmEvent::Sent { conversation_id, content: Content::Reaction { id, emoji, add }, .. } => (conversation_id, me, id, emoji, *add),
+        _ => return None,
+    };
+    let list = all.entry(conversation_id.clone()).or_default().entry(id.clone()).or_default();
+    dm_archive::apply_reaction(list, emoji, user, add);
+    Some((conversation_id.clone(), id.clone()))
+}
+
+fn reactions_view(st: &ServerState, list: Option<&Vec<dm_archive::Reaction>>) -> Value {
+    crate::reactions::view(st, list.into_iter().flatten().map(|r| (r.src.as_str(), r.amount, r.users.as_slice())))
+}
+
+fn reactions_json(st: &ServerState, reactions: &Reactions, conversation_id: &str, id: &str) -> Value {
+    let all = reactions.lock().expect("reactions");
+    let list = all.get(conversation_id).and_then(|m| m.get(id));
+    json!({ "type": "dm_reactions", "conversation_id": conversation_id, "id": id, "reactions": reactions_view(st, list) })
+}
+
+fn with_reactions(st: &ServerState, reactions: &Reactions, event: &mut Value) {
+    if event["type"] != "dm_history" {
+        return;
+    }
+    let all = reactions.lock().expect("reactions");
+    let kept = event["conversation_id"].as_str().and_then(|c| all.get(c));
+    for m in event["messages"].as_array_mut().into_iter().flatten() {
+        m["reactions"] = reactions_view(st, m["id"].as_str().and_then(|id| kept.and_then(|k| k.get(id))));
+    }
 }
 
 pub fn forward(inputs: &UnboundedSender<Input>, s: &Session, event: &Event) {
@@ -346,6 +404,26 @@ mod tests {
         let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
         assert_eq!(e["pending"][0]["created_at"], ms_to_iso(1_764_806_400_000));
         assert!(e["pending"][0]["created_at"].as_str().unwrap().starts_with("2025-12-04T"));
+    }
+
+    #[test]
+    fn a_dm_reaction_comes_out_whole_and_react_takes_yours_back() {
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        let kept = Reactions::default();
+        let m: dm_archive::Archived = serde_json::from_value(json!({ "messageId": "m1", "sentAt": 1, "senderId": "them", "text": "hi", "reactions": [{ "src": "🦉", "amount": 1, "users": ["them"] }] })).unwrap();
+        assert_eq!(track(&kept, "me", &DmEvent::History { conversation_id: "c".into(), messages: vec![m], pending: vec![] }), None);
+        let mut history = json!({ "type": "dm_history", "conversation_id": "c", "messages": [{ "id": "m1" }] });
+        with_reactions(&st, &kept, &mut history);
+        assert_eq!(history["messages"][0]["reactions"][0]["label"], "🦉, 1");
+        let (tx, mut rx) = unbounded_channel();
+        assert!(react(&tx, &kept, "me", "c", "m1", "🦉"));
+        assert!(matches!(rx.try_recv(), Ok(Input::Send { content: Content::Reaction { add: true, .. }, .. })));
+        let sent = DmEvent::Sent { conversation_id: "c".into(), id: "m1".into(), seq: 2, at: 2, content: Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true } };
+        assert_eq!(track(&kept, "me", &sent), Some(("c".into(), "m1".into())));
+        assert_eq!(reactions_json(&st, &kept, "c", "m1")["reactions"][0]["label"], "🦉, 2, including you");
+        assert!(react(&tx, &kept, "me", "c", "m1", "🦉"));
+        assert!(matches!(rx.try_recv(), Ok(Input::Send { content: Content::Reaction { add: false, .. }, .. })));
+        assert!(!react(&tx, &kept, "me", "grp", "m1", "🦉"));
     }
 
     #[test]

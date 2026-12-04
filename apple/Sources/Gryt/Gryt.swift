@@ -1182,6 +1182,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var edited: Bool? = nil
     public var draft: String? = nil
     public var importedFrom: String? = nil
+    public var reactions: [ReactionView]? = nil
 }
 
 public struct DiscordDm: Decodable, Sendable, Equatable, Identifiable {
@@ -1272,6 +1273,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil, draft: String? = nil)
     case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?, draft: String?)
     case dmWaiting(conversationId: String, id: String)
+    case dmReactions(conversationId: String, id: String, reactions: [ReactionView])
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
     case groupSent(conversationId: String, id: String)
@@ -1353,7 +1355,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions
     }
 
     public init(from decoder: Decoder) throws {
@@ -1412,6 +1414,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 messages: try c.decode([DirectMessage].self, forKey: .messages),
                 pending: try c.decode([WaitingMessage].self, forKey: .pending)
             )
+        case "dm_reactions": self = .dmReactions(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), reactions: try c.decode([ReactionView].self, forKey: .reactions))
         case "dm_message": self = .dmMessage(conversationId: try c.decode(String.self, forKey: .conversationId), message: try DirectMessage(from: decoder))
         case "dm_change", "dm_sent" where ["edit", "delete"].contains((try? c.decode(SentContent.self, forKey: .content))?.type ?? ""):
             let content = try c.decode(SentContent.self, forKey: .content)
