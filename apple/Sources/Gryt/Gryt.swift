@@ -462,6 +462,7 @@ public struct Pairing: Decodable, Sendable, Equatable {
     public let reason: String?
     public let text: String?
     public let near: String?
+    public let url: String?
     public let device: PairingDevice?
 }
 

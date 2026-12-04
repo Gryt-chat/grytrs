@@ -69,6 +69,13 @@ pub fn for_session(store: &dyn Storage) -> Option<(Identity, String, String)> {
     Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))
 }
 
+pub fn for_link(store: &dyn Storage) -> Option<gryt_core::pairing_envelope::Account> {
+    let a = load(store)?;
+    let id = oidc::claims(&a.tokens.id_token).or_else(|| oidc::claims(&a.tokens.access_token)).unwrap_or(Value::Null);
+    let username = id["preferred_username"].as_str().unwrap_or_default().into();
+    Some(gryt_core::pairing_envelope::Account { issuer: a.at.issuer, client_id: oidc::CLIENT_ID.into(), identity_url: a.at.identity_service, sub: a.certificate.sub, username })
+}
+
 pub fn status(store: &dyn Storage) -> Value {
     let Some(a) = load(store) else { return json!({ "type": "account", "signed_in": false }) };
     let id = oidc::claims(&a.tokens.id_token).or_else(|| oidc::claims(&a.tokens.access_token)).unwrap_or(Value::Null);

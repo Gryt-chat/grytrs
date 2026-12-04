@@ -798,6 +798,7 @@ final class Shell {
             link = state
             if state.phase == "showing", let qr = state.qr { try? pairing?.send(.qr(text: qr, px: 512)) }
             if state.phase == "joining" { sendReady(force: false) }
+            if state.phase == "browser", let url = state.url.flatMap(URL.init(string:)) { UIApplication.shared.open(url) }
             if state.phase == "joining" {
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(30))
