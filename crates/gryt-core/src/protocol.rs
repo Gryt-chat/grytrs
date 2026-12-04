@@ -694,6 +694,8 @@ pub struct Attachment {
     #[serde(default)]
     pub refused: bool,
     #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
     pub open_sealed: bool,
     #[serde(default)]
     pub local_url: Option<String>,

@@ -16,6 +16,7 @@ struct Attachments: View {
                     if pictures.count < 2 { Picture(file: file) { openAt = 0 } }
                     else if file.id == pictures[0].id { Gallery(files: pictures) { openAt = $0 } }
                 case "video": Clip(file: file)
+                case "image_deleted", "deleted": DeletedFile(file: file)
                 case "checking": Checking(file: file)
                 case "refused": FileCard(file: file, note: "Couldn't be used")
                 default: FileCard(file: file)
@@ -169,10 +170,38 @@ private struct FileCard: View {
     }
 }
 
+// A file an owner deleted: its name struck through, or an empty tile where a picture was.
+private struct DeletedFile: View {
+    let file: MessageFile
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMd)
+        Group {
+            if file.state == "image_deleted" {
+                VStack(spacing: 4) {
+                    IconView(.imageFill, size: 20, color: Theme.muted)
+                    Text(verbatim: "Image deleted").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                }
+                .frame(width: 240, height: 140)
+            } else {
+                HStack(spacing: 8) {
+                    IconView(.fileFill, size: 18, color: Theme.muted)
+                    (Text(verbatim: file.name).strikethrough() + Text(verbatim: " · Deleted")).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                .padding(8)
+            }
+        }
+        .background(Theme.surface, in: shape)
+        .overlay(shape.strokeBorder(Theme.border))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct Lightbox: View {
     @Environment(\.dismiss) private var dismiss
     let files: [MessageFile]
     @State private var page: Int
+    @State private var shared: URL?
 
     init(files: [MessageFile], start: Int) {
         self.files = files
@@ -180,30 +209,83 @@ private struct Lightbox: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             TabView(selection: $page) {
                 ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
-                    AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        ProgressView().tint(.white)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel(file.name)
-                    .tag(i)
+                    Zoomable(file: file).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
-            Button { dismiss() } label: {
-                IconView(.xBold, size: 20, color: .white)
-                    .frame(width: 44, height: 44)
-                    .background(.white.opacity(0.15), in: Circle())
+            HStack {
+                chrome(.xBold, "Close") { dismiss() }
+                Spacer()
+                if files.count > 1 {
+                    Text(verbatim: "\(page + 1) of \(files.count)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer()
+                chrome(.shareFill, "Share") { Task { shared = await downloaded(files[page]) } }
             }
-            .accessibilityLabel("Close")
             .padding(16)
             .zIndex(1)
         }
+        .sheet(isPresented: Binding(get: { shared != nil }, set: { if !$0 { shared = nil } })) {
+            if let shared { ActivitySheet(url: shared).presentationDetents([.medium, .large]) }
+        }
+    }
+
+    private func chrome(_ icon: Icon, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            IconView(icon, size: 20, color: .white).frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+// The bytes go to the sheet so its Save Image works; a failed download shares the link instead.
+private func downloaded(_ file: MessageFile) async -> URL? {
+    guard let link = file.full.flatMap(URL.init(string:)) else { return nil }
+    guard let (temp, _) = try? await URLSession.shared.download(from: link) else { return link }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent(file.name)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    return (try? FileManager.default.moveItem(at: temp, to: url)) != nil ? url : link
+}
+
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+// Pinch or double tap to zoom; while zoomed a drag moves the picture instead of paging.
+// shortcut: the drag isn't held to the picture's edges, and there's no drag-down to close as in TS.
+private struct Zoomable: View {
+    let file: MessageFile
+    @State private var scale: CGFloat = 1
+    @State private var base: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var moved: CGSize = .zero
+
+    var body: some View {
+        AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
+            image.resizable().scaledToFit()
+        } placeholder: {
+            ProgressView().tint(.white)
+        }
+        .scaleEffect(scale)
+        .offset(offset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { withAnimation { zoom(scale > 1 ? 1 : 2.4) } }
+        .gesture(MagnifyGesture().onChanged { scale = min(max(base * $0.magnification, 1), 4) }.onEnded { _ in zoom(scale <= 1.02 ? 1 : scale) })
+        .gesture(scale > 1 ? DragGesture().onChanged { offset = CGSize(width: moved.width + $0.translation.width, height: moved.height + $0.translation.height) }.onEnded { _ in moved = offset } : nil)
+        .accessibilityLabel(file.name)
+    }
+
+    private func zoom(_ to: CGFloat) {
+        scale = to
+        base = to
+        if to == 1 { offset = .zero; moved = .zero }
     }
 }
