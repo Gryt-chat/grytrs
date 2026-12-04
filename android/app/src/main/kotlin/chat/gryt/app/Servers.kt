@@ -49,7 +49,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null)
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -240,6 +240,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         pictureSaving = true
         session?.send(JSONObject(mapOf("type" to "set_picture", "path" to path, "mime" to mime))) ?: run { pictureSaving = false }
     }
+
+    fun vote(m: ChatMessage, choices: List<Int>) = ask(JSONObject(mapOf("type" to "poll_vote", "conversation_id" to m.conversation, "message_id" to m.id, "choices" to JSONArray(choices))))
 
     fun ask(command: JSONObject) {
         session?.send(command)
@@ -603,6 +605,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
             "member_card" -> cards[event.getString("member_id")] = memberCardArt(event)
             "pinned" -> fetchPins(event.getString("conversation_id"))
+            "poll" -> {
+                val (conversation, id, poll) = Triple(event.getString("conversation_id"), event.getString("message_id"), event.getJSONObject("poll"))
+                messages[conversation]?.let { list -> messages[conversation] = list.map { if (it.id == id) it.copy(poll = poll) else it } }
+                thread?.let { t -> thread = t.copy(root = t.root?.let { if (it.id == id) it.copy(poll = poll) else it }, replies = t.replies.map { if (it.id == id) it.copy(poll = poll) else it }) }
+            }
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> rights = rightsTabs(event)
@@ -778,7 +785,7 @@ fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.l
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"))
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))
