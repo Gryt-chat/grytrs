@@ -752,15 +752,22 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             let unread = unread_before.map(|b| (b, unread_json(&state))).and_then(|(b, now)| (b != now).then_some(now)).or_else(|| channels.then(|| unread_json(&state)));
             let side = redraw.then(|| sidebar::json(&state));
+            // The channel list can land before the info that says what we hold, so its may lists are redone here.
+            let held = (rights && !state.channels.is_empty()).then(|| channels_json(&state));
             let rights = rights.then(|| admin::rights(&state));
             drop(state);
-            for out in out.into_iter().chain(unread).chain(side).chain(rights) {
+            for out in out.into_iter().chain(unread).chain(side).chain(rights).chain(held) {
                 push(&events, out);
             }
             true
         }));
     });
     Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener }
+}
+
+fn channels_json(st: &ServerState) -> Value {
+    let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
+    json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() })
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
@@ -780,8 +787,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Channels(cs) => {
             st.apply_channels(cs);
-            let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
-            Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
+            Some(channels_json(st))
         }
         Event::Scope(state) => {
             let want = st.scope.about.clone();
