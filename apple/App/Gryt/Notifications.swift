@@ -1,3 +1,4 @@
+import AVFoundation
 import Gryt
 import SwiftUI
 
@@ -9,6 +10,7 @@ private func levelLabel(_ level: String) -> String { levels.first { $0.0 == leve
 struct NotificationsScreen: View {
     @Environment(Shell.self) private var shell
     @State private var picking: JoinedServer?
+    @State private var preview: AVAudioPlayer?
 
     var body: some View {
         let prefs = shell.notify
@@ -20,6 +22,16 @@ struct NotificationsScreen: View {
                     Section("Notification level", hint: "Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.") {
                         ForEach(levels, id: \.0) { value, label in
                             ChoiceRow(label: label, hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
+                        }
+                    }
+                    Section("Message sound", hint: "Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.") {
+                        ForEach(prefs?.messageSounds ?? [], id: \.id) { preset in
+                            ChoiceRow(label: preset.label, hint: nil, chosen: prefs?.messageSound == preset.id) { pick(ringtone: false, preset.id, first: prefs?.messageSounds.first?.id) }
+                        }
+                    }
+                    Section("Ringtone", hint: "Plays while somebody is calling you. Tap one to hear it.") {
+                        ForEach(prefs?.ringtones ?? [], id: \.id) { preset in
+                            ChoiceRow(label: preset.label, hint: nil, chosen: prefs?.ringtone == preset.id) { pick(ringtone: true, preset.id, first: prefs?.ringtones.first?.id) }
                         }
                     }
                     Section("Per server", hint: "How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.") {
@@ -46,12 +58,20 @@ struct NotificationsScreen: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { try? shell.you?.send(.notifyPrefs) }
+        .onDisappear { preview?.stop() }
         .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { server in
             Button("Default") { shell.setNotify(.notifySet(host: server.host, level: nil)) }
             ForEach(levels, id: \.0) { value, label in
                 Button(label) { shell.setNotify(.notifySet(host: server.host, level: value)) }
             }
         } message: { _ in Text("Notifications") }
+    }
+
+    private func pick(ringtone: Bool, _ id: String, first: String?) {
+        try? shell.you?.send(.notifySound(ringtone: ringtone, id: id == first ? nil : id))
+        guard let url = Bundle.main.url(forResource: "\(ringtone ? "ring" : "message")-\(id)", withExtension: "mp3") else { return }
+        preview = try? AVAudioPlayer(contentsOf: url)
+        preview?.play()
     }
 
     private func line(_ global: String, _ own: String?) -> String {
