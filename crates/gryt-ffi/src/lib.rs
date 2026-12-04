@@ -33,6 +33,7 @@ mod picture;
 mod previews;
 mod theme;
 mod scan;
+mod sealed;
 mod sidebar;
 #[cfg(test)]
 mod test_store;
@@ -160,6 +161,7 @@ struct Link {
     host: String,
     call: voice::Calls,
     upload: picture::Upload,
+    files: sealed::Files,
 }
 
 impl Drop for Link {
@@ -193,14 +195,19 @@ type FileUrl<'a> = &'a dyn Fn(&str, bool) -> String;
 
 // Links are signed now and lapse after five to ten minutes, as the desktop's do.
 fn files_json(m: &Message, url: FileUrl) -> Value {
-    let files = m.files().iter().map(|a| {
+    m.files().iter().map(|a| file_json(a, url)).collect()
+}
+
+// A sealed file has no link to draw from: the app asks for it with open_file.
+fn file_json(a: &gryt_core::protocol::Attachment, url: FileUrl) -> Value {
+    let url = |id: &str, thumb: bool| (!a.open_sealed).then(|| url(id, thumb));
+    {
         let video = a.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
         let state = if a.deleted { if a.is_image() { "image_deleted" } else { "deleted" } } else if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else if video { "video" } else { "file" };
         let image = state == "image";
         json!({ "id": a.file_id, "name": a.name(), "state": state, "size": a.human_size(), "width": a.width, "height": a.height,
-                "url": image.then(|| url(&a.file_id, a.has_thumbnail)), "full": (image || state == "video").then(|| url(&a.file_id, false)) })
-    });
-    files.collect()
+                "url": image.then(|| url(&a.file_id, a.has_thumbnail)).flatten(), "full": (image || state == "video").then(|| url(&a.file_id, false)).flatten(), "sealed": a.open_sealed })
+    }
 }
 
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
@@ -218,7 +225,7 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
     out
 }
 
-fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES]) {
+fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES], files: &sealed::Files) {
     let rows: Vec<&mut Message> = match event {
         Event::Message(m) | Event::Edited(m) => vec![m],
         Event::History(ms, _) => ms.iter_mut().collect(),
@@ -229,7 +236,8 @@ fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES]) {
     }
     let (Some(me), Ok(keys)) = (s.server_user_id(), gryt_core::seed::dm_key_pair(seed, &s.identity_scope())) else { return };
     for m in rows {
-        sealed_message::open_row(m, Some((&me, &keys)));
+        let opened = sealed_message::open_row(m, Some((&me, &keys)));
+        sealed::keep(files, &m.conversation_id, opened);
     }
 }
 
@@ -282,6 +290,7 @@ impl GrytSession {
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
             (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
+            (Some("open_file"), Some(l)) => sealed::open(&l.files, &self.events, &command),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
@@ -327,7 +336,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -504,8 +513,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let state = Arc::new(Mutex::new(ServerState::default()));
     let (n, st, events, host, tx, phone_host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone(), commands.clone(), phone.host.clone());
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    let files = sealed::Files::default();
+    let opener = files.clone();
     let dm_seed = phone.seed;
-    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone()));
+    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
     if let Some(mls) = &mls_inputs {
@@ -533,13 +544,14 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 return false;
             }
             if let Some(seed) = &dm_seed {
-                open_sealed(&mut event, s, seed);
+                open_sealed(&mut event, s, seed, &files);
             }
             if let (Event::PinsChanged(pins), Some(storage), Some(shared)) = (&event, storage.as_deref(), &shared_pins) {
                 known_pins = save_pin_changes(storage, &known_pins, pins);
                 *shared.lock().expect("pins") = known_pins.clone();
             }
             picture::signed_in(&token, &host, secure, s.access_token());
+            sealed::signed_in(&files, &host, secure, s.file_access());
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
                 pairing::signed_in(&host, secure, s.access_token());
@@ -575,7 +587,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             true
         }));
     });
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener }
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {

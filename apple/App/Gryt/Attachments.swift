@@ -15,7 +15,7 @@ struct Attachments: View {
                     // Two or more pictures go in one gallery, where the first of them would be.
                     if pictures.count < 2 { Picture(file: file) { openAt = 0 } }
                     else if file.id == pictures[0].id { Gallery(files: pictures) { openAt = $0 } }
-                case "video": Clip(file: file)
+                case "video": Clip(file: file).id(file.full)
                 case "image_deleted", "deleted": DeletedFile(file: file)
                 case "checking": Checking(file: file)
                 case "refused": FileCard(file: file, note: "Couldn't be used")

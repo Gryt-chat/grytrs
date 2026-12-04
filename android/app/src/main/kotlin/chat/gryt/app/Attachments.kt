@@ -96,7 +96,7 @@ private fun Clip(file: MessageFile) {
     val (w, h) = if (file.width > 0 && file.height > 0) box(file) else 300.dp to 169.dp
     var full by remember { mutableStateOf(false) }
     Box(Modifier.size(w, h).background(colors.surfaceRaised)) {
-        Video(file, Modifier.fillMaxSize())
+        if (file.full != null) Video(file, Modifier.fillMaxSize())
         Box(
             Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
                 .clickable(role = Role.Button) { full = true }.semantics { contentDescription = "Full screen" },
@@ -105,7 +105,7 @@ private fun Clip(file: MessageFile) {
     }
     if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Video(file, Modifier.fillMaxSize())
+            if (file.full != null) Video(file, Modifier.fillMaxSize())
             Box(
                 Modifier.align(Alignment.TopEnd).padding(space(4)).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
                     .clickable(role = Role.Button) { full = false }.semantics { contentDescription = "Close" },

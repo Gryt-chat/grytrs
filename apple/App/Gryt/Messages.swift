@@ -375,7 +375,7 @@ struct DmScreen: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let day = rows[index].day { DayDivider(label: day) }
                                 MessageRow(
-                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt),
+                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)),
                                     showHeader: rows[index].header,
                                     picture: connection.picture(of: m.senderId),
                                     mine: m.senderId == connection.me

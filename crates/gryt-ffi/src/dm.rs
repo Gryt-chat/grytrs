@@ -22,12 +22,21 @@ pub struct Mls {
     pub pushes: UnboundedSender<Push>,
 }
 
-pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, state: Arc<Mutex<ServerState>>, commands: UnboundedSender<Command>, events: Events) -> Mls {
+pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, state: Arc<Mutex<ServerState>>, commands: UnboundedSender<Command>, events: Events, files: crate::sealed::Files) -> Mls {
     let (requests_tx, requests) = unbounded_channel();
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
     let prefs = store.clone();
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
+        match &e {
+            DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
+            DmEvent::History { conversation_id, messages, .. } => {
+                for m in messages {
+                    crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(m.attachments.as_ref()));
+                }
+            }
+            _ => {}
+        }
         let mut event = event_json(e);
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
         with_blocks(&state.lock().expect("state"), &mut event);
@@ -191,6 +200,10 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
     }
 }
 
+fn files(attachments: Option<&serde_json::Map<String, Value>>) -> Value {
+    crate::sealed::dm_keys(attachments).iter().map(|(id, k)| crate::file_json(&crate::sealed::row(id, k), &|_, _| String::new())).collect()
+}
+
 fn event_json(e: DmEvent) -> Value {
     match e {
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
@@ -198,7 +211,7 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at) })).collect();
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()) })).collect();
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at) })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
@@ -206,9 +219,10 @@ fn event_json(e: DmEvent) -> Value {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
             let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
             let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "created_at": ms_to_iso(at), "id": content.id(), "content": wire, "live": live });
-            if let Content::Message { text, reply_to, .. } = &content {
+            if let Content::Message { text, reply_to, attachments, .. } = &content {
                 e["text"] = json!(text);
                 e["reply_to"] = json!(reply_to);
+                e["files"] = files(attachments.as_ref());
             }
             e
         }
@@ -276,6 +290,16 @@ mod tests {
         assert_eq!(own(&tx, &json!({ "type": "dm_preview_sign", "key": "short" })).unwrap()["type"], "error");
         assert_eq!(own(&tx, &json!({ "type": "dm_diagnose" })).unwrap()["type"], "error");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_dm_file_comes_out_sealed_with_no_link() {
+        let (_, key) = gryt_core::sealed_attachment::seal(b"x", "c", Some("cat.png"), Some("image/png"), Some((4, 3)));
+        let attachments = [("f1".to_string(), serde_json::to_value(&key).unwrap())].into_iter().collect();
+        let content = Content::Message { id: "m".into(), text: String::new(), reply_to: None, attachments: Some(attachments) };
+        let e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 1, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
+        let f = &e["files"][0];
+        assert_eq!((&f["id"], &f["state"], &f["sealed"], &f["width"], &f["url"], &f["full"]), (&json!("f1"), &json!("image"), &json!(true), &json!(4), &Value::Null, &Value::Null));
     }
 
     #[test]

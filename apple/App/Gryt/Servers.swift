@@ -85,6 +85,8 @@ final class ServerConnection {
     func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
     var conversations: [Conversation] = []
     var dms: [String: [Message]] = [:]
+    private var opened: [String: String] = [:]
+    @ObservationIgnored private var opening: Set<String> = []
     var dmLoaded: Set<String> = []
     var dmStates: [String: DmState] = [:]
     var dmModes: [String: DmMode] = [:]
@@ -181,6 +183,22 @@ final class ServerConnection {
 
     func preview(_ url: String, in conversationId: String) {
         try? session?.send(.linkPreview(url: url, conversationId: conversationId))
+    }
+
+    // A sealed picture or video opens into the cache the first time it's drawn, and draws from there.
+    func opened(_ files: [MessageFile]?) -> [MessageFile]? {
+        files?.map { f in
+            guard f.sealed == true, f.state == "image" || f.state == "video" else { return f }
+            guard let url = opened[f.id] else {
+                if opening.insert(f.id).inserted {
+                    try? session?.send(.openFile(id: f.id, dir: FileManager.default.temporaryDirectory.appendingPathComponent("sealed").path))
+                }
+                return f
+            }
+            var f = f
+            (f.url, f.full) = (url, url)
+            return f
+        }
     }
 
     func setContactPrefs(_ prefs: ContactPrefs) {
@@ -380,6 +398,8 @@ final class ServerConnection {
         case .connecting:
             if status != .ready { status = .connecting }
         case let .linkPreview(url, card): linkCards[url] = .some(card)
+        case let .fileOpened(id, path):
+            if let path { opened[id] = URL(fileURLWithPath: path).absoluteString } else { opening.remove(id) }
         case let .sound(name): onSound(name)
         case let .ready(name, me):
             status = .ready
@@ -442,13 +462,13 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
