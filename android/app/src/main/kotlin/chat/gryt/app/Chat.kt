@@ -327,7 +327,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             SheetOption("Camera") { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
             SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
-        ))
+        ) + listOfNotNull(SheetOption("Poll") { problem = null; connection.polling = true }.takeIf { threadId == null && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
     }
     val label = if (editing != null) "Edit your message" else if (threadId != null) "Reply in thread" else "Message #${shortChannelName(channel.name)}"
     val send = {
