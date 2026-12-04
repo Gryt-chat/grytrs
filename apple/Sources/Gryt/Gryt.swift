@@ -5,6 +5,7 @@ public enum Command: Encodable, Sendable {
     case ping(id: Int)
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
+    case channelClose(conversationId: String)
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
@@ -27,6 +28,7 @@ public enum Command: Encodable, Sendable {
     case dmChange(conversationId: String, kind: String, id: String, text: String? = nil, original: String? = nil)
     case reachable(ids: [String])
     case friends
+    case unread
     case friend(action: String, serverUserId: String)
     case friendConfirm(serverUserId: String)
     case groupCreate(memberIds: [String])
@@ -153,6 +155,9 @@ public enum Command: Encodable, Sendable {
         case let .join(conversationId):
             try c.encode("join", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .channelClose(conversationId):
+            try c.encode("channel_close", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
         case let .send(conversationId, text, files, replyTo, threadId):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -260,6 +265,8 @@ public enum Command: Encodable, Sendable {
             try c.encode(ids, forKey: .ids)
         case .friends:
             try c.encode("friends", forKey: .type)
+        case .unread:
+            try c.encode("unread", forKey: .type)
         case let .friend(action, serverUserId):
             try c.encode("friend", forKey: .type)
             try c.encode(action, forKey: .action)
@@ -1194,7 +1201,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmImported(conversationId: String)
     case sound(String)
     case threads(kind: String, [ThreadSummary])
-    case threadUnread([String: Int])
+    case unread(Unread)
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
     case forum(ForumView)
@@ -1346,7 +1353,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "thread_history":
             self = .threadHistory(thread: try c.decode(ThreadSummary.self, forKey: .thread), root: try c.decodeIfPresent(Message.self, forKey: .root), messages: try c.decode([Message].self, forKey: .messages),
                                   hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
-        case "unread": self = .threadUnread(try c.decodeIfPresent([String: Int].self, forKey: .threads) ?? [:])
+        case "unread": self = .unread(try Unread(from: decoder))
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
@@ -1495,4 +1502,12 @@ private final class EventSink: @unchecked Sendable {
     func yield(_ json: String) {
         continuation.yield((try? decoder.decode(Event.self, from: Data(json.utf8))) ?? .unknown(json))
     }
+}
+
+public struct Unread: Decodable, Equatable, Sendable {
+    public var unread: [String: Int] = [:]
+    public var mentions: [String: Int] = [:]
+    public var threads: [String: Int] = [:]
+    public var threadUnread: [String: Int] = [:]
+    public init() {}
 }

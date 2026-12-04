@@ -395,7 +395,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -406,11 +406,19 @@ impl GrytSession {
                     for read in st.mark_opened_read(&id) {
                         let _ = l.commands.send(read);
                     }
+                    push(&self.events, unread_json(&st));
                     let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: 50 });
                     Some(sidebar::json(&st))
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
             },
+            (Some("channel_close"), Some(l)) => {
+                let mut st = l.state.lock().expect("state");
+                if st.open.is_some() && st.open.as_deref() == text("conversation_id").as_deref() {
+                    st.open = None;
+                }
+                None
+            }
             (Some("link_preview"), Some(l)) => previews::fetch(&l.upload, &l.state, &self.events, &command),
             (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
@@ -749,7 +757,6 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Channels(cs) => {
             st.apply_channels(cs);
-            st.pick_channel(host, None, now_ms() as f64, 50);
             let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
             Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
         }

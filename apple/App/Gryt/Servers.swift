@@ -95,6 +95,7 @@ final class ServerConnection {
         didSet { if thread == nil, oldValue != nil { ask(.threadClose) } }
     }
     var threadUnread: [String: Int] = [:]
+    var unread = Unread()
     @ObservationIgnored var pendingRoot: String?
     var forum: ForumView?
     var composingTopic = false
@@ -194,6 +195,11 @@ final class ServerConnection {
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
         fetchPins(channelId)
+    }
+
+    func close(_ channelId: String) {
+        if openChannel == channelId { openChannel = nil }
+        try? session?.send(.channelClose(conversationId: channelId))
     }
 
     func preview(_ url: String, in conversationId: String) {
@@ -482,6 +488,7 @@ final class ServerConnection {
             online = true
             self.me = me
             try? session?.send(.friends)
+            try? session?.send(.unread)
             onName(name)
             onReady()
             if let openChannel { open(openChannel) }
@@ -533,7 +540,9 @@ final class ServerConnection {
             if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .threads(kind, list): threadsChanged(kind, list)
-        case let .threadUnread(counts): threadUnread = counts
+        case let .unread(counts):
+            unread = counts
+            threadUnread = counts.threads
         case let .forum(view):
             if view.created == true { composingTopic = false }
             forum = view
