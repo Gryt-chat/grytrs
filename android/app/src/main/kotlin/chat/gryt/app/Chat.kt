@@ -43,8 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -147,7 +149,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             val place = places[messages.lastIndex - i]
             Column {
                 place.day?.let { DayDivider(it) }
-                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, links = shell.channelLinks(connection.server.host)) {
+                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
                     shell.held = Held(message, it)
                 }
             }
@@ -168,6 +170,7 @@ fun MessageRow(
     mine: Boolean = false,
     cards: (@Composable () -> Unit)? = null,
     links: ChannelLinks? = null,
+    nameColor: Color? = null,
     onHold: (Float) -> Unit,
 ) {
     val c = colors
@@ -206,7 +209,7 @@ fun MessageRow(
                     // Your own bubbles on the right carry only the time.
                     if (!(bubbles && right)) Txt(
                         if (compact) message.name.uppercase() else message.name,
-                        if (bubbles) c.muted else c.text,
+                        nameColor ?: if (bubbles) c.muted else c.text,
                         if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
                         Modifier.weight(1f, fill = false),
                         weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
