@@ -28,6 +28,9 @@ struct ChannelScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: connection.thread?.summary.threadId)
+        .sheet(isPresented: Binding { connection.picking != nil } set: { if !$0 { connection.picking = nil } }) {
+            EmojiPicker(connection: connection) { src in if let m = connection.picking { connection.react(m, src, record: true) } }
+        }
         .task(id: channel.id) { connection.open(channel.id) }
         .onDisappear { connection.close(channel.id) }
     }
@@ -72,7 +75,8 @@ struct ChannelScreen: View {
                                close: { self.held = nil },
                                setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil,
                                quick: connection.quickReactions,
-                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil)
+                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
+                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
@@ -274,7 +278,8 @@ struct MessageRow: View {
                     let marks = [pinned || connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
                     if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     if let connection, let r = message.reactions, !r.isEmpty {
-                        ReactionChips(reactions: r, toggle: connection.may(message.conversationId, "add_reactions") ? { connection.react(message, $0) } : nil) { connection.picture(of: $0) }
+                        let can = connection.may(message.conversationId, "add_reactions")
+                        ReactionChips(reactions: r, toggle: can ? { connection.react(message, $0) } : nil, add: can ? { connection.pickEmoji(for: message) } : nil) { connection.picture(of: $0) }
                     }
                     if showsThread, let connection, message.threadId == nil, let t = connection.threads[message.messageId], t.replies > 0 { RepliesLine(thread: t, connection: connection) }
                 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct ReactionChips: View {
     let reactions: [ReactionView]
     var toggle: ((String) -> Void)?
+    var add: (() -> Void)?
     let picture: (String) -> URL?
     @State private var shown: String?
 
@@ -18,6 +19,10 @@ struct ReactionChips: View {
                     .accessibilityLabel(r.label)
                     .accessibilityHint("Hold to see who reacted")
                     .accessibilityAddTraits(r.mine ? [.isButton, .isSelected] : .isButton)
+            }
+            if let add {
+                IconView(.smiley, size: 16, color: Theme.muted).frame(width: 30, height: 30).overlay(Circle().strokeBorder(Theme.border)).contentShape(Circle())
+                    .onTapGesture(perform: add).accessibilityLabel("Add a reaction").accessibilityAddTraits(.isButton)
             }
         }
         .padding(.top, 6)
@@ -84,6 +89,7 @@ private struct ReactionPeople: View {
 struct QuickReactions: View {
     let list: [String]
     let pick: (String) -> Void
+    var more: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -92,6 +98,10 @@ struct QuickReactions: View {
                     .buttonStyle(RowPress())
                     .clipShape(Circle())
                     .accessibilityLabel("React with \(src)")
+            }
+            if let more {
+                Button(action: more) { IconView(.plusBold, size: 18, color: Theme.text).frame(width: 40, height: 40).background(Theme.surface, in: Circle()).contentShape(Circle()) }
+                    .buttonStyle(RowPress()).clipShape(Circle()).accessibilityLabel("More emoji")
             }
         }
         .padding(4)
