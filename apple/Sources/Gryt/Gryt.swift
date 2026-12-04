@@ -567,6 +567,8 @@ public struct Member: Decodable, Sendable, Equatable {
     public let name: String
     public let presence: String
     public let picture: String?
+    public var color: String? = nil
+    public var colorLight: String? = nil
 }
 
 public struct Message: Decodable, Sendable, Equatable {
