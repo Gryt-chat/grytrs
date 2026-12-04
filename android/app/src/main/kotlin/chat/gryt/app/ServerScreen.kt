@@ -198,8 +198,9 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                     unread = (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0), mentions = connection.mentions[channel.id] ?: 0,
                     onHold = {
                         val read = SheetOption("Mark as read") { connection.markRead(channel.id) }.takeIf { (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0) + (connection.mentions[channel.id] ?: 0) > 0 }
+                        val perms = SheetOption("Channel permissions") { connection.openScope(channel) }.takeIf { connection.may(channel.id, "manage_channels") }
                         val notify = SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) }
-                        shell.sheet = Sheet(channel.name, null, listOfNotNull(read, notify))
+                        shell.sheet = Sheet(channel.name, null, listOfNotNull(read, perms, notify))
                     },
                 ) {
                     if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
