@@ -197,6 +197,17 @@ fn push(events: &Events, event: Value) {
 }
 
 // The name in the member's top role colour, banded for dark and light like the desktop.
+fn members_json(st: &ServerState, sign: &dyn Fn(&str, bool) -> String) -> Value {
+    let voice = |m: &gryt_session::state::MemberRow| m.voice.as_ref().and_then(|v| st.channels.iter().find(|c| &c.id == v)).map(|c| c.name.clone());
+    json!({ "type": "members", "members": st.members.iter().map(|m| {
+        let (color, color_light) = name_colors(st, &m.role);
+        let picture = m.avatar.as_ref().map(|id| sign(id, m.avatar_video));
+        let banner = m.banner.as_ref().map(|(id, video)| sign(id, *video));
+        let banner_video = m.banner.as_ref().filter(|(_, video)| *video).map(|(id, _)| sign(id, false));
+        json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture, "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag, "voice_channel": voice(m) })
+    }).collect::<Vec<_>>() })
+}
+
 fn name_colors(st: &ServerState, role: &str) -> (Option<String>, Option<String>) {
     let rgb = st.roles.iter().find(|r| r.id == role).and_then(|r| r.color.as_deref()).and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
     let hex = |dark| rgb.map(|c| format!("#{:06x}", gryt_core::role_color::readable(c, dark)));
@@ -566,6 +577,20 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
     let files = sealed::Files::default();
     let opener = files.clone();
+    let (links, listed, told, done) = (files.clone(), state.clone(), phone.events.clone(), closing.clone());
+    // The list's picture links lapse 5 to 10 minutes after signing, so it's re-sent every 4.
+    std::thread::spawn(move || {
+        let mut waited = 0;
+        while !done.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            waited = (waited + 1) % 240;
+            let Some((host, secure, access)) = (waited == 0).then(|| sealed::access(&links)).flatten() else { continue };
+            let st = listed.lock().expect("state");
+            let out = (!st.members.is_empty()).then(|| members_json(&st, &|id, thumb| access.url(&host, secure, id, thumb, now_ms())));
+            drop(st);
+            out.into_iter().for_each(|o| push(&told, o));
+        }
+    });
     let dm_seed = phone.seed;
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
@@ -685,14 +710,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Members(ms) => {
             st.apply_members(ms);
-            let voice = |m: &gryt_session::state::MemberRow| m.voice.as_ref().and_then(|v| st.channels.iter().find(|c| &c.id == v)).map(|c| c.name.clone());
-            let picture = |m: &gryt_session::state::MemberRow| m.avatar.as_ref().map(|id| s.file_access().url(host, secure, id, m.avatar_video, now_ms()));
-            Some(json!({ "type": "members", "members": st.members.iter().map(|m| {
-                let (color, color_light) = name_colors(st, &m.role);
-                let banner = m.banner.as_ref().map(|(id, video)| s.file_access().url(host, secure, id, *video, now_ms()));
-                let banner_video = m.banner.as_ref().filter(|(_, video)| *video).map(|(id, _)| s.file_access().url(host, secure, id, false, now_ms()));
-                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag, "voice_channel": voice(m) })
-            }).collect::<Vec<_>>() }))
+            Some(members_json(st, &|id, thumb| s.file_access().url(host, secure, id, thumb, now_ms())))
         }
         Event::Message(m) => {
             let out = message_json(st, &m, &url);
@@ -1101,6 +1119,15 @@ mod tests {
         let (dark, light) = name_colors(&st, "mod");
         assert!(dark.is_some() && light.is_some() && dark != light);
         assert_eq!(name_colors(&st, "member"), (None, None));
+    }
+
+    #[test]
+    fn the_member_list_signs_every_picture_with_the_signer_it_is_given() {
+        let mut st = ServerState::default();
+        st.apply_members(serde_json::from_value(json!([{ "serverUserId": "u1", "nickname": "Kari", "avatarFileId": "a1", "bannerFileId": "b1", "bannerVideo": true }])).unwrap());
+        let out = members_json(&st, &|id, thumb| format!("{id}:{thumb}"));
+        let m = &out["members"][0];
+        assert_eq!((m["picture"].as_str(), m["banner"].as_str(), m["banner_video"].as_str()), (Some("a1:false"), Some("b1:true"), Some("b1:false")));
     }
 
     #[test]
