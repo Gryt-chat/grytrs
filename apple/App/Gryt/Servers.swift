@@ -121,6 +121,7 @@ final class ServerConnection {
     var ownDevicesError: String?
     var onMlsReady: () -> Void = {}
     var onChannels: () -> Void = {}
+    var onNotice: (Notice) -> Void = { _ in }
     var rights: Rights?
     var overview: ServerOverview?
     var inviteList: InviteList?
@@ -402,6 +403,7 @@ final class ServerConnection {
             } else {
                 messages[message.conversationId, default: []].append(message)
             }
+            if let notice = message.notice { onNotice(notice) }
         case let .history(list):
             guard let openChannel else { break }
             messages[openChannel] = list
@@ -571,6 +573,7 @@ final class Shell {
     var trustedPictureHosts: [String] { didSet { UserDefaults.standard.set(trustedPictureHosts, forKey: "gryt.trustedPictureHosts") } }
     var authIssuer: String { didSet { UserDefaults.standard.set(authIssuer, forKey: "gryt.authIssuer") } }
     var authIdentity: String { didSet { UserDefaults.standard.set(authIdentity, forKey: "gryt.authIdentity") } }
+    var playSounds: Bool { didSet { UserDefaults.standard.set(playSounds, forKey: "gryt.sounds") } }
     var pushToTalk: Bool {
         didSet {
             UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
@@ -679,6 +682,7 @@ final class Shell {
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
+        playSounds = defaults.object(forKey: "gryt.sounds") as? Bool ?? true
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
         ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
         trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? []
@@ -1184,6 +1188,11 @@ final class Shell {
             self?.pushReady(connection)
         }
         connection.onChannels = { [weak self] in self?.pushReady(connection) }
+        connection.onNotice = { [weak self] notice in
+            guard let self, foreground, activeHost != server.host else { return }
+            if playSounds { MessageSound.play(notice.sound) }
+            show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, "\(notice.sender): \(notice.text)")
+        }
         connection.onReady = { [weak self] in
             guard let self else { return }
             connection.setBackground(background)

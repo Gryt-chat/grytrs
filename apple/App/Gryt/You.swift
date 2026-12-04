@@ -41,6 +41,7 @@ struct YouScreen: View {
                     }
                     YouGroup("Notifications") {
                         YouRow(.bellSimpleFill, "Notifications") { shell.youPath.append(.notifications) }
+                        SwitchRow(label: "Play sounds", detail: "A message arriving, and somebody joining or leaving a call. Silent when the phone is.", on: shell.playSounds) { shell.playSounds = $0 }
                     }
                     YouGroup("Voice & video") {
                         SwitchRow(label: "Push to talk", detail: "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", on: shell.pushToTalk) { shell.pushToTalk = $0 }
