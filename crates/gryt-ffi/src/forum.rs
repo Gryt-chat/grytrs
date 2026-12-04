@@ -48,7 +48,7 @@ pub fn view(st: &ServerState) -> Value {
         json!({
             "thread_id": t.thread_id, "root_message_id": t.root_message_id, "conversation_id": t.conversation_id, "created_by": t.author(),
             "title": forum::row_title(t), "preview": t.preview.as_deref().filter(|p| titled && !p.is_empty()),
-            "status": t.status, "tags": t.tags, "reply_count": t.reply_count, "by": by, "line": forum::row_line(t), "when": when(t.last_message_at.as_deref(), now),
+            "status": t.status, "tags": t.tags, "answer_message_id": t.answer_message_id, "reply_count": t.reply_count, "by": by, "line": forum::row_line(t), "when": when(t.last_message_at.as_deref(), now),
         })
     }).collect();
     json!({ "type": "forum", "conversation_id": st.open, "loading": f.loading, "empty": f.topics.is_empty(), "filters": filters, "picked": f.picked, "topics": topics, "creating": f.creating, "error": f.error })

@@ -395,7 +395,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_status" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -518,6 +518,14 @@ impl GrytSession {
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": "thread_status needs a conversation_id, thread_id and status" })),
+            },
+            (Some("thread_tags"), Some(l)) => match (text("conversation_id"), text("thread_id"), command["tag_ids"].as_array()) {
+                (Some(conversation_id), Some(thread_id), Some(ids)) => {
+                    let tag_ids = ids.iter().filter_map(Value::as_str).map(str::to_string).collect();
+                    let _ = l.commands.send(Command::SetThreadTags { conversation_id, thread_id, tag_ids });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "thread_tags needs a conversation_id, thread_id and tag_ids" })),
             },
             (Some("pins"), Some(l)) => match text("conversation_id") {
                 Some(conversation_id) => {

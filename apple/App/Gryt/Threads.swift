@@ -44,6 +44,11 @@ extension ServerConnection {
         ask(.threadStatus(conversationId: t.conversationId ?? openChannel ?? "", threadId: t.threadId, status: status, answerMessageId: answer))
     }
 
+    func setThreadTags(_ tags: [String]) {
+        guard let t = thread?.summary else { return }
+        ask(.threadTags(conversationId: t.conversationId ?? openChannel ?? "", threadId: t.threadId, tagIds: tags))
+    }
+
     func threadsChanged(_ kind: String, _ list: [ThreadSummary]) {
         for t in list {
             if kind == "deleted" {
@@ -111,6 +116,10 @@ struct ThreadScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let palette = channel.tags, !palette.isEmpty, open.gone == nil {
+                let picked = open.summary.tags ?? []
+                TagRow(palette: palette, picked: Set(picked), toggle: mayModerate ? { id in connection.setThreadTags(picked.contains(id) ? picked.filter { $0 != id } : picked + [id]) } : nil)
+            }
             ConnectionNotice(connection: connection)
             if let gone = open.gone {
                 VStack(spacing: 16) {
@@ -126,6 +135,7 @@ struct ThreadScreen: View {
                 list
             }
             if open.gone == nil {
+                if let offered { offer(offered) }
                 if open.summary.takesReplies {
                     Composer(server: server, connection: connection, channel: channel, threadId: open.summary.threadId)
                 } else {
@@ -161,6 +171,24 @@ struct ThreadScreen: View {
         } message: {
             Text("Nothing is deleted, and you can open it again.")
         }
+    }
+
+    // The newest reply from someone else, offered as the answer while the topic is open.
+    private var offered: Message? {
+        guard channel.forum == true, mayModerate, open.summary.status == "open" else { return nil }
+        return open.replies.last { $0.senderId != connection.me && $0.messageId != open.root?.messageId }
+    }
+
+    private func offer(_ m: Message) -> some View {
+        HStack(spacing: 12) {
+            Text(m.nickname.flatMap { $0.isEmpty ? nil : "Did \($0)’s reply answer it?" } ?? "Did the last reply answer it?")
+                .font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            GrytButton(title: "Mark solved", size: .small, icon: .checkBold) { connection.setThreadStatus("solved", answer: m.messageId) }
+        }
+        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border))
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
     private var header: some View {
@@ -209,7 +237,7 @@ struct ThreadScreen: View {
                     if open.hasOlder { ProgressView().tint(Theme.muted).frame(maxWidth: .infinity).padding(16).onAppear { connection.olderReplies() } }
                     Group {
                         if let root = open.root {
-                            MessageRow(message: root, showHeader: true, picture: connection.picture(of: root.senderId), connection: connection, showsThread: false)
+                            MessageRow(message: root, showHeader: true, picture: connection.picture(of: root.senderId), connection: connection, showsThread: false, answer: root.messageId == open.summary.answerMessageId)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = root }
                                 .accessibilityAction(named: "Actions") { held = root }
@@ -229,7 +257,7 @@ struct ThreadScreen: View {
                     ForEach(Array(replies.enumerated()), id: \.element.messageId) { index, message in
                         if let day = rows[index].day { DayDivider(label: day) }
                         MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
-                                   parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo, byId[id] != nil { jump = id } }
+                                   parent: message.replyTo.flatMap { byId[$0] }, answer: message.messageId == open.summary.answerMessageId) { if let id = message.replyTo, byId[id] != nil { jump = id } }
                             .modifier(SwipeToReply(enabled: message.canReply && may("send_messages")) { connection.replying[key] = message })
                             .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                             .contentShape(Rectangle())
