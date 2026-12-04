@@ -39,6 +39,7 @@ mod poll;
 mod reactions;
 mod previews;
 mod theme;
+mod tour;
 mod scan;
 mod sealed;
 mod custom_emoji;
@@ -366,6 +367,9 @@ impl GrytSession {
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("tour_script"), _) => Some(gryt_core::phone_tour::script()),
+            (Some("guide_owl"), _) => Some(tour::owl(&command)),
+            (Some("tour_place"), _) => Some(tour::placed(&command)),
             (Some("theme_presets"), _) => Some(theme::presets(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("theme"), _) => Some(theme::resolve(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_read"), _) => Some(theme::read(&command)),
