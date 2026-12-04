@@ -240,6 +240,9 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
         let files = o["files"].as_array().map_or(0, Vec::len);
         o["quote"] = json!(crate::markdown::quote(st, text.as_deref().unwrap_or(""), files));
+        if let Some(t) = text.as_deref() {
+            o["links"] = json!(crate::previews::urls(t));
+        }
         if let Some(d) = text.as_deref().and_then(|t| crate::markdown::draft(st, t)) {
             o["draft"] = json!(d);
         }
@@ -344,6 +347,14 @@ mod tests {
         let mut sent = json!({ "type": "dm_sent", "content": { "text": "[@Me](mention:me)" } });
         with_blocks(&st, &mut sent);
         assert_eq!(sent["blocks"][0]["runs"][0]["style"], "hit");
+    }
+
+    #[test]
+    fn dm_text_carries_its_links_for_the_cards() {
+        let mut e = json!({ "type": "dm_history", "messages": [{ "text": "look https://github.com/a/b" }], "pending": [{ "text": "plain" }] });
+        with_blocks(&ServerState::default(), &mut e);
+        assert_eq!(e["messages"][0]["links"], json!(["https://github.com/a/b"]));
+        assert_eq!(e["pending"][0]["links"], json!([]));
     }
 
     #[test]
