@@ -28,6 +28,7 @@ public enum Command: Encodable, Sendable {
     case quickReactions
     case emojiPicker
     case emojiSearch(query: String)
+    case typing(conversationId: String, typing: Bool)
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -125,7 +126,7 @@ public enum Command: Encodable, Sendable {
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
         case answerMessageId = "answer_message_id"
-        case before, status, filter, tags, title, query
+        case before, status, filter, tags, title, query, typing
         case tagIds = "tag_ids"
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
         case conversationId = "conversation_id"
@@ -256,6 +257,10 @@ public enum Command: Encodable, Sendable {
         case let .emojiSearch(query):
             try c.encode("emoji_search", forKey: .type)
             try c.encode(query, forKey: .query)
+        case let .typing(conversationId, typing):
+            try c.encode("typing", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(typing, forKey: .typing)
         case let .poll(conversationId, question, options, multi, anonymous, endsInSeconds, allowedRoles):
             try c.encode("poll", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1274,6 +1279,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?, draft: String?)
     case dmWaiting(conversationId: String, id: String)
     case dmReactions(conversationId: String, id: String, reactions: [ReactionView])
+    case typing(conversationId: String?, label: String?)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
     case groupSent(conversationId: String, id: String)
@@ -1355,7 +1361,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label
     }
 
     public init(from decoder: Decoder) throws {
@@ -1414,6 +1420,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 messages: try c.decode([DirectMessage].self, forKey: .messages),
                 pending: try c.decode([WaitingMessage].self, forKey: .pending)
             )
+        case "typing": self = .typing(conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId), label: try c.decodeIfPresent(String.self, forKey: .label))
         case "dm_reactions": self = .dmReactions(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), reactions: try c.decode([ReactionView].self, forKey: .reactions))
         case "dm_message": self = .dmMessage(conversationId: try c.decode(String.self, forKey: .conversationId), message: try DirectMessage(from: decoder))
         case "dm_change", "dm_sent" where ["edit", "delete"].contains((try? c.decode(SentContent.self, forKey: .content))?.type ?? ""):
