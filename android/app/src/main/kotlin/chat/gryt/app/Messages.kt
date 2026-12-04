@@ -314,7 +314,7 @@ fun sendFailure(code: String?): String = when (code) {
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
-    DisposableEffect(conversation.id) { onDispose { shell.held = null } }
+    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.pinsOpen = false } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
     }
@@ -352,10 +352,16 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     .semantics { contentDescription = "Back" }.clickable(role = Role.Button) { shell.openDm = null },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
-            Avatar(32.dp, picture = shell.picture(connection, conversation.other?.id))
-            Column(Modifier.weight(1f)) {
-                Txt(conversation.title, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
-                Txt(shell.serverName(connection.server.host), c.muted, 12.sp, oneLine = true)
+            Row(
+                Modifier.weight(1f).then(if (group) Modifier.semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) { shell.pinsOpen = true } else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(space(2)),
+            ) {
+                Avatar(32.dp, picture = shell.picture(connection, conversation.other?.id))
+                Column {
+                    Txt(conversation.title, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
+                    Txt(shell.serverName(connection.server.host), c.muted, 12.sp, oneLine = true)
+                }
             }
             if (group) {
                 Box(
@@ -382,7 +388,13 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     val newestFirst = messages.asReversed()
                     val list = rememberLazyListState()
                     LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
+                    LaunchedEffect(shell.jumpTo) {
+                        val at = newestFirst.indexOfFirst { it.id == shell.jumpTo }
+                        if (at >= 0) list.animateScrollToItem(at)
+                        shell.jumpTo = null
+                    }
                     val byId = remember(messages) { messages.associateBy { it.id } }
+                    val pinned = connection.pins[conversation.id].orEmpty().map { it.id }.toSet()
                     val scope = rememberCoroutineScope()
                     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
                         val places = messagePlaces(messages)
@@ -395,7 +407,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                                 val jump: (() -> Unit)? = parent?.let { p -> { scope.launch { list.animateScrollToItem(newestFirst.indexOfFirst { it.id == p.id }) } } }
                                 val stub: (@Composable () -> Unit)? = m.replyTo?.let { { ReplyStub(parent, jump) } }
                                 SwipeToReply(canReplyTo(m) && state == null && connection.may(conversation.id, "send_messages"), { connection.replying[conversation.id] = m.copy(name = name(m.sender)) }) {
-                                    MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) { shell.held = Held(m.copy(name = name(m.sender)), it) }
+                                    MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = group && m.id in pinned, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) { shell.held = Held(m.copy(name = name(m.sender)), it) }
                                 }
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }

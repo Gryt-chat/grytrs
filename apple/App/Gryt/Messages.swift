@@ -314,37 +314,41 @@ struct DmScreen: View {
     let connection: ServerConnection
     let conversation: Conversation
     @State private var held: Message?
+    @State private var pinsOpen = false
+    @State private var jump: String?
 
     private func may(_ permission: String) -> Bool { connection.may(conversation.id, permission) }
+    private func pinned(_ id: String) -> Bool { connection.pins[conversation.id]?.contains { $0.messageId == id } == true }
 
     var body: some View {
         VStack(spacing: 0) {
-            DmHeader(server: server, connection: connection, conversation: conversation)
+            DmHeader(server: server, connection: connection, conversation: conversation, openPins: group ? { pinsOpen = true } : nil)
             ConnectionNotice(connection: connection)
             if let notice { Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised) }
             messages
             DmComposer(server: server, connection: connection, conversation: conversation)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay { if group { PinsDrawer(pins: connection.pins[conversation.id], open: $pinsOpen) { jump = $0 } } }
         .overlay {
             if let held {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
                 let mine = held.senderId == connection.me
-                MessageActions(message: held, picture: connection.picture(of: held.senderId),
+                MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: pinned(held.messageId),
                                reply: held.canReply && connection.dmStates[held.messageId] == nil && may("send_messages") ? { connection.replying[conversation.id] = held } : nil,
                                edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealed == nil && may("edit_own_messages")
                                    ? { (connection.replying[conversation.id], connection.editing[conversation.id]) = (nil, held) } : nil,
                                report: ours && !mine && (connection.dms[conversation.id] == nil || connection.mlsReports) && may("report_messages") ? { connection.report(held) } : nil,
-                               delete: ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil) {
-                    self.held = nil
-                }
+                               delete: ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
+                               close: { self.held = nil },
+                               setPinned: ours && group ? { connection.setPinned(held, $0) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
         .onChange(of: held != nil) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
-        .onChange(of: conversation.id) { held = nil }
+        .onChange(of: conversation.id) { (held, pinsOpen) = (nil, false) }
         .alert("Send this without encryption?", isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
             Button("Send unencrypted", role: .destructive) { connection.sendHeld(true) }
             Button("Cancel", role: .cancel) { connection.sendHeld(false) }
@@ -404,9 +408,11 @@ struct DmScreen: View {
                                     showHeader: rows[index].header,
                                     picture: connection.picture(of: m.senderId),
                                     mine: m.senderId == connection.me,
-                                    parent: parent
+                                    parent: parent,
+                                    pinned: group && pinned(m.messageId)
                                 ) { if let id = parent?.messageId { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
                                 .modifier(SwipeToReply(enabled: m.canReply && state == nil && may("send_messages")) { connection.replying[conversation.id] = shown })
+                                .background(jump == m.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = shown }
                                 .accessibilityAction(named: "Actions") { held = shown }
@@ -424,6 +430,14 @@ struct DmScreen: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: list.last?.messageId) { _, last in
                     if let last { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                }
+                .onChange(of: jump) { _, id in
+                    guard let id else { return }
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                }
+                .task(id: jump) {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    jump = nil
                 }
             }
         }
@@ -457,6 +471,7 @@ private struct DmHeader: View {
     let server: JoinedServer
     let connection: ServerConnection
     let conversation: Conversation
+    let openPins: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -476,7 +491,10 @@ private struct DmHeader: View {
                 }
                 Spacer(minLength: 0)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { openPins?() }
             .accessibilityElement(children: .combine)
+            .accessibilityAction(named: "Pinned messages") { openPins?() }
             if conversation.kind == "group" {
                 Button { shell.groupSettings = DmTarget(host: server.host, id: conversation.id) } label: {
                     IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())
