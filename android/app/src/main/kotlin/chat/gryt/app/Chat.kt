@@ -161,7 +161,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             val place = places[messages.lastIndex - i]
             Column {
                 place.day?.let { DayDivider(it) }
-                SwipeToReply(canReplyTo(message), { connection.replying[message.conversation] = message }) {
+                SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
                     MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
                         shell.held = Held(message, it)
                     }

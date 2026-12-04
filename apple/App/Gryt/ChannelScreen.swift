@@ -13,6 +13,8 @@ struct ChannelScreen: View {
     @State private var held: Message?
     @State private var jump: String?
 
+    private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
+
     var body: some View {
         VStack(spacing: 0) {
             ChannelHeader(server: server, channel: channel) { pinsOpen = true }
@@ -27,13 +29,13 @@ struct ChannelScreen: View {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
                 let mine = held.senderId == connection.me
                 MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true,
-                               reply: held.canReply ? { connection.replying[channel.id] = held } : nil,
-                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealedNote == nil
+                               reply: held.canReply && may("send_messages") ? { connection.replying[channel.id] = held } : nil,
+                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealedNote == nil && may("edit_own_messages")
                                    ? { (connection.replying[channel.id], connection.editing[channel.id]) = (nil, held) } : nil,
-                               report: ours && !mine ? { connection.report(held) } : nil,
-                               delete: ours && mine ? { connection.delete(held) } : nil) {
-                    self.held = nil
-                } setPinned: { connection.setPinned(held, $0) }
+                               report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
+                               delete: ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
+                               close: { self.held = nil },
+                               setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
@@ -61,7 +63,7 @@ struct ChannelScreen: View {
                             if let day = rows[index].day { DayDivider(label: day) }
                             MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
                                        parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo, byId[id] != nil { jump = id } }
-                                .modifier(SwipeToReply(enabled: message.canReply) { connection.replying[channel.id] = message })
+                                .modifier(SwipeToReply(enabled: message.canReply && may("send_messages")) { connection.replying[channel.id] = message })
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }

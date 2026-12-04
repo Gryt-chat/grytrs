@@ -596,6 +596,7 @@ public struct Channel: Decodable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let kind: String
+    public let may: [String]?
 }
 
 public struct Member: Decodable, Sendable, Equatable {
@@ -841,7 +842,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case connecting
     case dropped(error: String, misses: Int, gaveUp: Bool)
     case ready(server: String, me: String?)
-    case channels([Channel])
+    case channels([Channel], may: [String])
     case members([Member])
     case message(Message)
     case history([Message])
@@ -923,7 +924,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case unknown(String)
 
     private enum Key: String, CodingKey {
-        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken
+        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
@@ -946,7 +947,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 gaveUp: try c.decode(Bool.self, forKey: .gaveUp)
             )
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
-        case "channels": self = .channels(try c.decode([Channel].self, forKey: .channels))
+        case "channels": self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [])
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
         case "history": self = .history(try c.decode([Message].self, forKey: .messages))
