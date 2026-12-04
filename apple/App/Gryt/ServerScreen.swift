@@ -235,6 +235,9 @@ private struct ChannelList: View {
                     Button(choice.label) { shell.setNotify(.notifyConversation(host: menu.host, id: menu.conversationId, level: choice.level)) }
                 }
             } message: { Text($0.message) }
+            .fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil }, set: { if !$0 { connection.scopeChannel = nil } })) {
+                if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
+            }
         }
     }
 }
@@ -272,6 +275,9 @@ private struct ChannelRow: View {
         .contextMenu {
             if loud {
                 Button("Mark as read") { shell.connection?.markRead(channel.id) }
+            }
+            if shell.connection?.may(channel.id, "manage_channels") == true {
+                Button("Channel permissions") { shell.connection?.openScope(channel) }
             }
             Button("Notifications") { shell.connection?.ask(.notifyMenu(conversationId: channel.id)) }
         }
