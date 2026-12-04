@@ -65,10 +65,10 @@ struct PinsDrawer: View {
 struct MessageActions: View {
     let message: Message
     var picture: URL?
-    let pinned: Bool
+    var pinned = false
     var reply: (() -> Void)?
     let close: () -> Void
-    let setPinned: (Bool) -> Void
+    var setPinned: ((Bool) -> Void)?
 
     var body: some View {
         GeometryReader { geo in
@@ -92,7 +92,7 @@ struct MessageActions: View {
                     VStack(spacing: 0) {
                         if let reply { action(.arrowBendUpLeftBold, "Reply", first: true, run: reply) }
                         action(.copy, "Copy text", first: reply == nil) { UIPasteboard.general.string = message.text }
-                        action(pinned ? .pushPinSlash : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) }
+                        if let setPinned { action(pinned ? .pushPinSlash : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) } }
                     }
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
