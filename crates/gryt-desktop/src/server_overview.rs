@@ -28,6 +28,7 @@ pub struct Fields {
     pub invite_hours: Entity<Composer>,
     pub invite_code: Entity<Composer>,
     pub invite_note: Entity<Composer>,
+    pub replace: [Entity<Composer>; 2],
     pub seen: std::cell::Cell<u64>,
 }
 
