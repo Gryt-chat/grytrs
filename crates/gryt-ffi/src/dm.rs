@@ -30,7 +30,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         let mut event = event_json(e);
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
-        with_spans(&state.lock().expect("state"), &mut event);
+        with_blocks(&state.lock().expect("state"), &mut event);
         push(&events, event)
     }));
     Mls { inputs, requests, pushes }
@@ -167,10 +167,10 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Op
     None
 }
 
-fn with_spans(st: &ServerState, event: &mut Value) {
+fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
-        if let Some(spans) = text.and_then(|t| crate::spans(st, &t)) {
-            o["spans"] = spans;
+        if let Some(spans) = text.and_then(|t| crate::markdown::blocks(st, &t)) {
+            o["blocks"] = spans;
         }
     };
     let text = |v: &Value| v.as_str().map(str::to_string);
@@ -254,15 +254,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dm_text_gets_the_same_spans_as_a_channel() {
+    fn dm_text_gets_the_same_blocks_as_a_channel() {
         let st = ServerState { me: "me".into(), ..Default::default() };
         let mut e = json!({ "type": "dm_history", "messages": [{ "text": "hi [@Me](mention:me)" }, { "text": "plain" }], "pending": [] });
-        with_spans(&st, &mut e);
-        assert_eq!(e["messages"][0]["spans"], json!([{ "text": "hi " }, { "text": "@Me", "style": "hit" }]));
-        assert!(e["messages"][1].get("spans").is_none());
+        with_blocks(&st, &mut e);
+        assert_eq!(e["messages"][0]["blocks"][0]["runs"], json!([{ "text": "hi " }, { "text": "@Me", "style": "hit" }]));
+        assert!(e["messages"][1].get("blocks").is_none());
         let mut sent = json!({ "type": "dm_sent", "content": { "text": "[@Me](mention:me)" } });
-        with_spans(&st, &mut sent);
-        assert_eq!(sent["spans"][0]["style"], "hit");
+        with_blocks(&st, &mut sent);
+        assert_eq!(sent["blocks"][0]["runs"][0]["style"], "hit");
     }
 
     #[test]

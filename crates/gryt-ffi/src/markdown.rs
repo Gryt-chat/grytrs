@@ -1,0 +1,135 @@
+use gryt_core::md_blocks::{split, LineKind, Piece};
+use gryt_core::md_inline::{runs, Marks, Run};
+use gryt_core::mentions::{Target, PRIVATE_CHANNEL};
+use gryt_session::state::ServerState;
+use serde_json::{json, Map, Value};
+
+fn run_json(st: &ServerState, roles: &[String], run: Run) -> Value {
+    let (mut o, marks) = match run {
+        Run::Text { text, marks, href } => {
+            let mut o = json!({ "text": text });
+            if let Some(href) = href {
+                o["style"] = json!("link");
+                o["href"] = json!(href);
+            }
+            (o, marks)
+        }
+        Run::Token { label, target, marks } => {
+            let hit = |yes: bool| if yes { "hit" } else { "token" };
+            let o = match target {
+                Target::User(id) => json!({ "text": label, "style": hit(id == st.me) }),
+                Target::Everyone | Target::Here => json!({ "text": label, "style": "hit" }),
+                Target::Role(id) => json!({ "text": label, "style": hit(roles.contains(&id)) }),
+                Target::Channel { id, host } => match st.channels.iter().find(|c| c.id == id && host.is_none()) {
+                    Some(c) => json!({ "text": format!("#{}", c.name), "style": "channel", "channel": id }),
+                    None => json!({ "text": PRIVATE_CHANNEL, "style": "private" }),
+                },
+            };
+            (o, marks)
+        }
+    };
+    let Marks { bold, italic, strike, code } = marks;
+    for (key, on) in [("bold", bold), ("italic", italic), ("strike", strike), ("code", code)] {
+        if on {
+            o[key] = json!(true);
+        }
+    }
+    o
+}
+
+// Space above each block in ems, as the desktop and the TS phone app measure it.
+fn top(prev: &str, next: &str, after_blank: bool) -> f64 {
+    let margins = |k: &str| match k {
+        "h1" => (1.25, 0.25),
+        "h2" => (1.0, 0.25),
+        "h3" => (0.75, 0.25),
+        "rule" => (1.0, 1.0),
+        _ => (0.5, 0.5),
+    };
+    match (prev, next) {
+        ("body", "body") if after_blank => 1.5,
+        ("body", "body") | ("quote", "quote") if !after_blank => 0.0,
+        ("bullet", "bullet") => 0.25,
+        (p, n) => f64::max(margins(p).1, margins(n).0),
+    }
+}
+
+// None when the text has no markup, so the apps draw it as it is.
+pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
+    let roles = gryt_core::permissions::held_role_ids(&st.role, st.role_ids.as_deref());
+    let text = gryt_core::emoji::shortcodes(text);
+    let styled = |s: &str| runs(s).into_iter().map(|r| run_json(st, &roles, r)).collect::<Vec<_>>();
+    let (mut out, mut blank): (Vec<(&str, Vec<Value>, bool)>, bool) = (Vec::new(), false);
+    for piece in split(&text) {
+        let (kind, runs) = match piece {
+            Piece::Blank => {
+                blank = true;
+                continue;
+            }
+            Piece::Code(body) => ("code", vec![json!({ "text": body, "code": true })]),
+            Piece::Rule => ("rule", Vec::new()),
+            // shortcut: a table draws as one line per row, which is how the TS phone app shows it.
+            Piece::Table(rows) => {
+                for row in rows {
+                    out.push(("body", styled(&row.join(" | ")), std::mem::take(&mut blank)));
+                }
+                continue;
+            }
+            Piece::Line(kind, body) => (
+                match kind {
+                    LineKind::Body => "body",
+                    LineKind::Quote => "quote",
+                    LineKind::Bullet => "bullet",
+                    LineKind::Heading(1) => "h1",
+                    LineKind::Heading(2) => "h2",
+                    LineKind::Heading(_) => "h3",
+                },
+                styled(&body),
+            ),
+        };
+        out.push((kind, runs, std::mem::take(&mut blank)));
+    }
+    if let [("body", runs, _)] = out.as_slice() {
+        if let [run] = runs.as_slice() {
+            if run.as_object().is_some_and(|o| o.len() == 1) {
+                return None;
+            }
+        }
+    }
+    let list: Vec<Value> = out
+        .iter()
+        .enumerate()
+        .map(|(i, (kind, runs, after_blank))| {
+            let mut o = Map::new();
+            o.insert("kind".into(), json!(kind));
+            o.insert("runs".into(), json!(runs));
+            let top = i.checked_sub(1).map_or(0.0, |p| top(out[p].0, kind, *after_blank));
+            if top > 0.0 {
+                o.insert("top".into(), json!(top));
+            }
+            Value::Object(o)
+        })
+        .collect();
+    (!list.is_empty()).then(|| json!(list))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_has_no_blocks_and_markup_does() {
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        assert!(blocks(&st, "just words").is_none());
+        assert_eq!(blocks(&st, "one\n\ntwo").unwrap()[1]["top"], 1.5);
+        let got = blocks(&st, "# Hi\n\n> **[@Me](mention:me)** and [#x](channel:c9)\n- `a`").unwrap();
+        assert_eq!(got, json!([
+            { "kind": "h1", "runs": [{ "text": "Hi" }] },
+            { "kind": "quote", "top": 0.5, "runs": [
+                { "text": "@Me", "style": "hit", "bold": true }, { "text": " and " },
+                { "text": PRIVATE_CHANNEL, "style": "private" },
+            ] },
+            { "kind": "bullet", "top": 0.5, "runs": [{ "text": "a", "code": true }] },
+        ]));
+    }
+}

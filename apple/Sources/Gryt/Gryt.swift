@@ -579,16 +579,27 @@ public struct Message: Decodable, Sendable, Equatable {
     public let links: [String]?
     public let createdAt: String?
     public var notice: Notice? = nil
-    public var spans: [Span]? = nil
+    public var blocks: [MdBlock]? = nil
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, spans: [Span]? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.spans) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, spans)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks)
     }
+}
+
+public struct MdBlock: Decodable, Sendable, Equatable {
+    public let kind: String
+    public let runs: [Span]
+    public var top: Double? = nil
 }
 
 public struct Span: Decodable, Sendable, Equatable {
     public let text: String
-    public let style: String?
+    public var style: String? = nil
+    public var href: String? = nil
+    public var bold: Bool? = nil
+    public var italic: Bool? = nil
+    public var strike: Bool? = nil
+    public var code: Bool? = nil
 }
 
 public struct Notice: Decodable, Sendable, Equatable {
@@ -726,14 +737,14 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public let text: String
     public let createdAt: String?
     public var notice: Notice? = nil
-    public var spans: [Span]? = nil
+    public var blocks: [MdBlock]? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
     public let id: String
     public let text: String
     public let createdAt: String?
-    public var spans: [Span]? = nil
+    public var blocks: [MdBlock]? = nil
 }
 
 private struct SentContent: Decodable {
@@ -761,7 +772,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dms([Conversation])
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
-    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, spans: [Span]?)
+    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?)
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
@@ -827,7 +838,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, spans
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks
     }
 
     public init(from decoder: Decoder) throws {
@@ -882,7 +893,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 id: try c.decode(String.self, forKey: .id),
                 text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text,
                 createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt),
-                spans: try c.decodeIfPresent([Span].self, forKey: .spans)
+                blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks)
             )
         case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "dm_failed":

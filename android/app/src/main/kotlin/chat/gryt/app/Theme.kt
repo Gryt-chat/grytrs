@@ -15,6 +15,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +74,8 @@ val Atkinson = FontFamily(
     Font(R.font.atkinson_semibold, FontWeight.W600),
     Font(R.font.atkinson_bold, FontWeight.W700),
     Font(R.font.atkinson_extrabold, FontWeight.W800),
+    Font(R.font.atkinson_italic, FontWeight.W400, FontStyle.Italic),
+    Font(R.font.atkinson_bold_italic, FontWeight.W700, FontStyle.Italic),
 )
 
 val UNTRIMMED = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
