@@ -1094,6 +1094,7 @@ public struct LinkCard: Decodable, Sendable, Equatable {
     public let ratio: Double
     public let thumbnail: Bool
     public let favicon: String?
+    public let logo: [[OwlNumber]]?
     public let accent: String?
     public let accentLight: String?
     public let host: String

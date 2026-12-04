@@ -284,7 +284,7 @@ private struct GuideOwl: View {
     @State private var face = "open"
     @State private var columnHeight = 140.0
 
-    private static let paths = (TourOverlay.script?.owl ?? [:]).mapValues(GuideOwl.path)
+    private static let paths = (TourOverlay.script?.owl ?? [:]).mapValues(Path.init(segments:))
     private static let disc = paths["disc"] ?? Path()
     private static let owlSize = TourOverlay.script?.size ?? 80
     private static let viewbox = TourOverlay.script?.viewbox ?? 1269
@@ -399,7 +399,7 @@ private struct GuideOwl: View {
                 let p: Path
                 switch shape.path {
                 case .named(let name): p = Self.paths[name] ?? Path()
-                case .inline(let segments): p = Self.path(segments)
+                case .inline(let segments): p = Path(segments: segments)
                 }
                 var c = ctx
                 c.translateBy(x: s / 2, y: s / 2)
@@ -441,21 +441,23 @@ private struct GuideOwl: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in if abs(columnHeight - h) > 1 { columnHeight = h } }
         .offset(x: pos.x + place.columnLeft - place.x, y: top)
     }
+}
 
-    nonisolated private static func path(_ segments: [[OwlNumber]]) -> Path {
-        var p = Path()
+extension Path {
+    // Core's absolute M/L/C/Q/Z segments: the guide owl and the link card logos.
+    init(segments: [[OwlNumber]]) {
+        self.init()
         for s in segments {
             guard case .op(let op)? = s.first else { continue }
             let n = s.dropFirst().compactMap { if case .n(let v) = $0 { v } else { nil } }
             func pt(_ i: Int) -> CGPoint { CGPoint(x: n[i], y: n[i + 1]) }
             switch op {
-            case "M": p.move(to: pt(0))
-            case "L": p.addLine(to: pt(0))
-            case "C": p.addCurve(to: pt(4), control1: pt(0), control2: pt(2))
-            case "Q": p.addQuadCurve(to: pt(2), control: pt(0))
-            default: p.closeSubpath()
+            case "M": move(to: pt(0))
+            case "L": addLine(to: pt(0))
+            case "C": addCurve(to: pt(4), control1: pt(0), control2: pt(2))
+            case "Q": addQuadCurve(to: pt(2), control: pt(0))
+            default: closeSubpath()
             }
         }
-        return p
     }
 }

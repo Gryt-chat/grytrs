@@ -41,7 +41,13 @@ private struct LinkCardView: View {
                     HStack(alignment: .top, spacing: 0) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
-                                if picturesOk, let favicon = card.favicon.flatMap(URL.init(string:)) {
+                                if let logo = card.logo {
+                                    Canvas { ctx, size in
+                                        ctx.scaleBy(x: size.width / 24, y: size.height / 24)
+                                        ctx.fill(Path(segments: logo), with: .color(accent))
+                                    }
+                                    .frame(width: 14, height: 14)
+                                } else if picturesOk, let favicon = card.favicon.flatMap(URL.init(string:)) {
                                     AsyncImage(url: favicon) { $0.resizable().scaledToFit() } placeholder: { IconView(.globeFill, size: 14, color: accent) }
                                         .frame(width: 14, height: 14).clipShape(RoundedRectangle(cornerRadius: 2))
                                 } else {
