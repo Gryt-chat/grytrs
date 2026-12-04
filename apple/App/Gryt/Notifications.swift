@@ -111,6 +111,18 @@ private struct Empty: View {
     }
 }
 
+@MainActor
+enum MessageSound {
+    private static var player: AVAudioPlayer?
+
+    static func play(_ id: String) {
+        guard ProcessInfo.processInfo.environment["GRYT_DEV_SILENT"] == nil,
+              let url = Bundle.main.url(forResource: "message-\(id)", withExtension: "mp3") else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.play()
+    }
+}
+
 struct SwitchRow: View {
     let label: String
     let detail: String?

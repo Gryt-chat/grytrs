@@ -114,6 +114,7 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Notifications") {
             YouRow("Notifications", icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
+            SwitchRow("Play sounds", "A message arriving, and somebody joining or leaving a call. Silent when the phone is.", shell.playSounds) { shell.pickPlaySounds(it) }
         }
         YouGroup("Voice & video") {
             SwitchRow("Push to talk", "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", shell.pushToTalk) { shell.pickPushToTalk(it) }

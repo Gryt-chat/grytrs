@@ -153,6 +153,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onMlsReady: () -> Unit = {}
     var onReady: () -> Unit = {}
     var onChannels: () -> Unit = {}
+    var onNotice: (JSONObject) -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
@@ -415,6 +416,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                     val echo = if (m.sender == me) list.indexOfFirst { it.id in echoes } else -1
                     messages[m.conversation] = if (echo < 0) list + m else list.toMutableList().also { echoes -= it[echo].id; it[echo] = m }
                 }
+                event.optJSONObject("notice")?.let(onNotice)
             }
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
@@ -680,6 +682,14 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     fun pickOwnSide(value: String) {
         ownSide = value
         prefs.edit().putString("gryt.ownSide", value).apply()
+    }
+
+    var playSounds by mutableStateOf(prefs.getBoolean("gryt.sounds", true))
+        private set
+
+    fun pickPlaySounds(on: Boolean) {
+        playSounds = on
+        prefs.edit().putBoolean("gryt.sounds", on).apply()
     }
 
     fun pickPushToTalk(on: Boolean) {
@@ -1393,6 +1403,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             pushReady(connection)
         }
         connection.onChannels = { pushReady(connection) }
+        connection.onNotice = { n ->
+            if (foreground && activeHost != server.host) {
+                if (playSounds) playMessageSound(context, n.optString("sound"))
+                show(n.text("channel")?.let { "${server.name} · #$it" } ?: server.name, "${n.optString("sender")}: ${n.optString("text")}")
+            }
+        }
         connection.onReady = {
             connection.setBackground(!foreground)
             pushReady(connection)

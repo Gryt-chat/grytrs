@@ -578,10 +578,18 @@ public struct Message: Decodable, Sendable, Equatable {
     public let sealedNote: String?
     public let links: [String]?
     public let createdAt: String?
+    public var notice: Notice? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt)
     }
+}
+
+public struct Notice: Decodable, Sendable, Equatable {
+    public let channel: String?
+    public let sender: String
+    public let text: String
+    public let sound: String
 }
 
 public struct LinkCard: Decodable, Sendable, Equatable {
