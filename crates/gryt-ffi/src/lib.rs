@@ -347,16 +347,7 @@ impl GrytSession {
             (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("open_file"), Some(l)) => sealed::open(&l.files, &self.events, &command),
-            (Some("member_card"), Some(l)) => Some(match (text("member_id"), l.state.lock().expect("state")) {
-                (Some(id), st) => st.members.iter().find(|m| m.id == id).map_or_else(|| json!({ "type": "error", "message": "no such member" }), |m| {
-                    let mut card = card::member_card(m, &command);
-                    card["picture"] = json!(m.avatar.as_ref().and_then(|id| sealed::link(&l.files, id, m.avatar_video)));
-                    card["banner"] = json!(m.banner.as_ref().and_then(|(id, video)| sealed::link(&l.files, id, *video)));
-                    card["banner_video"] = json!(m.banner.as_ref().filter(|(_, video)| *video).and_then(|(id, _)| sealed::link(&l.files, id, false)));
-                    card
-                }),
-                (None, _) => json!({ "type": "error", "message": "member_card needs a member_id" }),
-            }),
+            (Some("member_card"), Some(l)) => Some(card::answer(&l.state, &l.files, &l.emojis, &self.events, &command)),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("discord_open"), _) => discord::open(&self.events, &command),
             (Some("discord_plan"), _) => discord::plan(&self.events, &command),
