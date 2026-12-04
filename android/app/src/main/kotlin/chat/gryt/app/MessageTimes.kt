@@ -1,12 +1,14 @@
 package chat.gryt.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +64,7 @@ fun messagePlaces(list: List<ChatMessage>, now: Instant = Instant.now()): List<M
 }
 
 @Composable
-fun DayDivider(label: String) {
+fun DayDivider(label: String, discord: Boolean = false) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().padding(start = space(4), end = space(4), top = space(4), bottom = space(1)).semantics { heading() },
@@ -71,6 +73,7 @@ fun DayDivider(label: String) {
     ) {
         Spacer(Modifier.weight(1f).height(1.dp).background(c.border))
         Txt(label, c.muted, 12.sp, weight = FontWeight.W600)
+        if (discord) Txt("Discord", c.muted, 11.sp, Modifier.border(1.dp, c.border, RoundedCornerShape(Radius.full)).padding(horizontal = 6.dp), weight = FontWeight.W700)
         Spacer(Modifier.weight(1f).height(1.dp).background(c.border))
     }
 }

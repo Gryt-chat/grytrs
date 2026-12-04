@@ -314,7 +314,7 @@ fun sendFailure(code: String?): String = when (code) {
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
-    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false } }
+    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false; shell.discordOpen = false; connection.discordStop() } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
     }
@@ -402,7 +402,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                             val state = connection.dmStates[m.id]
                             val place = places[messages.lastIndex - i]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
-                                place.day?.let { DayDivider(it) }
+                                if (messages.getOrNull(messages.lastIndex - i - 1)?.importedFrom != null && m.importedFrom == null) DayDivider("Discord history ends here")
+                                place.day?.let { DayDivider(it, discord = m.importedFrom != null) }
                                 val parent = m.replyTo?.let(byId::get)?.let { it.copy(name = name(it.sender)) }
                                 val jump: (() -> Unit)? = parent?.let { p -> { scope.launch { list.animateScrollToItem(newestFirst.indexOfFirst { it.id == p.id }) } } }
                                 val stub: (@Composable () -> Unit)? = m.replyTo?.let { { ReplyStub(parent, jump) } }

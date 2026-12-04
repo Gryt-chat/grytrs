@@ -226,6 +226,7 @@ fun ShellView(shell: Shell) {
         else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true) { shell.held = null } }
         if (dm != null) {
             if (shell.dmInfoOpen) DmInfoSheet(shell, dm.first, dm.second, { shell.dmInfoOpen = false }) { shell.jumpTo = it }
+            if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
         } else if (connection != null && channel != null) {
             if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { shell.jumpTo = it }
         }
