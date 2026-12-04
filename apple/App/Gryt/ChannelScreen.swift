@@ -15,6 +15,9 @@ struct ChannelScreen: View {
     @State private var deleting: Message?
     @State private var info = false
     @State private var searching = false
+    @State private var top = false
+    @State private var near = true
+    @State private var far = false
 
     private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
 
@@ -61,7 +64,7 @@ struct ChannelScreen: View {
             Composer(server: server, connection: connection, channel: channel)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
+        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { id in connection.jumpTo(channel.id, id) { jump = $0 } } }
         .sheet(isPresented: $info) {
             ChannelSheet(channel: channel, pins: { pinsOpen = true }, search: { searching = true },
                          notifications: { connection.notifyFromChannel = true; connection.ask(.notifyMenu(conversationId: channel.id)) },
@@ -69,10 +72,19 @@ struct ChannelScreen: View {
         }
         .fullScreenCover(isPresented: $searching) {
             ChannelSearch(connection: connection, channel: channel) { id in
-                if connection.messages[channel.id]?.contains(where: { $0.messageId == id }) == true { jump = id } else { shell.show("That message is further back than what’s loaded") }
+                connection.jumpTo(channel.id, id) { jump = $0 }
             }
         }
         .modifier(NotifyMenuDialog(connection: connection, fromChannel: true))
+        .onChange(of: connection.openedAt) { _, at in
+            guard let at else { return }
+            connection.openedAt = nil
+            switch at.result {
+            case "window": jump = at.messageId
+            case "missing": shell.show("That message isn’t there any more")
+            default: shell.show("That message is further back than what’s loaded")
+            }
+        }
         .overlay {
             if let held {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
@@ -107,6 +119,7 @@ struct ChannelScreen: View {
 
     @ViewBuilder private var messages: some View {
         let list = connection.messages[channel.id] ?? []
+        let detached = connection.detached.contains(channel.id)
         if !connection.loaded.contains(channel.id) {
             ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if list.isEmpty {
@@ -122,7 +135,7 @@ struct ChannelScreen: View {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
                             if let day = rows[index].day { DayDivider(label: day) }
                             MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
-                                       parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo, byId[id] != nil { jump = id } }
+                                       parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo { connection.jumpTo(channel.id, id) { jump = $0 } } }
                                 .modifier(SwipeToReply(enabled: message.canReply && may("send_messages")) { connection.replying[channel.id] = message })
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
@@ -135,8 +148,48 @@ struct ChannelScreen: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: list.last?.messageId) { _, last in
-                    if let last { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                .modifier(ScrollDistance(top: $top, near: $near, far: $far))
+                .onChange(of: top) { _, top in
+                    if top && connection.hasOlder.contains(channel.id) { connection.ask(.history(.older, conversationId: channel.id)) }
+                }
+                .onChange(of: list.last?.messageId) { old, last in
+                    guard let last else { return }
+                    if detached, let old { return proxy.scrollTo(old, anchor: .bottom) }
+                    if near { return withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                    connection.newBelow[channel.id, default: 0] += 1
+                }
+                .onChange(of: list.first?.messageId) { old, _ in
+                    if let old, list.dropFirst().contains(where: { $0.messageId == old }) { proxy.scrollTo(old, anchor: .top) }
+                }
+                .onChange(of: near) { _, near in
+                    if near && detached { connection.ask(.history(.newer, conversationId: channel.id)) }
+                    if near && !detached { connection.newBelow[channel.id] = nil }
+                }
+                .overlay(alignment: .top) {
+                    if top && connection.hasOlder.contains(channel.id) { ProgressView().tint(Theme.muted).padding(12) }
+                }
+                .overlay(alignment: .bottom) {
+                    let fresh = connection.newBelow[channel.id] ?? 0
+                    if detached || far || fresh > 0 {
+                        Button {
+                            connection.toPresent(channel.id)
+                            guard let last = list.last?.messageId else { return }
+                            proxy.scrollTo(last, anchor: .bottom)
+                            // Lazy rows above are estimated until drawn, so the first pass can land short.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(last, anchor: .bottom) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                IconView(.arrowDownBold, size: 16, color: Theme.text)
+                                Text("Jump to latest").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                                if fresh > 0 { UnreadPill(count: fresh, mentions: 0) }
+                            }
+                            .padding(.horizontal, 16).frame(height: 40)
+                            .background(Theme.surfaceRaised, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border))
+                            .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
+                        }
+                        .buttonStyle(PressScale()).padding(.bottom, 8)
+                        .accessibilityLabel(fresh > 0 ? "\(fresh) new. Jump to latest" : "Jump to latest")
+                    }
                 }
                 .onChange(of: jump) { _, id in
                     guard let id else { return }
@@ -561,3 +614,22 @@ extension String {
     var withoutMentionMarkup: String { replacingOccurrences(of: #"\[([^\]]+)\]\(mention:[^)]*\)"#, with: "$1", options: .regularExpression) }
 }
 
+// TS NEAR_BOTTOM, FAR_SCREENS and the top trigger: follow new messages, offer Jump to latest, load older.
+private struct ScrollDistance: ViewModifier {
+    @Binding var top: Bool
+    @Binding var near: Bool
+    @Binding var far: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: [Bool].self) { g in
+                let below = g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
+                return [below < 120, below > g.containerSize.height * 2, g.contentOffset.y + g.contentInsets.top < g.containerSize.height]
+            } action: { _, now in
+                (near, far, top) = (now[0], now[1], now[2])
+            }
+        } else {
+            content
+        }
+    }
+}
