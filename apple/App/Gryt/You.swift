@@ -27,6 +27,16 @@ struct YouScreen: View {
                     YouGroup("Privacy") {
                         YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { shell.youPath.append(.privacy) }
                     }
+                    YouGroup("Messages") {
+                        ForEach(MessageStyle.layouts, id: \.value) { option in
+                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.messageLayout == option.value, preview: AnyView(MessageStylePreview(layout: option.value, side: shell.ownSide))) { shell.messageLayout = option.value }
+                        }
+                    }
+                    YouGroup("Your messages") {
+                        ForEach(MessageStyle.sides, id: \.value) { option in
+                            ChoiceRow(label: option.label, hint: option.hint, chosen: shell.ownSide == option.value, preview: AnyView(MessageStylePreview(layout: shell.messageLayout, side: option.value))) { shell.ownSide = option.value }
+                        }
+                    }
                     YouGroup("Notifications") {
                         YouRow(.bellSimpleFill, "Notifications") { shell.youPath.append(.notifications) }
                     }
@@ -319,11 +329,13 @@ struct ChoiceRow: View {
     let label: String
     let hint: String?
     let chosen: Bool
+    var preview: AnyView?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: preview == nil ? .top : .center, spacing: 12) {
+                if let preview { preview }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
                     if let hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }

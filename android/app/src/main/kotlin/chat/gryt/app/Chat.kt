@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -142,7 +143,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
     }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender)) {
+            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me) {
                 shell.held = Held(message, it)
             }
         }
@@ -152,7 +153,16 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
 val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
 @Composable
-fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, picture: ImageBitmap? = null, onHold: (Float) -> Unit) {
+fun MessageRow(
+    message: ChatMessage,
+    showHeader: Boolean,
+    pinned: Boolean,
+    picture: ImageBitmap? = null,
+    layout: String = "cozy",
+    side: String = "left",
+    mine: Boolean = false,
+    onHold: (Float) -> Unit,
+) {
     val c = colors
     var top by remember { mutableFloatStateOf(0f) }
     val hold = Modifier.onGloballyPositioned { top = it.positionInWindow().y }
@@ -167,17 +177,49 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, pictu
             Txt(message.text.replace(MENTION, "$1"), c.muted, 14.sp)
         }
     }
+    val compact = layout == "compact"
+    val bubbles = layout == "bubbles"
+    val right = mine && side == "right"
+    val face = !compact && !(bubbles && right)
+    val avatar = @Composable { if (showHeader) Avatar(40.dp, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp)) }
     Row(
         Modifier.fillMaxWidth().then(hold).semantics(mergeDescendants = true) {}
-            .padding(start = space(4), end = space(4), top = if (showHeader) space(2) else 0.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(space(3)),
+            .padding(start = space(4), end = space(4), top = if (showHeader) (if (compact) space(3) else space(2)) else 0.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else space(3)),
     ) {
-        if (showHeader) Avatar(40.dp, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp))
-        Column(Modifier.weight(1f)) {
-            if (showHeader) Txt(message.name, c.text, 16.sp, weight = FontWeight.W700, lineHeight = 21.sp, oneLine = true)
-            Txt(message.sealedNote ?: message.text, if (message.sealedNote == null) c.text else c.muted, 16.sp, lineHeight = 22.sp)
+        if (face && !right) avatar()
+        Column(
+            Modifier.weight(1f),
+            horizontalAlignment = if (right) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(if (bubbles) 4.dp else if (compact) 2.dp else 0.dp),
+        ) {
+            if (showHeader && !(bubbles && right)) {
+                Txt(
+                    if (compact) message.name.uppercase() else message.name,
+                    if (bubbles) c.muted else c.text,
+                    if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
+                    weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
+                    lineHeight = if (bubbles || compact) 17.sp else 21.sp,
+                    letterSpacing = if (compact) 0.7.sp else TextUnit.Unspecified,
+                    oneLine = true,
+                )
+            }
+            val text = message.sealedNote ?: message.text
+            val color = if (message.sealedNote == null) c.text else c.muted
+            if (bubbles) {
+                val shape = RoundedCornerShape(Radius.md + 10.dp)
+                Txt(
+                    text, color, 16.sp,
+                    Modifier.padding(start = if (right) 40.dp else 0.dp, end = if (right) 0.dp else 40.dp)
+                        .clip(shape).background(if (mine) c.accent.copy(alpha = 0.2f) else c.surfaceRaised).padding(10.dp),
+                    lineHeight = 22.sp,
+                )
+            } else {
+                Txt(text, color, if (compact) 16.5.sp else 16.sp, lineHeight = if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start)
+            }
             if (pinned) Txt("pinned", c.muted, 12.sp)
         }
+        if (face && right) avatar()
     }
 }
 

@@ -47,7 +47,7 @@ struct ChannelScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
-                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId))
+                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me)
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }
@@ -147,9 +147,11 @@ struct ConnectionNotice: View {
 }
 
 struct MessageRow: View {
+    @Environment(Shell.self) private var shell
     let message: Message
     let showHeader: Bool
     var picture: URL?
+    var mine = false
 
     var body: some View {
         if message.senderId == "system" {
@@ -159,21 +161,41 @@ struct MessageRow: View {
             }
             .padding(.leading, 16 + 52).padding(.trailing, 16).padding(.vertical, 6)
         } else {
-            HStack(alignment: .top, spacing: 12) {
-                if showHeader { Avatar(size: 40, picture: picture) } else { Color.clear.frame(width: 40, height: 1) }
-                VStack(alignment: .leading, spacing: 0) {
-                    if showHeader {
-                        Text(name).font(Theme.font(16, 700)).foregroundStyle(Theme.text).lineLimit(1)
+            let (compact, bubbles) = (shell.messageLayout == "compact", shell.messageLayout == "bubbles")
+            let right = mine && shell.ownSide == "right"
+            let face = !compact && !(bubbles && right)
+            HStack(alignment: .top, spacing: compact ? 0 : 12) {
+                if face && !right { avatar }
+                VStack(alignment: right ? .trailing : .leading, spacing: bubbles ? 4 : compact ? 2 : 0) {
+                    if showHeader && !(bubbles && right) {
+                        Text(compact ? name.uppercased() : name)
+                            .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
+                            .tracking(compact ? 0.7 : 0)
+                            .foregroundStyle(bubbles ? Theme.muted : Theme.text).lineLimit(1)
                     }
-                    Text(verbatim: message.sealedNote ?? message.text).font(Theme.font(16)).italic(message.sealedNote != nil).lineSpacing(6).foregroundStyle(message.sealedNote == nil ? Theme.text : Theme.muted)
+                    let body = Text(verbatim: message.sealedNote ?? message.text)
+                        .font(Theme.font(compact ? 16.5 : 16)).italic(message.sealedNote != nil).lineSpacing(compact ? 8 : 6)
+                        .foregroundStyle(message.sealedNote == nil ? Theme.text : Theme.muted)
+                    if bubbles {
+                        body.padding(10)
+                            .background(mine ? Theme.accent.opacity(0.2) : Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd + 10))
+                            .padding(right ? .leading : .trailing, 40)
+                    } else {
+                        body.multilineTextAlignment(right ? .trailing : .leading)
+                    }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+                if face && right { avatar }
             }
             .padding(.horizontal, 16)
-            .padding(.top, showHeader ? 8 : 0)
+            .padding(.top, showHeader ? (compact ? 12 : 8) : 0)
             .padding(.bottom, 2)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    @ViewBuilder private var avatar: some View {
+        if showHeader { Avatar(size: 40, picture: picture) } else { Color.clear.frame(width: 40, height: 1) }
     }
 
     private var name: String { message.nickname ?? message.senderId ?? "" }

@@ -637,6 +637,20 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     var pushToTalk by mutableStateOf(prefs.getBoolean("gryt.pushToTalk", false))
         private set
+    var messageLayout by mutableStateOf(prefs.getString("gryt.messageLayout", null) ?: "bubbles")
+        private set
+    var ownSide by mutableStateOf(prefs.getString("gryt.ownSide", null) ?: "right")
+        private set
+
+    fun pickMessageLayout(value: String) {
+        messageLayout = value
+        prefs.edit().putString("gryt.messageLayout", value).apply()
+    }
+
+    fun pickOwnSide(value: String) {
+        ownSide = value
+        prefs.edit().putString("gryt.ownSide", value).apply()
+    }
 
     fun pickPushToTalk(on: Boolean) {
         pushToTalk = on

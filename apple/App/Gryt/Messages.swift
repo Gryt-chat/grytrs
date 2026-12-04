@@ -375,7 +375,8 @@ struct DmScreen: View {
                                 MessageRow(
                                     message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote),
                                     showHeader: index == 0 || list[index - 1].senderId != m.senderId,
-                                    picture: connection.picture(of: m.senderId)
+                                    picture: connection.picture(of: m.senderId),
+                                    mine: m.senderId == connection.me
                                 )
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
                                 if case let .failed(code) = state {
