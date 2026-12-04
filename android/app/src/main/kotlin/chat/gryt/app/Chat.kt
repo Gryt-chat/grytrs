@@ -96,11 +96,13 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
     LaunchedEffect(connection, channel.id) {
         shell.held = null
         shell.pinsOpen = false
+        shell.searchingChannel = false
         connection.open(channel.id)
     }
     DisposableEffect(connection, channel.id) { onDispose { connection.close(channel.id) } }
     BackHandler(!beside) { shell.channelId = null }
     connection.thread?.let { return ThreadScreen(shell, connection, channel, it, beside) }
+    if (shell.searchingChannel) return ChannelSearch(shell, connection, channel)
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
     if (channel.forum) return Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
         ChannelHeader(shell, connection, channel, beside, newTopic = if (connection.may(channel.id, "send_messages")) { { connection.composingTopic = true } } else null)
@@ -141,7 +143,7 @@ private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: C
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
                 IconView(if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 16.dp, c.muted)
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Channel options") { shell.sheet = channelSheet(shell, connection, channel) }) {
                 Txt(channel.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 shell.server?.let { Txt(it.name.ifEmpty { it.host }, c.muted, 12.sp, oneLine = true) }
             }

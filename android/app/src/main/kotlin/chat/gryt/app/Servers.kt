@@ -45,7 +45,7 @@ data class NotifyPrefs(
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
-data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet(), val forum: Boolean = false, val tags: List<ForumTag> = emptyList())
+data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet(), val forum: Boolean = false, val tags: List<ForumTag> = emptyList(), val description: String? = null)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
@@ -138,6 +138,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadUnreadIn by mutableStateOf(emptyMap<String, Int>())
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var notifyMenu by mutableStateOf<JSONObject?>(null)
+    var searchAnswer by mutableStateOf<JSONObject?>(null)
     var scopeView by mutableStateOf<JSONObject?>(null)
     var scopeChannel by mutableStateOf<Channel?>(null)
     var pendingRoot: String? = null
@@ -645,6 +646,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 event.text("error")?.let(onToast)
             }
             "notify_menu" -> notifyMenu = event
+            "search" -> searchAnswer = event.optJSONObject("messages")
             "scope" -> scopeView = event
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
@@ -654,7 +656,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 threadMentions = event.optJSONObject("thread_mentions").counts()
             }
             "channels" -> {
-                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty()) }
+                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty(), it.optString("description").takeIf { d -> d.isNotBlank() }) }
                 serverMay = event.strings("may")
                 pollRoles = if (event.optBoolean("polls")) event.optJSONArray("poll_roles")?.objects()?.map { PollRole(it.getString("id"), it.getString("name"), it.text("color")) }.orEmpty() else null
                 val changed = list.map { it.id } != channels.map { it.id }
@@ -1034,6 +1036,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     fun lastChannel(): String? = activeHost?.let { lastChannels.optString(it).ifEmpty { null } }
     var held by mutableStateOf<Held?>(null)
     var pinsOpen by mutableStateOf(false)
+    var searchingChannel by mutableStateOf(false)
     var dmInfoOpen by mutableStateOf(false)
     var discordOpen by mutableStateOf(false)
     var card by mutableStateOf<CardOpen?>(null)
