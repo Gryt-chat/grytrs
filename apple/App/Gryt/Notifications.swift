@@ -112,14 +112,14 @@ private struct Empty: View {
 }
 
 @MainActor
-enum MessageSound {
+enum Sounds {
     private static var player: AVAudioPlayer?
 
-    static func play(_ id: String) {
+    static func play(_ file: String, after delay: TimeInterval = 0) {
         guard ProcessInfo.processInfo.environment["GRYT_DEV_SILENT"] == nil,
-              let url = Bundle.main.url(forResource: "message-\(id)", withExtension: "mp3") else { return }
+              let url = Bundle.main.url(forResource: file, withExtension: "mp3") else { return }
         player = try? AVAudioPlayer(contentsOf: url)
-        player?.play()
+        player?.play(atTime: (player?.deviceCurrentTime ?? 0) + delay)
     }
 }
 

@@ -154,6 +154,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onReady: () -> Unit = {}
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
+    var onSound: (String) -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
@@ -419,6 +420,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 event.optJSONObject("notice")?.let(onNotice)
             }
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
+            "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
             "pinned" -> fetchPins(event.getString("conversation_id"))
             "chat_error" -> event.text("message")?.let(onToast)
@@ -1403,9 +1405,11 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             pushReady(connection)
         }
         connection.onChannels = { pushReady(connection) }
+        // The leave and failure sounds wait until the call has let go of the audio.
+        connection.onSound = { if (playSounds) playSound(context, it, if (it == "disconnect" || it == "voice-failed") 400 else 0) }
         connection.onNotice = { n ->
             if (foreground && activeHost != server.host) {
-                if (playSounds) playMessageSound(context, n.optString("sound"))
+                if (playSounds) playSound(context, "message-${n.optString("sound")}")
                 show(n.text("channel")?.let { "${server.name} · #$it" } ?: server.name, "${n.optString("sender")}: ${n.optString("text")}")
             }
         }

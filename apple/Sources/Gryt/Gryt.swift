@@ -804,6 +804,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case notifyPrefs(NotifyPrefs)
     case micLevel(db: Double, speaking: Bool)
     case linkPreview(url: String, card: LinkCard?)
+    case sound(String)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -813,7 +814,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound
     }
 
     public init(from decoder: Decoder) throws {
@@ -923,6 +924,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
+        case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
         case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))
         case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)

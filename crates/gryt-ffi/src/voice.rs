@@ -14,6 +14,19 @@ use crate::{push, Events};
 
 type Senders = Arc<Mutex<HashMap<u64, String>>>;
 
+// The phone app's call sounds; the apps play them when Play sounds is on.
+pub(crate) fn sound(events: &Events, name: &str) {
+    push(events, json!({ "type": "sound", "sound": name }));
+}
+
+// Somebody joining or leaving the call you're in, counted only while you're listed in it yourself.
+pub(crate) fn peer_sound(st: &ServerState, before: &[(String, Vec<String>)]) -> Option<&'static str> {
+    let call = st.in_voice.as_deref()?;
+    let others = |list: &[(String, Vec<String>)]| list.iter().find(|(c, ids)| c == call && ids.contains(&st.me)).map(|(_, ids)| ids.len());
+    let (was, now) = (others(before)?, others(&st.call_members)?);
+    (now != was).then_some(if now > was { "peer-join" } else { "peer-leave" })
+}
+
 #[derive(Default)]
 pub(crate) struct Call {
     engine: Option<Arc<Linked>>,
@@ -53,7 +66,12 @@ fn engine(events: &Events, senders: &Senders) -> Option<Linked> {
     let (events, senders) = (events.clone(), senders.clone());
     Linked::new(move |line| {
         let event = match parse(line) {
-            Some(Line::Started(ok)) => json!({ "type": "voice_started", "ok": ok }),
+            Some(Line::Started(ok)) => {
+                if ok {
+                    sound(&events, "connect");
+                }
+                json!({ "type": "voice_started", "ok": ok })
+            }
             Some(Line::Report(r)) => report_json(&r, &senders.lock().expect("senders")),
             _ => return,
         };
@@ -165,12 +183,16 @@ async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>
         }
     };
     let wait = match next {
-        Next::Fail => return push(events, json!({ "type": "voice_failed", "message": message })),
+        Next::Fail => {
+            sound(events, "voice-failed");
+            return push(events, json!({ "type": "voice_failed", "message": message }));
+        }
         Next::GiveUp => {
             // As @gryt/voice's cleanup: the engine stops, and the server drops us from the channel and our stream.
             dropped(call);
             let _ = commands.send(Command::VoiceJoined(false));
             let _ = commands.send(Command::VoiceStream(String::new()));
+            sound(events, "voice-failed");
             return push(events, json!({ "type": "voice_failed", "message": message }));
         }
         Next::Wait => return push(events, json!({ "type": "voice_reconnecting", "message": message })),
@@ -285,6 +307,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_peer_sound_only_plays_for_changes_in_your_own_call() {
+        let mut st = ServerState { me: "me".into(), in_voice: Some("v".into()), ..Default::default() };
+        let list = |ids: &[&str]| vec![("v".to_string(), ids.iter().map(|s| s.to_string()).collect::<Vec<_>>())];
+        st.call_members = list(&["me", "kari"]);
+        assert_eq!(peer_sound(&st, &list(&["kari"])), None);
+        assert_eq!(peer_sound(&st, &list(&["me"])), Some("peer-join"));
+        st.call_members = list(&["me"]);
+        assert_eq!(peer_sound(&st, &list(&["me", "kari"])), Some("peer-leave"));
+        assert_eq!(peer_sound(&st, &list(&["me"])), None);
+        st.in_voice = None;
+        assert_eq!(peer_sound(&st, &list(&["me", "kari"])), None);
+    }
+
+    #[test]
     fn a_report_names_people_by_user_and_leaves_out_senders_it_cannot_name() {
         let Some(Line::Report(r)) = parse("r 0 -30.0 1 l=7:-20.0,9:-50.0 b=7:22.0 s=7,9 t=7:18.0 c=7:3,9:1") else { panic!("not a report") };
         let senders = HashMap::from([(7, "kari".to_string())]);
@@ -318,7 +354,7 @@ mod tests {
             assert!(matches!(rx.try_recv(), Ok(Command::JoinVoice(ch)) if ch == "v"));
         }
         rt.block_on(lost(&call, &events, &tx, "gone".into()));
-        assert_eq!(kinds(&events), ["voice_failed"]);
+        assert_eq!(kinds(&events), ["sound", "voice_failed"]);
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceJoined(false))));
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceStream(s)) if s.is_empty()));
         assert!(rx.try_recv().is_err() && call.lock().unwrap().wanted.is_none());
