@@ -40,6 +40,7 @@ mod reactions;
 mod previews;
 mod theme;
 mod tour;
+mod video;
 mod scan;
 mod sealed;
 mod custom_emoji;
@@ -80,6 +81,7 @@ pub struct GrytSession {
     scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
     pairing: Mutex<pairing::Runs>,
     mic_test: Mutex<Option<gryt_voice_engine::Engine>>,
+    video: video::Video,
 }
 
 #[repr(C)]
@@ -166,6 +168,7 @@ impl Storage for HostStorage {
 impl Drop for GrytSession {
     fn drop(&mut self) {
         self.events.lock().expect("event queue").listener = None;
+        video::set_sink(&self.video, None, std::ptr::null_mut());
         if let Some(storage) = &self.storage {
             *storage.0.lock().expect("storage") = None;
         }
@@ -335,7 +338,7 @@ impl GrytSession {
                             let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
-                            let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, store: self.storage.clone(), closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
+                            let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, store: self.storage.clone(), closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::with_video(self.video.clone()) };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -441,6 +444,7 @@ impl GrytSession {
             }
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
             (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
+            (Some("video_watch"), _) => video::watch(&self.video, &command),
             (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
                 Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": "Not connected to the server yet" })),
                 Some(id) => {
@@ -1269,7 +1273,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -1309,6 +1313,13 @@ pub extern "C" fn gryt_session_set_event_callback(session: *mut GrytSession, cal
     if let Some(listener) = &outbox.listener {
         outbox.queue.drain(..).for_each(|event| listener.deliver(&event));
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_session_set_video_callback(session: *mut GrytSession, callback: Option<video::FrameCallback>, user_data: *mut c_void) {
+    // SAFETY: as in gryt_session_send_json.
+    let Some(session) = (unsafe { session.as_ref() }) else { return };
+    video::set_sink(&session.video, callback, user_data);
 }
 
 #[unsafe(no_mangle)]
