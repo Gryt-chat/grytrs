@@ -582,10 +582,22 @@ public struct Message: Decodable, Sendable, Equatable {
     public let createdAt: String?
     public var notice: Notice? = nil
     public var blocks: [MdBlock]? = nil
+    public var files: [MessageFile]? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks)
     }
+}
+
+public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let state: String
+    public let size: String
+    public var width: Int? = nil
+    public var height: Int? = nil
+    public var url: String? = nil
+    public var full: String? = nil
 }
 
 public struct MdBlock: Decodable, Sendable, Equatable {
