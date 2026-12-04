@@ -258,6 +258,8 @@ impl GrytSession {
             (Some("theme_read"), _) => Some(theme::read(&command)),
             (Some("theme_save"), _) => Some(theme::save(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_delete"), _) => Some(theme::delete(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("theme_editor"), _) => Some(theme::editor(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("theme_edit"), _) => Some(theme::edit(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
                 (None, _) => json!({ "type": "error", "message": "that needs a session with storage" }),
                 (Some(store), _) if command["type"] == "profile" => profile(store),

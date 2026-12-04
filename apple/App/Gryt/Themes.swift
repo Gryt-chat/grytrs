@@ -29,6 +29,7 @@ struct ThemeScreen: View {
                             Text("Make one").font(Theme.font(13, 600)).foregroundStyle(Theme.accent).underline()
                         }
                     }
+                    GrytButton(title: "Edit colours", tone: .neutral, size: .small, icon: .paletteFill) { shell.youPath.append(.themeEditor) }
                 }
                 .padding(16)
                 .padding(.bottom, TabBar.space + 40)
