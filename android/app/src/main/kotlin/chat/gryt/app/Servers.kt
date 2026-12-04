@@ -249,14 +249,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun sendDm(conversation: String, text: String) {
         val id = java.util.UUID.randomUUID().toString()
-        dms[conversation] = dms[conversation].orEmpty() + ChatMessage(id, conversation, me.orEmpty(), "", text)
+        dms[conversation] = dms[conversation].orEmpty() + ChatMessage(id, conversation, me.orEmpty(), "", text, createdAt = java.time.Instant.now().toString())
         dmStates[id] = DmState.Sending
         session?.send(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text)))
     }
 
     fun sendGroup(conversation: String, text: String) {
         val id = java.util.UUID.randomUUID().toString()
-        messages[conversation] = messages[conversation].orEmpty() + ChatMessage(id, conversation, me.orEmpty(), "", text)
+        messages[conversation] = messages[conversation].orEmpty() + ChatMessage(id, conversation, me.orEmpty(), "", text, createdAt = java.time.Instant.now().toString())
         dmStates[id] = DmState.Sending
         echoes += id
         groupSend(conversation, id, text, false)
@@ -472,14 +472,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "dm_history" -> {
                 val id = event.getString("conversation_id")
-                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text")) } + pending
+                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at")) }
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at")) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"))
             }
             "dm_sent" -> {
                 val id = event.getString("conversation_id")
@@ -487,7 +487,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 dmStates.remove(mid)
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
-                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text)
+                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"))
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
             "dm_failed" -> {
