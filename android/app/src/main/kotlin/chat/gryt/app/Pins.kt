@@ -121,16 +121,17 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
     val context = LocalContext.current
     val m = held.message
     val pinned = connection.pins[conversation].orEmpty().any { it.id == m.id }
-    val ours = channel && m.sender != "system" && connection.acknowledged(m.id)
+    val ours = m.sender != "system" && connection.acknowledged(m.id)
     val mine = m.sender == connection.me
+    val mls = conversation in connection.dms
     val actions = listOfNotNull(
         Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = m }.takeIf { canReplyTo(m) && connection.dmStates[m.id] == null },
         Action("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
         }.takeIf { m.text.isNotEmpty() },
         Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel },
-        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && m.sealedNote == null },
-        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m.id) }.takeIf { ours && !mine },
+        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed },
+        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m.id) }.takeIf { ours && !mine && !mls },
         Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine },
     )
     BackHandler(onBack = onClose)

@@ -12,6 +12,11 @@ extension Message {
         (m.replyTo, m.quote) = (to, quote)
         return m
     }
+    func marked(edited: Bool?, sealed: String? = nil) -> Message {
+        var m = self
+        (m.edited, m.sealed) = (edited, sealed)
+        return m
+    }
     func named(_ name: String?) -> Message {
         Message(conversationId: conversationId, messageId: messageId, senderId: senderId, nickname: name, text: text, createdAt: createdAt).replying(replyTo, quote)
     }
