@@ -116,7 +116,7 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
 private data class Action(val label: String, val icon: Icon, val danger: Boolean = false, val run: () -> Unit)
 
 @Composable
-fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, ask: (Sheet) -> Unit = {}, onClose: () -> Unit) {
+fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, ask: (Sheet) -> Unit = {}, emoji: @Composable (String) -> ImageBitmap? = { null }, onClose: () -> Unit) {
     val c = colors
     val context = LocalContext.current
     val m = held.message
@@ -161,7 +161,7 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
             Modifier.offset(y = top).padding(horizontal = space(4)).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {},
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (react) QuickReactions(connection.quickReactions, more = { onClose(); connection.pickEmoji(m) }) { onClose(); connection.react(m, it, record = true) }
+            if (react) QuickReactions(connection.quickReactions, more = { onClose(); connection.pickEmoji(m) }, emoji = emoji) { onClose(); connection.react(m, it, record = true) }
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(18.dp)).padding(space(3))) {
                 HeldPreview(held.message, picture)
             }

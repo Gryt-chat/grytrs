@@ -53,12 +53,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
-data class EmojiItem(val e: String, val n: String)
-data class EmojiPick(val recent: List<EmojiItem>, val groups: List<Pair<String, List<EmojiItem>>>)
+data class EmojiItem(val e: String, val n: String, val u: String? = null)
+data class EmojiPick(val custom: List<EmojiItem>, val recent: List<EmojiItem>, val groups: List<Pair<String, List<EmojiItem>>>)
 
 private const val COLS = 8
 private val TAB_ICONS = mapOf(
-    "Recently used" to Icon.ClockBold, "Smileys" to Icon.SmileyWinkBold, "People" to Icon.HandWavingBold, "Animals & Nature" to Icon.PawPrintBold,
+    "This server" to Icon.SparkleBold, "Recently used" to Icon.ClockBold, "Smileys" to Icon.SmileyWinkBold, "People" to Icon.HandWavingBold, "Animals & Nature" to Icon.PawPrintBold,
     "Food & Drink" to Icon.ForkKnifeBold, "Activities" to Icon.SoccerBallBold, "Travel & Places" to Icon.AirplaneTiltBold, "Objects" to Icon.LightbulbBold,
     "Symbols" to Icon.HeartBold, "Flags" to Icon.FlagBold,
 )
@@ -71,7 +71,7 @@ private sealed interface PickRow {
 
 // TS EmojiPicker: recent and every group in one list, with a tab row that jumps between them.
 @Composable
-fun EmojiPicker(connection: ServerConnection, message: ChatMessage) {
+fun EmojiPicker(shell: Shell, connection: ServerConnection, message: ChatMessage) {
     val c = colors
     val close = { connection.picking = null }
     var search by remember { mutableStateOf("") }
@@ -80,7 +80,7 @@ fun EmojiPicker(connection: ServerConnection, message: ChatMessage) {
     val results = connection.emojiResults?.takeIf { it.first == query }
     val sections = when {
         query.isNotEmpty() -> results?.second?.takeIf { it.isNotEmpty() }?.let { listOf("Results for “$query”" to it) }.orEmpty()
-        else -> connection.emojiPick?.let { listOf("Recently used" to it.recent) + it.groups }.orEmpty().filter { it.second.isNotEmpty() }
+        else -> connection.emojiPick?.let { listOf("This server" to it.custom, "Recently used" to it.recent) + it.groups }.orEmpty().filter { it.second.isNotEmpty() }
     }
     val rows = remember(sections) { sections.flatMap { (label, items) -> listOf(PickRow.Header(label)) + items.chunked(COLS).map { PickRow.Cells(label, it) } } }
     val list = rememberLazyListState()
@@ -129,7 +129,7 @@ fun EmojiPicker(connection: ServerConnection, message: ChatMessage) {
                                         Box(
                                             Modifier.size(cell).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = "React with :${e.n}:" }.clickable(role = Role.Button) { choose(e.e) },
                                             contentAlignment = Alignment.Center,
-                                        ) { Txt(e.e, c.text, 28.sp) }
+                                        ) { EmojiGlyph(e.e, 28, shell.image(e.u)) }
                                     }
                                 }
                             }

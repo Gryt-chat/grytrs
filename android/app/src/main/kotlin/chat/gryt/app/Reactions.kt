@@ -1,5 +1,6 @@
 package chat.gryt.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -52,7 +54,7 @@ fun ReactionChips(shell: Shell, connection: ServerConnection, message: ChatMessa
     val toggle = connection.may(message.conversation, "add_reactions")
     FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.reactions.forEach { r ->
-            Chip(r.src, r.count, r.mine, 15, Modifier
+            Chip(r.src, r.count, r.mine, 15, shell.image(connection.emojiPicture(r.src)), Modifier
                 .semantics { contentDescription = r.label; selected = r.mine }
                 .combinedClickable(onLongClickLabel = "See who reacted", onLongClick = { shown = r.src }) { if (toggle) connection.react(message, r.src) })
         }
@@ -78,7 +80,7 @@ private fun ReactionPeople(shell: Shell, connection: ServerConnection, reactions
             ) {
                 FlowRow(Modifier.padding(horizontal = space(3), vertical = space(4)), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     reactions.forEach { x ->
-                        Chip(x.src, x.count, x.src == r.src, 16, Modifier.semantics { contentDescription = "${x.src}, ${x.count}"; selected = x.src == r.src }.clickable(role = Role.Button) { pick(x.src) })
+                        Chip(x.src, x.count, x.src == r.src, 16, shell.image(connection.emojiPicture(x.src)), Modifier.semantics { contentDescription = "${x.src}, ${x.count}"; selected = x.src == r.src }.clickable(role = Role.Button) { pick(x.src) })
                     }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = space(4))) {
@@ -97,7 +99,7 @@ private fun ReactionPeople(shell: Shell, connection: ServerConnection, reactions
 }
 
 @Composable
-private fun Chip(src: String, count: Int, on: Boolean, label: Int, modifier: Modifier) {
+private fun Chip(src: String, count: Int, on: Boolean, label: Int, picture: ImageBitmap?, modifier: Modifier) {
     val c = colors
     val shape = RoundedCornerShape(50)
     Row(
@@ -105,14 +107,20 @@ private fun Chip(src: String, count: Int, on: Boolean, label: Int, modifier: Mod
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Txt(src, c.text, label.sp)
+        EmojiGlyph(src, label, picture)
         Txt("$count", if (on) c.accent else c.muted, 13.sp, weight = FontWeight.W600)
     }
 }
 
+// A server's own emoji is its picture; anything else, or one not loaded yet, is the text.
+@Composable
+fun EmojiGlyph(src: String, size: Int, picture: ImageBitmap?) {
+    if (picture != null) Image(picture, null, Modifier.size((size * 1.2f).dp)) else Txt(src, colors.text, size.sp)
+}
+
 // The quick row over the hold menu: the six you use most on this server.
 @Composable
-fun QuickReactions(list: List<String>, more: (() -> Unit)? = null, pick: (String) -> Unit) {
+fun QuickReactions(list: List<String>, more: (() -> Unit)? = null, emoji: @Composable (String) -> ImageBitmap? = { null }, pick: (String) -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(50)
     Row(Modifier.clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -120,7 +128,7 @@ fun QuickReactions(list: List<String>, more: (() -> Unit)? = null, pick: (String
             Box(
                 Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "React with $src" }.clickable(role = Role.Button) { pick(src) },
                 contentAlignment = Alignment.Center,
-            ) { Txt(src, c.text, 22.sp) }
+            ) { EmojiGlyph(src, 22, emoji(src)) }
         }
         if (more != null) Box(
             Modifier.size(40.dp).clip(CircleShape).background(c.surface).semantics { contentDescription = "More emoji" }.clickable(role = Role.Button, onClick = more),
