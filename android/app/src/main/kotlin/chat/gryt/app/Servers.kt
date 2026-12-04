@@ -143,6 +143,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
+    var polling by mutableStateOf(false)
+    var pollRoles by mutableStateOf<List<PollRole>?>(null)
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
@@ -637,6 +639,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "channels" -> {
                 val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty()) }
                 serverMay = event.strings("may")
+                pollRoles = if (event.optBoolean("polls")) event.optJSONArray("poll_roles")?.objects()?.map { PollRole(it.getString("id"), it.getString("name"), it.text("color")) }.orEmpty() else null
                 val changed = list.map { it.id } != channels.map { it.id }
                 channels = list
                 if (changed) onChannels()
