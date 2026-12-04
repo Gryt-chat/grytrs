@@ -257,7 +257,11 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                 }
             }
             LinkRole.Approver to "claiming", LinkRole.Approver to "waiting" -> Line("Waiting for the new device…")
-            LinkRole.Approver to "signing_in", LinkRole.Approver to "browser" -> Line("$device wants to sign in to your Gryt account, and this app can't do account sign-in yet.")
+            LinkRole.Approver to "signing_in" -> Line("Signing in $device…")
+            LinkRole.Approver to "browser" -> {
+                Line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
+                Line("Waiting for $device to sign in…")
+            }
             LinkRole.Approver to "waiting_ready", LinkRole.Approver to "adding", LinkRole.Approver to "sending" -> Line("Adding $device to your conversations…")
             LinkRole.NewDevice to "signing_in" -> Line("Your other device is signing this one in…")
             LinkRole.NewDevice to "joining" -> Line("Joining your servers…")
