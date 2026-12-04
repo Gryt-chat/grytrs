@@ -683,7 +683,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| {
                 let (color, color_light) = name_colors(st, &m.role);
                 let banner = m.banner.as_ref().map(|(id, video)| s.file_access().url(host, secure, id, *video, now_ms()));
-                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "tag": m.tag })
+                let banner_video = m.banner.as_ref().filter(|(_, video)| *video).map(|(id, _)| s.file_access().url(host, secure, id, false, now_ms()));
+                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag })
             }).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {

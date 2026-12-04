@@ -44,7 +44,7 @@ data class LanServer(val name: String, val host: String, val port: Int, val addr
 
 data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet())
 
-data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null)
+data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null)
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null)
 
@@ -537,7 +537,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 channels = list
                 if (changed) onChannels()
             }
-            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture"), it.text("color"), it.text("color_light"), it.text("banner"), it.text("tag")) }
+            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture"), it.text("color"), it.text("color_light"), it.text("banner"), it.text("tag"), it.text("banner_video")) }
             "dropped" -> {
                 online = false
                 if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)

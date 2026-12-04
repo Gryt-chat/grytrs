@@ -620,6 +620,7 @@ public struct Member: Decodable, Sendable, Equatable {
     public var color: String? = nil
     public var colorLight: String? = nil
     public var banner: String? = nil
+    public var bannerVideo: String? = nil
     public var tag: String? = nil
 }
 
