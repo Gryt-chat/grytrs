@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -62,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,16 +155,6 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
     }
 }
 
-// A mention of you gets a tint behind it, like the phone app; an unknown channel reads as private.
-fun spanned(spans: List<Span>, c: GrytColors) = buildAnnotatedString {
-    for (s in spans) when (s.style) {
-        "hit" -> withStyle(SpanStyle(color = c.accent, fontWeight = FontWeight.W800, background = c.surfaceHover)) { append(s.text) }
-        "token", "channel" -> withStyle(SpanStyle(color = c.accent, fontWeight = FontWeight.W600)) { append(s.text) }
-        "private" -> withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.W600)) { append(s.text) }
-        else -> append(s.text)
-    }
-}
-
 val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
 @Composable
@@ -228,18 +216,15 @@ fun MessageRow(
                     messageTime(message.createdAt)?.let { Txt(it, c.muted, if (compact) 11.sp else 13.sp, lineHeight = if (bubbles || compact) 17.sp else 21.sp) }
                 }
             }
-            val text = message.sealedNote?.let(::AnnotatedString) ?: message.spans?.let { spanned(it, c) } ?: AnnotatedString(message.text)
-            val color = if (message.sealedNote == null) c.text else c.muted
             if (bubbles) {
                 val shape = RoundedCornerShape(Radius.md + 10.dp)
-                Txt(
-                    text, color, 16.sp,
+                MessageText(
+                    message, 16.sp, 22.sp,
                     Modifier.padding(start = if (right) 40.dp else 0.dp, end = if (right) 0.dp else 40.dp)
                         .clip(shape).background(if (mine) c.accent.copy(alpha = 0.2f) else c.surfaceRaised).padding(10.dp),
-                    lineHeight = 22.sp,
                 )
             } else {
-                Txt(text, color, if (compact) 16.5.sp else 16.sp, lineHeight = if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start)
+                MessageText(message, if (compact) 16.5.sp else 16.sp, if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start)
             }
             if (message.links.isNotEmpty()) cards?.invoke()
             if (pinned) Txt("pinned", c.muted, 12.sp)

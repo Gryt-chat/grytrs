@@ -46,9 +46,11 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val spans: List<Span>? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null)
 
-data class Span(val text: String, val style: String?)
+data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
+
+data class MdBlock(val kind: String, val runs: List<Span>, val top: Float)
 
 data class Person(val id: String, val nickname: String?)
 
@@ -478,14 +480,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "dm_history" -> {
                 val id = event.getString("conversation_id")
-                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), spans = spans(it)) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), spans = spans(it)) } + pending
+                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it)) }
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it)) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), spans = spans(event))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
@@ -495,7 +497,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 dmStates.remove(mid)
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
-                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), spans = spans(event))
+                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), blocks = blocks(event))
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
             "dm_failed" -> {
@@ -579,7 +581,7 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        spans(m))
+        blocks(m))
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
@@ -1544,4 +1546,8 @@ data class ThemeCollection(val name: String, val note: String, val themes: List<
 fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
 private fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHex(getString(k))?.let { k to it } }.toMap()
 
-private fun spans(m: JSONObject) = m.optJSONArray("spans")?.objects()?.map { Span(it.optString("text"), it.text("style")) }
+private fun blocks(m: JSONObject) = m.optJSONArray("blocks")?.objects()?.map { b ->
+    MdBlock(b.optString("kind"), b.getJSONArray("runs").objects().map {
+        Span(it.optString("text"), it.text("style"), it.text("href"), it.text("channel"), it.optBoolean("bold"), it.optBoolean("italic"), it.optBoolean("strike"), it.optBoolean("code"))
+    }, b.optDouble("top", 0.0).toFloat())
+}
