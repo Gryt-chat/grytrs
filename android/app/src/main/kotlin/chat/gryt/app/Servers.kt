@@ -96,6 +96,8 @@ data class VoiceCall(
     val deafened: Boolean = false,
     val speaking: Set<String> = emptySet(),
     val micSpeaking: Boolean = false,
+    val camera: Boolean = false,
+    val front: Boolean = true,
 )
 
 sealed interface ConnectionStatus {
@@ -177,7 +179,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val filesSent = mutableStateMapOf<String, FilesSent>()
     val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
-    var call by mutableStateOf<VoiceCall?>(null)
+    private var callState by mutableStateOf<VoiceCall?>(null)
+    var call: VoiceCall?
+        get() = callState
+        set(value) {
+            callState = value
+            if (value?.camera != true) cameraSender = cameraSender?.let { it.stop(); null }
+        }
+    var cameraSender: CameraSender? = null
+        private set
     var pushToTalk = false
         set(value) { field = value; talking = false }
     var talking by mutableStateOf(false)
@@ -504,6 +514,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         call?.channelId?.takeIf { it == calling?.conversationId }?.let(::cancel)
         call = null
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
+    }
+
+    fun setCamera(context: Context, on: Boolean, front: Boolean = true, failed: (String) -> Unit = {}) {
+        val session = session ?: return
+        val me = me ?: return
+        call = call?.copy(camera = on, front = front) ?: return
+        ask(JSONObject(mapOf("type" to "camera", "on" to on)))
+        if (!on) return
+        cameraSender?.stop()
+        cameraSender = CameraSender(context, session, me).also { it.start(front) { problem -> setCamera(context, false); failed(problem) } }
     }
 
     fun setVoice(muted: Boolean, deafened: Boolean) {

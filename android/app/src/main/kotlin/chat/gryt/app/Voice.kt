@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -191,8 +192,10 @@ class CallService : Service() {
 @Composable
 fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio: CallAudio) {
     val c = colors
+    val context = LocalContext.current
     var routes by remember { mutableStateOf<List<Route>?>(null) }
-    BackHandler { if (routes != null) routes = null else shell.callOpen = false }
+    var cameraMenu by remember { mutableStateOf(false) }
+    BackHandler { if (routes != null || cameraMenu) { routes = null; cameraMenu = false } else shell.callOpen = false }
     Column(
         Modifier.fillMaxSize().background(c.bg).clickable(enabled = false) {}
             .padding(WindowInsets.statusBars.asPaddingValues()).padding(WindowInsets.navigationBars.asPaddingValues()),
@@ -210,6 +213,10 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
         Box(Modifier.weight(1f)) {
             CallTiles(connection, connection.people(call), shell::image)
             routes?.let { list -> RoutePicker(list, audio.current()) { if (audio.select(it.id)) routes = null } }
+            if (cameraMenu && call.camera) CameraMenu(
+                switch = { cameraMenu = false; connection.setCamera(context, true, !call.front) { shell.show(it) } },
+                off = { cameraMenu = false; connection.setCamera(context, false) },
+            )
         }
         Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
             val (lockedMic, lockedEar) = connection.serverMuted to connection.serverDeafened
@@ -220,7 +227,14 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             ControlButton(if (call.deafened || lockedEar) Icon.EarSlashFill else Icon.EarFill, if (call.deafened || lockedEar) "Undeafen" else "Deafen", call.deafened, blocked = lockedEar) {
                 if (lockedEar) shell.show("You are server deafened by an admin.") else connection.setVoice(call.muted, !call.deafened)
             }
+            if (call.camera) ControlButton(Icon.CameraFill, "Camera is on", live = true, selected = cameraMenu) { routes = null; cameraMenu = !cameraMenu }
+            else if (call.conversation || connection.may(call.channelId, "share_video")) ControlButton(Icon.CameraSlashFill, "Turn the camera on") {
+                shell.askCamera { ok ->
+                    if (ok) connection.setCamera(context, true, call.front) { shell.show(it) } else shell.show("Gryt can't use the camera. Allow it in Settings.")
+                }
+            }
             ControlButton(Icon.SpeakerHighFill, audio.current()?.let { "Output: ${it.name}" } ?: "Choose output", selected = routes != null) {
+                cameraMenu = false
                 routes = if (routes == null) audio.outputs() else null
             }
             Box(
@@ -323,7 +337,9 @@ private fun CallTile(connection: ServerConnection, person: CallPerson, picture: 
     val label = listOfNotNull(person.name, "speaking".takeIf { person.speaking }, if (person.deafened) "deafened" else if (person.muted) "muted" else null).joinToString(", ")
     BoxWithConstraints(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised).semantics { contentDescription = label }) {
         val avatar = min(maxWidth, maxHeight) * 0.38f
-        if (person.camera && person.id != connection.me) VideoView(connection, person.id, 0, Modifier.fillMaxSize(), fill = true)
+        val mine = person.id == connection.me
+        val mirror = mine && connection.call?.front != false
+        if (if (mine) connection.call?.camera == true else person.camera) VideoView(connection, person.id, 0, Modifier.fillMaxSize().graphicsLayer { scaleX = if (mirror) -1f else 1f }, fill = true)
         else Box(
             Modifier.align(Alignment.Center).size(avatar + 10.dp).border(3.dp, if (person.speaking) c.success else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
@@ -349,11 +365,12 @@ private fun TalkButton(connection: ServerConnection) {
 }
 
 @Composable
-private fun ControlButton(icon: Icon, label: String, off: Boolean = false, selected: Boolean = false, blocked: Boolean = false, onClick: () -> Unit) {
+private fun ControlButton(icon: Icon, label: String, off: Boolean = false, selected: Boolean = false, blocked: Boolean = false, live: Boolean = false, onClick: () -> Unit) {
     val c = colors
     val fill = when {
         blocked -> c.surfaceRaised
         off -> c.danger.copy(alpha = 0.18f)
+        live -> c.success.copy(alpha = 0.18f)
         selected -> c.surfaceHover
         else -> c.surfaceRaised
     }
@@ -361,7 +378,7 @@ private fun ControlButton(icon: Icon, label: String, off: Boolean = false, selec
         Modifier.size(52.dp).alpha(if (blocked) 0.6f else 1f).clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        IconView(icon, 22.dp, if (off || blocked) c.danger else c.text)
+        IconView(icon, 22.dp, if (off || blocked) c.danger else if (live) c.success else c.text)
         if (blocked) IconView(Icon.LockSimpleFill, 12.dp, c.danger, Modifier.align(Alignment.BottomEnd).padding(8.dp))
     }
 }
@@ -383,6 +400,17 @@ private fun BoxScope.RoutePicker(routes: List<Route>, current: Route?, pick: (Ro
                 Txt(route.name, if (on) c.accent else c.text, 16.sp, Modifier.weight(1f), weight = if (on) FontWeight.W600 else FontWeight.W400, oneLine = true)
                 if (on) IconView(Icon.CheckBold, 18.dp, c.accent)
             }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.CameraMenu(switch: () -> Unit, off: () -> Unit) {
+    val c = colors
+    val shape = RoundedCornerShape(Radius.lg)
+    Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = space(4), vertical = space(2)).fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)) {
+        listOf(Triple("Switch camera", c.text, switch), Triple("Turn camera off", c.danger, off)).forEach { (label, tint, act) ->
+            Txt(label, tint, 16.sp, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = act).padding(horizontal = space(4), vertical = space(3)))
         }
     }
 }
