@@ -63,6 +63,15 @@ fn top(prev: &str, next: &str, after_blank: bool) -> f64 {
     }
 }
 
+pub fn edit_draft(st: &ServerState, text: &str) -> gryt_core::edit_draft::EditDraft {
+    gryt_core::edit_draft::draft(text, &|id, host| host.is_none().then(|| st.channels.iter().find(|c| c.id == id).map(|c| c.name.clone())).flatten())
+}
+
+// What the composer shows when this message is edited, when that isn't the stored text.
+pub fn draft(st: &ServerState, text: &str) -> Option<String> {
+    Some(edit_draft(st, text).text).filter(|d| d != text)
+}
+
 // None when the text has no markup, so the apps draw it as it is.
 pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
     let roles = gryt_core::permissions::held_role_ids(&st.role, st.role_ids.as_deref());

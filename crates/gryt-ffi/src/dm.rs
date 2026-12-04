@@ -180,6 +180,9 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
         let files = o["files"].as_array().map_or(0, Vec::len);
         o["quote"] = json!(crate::markdown::quote(st, text.as_deref().unwrap_or(""), files));
+        if let Some(d) = text.as_deref().and_then(|t| crate::markdown::draft(st, t)) {
+            o["draft"] = json!(d);
+        }
         if let Some(spans) = text.and_then(|t| crate::markdown::blocks(st, &t)) {
             o["blocks"] = spans;
         }
@@ -276,6 +279,7 @@ mod tests {
         with_blocks(&st, &mut e);
         assert_eq!(e["messages"][0]["blocks"][0]["runs"], json!([{ "text": "hi " }, { "text": "@Me", "style": "hit" }]));
         assert!(e["messages"][1].get("blocks").is_none());
+        assert_eq!((&e["messages"][0]["draft"], e["messages"][1].get("draft")), (&json!("hi @Me"), None));
         let mut sent = json!({ "type": "dm_sent", "content": { "text": "[@Me](mention:me)" } });
         with_blocks(&st, &mut sent);
         assert_eq!(sent["blocks"][0]["runs"][0]["style"], "hit");

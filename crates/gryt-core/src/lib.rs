@@ -51,6 +51,7 @@ pub mod dm_info;
 pub mod dm_privacy;
 pub mod dm_rows;
 pub mod doctor;
+pub mod edit_draft;
 pub mod edit_mentions;
 pub mod format_bar;
 pub mod embedded_config;

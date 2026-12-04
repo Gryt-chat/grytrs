@@ -395,7 +395,7 @@ struct DmScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
-                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed)
+                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft)
                             let parent = m.replyTo.flatMap { byId[$0] }.map { $0.named(name($0.senderId)) }
                             VStack(alignment: .leading, spacing: 2) {
                                 if let day = rows[index].day { DayDivider(label: day) }
@@ -525,7 +525,7 @@ private struct DmComposer: View {
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.text, true) }
+            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
         }
     }
 

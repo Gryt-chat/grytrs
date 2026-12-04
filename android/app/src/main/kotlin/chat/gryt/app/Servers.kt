@@ -46,7 +46,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null)
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -249,9 +249,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
 
     // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
-    fun edit(conversation: String, message: String, text: String) {
-        if (conversation in dms) return change(conversation, JSONObject(mapOf("type" to "edit", "id" to message, "text" to text)))
-        session?.send(JSONObject(mapOf("type" to "edit", "conversation_id" to conversation, "message_id" to message, "text" to text)))
+    fun edit(conversation: String, message: ChatMessage, text: String) {
+        if (conversation in dms) return change(conversation, JSONObject(mapOf("type" to "edit", "id" to message.id, "text" to text, "original" to message.text)))
+        session?.send(JSONObject(mapOf("type" to "edit", "conversation_id" to conversation, "message_id" to message.id, "text" to text, "original" to message.text)))
     }
 
     fun delete(conversation: String, message: String) {
@@ -269,7 +269,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         val list = dms[conversation] ?: return
         if (list.none { it.id == id && it.sender == sender }) return
         when (content.optString("type")) {
-            "edit" -> dms[conversation] = list.map { if (it.id == id) it.copy(text = content.optString("text"), blocks = blocks(event), quote = event.optString("quote"), edited = true) else it }
+            "edit" -> dms[conversation] = list.map { if (it.id == id) it.copy(text = content.optString("text"), blocks = blocks(event), quote = event.optString("quote"), edited = true, draft = event.text("draft")) else it }
             "delete" -> {
                 dms[conversation] = list.filter { it.id != id }
                 if (editing[conversation]?.id == id) editing.remove(conversation)
@@ -565,13 +565,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_history" -> {
                 val id = event.getString("conversation_id")
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited")) } + pending
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft")) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
@@ -583,7 +583,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (event.optJSONObject("content")?.optString("type") != "message") return applyDmChange(id, me.orEmpty(), event)
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
-                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), blocks = blocks(event), replyTo = event.optJSONObject("content")?.text("replyTo"), quote = event.optString("quote"))
+                val draft = event.text("draft")
+                if (list.any { it.id == mid }) dms[id] = list.map { if (it.id == mid) it.copy(draft = draft) else it }
+                else if (text != null) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), blocks = blocks(event), replyTo = event.optJSONObject("content")?.text("replyTo"), quote = event.optString("quote"), draft = draft)
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
             "file_opened" -> event.text("path")?.let { opened[event.getString("id")] = it } ?: opening.remove(event.getString("id"))
@@ -669,7 +671,7 @@ fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.l
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"))
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))

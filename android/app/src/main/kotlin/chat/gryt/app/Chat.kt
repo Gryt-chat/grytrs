@@ -270,7 +270,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     val focus = remember { FocusRequester() }
     LaunchedEffect(connection.replying[channel.id]?.id) { if (connection.replying[channel.id] != null) focus.requestFocus() }
     val editing = connection.editing[channel.id]
-    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.text; focus.requestFocus() } }
+    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.draft ?: editing.text; focus.requestFocus() } }
     val stopEditing = { connection.editing.remove(channel.id); text = "" }
     LaunchedEffect(connection.filesSent[channel.id]) {
         val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
@@ -313,7 +313,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     val send = {
         val body = text.trim()
         if (editing != null) {
-            connection.edit(channel.id, editing.id, body)
+            connection.edit(channel.id, editing, body)
             stopEditing()
         } else if (!uploading) shell.whenTermsAgreed {
             val replyTo = connection.replying[channel.id]?.id

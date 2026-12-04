@@ -325,7 +325,7 @@ private struct Composer: View {
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.text, true) }
+            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
