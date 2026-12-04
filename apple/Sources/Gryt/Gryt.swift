@@ -90,6 +90,10 @@ public enum Command: Encodable, Sendable {
     case micTest(Bool, mic: String? = nil)
     case linkPreview(url: String, conversationId: String)
     case openFile(id: String, dir: String)
+    case discordOpen(path: String)
+    case discordPlan(channelId: String)
+    case discordStart(conversationId: String, everything: Bool, dir: String)
+    case discordStop
     case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
@@ -108,7 +112,7 @@ public enum Command: Encodable, Sendable {
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
         case appearance, kind, key, value
         case deviceId = "device_id"
-        case role, add, phrase, duration, on
+        case role, add, phrase, duration, on, everything
         case grytUserId = "gryt_user_id"
         case issuer
         case identityService = "identity_service"
@@ -177,6 +181,19 @@ public enum Command: Encodable, Sendable {
             try c.encode("open_file", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(dir, forKey: .dir)
+        case let .discordOpen(path):
+            try c.encode("discord_open", forKey: .type)
+            try c.encode(path, forKey: .path)
+        case let .discordPlan(channelId):
+            try c.encode("discord_plan", forKey: .type)
+            try c.encode(channelId, forKey: .channelId)
+        case let .discordStart(conversationId, everything, dir):
+            try c.encode("discord_start", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(everything, forKey: .everything)
+            try c.encode(dir, forKey: .dir)
+        case .discordStop:
+            try c.encode("discord_stop", forKey: .type)
         case let .dmHistory(conversationId):
             try c.encode("dm_history", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -715,6 +732,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var edited: Bool? = nil
     public var sealed: String? = nil
     public var draft: String? = nil
+    public var importedFrom: String? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
@@ -915,6 +933,39 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var quote: String? = nil
     public var edited: Bool? = nil
     public var draft: String? = nil
+    public var importedFrom: String? = nil
+}
+
+public struct DiscordDm: Decodable, Sendable, Equatable, Identifiable {
+    public let channelId: String
+    public let name: String
+    public var avatarUrl: String? = nil
+    public let messages: Int
+    public let files: Int
+    public var id: String { channelId }
+}
+
+public struct DiscordProgress: Decodable, Sendable, Equatable {
+    public struct Count: Decodable, Sendable, Equatable {
+        public let done: Int
+        public let total: Int
+    }
+    public let messages: Count
+    public let downloaded: Count
+    public let sent: Count
+    public var finishesAt: Double? = nil
+}
+
+public struct DiscordDone: Decodable, Sendable, Equatable {
+    public struct LeftOut: Decodable, Sendable, Equatable {
+        public let name: String
+        public var size: Double? = nil
+    }
+    public var messages: Int? = nil
+    public var tooLarge: Int? = nil
+    public var missing: Int? = nil
+    public var leftOut: [LeftOut]? = nil
+    public var error: String? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
@@ -1025,6 +1076,11 @@ public enum Event: Decodable, Sendable, Equatable {
     case linkPreview(url: String, card: LinkCard?)
     case memberCard(MemberCardArt)
     case fileOpened(id: String, path: String?)
+    case discordDms([DiscordDm], error: String?)
+    case discordPlan(messages: Int, withFiles: Int, error: String?)
+    case discordProgress(conversationId: String, DiscordProgress)
+    case discordDone(conversationId: String?, DiscordDone)
+    case dmImported(conversationId: String)
     case sound(String)
     case unknown(String)
 
@@ -1036,6 +1092,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
+        case dms, withFiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -1168,6 +1225,12 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
+        case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "discord_plan":
+            self = .discordPlan(messages: try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0, withFiles: try c.decodeIfPresent(Int.self, forKey: .withFiles) ?? 0, error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "discord_progress": self = .discordProgress(conversationId: try c.decode(String.self, forKey: .conversationId), try DiscordProgress(from: decoder))
+        case "discord_done": self = .discordDone(conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId), try DiscordDone(from: decoder))
+        case "dm_imported": self = .dmImported(conversationId: try c.decode(String.self, forKey: .conversationId))
         case "file_opened": self = .fileOpened(id: try c.decode(String.self, forKey: .id), path: try c.decodeIfPresent(String.self, forKey: .path))
         case "member_card": self = .memberCard(try MemberCardArt(from: decoder))
         case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))

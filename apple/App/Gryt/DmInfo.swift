@@ -14,6 +14,7 @@ struct DmInfoSheet: View {
     let pick: (String) -> Void
     @State private var leaving = false
     @State private var choosing = false
+    @State private var importing = false
 
     private var group: Bool { conversation.kind == "group" }
 
@@ -41,6 +42,9 @@ struct DmInfoSheet: View {
             }
         }
         .animation(.easeOut(duration: 0.26), value: open)
+        .sheet(isPresented: $importing, onDismiss: { connection.discordStop() }) {
+            DiscordImportSheet(connection: connection, conversationId: conversation.id, peerName: conversation.other?.nickname ?? conversation.title, open: $importing)
+        }
         .confirmationDialog("Notifications", isPresented: $choosing, titleVisibility: .visible) {
             let level = shell.notify?.level(server.host, conversation.id) ?? "all"
             ForEach(group ? ["all", "mentions", "none"] : ["all", "none"], id: \.self) { value in
@@ -76,6 +80,18 @@ struct DmInfoSheet: View {
             .frame(maxWidth: .infinity).padding(.top, 8)
         }
 
+        if !group {
+            Button(action: startImport) {
+                HStack(spacing: 10) {
+                    IconView(.archiveFill, size: 18, color: Theme.muted)
+                    Text("Import from Discord").font(Theme.font(15)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 8).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+
         let level = shell.notify?.level(server.host, conversation.id) ?? "all"
         Button { choosing = true } label: {
             HStack(spacing: 10) {
@@ -88,6 +104,17 @@ struct DmInfoSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Notifications, \(levelLabel[level] ?? "Everything")")
+
+        if let by = askedBy {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(by) is bringing your Discord chat over").font(Theme.font(15.5, 700)).foregroundStyle(Theme.text)
+                Text("Your half is in your own Discord data. Add your messages from here. Your files need the desktop app.")
+                    .font(Theme.font(14)).lineSpacing(4).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                GrytButton(title: "Add my side", size: .small, action: startImport)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18))
+        }
 
         if group {
             VStack(alignment: .leading, spacing: 8) {
@@ -160,6 +187,17 @@ struct DmInfoSheet: View {
     private var shared: [MessageFile] {
         let list = (group ? connection.messages : connection.dms)[conversation.id] ?? []
         return list.reversed().flatMap { connection.opened($0.files) ?? [] }.filter { $0.state == "image" }
+    }
+
+    private var askedBy: String? {
+        let by = Set((connection.dms[conversation.id] ?? []).filter { $0.importedFrom != nil }.compactMap(\.senderId))
+        guard let me = connection.me, !group, !by.contains(me), by.contains(where: { $0 != me }) else { return nil }
+        return conversation.other?.nickname ?? "They"
+    }
+
+    private func startImport() {
+        open = false
+        importing = true
     }
 
     private func choice(_ value: String) -> String { value == "none" ? "Nothing" : levelLabel[value] ?? value }
