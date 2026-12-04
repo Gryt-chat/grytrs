@@ -352,7 +352,7 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
             }))
         }))
         .child(item("storage-menu-go", sg::GO_TO, t::TEXT).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-            this.files_go_to(&conversation, &message);
+            this.files_go_to(&conversation, &message, cx);
             cx.notify();
         })))
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
@@ -452,9 +452,9 @@ impl Client {
         .detach();
     }
 
-    fn files_go_to(&mut self, conversation: &str, message: &str) {
+    fn files_go_to(&mut self, conversation: &str, message: &str, cx: &mut Context<Client>) {
         self.shared.lock().expect("ui state").storage_ui.view.menu = None;
-        self.close_server_settings();
+        self.close_server_settings(cx);
         self.open_channel(conversation);
         self.jump_to_message(message);
     }

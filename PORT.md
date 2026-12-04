@@ -1822,8 +1822,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `findings/role-editor.md`.
       Two gaps. The grid of every role against every permission is
       `RolePermissionGrid` and has its own row. Dragging a role is
-      `drag_list.rs` into `ranks_after_move`, the owner staying put. And the
-      name field draws its text rather than taking the caret.
+      `drag_list.rs` into `ranks_after_move`, the owner staying put.
 - [x] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab`, with
       `actorName.ts`, as `moderation.rs` and `actor.rs` in Core.
       An empty actor is the server rather than a gap. The server writes

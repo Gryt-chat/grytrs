@@ -28,7 +28,35 @@ impl Client {
         self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
 
-    pub fn commit_new_role(&self, cx: &mut Context<Client>) {
+    pub fn commit_role_name(&self, cx: &mut Context<Client>) {
+        let (editing, saved) = {
+            let st = self.shared.lock().expect("ui state");
+            let editing = st.role_editing.clone();
+            let saved = editing.as_ref().and_then(|id| st.role_defs.iter().find(|d| &d.id == id)).map(|d| d.name.clone());
+            (editing, saved)
+        };
+        match editing.as_deref() {
+            Some(ro::NEW_ROLE) => self.commit_new_role(cx),
+            Some(id) if !ro::read_only(id) => {
+                let name = self.overview_fields.role_name.read(cx).text().to_string();
+                if !name.is_empty() && saved.is_some_and(|s| s != name) {
+                    self.save_role_def(move |d| d.name = name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn show_role_name(&self, cx: &mut Context<Client>) {
+        let name = {
+            let st = self.shared.lock().expect("ui state");
+            let id = st.role_editing.clone().unwrap_or_default();
+            st.roles.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default()
+        };
+        self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly(name, cx));
+    }
+
+    fn commit_new_role(&self, cx: &mut Context<Client>) {
         let name = self.overview_fields.role_name.read(cx).text().to_string();
         let id = ro::slugify(&name);
         let payload = {
@@ -79,10 +107,13 @@ impl Client {
         }
     }
 
-    pub fn discard_new_role(&self) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.role_new = None;
-        st.role_editing = st.roles.iter().find(|r| r.id != ro::OWNER_ROLE).map(|r| r.id.clone());
+    pub fn discard_new_role(&self, cx: &mut Context<Client>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.role_new = None;
+            st.role_editing = st.roles.iter().find(|r| r.id != ro::OWNER_ROLE).map(|r| r.id.clone());
+        }
+        self.show_role_name(cx);
     }
 }
 
@@ -256,7 +287,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.edit_role(&which.clone());
+                this.edit_role(&which.clone(), cx);
                 cx.notify();
             }),
         )
@@ -326,17 +357,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut 
                     .flex_col()
                     .gap_1()
                     .child(
-                        div()
-                            .text_size(px(16.0))
-                            .font_family(t::font_body_bold())
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .border_b_1()
-                            .border_color(rgb(t::BORDER))
-                            .child(if role.name.is_empty() {
-                                ro::NAME_PLACEHOLDER.to_string()
-                            } else {
-                                role.name.clone()
-                            }),
+                        div().w(px(240.0)).child(name.clone()),
                     )
                     .child(
                         div()
@@ -401,7 +422,7 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.discard_new_role();
+                            this.discard_new_role(cx);
                             cx.notify();
                         }),
                     ),
