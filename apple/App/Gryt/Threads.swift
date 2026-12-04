@@ -174,7 +174,9 @@ struct ThreadScreen: View {
                                    ? { (connection.replying[key], connection.editing[key]) = (nil, held) } : nil,
                                report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
                                delete: !root && ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
-                               close: { self.held = nil })
+                               close: { self.held = nil },
+                               quick: connection.quickReactions,
+                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)

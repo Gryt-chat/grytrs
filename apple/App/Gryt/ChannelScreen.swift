@@ -70,7 +70,9 @@ struct ChannelScreen: View {
                                report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
                                delete: ours && mine && may("delete_own_messages") ? { if (thread?.replies ?? 0) > 0 { deleting = held } else { connection.delete(held) } } : nil,
                                close: { self.held = nil },
-                               setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil)
+                               setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil,
+                               quick: connection.quickReactions,
+                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
@@ -271,6 +273,9 @@ struct MessageRow: View {
                     }
                     let marks = [pinned || connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
                     if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                    if let connection, let r = message.reactions, !r.isEmpty {
+                        ReactionChips(reactions: r, toggle: connection.may(message.conversationId, "add_reactions") ? { connection.react(message, $0) } : nil) { connection.picture(of: $0) }
+                    }
                     if showsThread, let connection, message.threadId == nil, let t = connection.threads[message.messageId], t.replies > 0 { RepliesLine(thread: t, connection: connection) }
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
