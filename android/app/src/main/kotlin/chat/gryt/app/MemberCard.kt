@@ -2,7 +2,16 @@ package chat.gryt.app
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +88,36 @@ data class MemberCardArt(
     val bio: String?,
     val pronouns: String?,
     val statusLine: String?,
+    val band: String?,
+    val bandInk: String?,
+    val pip: String?,
+    val buttonBg: String?,
+    val buttonFg: String?,
+    val game: CardGame?,
 )
+
+data class CardGame(
+    val heading: String,
+    val name: String,
+    val details: String?,
+    val state: String?,
+    val startedAt: Long?,
+    val icon: String?,
+    val partySize: Int,
+    val partyMax: Int?,
+    val partyText: String?,
+    val links: List<Triple<String, String, String>>,
+)
+
+private fun cardGame(g: JSONObject?) = g?.let {
+    val party = it.optJSONObject("party")
+    CardGame(
+        it.getString("heading"), it.getString("name"), it.text("details"), it.text("state"),
+        if (it.isNull("started_at")) null else it.optLong("started_at"), it.text("icon"),
+        party?.optInt("size") ?: 0, party?.takeUnless { p -> p.isNull("max") }?.optInt("max"), party?.text("text"),
+        it.optJSONArray("links")?.objects()?.map { l -> Triple(l.getString("label"), l.getString("href"), l.getString("host")) }.orEmpty(),
+    )
+}
 
 data class CardOpen(val host: String, val member: Member, val more: (() -> Unit)? = null)
 
@@ -94,6 +132,8 @@ fun memberCardArt(e: JSONObject): MemberCardArt {
         look.optJSONObject("banner")?.text("from"), look.optString("fade"), look.text("accent"),
         e.optDouble("banner_height", 96.0).toFloat(), png(e.text("banner_png")), png(e.text("pattern_png")), png(e.text("card_pattern_png")),
         e.text("bio"), e.text("pronouns"), e.text("status_line"),
+        look.optJSONObject("band")?.text("colour"), look.optJSONObject("band")?.text("ink"), look.text("pip"),
+        look.optJSONObject("button")?.text("bg"), look.optJSONObject("button")?.text("fg"), cardGame(e.optJSONObject("game")),
     )
 }
 
@@ -139,6 +179,9 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     val bannerHeight = (art?.bannerHeight ?: 96f).dp
     val banner = shell.image(member.banner)
     val surface = c.surface
+    val game = art?.game?.takeIf { member.presence != "offline" }
+    val under = game?.let { cardColor(art.band) } ?: c.surface
+    val overInk = game?.let { cardColor(art.bandInk) }
     LaunchedEffect(member.id, dark, width, cardHeight) {
         connection.ask(JSONObject(buildMap {
             put("type", "member_card"); put("member_id", member.id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
@@ -165,7 +208,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(if (art.fade == "full") 0f to under.copy(alpha = 0f) else 0.45f to under.copy(alpha = 0f), 1f to under)))
             }
             art?.pattern?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
-            if (!full) Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to c.surface.copy(alpha = 0f), 0.55f to c.surface.copy(alpha = 0.82f), 1f to c.surface)))
+            if (!full) Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to under.copy(alpha = 0f), 0.55f to under.copy(alpha = 0.82f), 1f to under)))
             Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.clip(CircleShape).background(ring).padding(3.dp)) {
                     Avatar(54.dp, Modifier.border(2.dp, c.surface, CircleShape), picture = shell.image(member.picture))
@@ -176,13 +219,16 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                             append(member.name)
                             member.tag?.let { withStyle(SpanStyle(color = muted, fontSize = 13.sp, fontWeight = FontWeight.W600)) { append(" $it") } }
                         },
-                        text, 21.sp, weight = FontWeight.W800, maxLines = 2,
+                        overInk ?: text, 21.sp, weight = FontWeight.W800, maxLines = 2,
                     )
-                    Txt(STATUS[member.presence] ?: "Online", statusInk, 12.5.sp)
+                    Txt(STATUS[member.presence] ?: "Online", overInk ?: statusInk, 12.5.sp)
                 }
             }
         }
-        art?.statusLine?.let {
+        if (game != null) {
+            val line = if (!full && art.band != null) cardColor(art.accent)?.let { blend(c.border, it, 0.32f) } else null
+            GameBand(shell, game, cardColor(art.pip) ?: text, cardColor(art.buttonBg) ?: c.surfaceRaised, cardColor(art.buttonFg) ?: c.text, heading, text, muted, line)
+        } else art?.statusLine?.let {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("Status", heading, 12.sp, weight = FontWeight.W700)
                 Txt(it, text, 17.sp, weight = FontWeight.W700)
@@ -228,6 +274,63 @@ fun MemberCardSheet(shell: Shell, open: CardOpen, connection: ServerConnection) 
         ) {
             Box(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) {
                 MemberCard(shell, member, connection, cardWidth, buttons)
+            }
+        }
+    }
+}
+
+private fun elapsed(startedAt: Long?, now: Long): String? {
+    val total = (now - (startedAt ?: return null)) / 1000
+    if (total < 0) return null
+    val (h, m, s) = Triple(total / 3600, total % 3600 / 60, total % 60)
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+// A game's Rich Presence, between the banner and the rest of the card, on the card's own colour.
+@Composable
+private fun GameBand(shell: Shell, game: CardGame, pip: Color, buttonBg: Color, buttonFg: Color, heading: Color, text: Color, muted: Color, line: Color?) {
+    val c = colors
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(game.startedAt) {
+        while (game.startedAt != null) { delay(1000); now = System.currentTimeMillis() }
+    }
+    Column(
+        Modifier.fillMaxWidth().drawBehind { line?.let { drawRect(it, Offset(0f, size.height - density), androidx.compose.ui.geometry.Size(size.width, density)) } }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Txt(game.heading, heading, 12.sp, Modifier.weight(1f), weight = FontWeight.W700)
+            elapsed(game.startedAt, now)?.let { BasicText(it, style = TextStyle(color = text, fontSize = 22.sp, fontWeight = FontWeight.W600, fontFamily = FontFamily.Monospace)) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Txt(game.name, text, 20.sp, weight = FontWeight.W800)
+                game.details?.let { Txt(it, text, 12.5.sp) }
+                game.state?.let { Txt(it, muted, 12.5.sp) }
+            }
+            shell.image(game.icon)?.let { Image(it, null, Modifier.size(56.dp).clip(RoundedCornerShape(Radius.md)), contentScale = ContentScale.Crop) }
+        }
+        game.partyText?.let { words ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                game.partyMax?.takeIf { it <= 16 }?.let { max ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(max) { i -> Box(Modifier.size(14.dp, 6.dp).clip(RoundedCornerShape(3.dp)).background(if (i < game.partySize) pip else c.border)) }
+                    }
+                }
+                Txt(words, muted, 12.sp)
+            }
+        }
+        game.links.forEach { (label, href, host) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(buttonBg)
+                    .clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href))) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Txt(label, buttonFg, 13.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                Txt(host, buttonFg.copy(alpha = 0.8f), 13.sp, oneLine = true)
             }
         }
     }
