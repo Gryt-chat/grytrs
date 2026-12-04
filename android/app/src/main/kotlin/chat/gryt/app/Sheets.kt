@@ -128,6 +128,9 @@ private fun ServerRow(shell: Shell, server: JoinedServer, active: Boolean) {
             Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700)
             Txt(server.host, c.muted, 14.sp, oneLine = true)
         }
+        shell.connections[server.host]?.let { k ->
+            UnreadPill(k.unread.values.sum() + k.threadUnreadIn.values.sum(), k.mentions.values.sum())
+        }
         Box(Modifier.size(32.dp).clip(CircleShape).clickable { serverMenu(shell, server) }, contentAlignment = Alignment.Center) {
             IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted)
         }

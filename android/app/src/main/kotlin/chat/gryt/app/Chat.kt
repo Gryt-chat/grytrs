@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,6 +93,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
         shell.pinsOpen = false
         connection.open(channel.id)
     }
+    DisposableEffect(connection, channel.id) { onDispose { connection.close(channel.id) } }
     BackHandler(!beside) { shell.channelId = null }
     connection.thread?.let { return ThreadScreen(shell, connection, channel, it, beside) }
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}

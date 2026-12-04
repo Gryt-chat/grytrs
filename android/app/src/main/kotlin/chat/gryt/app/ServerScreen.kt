@@ -179,7 +179,10 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
             val shown = if (twoPane(shell)) openChannel(shell, connection)?.id else null
             channels.forEachIndexed { i, channel ->
                 val seats = connection.voiceSeats[channel.id].orEmpty()
-                ChannelRow(channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id) {
+                ChannelRow(
+                    channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id,
+                    unread = (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0), mentions = connection.mentions[channel.id] ?: 0,
+                ) {
                     if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
                 }
                 if (seats.isNotEmpty()) VoiceSeats(seats) { shell.picture(connection, it) }
@@ -195,8 +198,9 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, onClick: () -> Unit) {
+private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, unread: Int, mentions: Int, onClick: () -> Unit) {
     val c = colors
+    val loud = unread + mentions > 0
     val voice = channel.kind == "voice"
     Row(
         Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent).clickable(onClick = onClick).padding(start = space(3.5f)),
@@ -204,7 +208,7 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boo
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-            IconView(if (voice) Icon.SpeakerHighFill else if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 17.dp, if (live) c.success else c.muted)
+            IconView(if (voice) Icon.SpeakerHighFill else if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 17.dp, if (live) c.success else if (loud) c.text else c.muted)
         }
         Box(
             Modifier.weight(1f).heightIn(min = 52.dp).drawBehind {
@@ -212,7 +216,10 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boo
             }.padding(end = space(3.5f)),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Txt(channel.name, c.text, 16.sp, weight = FontWeight.W500, oneLine = true)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
+                Txt(channel.name, c.text, 16.sp, Modifier.weight(1f), weight = if (loud || live) FontWeight.W700 else FontWeight.W500, oneLine = true)
+                UnreadPill(unread, mentions)
+            }
         }
     }
 }
