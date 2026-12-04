@@ -1,0 +1,256 @@
+import Gryt
+import SwiftUI
+
+struct OpenThread {
+    var summary: ThreadSummary
+    var root: Message?
+    var replies: [Message] = []
+    var loading = true
+    var hasOlder = false
+    var error: String?
+    var gone: String?
+}
+
+extension ThreadSummary {
+    var replies: Int { replyCount ?? 0 }
+    // What chat:send checks before it takes a reply.
+    var takesReplies: Bool { status != "closed" && locked != true }
+}
+
+func repliesLabel(_ n: Int) -> String { "\(n) \(n == 1 ? "reply" : "replies")" }
+
+extension ServerConnection {
+    func openThread(_ t: ThreadSummary) {
+        thread = OpenThread(summary: t)
+        ask(.threadFetch(conversationId: t.conversationId ?? openChannel ?? "", threadId: t.threadId))
+    }
+
+    // Opens the thread on this message, starting it first when there is none.
+    func startThread(on message: Message) {
+        if let t = threads[message.messageId] { return openThread(t) }
+        guard online else { return onChatError("Not connected to this server") }
+        pendingRoot = message.messageId
+        ask(.threadStart(conversationId: message.conversationId, rootMessageId: message.messageId))
+    }
+
+    func olderReplies() {
+        guard let t = thread, t.hasOlder, let first = t.replies.first else { return }
+        thread?.hasOlder = false
+        ask(.threadFetch(conversationId: t.summary.conversationId ?? openChannel ?? "", threadId: t.summary.threadId, before: first.messageId))
+    }
+
+    func setThreadStatus(_ status: String, answer: String? = nil) {
+        guard let t = thread?.summary else { return }
+        ask(.threadStatus(conversationId: t.conversationId ?? openChannel ?? "", threadId: t.threadId, status: status, answerMessageId: answer))
+    }
+
+    func threadsChanged(_ kind: String, _ list: [ThreadSummary]) {
+        for t in list {
+            if kind == "deleted" {
+                threads[t.rootMessageId] = nil
+                if thread?.summary.threadId == t.threadId { thread?.gone = "This thread was deleted." }
+                continue
+            }
+            threads[t.rootMessageId] = t
+            if thread?.summary.threadId == t.threadId { thread?.summary = t }
+            if kind == "created", pendingRoot == t.rootMessageId {
+                pendingRoot = nil
+                openThread(t)
+            }
+        }
+    }
+}
+
+// shortcut: no unread count on the line yet; add it with thread read state.
+struct RepliesLine: View {
+    let thread: ThreadSummary
+    let connection: ServerConnection
+
+    var body: some View {
+        let faces = (thread.recentRepliers ?? []).prefix(3).compactMap { id in connection.members.first { $0.id == id } }
+        Button { connection.openThread(thread) } label: {
+            HStack(spacing: 6) {
+                if faces.isEmpty {
+                    IconView(.chatsTeardropFill, size: 15, color: Theme.text)
+                } else {
+                    HStack(spacing: -6) {
+                        ForEach(faces, id: \.id) { m in
+                            Avatar(size: 20, picture: m.picture.flatMap(URL.init(string:))).overlay(Circle().strokeBorder(Theme.surface, lineWidth: 1.5))
+                        }
+                    }
+                }
+                Text(repliesLabel(thread.replies)).font(Theme.font(13, 600)).foregroundStyle(Theme.text)
+                if let at = thread.lastMessageAt { Text("· \(MessageTimes.time(MessageTimes.date(at)))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+            }
+            .padding(.leading, 10).padding(.trailing, 12).frame(height: 32)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.border))
+        }
+        .buttonStyle(PressScale())
+        .padding(.top, 8)
+        .accessibilityLabel("\(repliesLabel(thread.replies)). Open thread")
+    }
+}
+
+// The message it hangs off, then its replies, then the composer. Pushed over the channel.
+struct ThreadScreen: View {
+    let server: JoinedServer
+    let connection: ServerConnection
+    let channel: Channel
+    let open: OpenThread
+    @State private var held: Message?
+    @State private var jump: String?
+    @State private var statusMenu = false
+
+    private var key: String { "\(channel.id)/\(open.summary.threadId)" }
+    private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
+    private var mayModerate: Bool { open.summary.createdBy == connection.me || may("manage_messages") }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ConnectionNotice(connection: connection)
+            if let gone = open.gone {
+                VStack(spacing: 16) {
+                    Text(gone).font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    GrytButton(title: "Back to the conversation", tone: .neutral) { connection.thread = nil }
+                }
+                .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = open.error {
+                Text(error).font(Theme.font(15)).foregroundStyle(Theme.danger).multilineTextAlignment(.center).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if open.loading {
+                ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                list
+            }
+            if open.gone == nil {
+                if open.summary.takesReplies {
+                    Composer(server: server, connection: connection, channel: channel, threadId: open.summary.threadId)
+                } else {
+                    Text("This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.")
+                        .font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 12)
+                }
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .overlay {
+            if let held {
+                let ours = held.canReply && connection.acknowledged(held.messageId)
+                let mine = held.senderId == connection.me
+                let root = held.messageId == open.root?.messageId
+                MessageActions(message: held, picture: connection.picture(of: held.senderId),
+                               reply: !root && held.canReply && may("send_messages") ? { connection.replying[key] = held } : nil,
+                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && may("edit_own_messages")
+                                   ? { (connection.replying[key], connection.editing[key]) = (nil, held) } : nil,
+                               report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
+                               delete: !root && ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
+                               close: { self.held = nil })
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: held?.messageId)
+        .confirmationDialog(open.summary.title ?? "Thread", isPresented: $statusMenu, titleVisibility: .visible) {
+            if open.summary.status == "open" || open.summary.status == nil {
+                Button("Mark solved") { connection.setThreadStatus("solved") }
+            } else {
+                Button("Reopen") { connection.setThreadStatus("open") }
+            }
+            if open.summary.status != "closed" { Button("Close topic") { connection.setThreadStatus("closed") } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nothing is deleted, and you can open it again.")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { connection.thread = nil } label: {
+                IconView(.caretLeftBold, size: 20)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.surfaceRaised, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.border))
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Back to the conversation")
+            HStack(spacing: 10) {
+                IconView(.chatsTeardropFill, size: 16, color: Theme.muted)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(open.summary.title ?? "Thread").font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
+                    (Text("Thread in #\(channel.name)")
+                        + (open.summary.status == "solved" ? Text(" · Solved").foregroundColor(Theme.success).fontWeight(.semibold) : Text(""))
+                        + Text(open.summary.takesReplies ? "" : " · Closed"))
+                        .font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            if mayModerate && open.gone == nil {
+                Button { statusMenu = true } label: {
+                    IconView(.dotsThreeVerticalBold, size: 20).frame(width: 40, height: 40).background(Theme.surfaceRaised, in: Circle())
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel("More for this topic")
+            }
+        }
+        .padding(.top, 4).padding(.bottom, 8).padding(.leading, 8).padding(.trailing, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                let replies = open.replies
+                let rows = MessageTimes.rows(replies)
+                let byId = Dictionary((replies + [open.root].compactMap { $0 }).map { ($0.messageId, $0) }) { first, _ in first }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if open.hasOlder { ProgressView().tint(Theme.muted).frame(maxWidth: .infinity).padding(16).onAppear { connection.olderReplies() } }
+                    Group {
+                        if let root = open.root {
+                            MessageRow(message: root, showHeader: true, picture: connection.picture(of: root.senderId), connection: connection, showsThread: false)
+                                .contentShape(Rectangle())
+                                .onLongPressGesture { held = root }
+                                .accessibilityAction(named: "Actions") { held = root }
+                        } else {
+                            Text("The message this thread started from is gone.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border))
+                    .padding(.horizontal, 12)
+                    if open.summary.replies > 0 {
+                        Text(repliesLabel(open.summary.replies)).font(Theme.font(12, 600)).foregroundStyle(Theme.muted).padding(.horizontal, 16).padding(.top, 12)
+                    } else if replies.isEmpty && open.root != nil {
+                        Text("No replies yet. Start the conversation.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                    }
+                    ForEach(Array(replies.enumerated()), id: \.element.messageId) { index, message in
+                        if let day = rows[index].day { DayDivider(label: day) }
+                        MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
+                                   parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo, byId[id] != nil { jump = id } }
+                            .modifier(SwipeToReply(enabled: message.canReply && may("send_messages")) { connection.replying[key] = message })
+                            .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
+                            .contentShape(Rectangle())
+                            .onLongPressGesture { held = message }
+                            .accessibilityAction(named: "Actions") { held = message }
+                            .id(message.messageId)
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: open.replies.last?.messageId) { _, last in
+                if let last { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+            }
+            .onChange(of: jump) { _, id in
+                guard let id else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+            }
+            .task(id: jump) {
+                try? await Task.sleep(for: .seconds(1.5))
+                jump = nil
+            }
+        }
+    }
+}
