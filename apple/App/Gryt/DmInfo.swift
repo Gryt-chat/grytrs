@@ -51,15 +51,19 @@ struct DmInfoSheet: View {
 
     @ViewBuilder private var content: some View {
         let other = conversation.other
-        VStack(spacing: 8) {
-            Avatar(size: 72, picture: group ? nil : connection.picture(of: other?.id))
-            Text(conversation.title).font(Theme.font(20, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-            if group {
-                Text("Anybody here can rename it or add people.").font(Theme.font(13)).foregroundStyle(Theme.muted)
-                GrytButton(title: "Edit group", tone: .neutral, size: .small) { editGroup() }
+        if !group, let member = connection.members.first(where: { $0.id == other?.id }) {
+            MemberCard(member: member, connection: connection, width: UIScreen.main.bounds.width - 32)
+        } else {
+            VStack(spacing: 8) {
+                Avatar(size: 72, picture: group ? nil : connection.picture(of: other?.id))
+                Text(conversation.title).font(Theme.font(20, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                if group {
+                    Text("Anybody here can rename it or add people.").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                    GrytButton(title: "Edit group", tone: .neutral, size: .small) { editGroup() }
+                }
             }
+            .frame(maxWidth: .infinity).padding(.top, 8)
         }
-        .frame(maxWidth: .infinity).padding(.top, 8)
 
         if group {
             VStack(alignment: .leading, spacing: 8) {

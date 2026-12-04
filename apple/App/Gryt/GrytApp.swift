@@ -63,6 +63,7 @@ struct ShellView: View {
             }
         }
         .overlay { MembersDrawer() }
+        .overlay { if let open = shell.card, let c = shell.connections[open.host] { MemberCardSheet(open: open, connection: c).transition(.opacity) } }
         .overlay { ServerSwitcher() }
         .overlay { if shell.addServerOpen { AddServerSheet() } }
         .overlay { if shell.newMessageOpen { NewMessageSheet() } }

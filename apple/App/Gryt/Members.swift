@@ -61,6 +61,7 @@ struct MembersList: View {
                     ForEach(members, id: \.id) { member in
                         MemberRow(member: member)
                             .contentShape(Rectangle())
+                            .onTapGesture { if let host = shell.activeHost { shell.card = CardOpen(host: host, member: member) { held = member } } }
                             .onLongPressGesture { held = member }
                             .accessibilityAction(named: "Actions") { held = member }
                     }

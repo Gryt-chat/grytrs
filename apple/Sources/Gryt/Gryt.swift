@@ -89,6 +89,7 @@ public enum Command: Encodable, Sendable {
     case micTest(Bool, mic: String? = nil)
     case linkPreview(url: String, conversationId: String)
     case openFile(id: String, dir: String)
+    case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
         case dir
@@ -115,6 +116,9 @@ public enum Command: Encodable, Sendable {
         case dmText = "dm_text"
         case messageSound = "message_sound"
         case ringtone
+        case memberId = "member_id"
+        case width, scale, light, surface
+        case cardHeight = "card_height"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -436,6 +440,14 @@ public enum Command: Encodable, Sendable {
             try c.encode("link_preview", forKey: .type)
             try c.encode(url, forKey: .url)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .memberCard(memberId, width, cardHeight, scale, light, surface):
+            try c.encode("member_card", forKey: .type)
+            try c.encode(memberId, forKey: .memberId)
+            try c.encode(width, forKey: .width)
+            try c.encodeIfPresent(cardHeight, forKey: .cardHeight)
+            try c.encode(scale, forKey: .scale)
+            try c.encode(light, forKey: .light)
+            try c.encode(surface, forKey: .surface)
         }
     }
 }
@@ -607,6 +619,50 @@ public struct Member: Decodable, Sendable, Equatable {
     public let picture: String?
     public var color: String? = nil
     public var colorLight: String? = nil
+    public var banner: String? = nil
+    public var tag: String? = nil
+}
+
+public struct CardFill: Decodable, Sendable, Equatable {
+    public let from: String
+    public let to: String
+    public let angle: Double
+}
+
+public struct CardLook: Decodable, Sendable, Equatable {
+    public struct Band: Decodable, Sendable, Equatable {
+        public let colour: String
+        public let ink: String?
+    }
+    public struct Button: Decodable, Sendable, Equatable {
+        public let bg: String
+        public let fg: String
+    }
+    public let full: Bool
+    public let card: CardFill?
+    public let text: String?
+    public let muted: String?
+    public let banner: CardFill
+    public let patternOnCard: Bool
+    public let patternInFront: Bool
+    public let fade: String
+    public let band: Band?
+    public let accent: String
+    public let pip: String?
+    public let button: Button
+}
+
+public struct MemberCardArt: Decodable, Sendable, Equatable {
+    public let memberId: String
+    public let look: CardLook
+    public let owl: String
+    public let bannerHeight: Double
+    public let bannerPng: String?
+    public let patternPng: String?
+    public let cardPatternPng: String?
+    public let bio: String?
+    public let pronouns: String?
+    public let statusLine: String?
 }
 
 public struct Message: Decodable, Sendable, Equatable {
@@ -923,6 +979,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case notifyPrefs(NotifyPrefs)
     case micLevel(db: Double, speaking: Bool)
     case linkPreview(url: String, card: LinkCard?)
+    case memberCard(MemberCardArt)
     case fileOpened(id: String, path: String?)
     case sound(String)
     case unknown(String)
@@ -1068,6 +1125,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
         case "file_opened": self = .fileOpened(id: try c.decode(String.self, forKey: .id), path: try c.decodeIfPresent(String.self, forKey: .path))
+        case "member_card": self = .memberCard(try MemberCardArt(from: decoder))
         case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))
         case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)
