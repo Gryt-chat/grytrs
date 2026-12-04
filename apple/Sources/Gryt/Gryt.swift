@@ -706,11 +706,13 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public let id: String
     public let senderId: String
     public let text: String
+    public let createdAt: String?
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
     public let id: String
     public let text: String
+    public let createdAt: String?
 }
 
 private struct SentContent: Decodable {
@@ -738,7 +740,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dms([Conversation])
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
-    case dmSent(conversationId: String, id: String, text: String?)
+    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?)
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
@@ -803,7 +805,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections, yours, swatches, name, editor, card
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -856,7 +858,8 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .dmSent(
                 conversationId: try c.decode(String.self, forKey: .conversationId),
                 id: try c.decode(String.self, forKey: .id),
-                text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text
+                text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text,
+                createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt)
             )
         case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "dm_failed":

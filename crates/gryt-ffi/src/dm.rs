@@ -3,6 +3,7 @@ use gryt_core::dm_archive::{self, Content, Read};
 use gryt_core::mls_driver::Wire;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::{Push, Request};
+use gryt_core::protocol::ms_to_iso;
 use gryt_core::push_client::PUSH_RELAY;
 use gryt_core::push_rules::{tap_target, Tap};
 use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
@@ -166,14 +167,14 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at })).collect();
-            let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at })).collect();
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at) })).collect();
+            let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at) })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
         DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
             let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
-            let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "id": content.id(), "content": wire, "live": live });
+            let mut e = json!({ "type": kind, "conversation_id": conversation_id, "seq": seq, "sender_id": sender, "device_id": device, "at": at, "created_at": ms_to_iso(at), "id": content.id(), "content": wire, "live": live });
             if let Content::Message { text, reply_to, .. } = &content {
                 e["text"] = json!(text);
                 e["reply_to"] = json!(reply_to);
@@ -183,7 +184,7 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Mode { conversation_id, peer, mode, reason } => json!({ "type": "dm_mode", "conversation_id": conversation_id, "peer": peer, "mode": mode, "reason": reason }),
         DmEvent::Sent { conversation_id, id, seq, at, content } => {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
-            json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq, "at": at, "content": wire })
+            json!({ "type": "dm_sent", "conversation_id": conversation_id, "id": id, "seq": seq, "at": at, "created_at": ms_to_iso(at), "content": wire })
         }
         DmEvent::Waiting { conversation_id, id } => json!({ "type": "dm_waiting", "conversation_id": conversation_id, "id": id }),
         DmEvent::Failed { conversation_id, id, error } => json!({ "type": "dm_failed", "conversation_id": conversation_id, "id": id, "error": error }),
@@ -232,6 +233,14 @@ mod tests {
         assert_eq!(own(&tx, &json!({ "type": "dm_preview_sign", "key": "short" })).unwrap()["type"], "error");
         assert_eq!(own(&tx, &json!({ "type": "dm_diagnose" })).unwrap()["type"], "error");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn waiting_messages_carry_a_time_the_apps_can_read() {
+        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m".into(), text: "hi".into(), reply_to: None, at: 1_764_806_400_000 };
+        let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
+        assert_eq!(e["pending"][0]["created_at"], ms_to_iso(1_764_806_400_000));
+        assert!(e["pending"][0]["created_at"].as_str().unwrap().starts_with("2025-12-04T"));
     }
 
     #[test]

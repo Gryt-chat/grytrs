@@ -230,14 +230,14 @@ final class ServerConnection {
 
     func sendDm(_ text: String, to conversationId: String) {
         let id = UUID().uuidString.lowercased()
-        dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+        dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601)))
         dmStates[id] = .sending
         try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text))
     }
 
     func sendGroup(_ text: String, to conversationId: String) {
         let id = UUID().uuidString.lowercased()
-        messages[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+        messages[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601)))
         dmStates[id] = .sending
         echoes.insert(id)
         try? session?.send(.groupSend(conversationId: conversationId, id: id, text: text, plaintextOk: false))
@@ -433,18 +433,18 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text) }
-                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt) }
+                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt))
             }
-        case let .dmSent(conversationId, id, text):
+        case let .dmSent(conversationId, id, text, createdAt):
             dmStates[id] = nil
             if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt))
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting
