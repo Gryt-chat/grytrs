@@ -16,7 +16,7 @@ base64 = "0.22"
 gryt-core = { path = "../gryt-core" }
 gryt-session = { path = "../gryt-session" }
 gryt-voice-engine = { path = "../gryt-voice-engine" }
-resvg = { version = "0.46", default-features = false }
+resvg = { version = "0.46", default-features = false, features = ["raster-images"] }
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "sync", "time"] }
 
