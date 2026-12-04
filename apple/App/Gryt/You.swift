@@ -12,13 +12,14 @@ struct YouScreen: View {
     var body: some View {
         @Bindable var shell = shell
         NavigationStack(path: $shell.youPath) {
-            ScrollView {
+            ScrollView { ScrollViewReader { reader in
                 VStack(alignment: .leading, spacing: 20) {
-                    CardHeader()
+                    CardHeader().tourTarget("profile-card").id("top")
                     YouGroup("Account & security") {
                         YouRow(.userCircleFill, "Gryt account", detail: shell.account.map { $0.email ?? "Signed in" } ?? "Not signed in") {
                             if shell.account == nil { shell.signIn() } else { signingOut = true }
                         }
+                        .tourTarget("account-row")
                         YouRow(.fingerprintFill, "Your identity") { shell.youPath.append(.identity) }
                         YouRow(.devicesFill, "Your devices") { shell.youPath.append(.devices) }
                         YouRow(.qrCodeFill, "Link a device") { shell.youPath.append(.linkOther) }
@@ -59,6 +60,7 @@ struct YouScreen: View {
                         YouRow(.shieldCheckFill, "Auth server", detail: shell.authIssuer.isEmpty ? "Gryt" : shell.authIssuer) { shell.youPath.append(.authServer) }
                     }
                     YouGroup("About") {
+                        YouRow(.compassFill, "Show the tour again") { shell.showTour() }
                         BuildRow()
                         LinkRow(icon: .globeFill, label: "Gryt.chat", hint: "The site", url: "https://gryt.chat")
                         LinkRow(icon: .bookOpenFill, label: "Documentation", hint: "docs.gryt.chat", url: "https://docs.gryt.chat")
@@ -70,7 +72,8 @@ struct YouScreen: View {
                 }
                 .padding(16)
                 .padding(.bottom, TabBar.space + 40)
-            }
+                .onChange(of: shell.touring) { if shell.touring == .first { reader.scrollTo("top", anchor: .top) } }
+            } }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .confirmationDialog("Sign out of your Gryt account?", isPresented: $signingOut, titleVisibility: .visible) {
