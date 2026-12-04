@@ -35,6 +35,8 @@ public enum Command: Encodable, Sendable {
     case accountSignOut
     case setNickname(String)
     case setPicture(path: String, mime: String)
+    case theme(id: String?)
+    case themePresets
     case owl(nickname: String, px: Int)
     case contactPrefs(messages: String, calls: String)
     case qr(text: String, px: Int)
@@ -205,6 +207,11 @@ public enum Command: Encodable, Sendable {
         case let .setNickname(nickname):
             try c.encode("set_nickname", forKey: .type)
             try c.encode(nickname, forKey: .nickname)
+        case let .theme(id):
+            try c.encode("theme", forKey: .type)
+            try c.encodeIfPresent(id, forKey: .id)
+        case .themePresets:
+            try c.encode("theme_presets", forKey: .type)
         case let .setPicture(path, mime):
             try c.encode("set_picture", forKey: .type)
             try c.encode(path, forKey: .path)
@@ -539,6 +546,19 @@ public struct Conversation: Decodable, Sendable, Equatable {
     public let members: [Person]
 }
 
+public struct ThemeCollection: Decodable, Sendable, Equatable {
+    public struct Entry: Decodable, Sendable, Equatable {
+        public let id: String
+        public let name: String
+        public let note: String
+        public let source: String?
+        public let accent: String?
+    }
+    public let name: String
+    public let note: String
+    public let themes: [Entry]
+}
+
 public struct Seat: Decodable, Sendable, Equatable {
     public let user: String
     public let name: String
@@ -631,6 +651,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case callMembers(conversationId: String, people: [CallSeat])
     case profile(nickname: String)
     case pictureSaved(error: String?)
+    case theme(id: String?, dark: [String: String], light: [String: String], error: String?)
+    case themePresets([ThemeCollection])
     case account(signedIn: Bool, email: String?, error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
@@ -663,6 +685,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
+        case dark, light, collections
     }
 
     public init(from decoder: Decoder) throws {
@@ -756,6 +779,14 @@ public enum Event: Decodable, Sendable, Equatable {
         case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
         case "profile": self = .profile(nickname: try c.decode(String.self, forKey: .nickname))
         case "picture_saved": self = .pictureSaved(error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "theme":
+            self = .theme(
+                id: try c.decodeIfPresent(String.self, forKey: .id),
+                dark: try c.decodeIfPresent([String: String].self, forKey: .dark) ?? [:],
+                light: try c.decodeIfPresent([String: String].self, forKey: .light) ?? [:],
+                error: try c.decodeIfPresent(String.self, forKey: .error)
+            )
+        case "theme_presets": self = .themePresets(try c.decode([ThemeCollection].self, forKey: .collections))
         case "account":
             self = .account(
                 signedIn: try c.decode(Bool.self, forKey: .signedIn),

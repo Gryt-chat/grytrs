@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
-class GrytColors(
+data class GrytColors(
     val bg: Color,
     val surface: Color,
     val surfaceRaised: Color,
@@ -78,15 +78,25 @@ val UNTRIMMED = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyl
 
 val LocalColors = staticCompositionLocalOf { DarkColors }
 
+class Palette(val dark: Map<String, Color>, val light: Map<String, Color>)
+
+private fun GrytColors.with(t: Map<String, Color>) = copy(
+    bg = t["bg"] ?: bg, surface = t["surface"] ?: surface, surfaceRaised = t["surfaceRaised"] ?: surfaceRaised,
+    surfaceHover = t["surfaceHover"] ?: surfaceHover, border = t["border"] ?: border, text = t["text"] ?: text, muted = t["muted"] ?: muted,
+    accent = t["accent"] ?: accent, onAccent = t["onAccent"] ?: onAccent, danger = t["danger"] ?: danger, warning8 = t["warning"] ?: warning8,
+    success = t["success"] ?: success,
+)
+
 @Composable
-fun GrytTheme(appearance: String, content: @Composable () -> Unit) {
+fun GrytTheme(appearance: String, palette: Palette?, content: @Composable () -> Unit) {
     val dark = when (appearance) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
-    CompositionLocalProvider(LocalColors provides if (dark) DarkColors else LightColors, content = content)
+    val base = if (dark) DarkColors else LightColors
+    CompositionLocalProvider(LocalColors provides (palette?.let { base.with(if (dark) it.dark else it.light) } ?: base), content = content)
 }
 
 val colors: GrytColors
