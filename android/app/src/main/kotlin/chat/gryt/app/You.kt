@@ -80,6 +80,10 @@ private fun YouHome(shell: Shell) {
     ) {
         CardHeader(shell)
         YouGroup("Account & security") {
+            YouRow("Gryt account", shell.account?.let { it.email ?: "Signed in" } ?: "Not signed in", Icon.UserCircleFill) {
+                if (shell.account == null) shell.signIn()
+                else shell.sheet = Sheet("Sign out of your Gryt account?", "Servers that need an account will stop letting you in on this phone.", listOf(SheetOption("Sign out", destructive = true) { shell.signOut() }))
+            }
             YouRow("Your identity", icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
             YouRow("Your devices", icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
             YouRow("Link a device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }
