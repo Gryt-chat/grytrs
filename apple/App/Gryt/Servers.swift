@@ -445,6 +445,9 @@ final class ServerConnection {
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt))
             }
+            if let notice = message.notice, message.senderId != me {
+                onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
+            }
         case let .dmSent(conversationId, id, text, createdAt):
             dmStates[id] = nil
             if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
@@ -1197,7 +1200,7 @@ final class Shell {
         connection.onNotice = { [weak self] notice in
             guard let self, foreground, activeHost != server.host else { return }
             if playSounds { Sounds.play("message-\(notice.sound)") }
-            show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, "\(notice.sender): \(notice.text)")
+            show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, notice.sender.isEmpty ? notice.text : "\(notice.sender): \(notice.text)")
         }
         connection.onReady = { [weak self] in
             guard let self else { return }

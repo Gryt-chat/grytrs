@@ -484,6 +484,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
                 if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"))
+                val sender = event.optString("sender_id")
+                event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
             "dm_sent" -> {
                 val id = event.getString("conversation_id")
@@ -1410,7 +1412,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         connection.onNotice = { n ->
             if (foreground && activeHost != server.host) {
                 if (playSounds) playSound(context, "message-${n.optString("sound")}")
-                show(n.text("channel")?.let { "${server.name} · #$it" } ?: server.name, "${n.optString("sender")}: ${n.optString("text")}")
+                show(n.text("channel")?.let { "${server.name} · #$it" } ?: server.name, n.optString("sender").ifEmpty { null }?.let { "$it: ${n.optString("text")}" } ?: n.optString("text"))
             }
         }
         connection.onReady = {

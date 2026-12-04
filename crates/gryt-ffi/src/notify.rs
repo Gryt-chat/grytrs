@@ -86,6 +86,19 @@ pub fn notice(store: Option<&dyn Storage>, st: &ServerState, host: &str, m: &Mes
     Some(json!({ "channel": channel.map(|c| &c.name), "sender": n.title, "text": n.body, "sound": sound(store, "message_sound") }))
 }
 
+// A live DM or group message gets the same banner; the app adds who sent it and checks the server isn't on screen.
+pub fn dm_notice(store: &dyn Storage, host: &str, event: &mut Value) {
+    if event["type"] != "dm_message" || event["live"] != true {
+        return;
+    }
+    let id = event["conversation_id"].as_str().unwrap_or_default();
+    if prefs(Some(store)).conversation_level(host, id, None) == Level::None {
+        return;
+    }
+    let plain = gryt_core::mentions::plain_text(event["text"].as_str().unwrap_or_default(), &|_, _| None);
+    event["notice"] = json!({ "channel": null, "sender": "", "text": gryt_core::notification_prefs::notification_body(&plain, 0), "sound": sound(Some(store), "message_sound") });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +127,22 @@ mod tests {
         assert_eq!(set(s, &json!({ "message_sound": "boing" }))["message_sounds"][4]["id"], "boing");
         assert_eq!(sound(s, "message_sound"), "boing");
         assert_eq!(set(s, &json!({ "message_sound": "nope" }))["type"], "error");
+    }
+
+    #[test]
+    fn a_live_dm_gets_a_notice_unless_its_conversation_is_muted() {
+        let store = crate::test_store::Memory::default();
+        let dm = |live: bool| json!({ "type": "dm_message", "conversation_id": "dm_a", "text": "hi", "live": live });
+        let mut e = dm(true);
+        dm_notice(&store, "h", &mut e);
+        assert_eq!(e["notice"]["text"], "hi");
+        let mut old = dm(false);
+        dm_notice(&store, "h", &mut old);
+        assert!(old.get("notice").is_none());
+        set(Some(&store), &json!({ "level": "none" }));
+        let mut quiet = dm(true);
+        dm_notice(&store, "h", &mut quiet);
+        assert!(quiet.get("notice").is_none());
     }
 
     #[test]
