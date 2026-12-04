@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -78,6 +80,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 private const val NAME_LIMIT = 28
 
@@ -111,6 +116,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
                 else -> MessageList(shell, connection, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
             }
         }
+        TypingLine(connection.typingLine?.takeIf { it.first == channel.id }?.second)
         Composer(shell, connection, channel, beside)
     }
 }
@@ -288,6 +294,19 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     var staged by remember(key) { mutableStateOf(listOf<StagedFile>()) }
     var uploading by remember(key) { mutableStateOf(false) }
     var problem by remember(key) { mutableStateOf<String?>(null) }
+    var typedAt by remember(key) { mutableLongStateOf(0L) }
+    val stopTyping = { if (typedAt != 0L) { typedAt = 0L; connection.sendTyping(channel.id, false) } }
+    LaunchedEffect(text) {
+        if (threadId != null) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (text.isBlank()) stopTyping() else if (now - typedAt >= 3000) { typedAt = now; connection.sendTyping(channel.id, true) }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, key) {
+        val away = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) stopTyping() }
+        lifecycle.addObserver(away)
+        onDispose { lifecycle.removeObserver(away); stopTyping() }
+    }
     LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
     val focus = remember { FocusRequester() }
     LaunchedEffect(connection.replying[key]?.id) { if (connection.replying[key] != null) focus.requestFocus() }
@@ -333,6 +352,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     }
     val label = if (editing != null) "Edit your message" else if (threadId != null) "Reply in thread" else "Message #${shortChannelName(channel.name)}"
     val send = {
+        stopTyping()
         val body = text.trim()
         if (editing != null) {
             connection.edit(channel.id, editing, body)
@@ -381,7 +401,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                 BasicTextField(
                     text,
                     { text = it },
-                    Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = label },
+                    Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).onFocusChanged { if (!it.isFocused) stopTyping() }.semantics { contentDescription = label },
                     textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                     cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner ->
