@@ -91,7 +91,10 @@ final class ServerConnection {
     var dmLoaded: Set<String> = []
     var discord = DiscordImport()
     var threads: [String: ThreadSummary] = [:]
-    var thread: OpenThread?
+    var thread: OpenThread? {
+        didSet { if thread == nil, oldValue != nil { ask(.threadClose) } }
+    }
+    var threadUnread: [String: Int] = [:]
     @ObservationIgnored var pendingRoot: String?
     var forum: ForumView?
     var composingTopic = false
@@ -530,6 +533,7 @@ final class ServerConnection {
             if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .threads(kind, list): threadsChanged(kind, list)
+        case let .threadUnread(counts): threadUnread = counts
         case let .forum(view):
             if view.created == true { composingTopic = false }
             forum = view
