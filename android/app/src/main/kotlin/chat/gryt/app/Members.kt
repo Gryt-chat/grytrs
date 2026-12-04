@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -119,14 +120,14 @@ private fun MembersList(shell: Shell, inline: Boolean) {
                 Txt(group.title.uppercase(), c.muted, 11.5.sp, weight = FontWeight.W700, letterSpacing = 0.6.sp)
                 Txt("${group.members.size}", c.muted, 11.5.sp)
             }
-            for (member in group.members) MemberRow(member, faded = group.key == "offline") { shell.openMember(member) }
+            for (member in group.members) MemberRow(member, shell.image(member.picture), faded = group.key == "offline") { shell.openMember(member) }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemberRow(member: Member, faded: Boolean, onHold: () -> Unit) {
+private fun MemberRow(member: Member, picture: ImageBitmap?, faded: Boolean, onHold: () -> Unit) {
     val c = colors
     Row(
         Modifier.alpha(if (faded) 0.55f else 1f).padding(horizontal = space(2), vertical = 3.dp).fillMaxWidth()
@@ -136,7 +137,7 @@ private fun MemberRow(member: Member, faded: Boolean, onHold: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Box {
-            Avatar(32.dp)
+            Avatar(32.dp, picture = picture)
             Box(
                 Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(11.dp).clip(CircleShape).background(presenceColor(member.presence))
                     .border(2.dp, c.surface, CircleShape),

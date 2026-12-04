@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -100,11 +101,11 @@ fun PinsDrawer(connection: ServerConnection, channel: Channel, onClose: () -> Un
 class Held(val message: ChatMessage, val anchorY: Float)
 
 @Composable
-private fun HeldPreview(message: ChatMessage) {
+private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
     val c = colors
     val system = message.sender == "system"
     Row(horizontalArrangement = Arrangement.spacedBy(space(3))) {
-        Avatar(36.dp)
+        Avatar(36.dp, picture = picture)
         Column(Modifier.weight(1f)) {
             Txt(if (system) "System" else message.name, c.text, 15.sp, weight = FontWeight.W700)
             if (message.text.isNotEmpty()) Txt(message.text.replace(MENTION, "$1"), c.text, 15.sp, lineHeight = 21.sp, maxLines = 4)
@@ -113,7 +114,7 @@ private fun HeldPreview(message: ChatMessage) {
 }
 
 @Composable
-fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, onClose: () -> Unit) {
+fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, picture: ImageBitmap?, onClose: () -> Unit) {
     val c = colors
     val context = LocalContext.current
     val pinned = connection.pins[channel.id].orEmpty().any { it.id == held.message.id }
@@ -134,7 +135,7 @@ fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, o
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(18.dp)).padding(space(3))) {
-                HeldPreview(held.message)
+                HeldPreview(held.message, picture)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surfaceRaised).border(1.dp, c.border, RoundedCornerShape(Radius.lg))) {
                 actions.forEachIndexed { i, (label, icon, run) ->

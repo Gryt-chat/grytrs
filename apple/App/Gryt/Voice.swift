@@ -8,23 +8,24 @@ struct CallPerson: Identifiable, Equatable {
     var muted: Bool
     var deafened: Bool
     var speaking: Bool
+    var picture: URL?
 }
 
 extension ServerConnection {
     func people(in call: VoiceCall) -> [CallPerson] {
         let seats = voiceSeats[call.channelId] ?? []
         let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? "You"
-        let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted)
+        let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted, picture: self.mine?.picture.flatMap(URL.init(string:)))
         guard call.conversation else {
             return [mine] + seats.filter { $0.user != me }.map {
-                CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user))
+                CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user), picture: picture(of: $0.user))
             }
         }
         let convo = conversations.first { $0.id == call.channelId }
         let people = [convo?.other].compactMap { $0 } + (convo?.members ?? [])
         let name = { (id: String) in people.first { $0.id == id }?.nickname ?? self.members.first { $0.id == id }?.name ?? "Someone" }
         return [mine] + (callMembers[call.channelId] ?? []).filter { $0.id != me }.map {
-            CallPerson(id: $0.id, name: name($0.id), muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.id))
+            CallPerson(id: $0.id, name: name($0.id), muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.id), picture: picture(of: $0.id))
         }
     }
 }
@@ -120,7 +121,7 @@ private struct CallTile: View {
             let avatar = min(geo.size.width, geo.size.height) * 0.38
             ZStack {
                 RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
-                Avatar(size: avatar)
+                Avatar(size: avatar, picture: person.picture)
                     .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3).padding(-5).opacity(person.speaking ? 1 : 0))
                     .animation(.easeOut(duration: 0.15), value: person.speaking)
                 Text(person.name).font(Theme.font(16, 500)).foregroundStyle(Theme.text).lineLimit(1)
@@ -251,7 +252,7 @@ struct IncomingCallCard: View {
         let caller = ring.from.nickname ?? "Somebody"
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Avatar(size: 40)
+                Avatar(size: 40, picture: connection.picture(of: ring.from.id))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(connection.title(of: ring.conversationId, or: caller)).font(Theme.font(17, 600)).foregroundStyle(Theme.text).lineLimit(1)
                     Text("\(caller) is calling").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -299,12 +300,13 @@ final class Ringtone {
 
 struct VoiceSeats: View {
     let seats: [Seat]
+    var picture: (String) -> URL? = { _ in nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(seats, id: \.user) { seat in
                 HStack(spacing: 8) {
-                    Avatar(size: 22)
+                    Avatar(size: 22, picture: picture(seat.user))
                     Text(seat.name).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
                     Spacer(minLength: 0)
                     if seat.deafened { IconView(.earSlashFill, size: 14, color: Theme.danger) } else if seat.muted { IconView(.microphoneSlashFill, size: 14, color: Theme.danger) }

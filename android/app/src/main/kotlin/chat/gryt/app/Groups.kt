@@ -87,7 +87,7 @@ fun NewGroupForm(shell: Shell, back: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(space(3)),
             ) {
-                Avatar(24.dp)
+                Avatar(24.dp, picture = shell.image(member.picture))
                 Txt(member.name, c.text, 15.sp, Modifier.weight(1f), oneLine = true)
                 Box(Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (on) c.accent else c.border, CircleShape).padding(5.dp).clip(CircleShape).background(if (on) c.accent else Color.Transparent))
             }
@@ -194,7 +194,7 @@ fun GroupSettingsSheet(shell: Shell, conn: ServerConnection, group: Conversation
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(space(3)),
                     ) {
-                        Avatar(24.dp)
+                        Avatar(24.dp, picture = shell.image(member.picture))
                         Txt(member.name, c.text, 15.sp, Modifier.weight(1f), oneLine = true)
                         if (inside) Txt("Already in", c.muted, 12.sp)
                     }

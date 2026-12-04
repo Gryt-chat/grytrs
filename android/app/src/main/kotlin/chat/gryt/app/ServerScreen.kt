@@ -182,7 +182,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                 ChannelRow(channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id) {
                     if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
                 }
-                if (seats.isNotEmpty()) VoiceSeats(seats)
+                if (seats.isNotEmpty()) VoiceSeats(seats) { shell.picture(connection, it) }
             }
         }
         if (offline) {

@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -86,7 +87,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
             when {
                 messages == null -> {}
                 messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
-                else -> MessageList(shell, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
+                else -> MessageList(shell, connection, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
             }
         }
         Composer(shell, connection, channel, beside)
@@ -130,7 +131,7 @@ private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: C
 }
 
 @Composable
-private fun MessageList(shell: Shell, messages: List<ChatMessage>, pinned: Set<String>) {
+private fun MessageList(shell: Shell, connection: ServerConnection, messages: List<ChatMessage>, pinned: Set<String>) {
     val newestFirst = messages.asReversed()
     val list = rememberLazyListState()
     LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
@@ -141,7 +142,7 @@ private fun MessageList(shell: Shell, messages: List<ChatMessage>, pinned: Set<S
     }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned) {
+            MessageRow(message, showHeader = newestFirst.getOrNull(i + 1)?.sender.let { it != message.sender || it == "system" }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender)) {
                 shell.held = Held(message, it)
             }
         }
@@ -151,7 +152,7 @@ private fun MessageList(shell: Shell, messages: List<ChatMessage>, pinned: Set<S
 val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
 @Composable
-fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, onHold: (Float) -> Unit) {
+fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, picture: ImageBitmap? = null, onHold: (Float) -> Unit) {
     val c = colors
     var top by remember { mutableFloatStateOf(0f) }
     val hold = Modifier.onGloballyPositioned { top = it.positionInWindow().y }
@@ -171,7 +172,7 @@ fun MessageRow(message: ChatMessage, showHeader: Boolean, pinned: Boolean, onHol
             .padding(start = space(4), end = space(4), top = if (showHeader) space(2) else 0.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        if (showHeader) Avatar(40.dp) else Spacer(Modifier.size(40.dp, 0.dp))
+        if (showHeader) Avatar(40.dp, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp))
         Column(Modifier.weight(1f)) {
             if (showHeader) Txt(message.name, c.text, 16.sp, weight = FontWeight.W700, lineHeight = 21.sp, oneLine = true)
             Txt(message.sealedNote ?: message.text, if (message.sealedNote == null) c.text else c.muted, 16.sp, lineHeight = 22.sp)

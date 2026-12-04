@@ -213,7 +213,7 @@ private struct ChannelList: View {
                     ForEach(Array(connection.channels.enumerated()), id: \.element.id) { index, channel in
                         let seats = connection.voiceSeats[channel.id] ?? []
                         ChannelRow(channel: channel, last: index == connection.channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id)
-                        if !seats.isEmpty { VoiceSeats(seats: seats).overlay(alignment: .bottom) { if index < connection.channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
+                        if !seats.isEmpty { VoiceSeats(seats: seats) { connection.picture(of: $0) }.overlay(alignment: .bottom) { if index < connection.channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
                     }
                 }
                 .background(Theme.surface)
