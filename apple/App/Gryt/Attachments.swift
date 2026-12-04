@@ -62,7 +62,7 @@ private struct Player: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) { controller.player = player }
 }
 
-private struct Picture: View {
+struct Picture: View {
     let file: MessageFile
     var size: CGSize?
     let onTap: () -> Void

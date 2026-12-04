@@ -1,0 +1,159 @@
+import Gryt
+import SwiftUI
+
+private let statusLabel = ["in_voice": "In Voice", "online": "Online", "afk": "AFK", "offline": "Offline"]
+
+// Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
+struct DmInfoSheet: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    let connection: ServerConnection
+    let conversation: Conversation
+    @Binding var open: Bool
+    let pick: (String) -> Void
+    @State private var leaving = false
+
+    private var group: Bool { conversation.kind == "group" }
+
+    var body: some View {
+        let insets = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets ?? .zero
+        ZStack(alignment: .bottom) {
+            if open {
+                Theme.scrim.padding(.bottom, -insets.bottom).ignoresSafeArea().onTapGesture { open = false }.transition(.opacity).accessibilityLabel("Close")
+                VStack(spacing: 0) {
+                    Capsule().fill(Theme.border).frame(width: 40, height: 5).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { open = false }
+                        .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) { content }
+                            .padding(.horizontal, 16).padding(.bottom, 40)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(alignment: .top) {
+                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Theme.surface).padding(.bottom, -insets.bottom)
+                }
+                .padding(.top, max(0, 150 - insets.top))
+                .transition(.move(edge: .bottom))
+                .gesture(DragGesture().onEnded { if $0.translation.height > 40 { open = false } })
+            }
+        }
+        .animation(.easeOut(duration: 0.26), value: open)
+        .confirmationDialog("Leave \(conversation.title)?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave group", role: .destructive) {
+                connection.leaveGroup(conversation.id)
+                open = false
+                shell.openDm = nil
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let other = conversation.other
+        VStack(spacing: 8) {
+            Avatar(size: 72, picture: group ? nil : connection.picture(of: other?.id))
+            Text(conversation.title).font(Theme.font(20, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+            if group {
+                Text("Anybody here can rename it or add people.").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                GrytButton(title: "Edit group", tone: .neutral, size: .small) { editGroup() }
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.top, 8)
+
+        if group {
+            VStack(alignment: .leading, spacing: 8) {
+                section("Members", "\(conversation.members.count + 1) with you")
+                ForEach(conversation.members, id: \.id) { person in
+                    let status = connection.members.first { $0.id == person.id }?.presence
+                    HStack(spacing: 10) {
+                        Avatar(size: 32, picture: connection.picture(of: person.id))
+                        Text(person.nickname ?? "Someone").font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let label = status.flatMap({ statusLabel[$0] }) { Text(label).font(Theme.font(13)).foregroundStyle(statusColor(status)) }
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
+                }
+                Button(action: editGroup) {
+                    HStack(spacing: 8) {
+                        IconView(.plusBold, size: 16, color: Theme.accent)
+                        Text("Add someone").font(Theme.font(15, 600)).foregroundStyle(Theme.accent)
+                    }
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        if let pins = connection.pins[conversation.id], !pins.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                section("Pinned", "\(pins.count)")
+                ForEach(pins.prefix(3), id: \.messageId) { m in
+                    Button {
+                        open = false
+                        pick(m.messageId)
+                    } label: {
+                        Text(verbatim: m.text.isEmpty ? (m.sealed != nil ? "Encrypted message" : m.files?.isEmpty == false ? "Attachment" : "") : m.text)
+                            .font(Theme.font(14)).foregroundStyle(Theme.text).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+        let pictures = shared
+        VStack(alignment: .leading, spacing: 8) {
+            section("Shared files", pictures.isEmpty ? nil : "\(pictures.count)")
+            if pictures.isEmpty {
+                Text("Nothing shared yet.").font(Theme.font(13)).foregroundStyle(Theme.muted)
+            } else {
+                let side = (UIScreen.main.bounds.width - 32 - 12) / 3
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 6), count: 3), alignment: .leading, spacing: 6) {
+                    ForEach(pictures.prefix(9)) { Picture(file: $0, size: CGSize(width: side, height: side)) {} }
+                }
+            }
+        }
+
+        if group {
+            Button { leaving = true } label: {
+                HStack(spacing: 8) {
+                    IconView(.doorOpenFill, size: 16, color: Theme.danger)
+                    Text("Leave group").font(Theme.font(15, 600)).foregroundStyle(Theme.danger)
+                }
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var shared: [MessageFile] {
+        let list = (group ? connection.messages : connection.dms)[conversation.id] ?? []
+        return list.reversed().flatMap { connection.opened($0.files) ?? [] }.filter { $0.state == "image" }
+    }
+
+    private func editGroup() {
+        open = false
+        shell.groupSettings = DmTarget(host: server.host, id: conversation.id)
+    }
+
+    private func section(_ title: String, _ count: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(Theme.font(13, 700)).foregroundStyle(Theme.muted)
+            Spacer()
+            if let count { Text(count).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func statusColor(_ presence: String?) -> Color {
+        switch presence {
+        case "in_voice": Theme.accent
+        case "afk": Theme.warning
+        case "offline": Theme.muted
+        default: Theme.success
+        }
+    }
+}
