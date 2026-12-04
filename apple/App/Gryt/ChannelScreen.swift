@@ -29,6 +29,7 @@ struct ChannelScreen: View {
         }
         .animation(.easeOut(duration: 0.2), value: connection.thread?.summary.threadId)
         .task(id: channel.id) { connection.open(channel.id) }
+        .onDisappear { connection.close(channel.id) }
     }
 
     private var forumView: some View {

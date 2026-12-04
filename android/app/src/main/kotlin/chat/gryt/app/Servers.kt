@@ -256,6 +256,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         fetchPins(conversation)
     }
 
+    fun close(conversation: String) {
+        if (joined == conversation) joined = null
+        session?.send(JSONObject(mapOf("type" to "channel_close", "conversation_id" to conversation)))
+    }
+
     fun fetchPins(conversation: String) {
         session?.send(JSONObject(mapOf("type" to "pins", "conversation_id" to conversation)))
     }

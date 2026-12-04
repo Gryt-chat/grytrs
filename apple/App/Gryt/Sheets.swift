@@ -69,6 +69,9 @@ struct ServerSwitcher: View {
                     Text(server.host).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if let counts = shell.connections[server.host]?.unread {
+                    UnreadPill(count: counts.unread.values.reduce(0, +) + counts.threadUnread.values.reduce(0, +), mentions: counts.mentions.values.reduce(0, +))
+                }
                 Button { shell.menuFor = server } label: {
                     IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 32, height: 32)
                 }

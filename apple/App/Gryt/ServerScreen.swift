@@ -212,7 +212,8 @@ private struct ChannelList: View {
                 VStack(spacing: 0) {
                     ForEach(Array(connection.channels.enumerated()), id: \.element.id) { index, channel in
                         let seats = connection.voiceSeats[channel.id] ?? []
-                        ChannelRow(channel: channel, last: index == connection.channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id)
+                        ChannelRow(channel: channel, last: index == connection.channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id,
+                                   unread: (connection.unread.unread[channel.id] ?? 0) + (connection.unread.threadUnread[channel.id] ?? 0), mentions: connection.unread.mentions[channel.id] ?? 0)
                         if !seats.isEmpty { VoiceSeats(seats: seats) { connection.picture(of: $0) }.overlay(alignment: .bottom) { if index < connection.channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
                     }
                 }
@@ -238,18 +239,22 @@ private struct ChannelRow: View {
     let channel: Channel
     let last: Bool
     var live = false
+    var unread = 0
+    var mentions = 0
 
     var body: some View {
+        let loud = unread + mentions > 0
         Button {
             if voice { shell.joinVoice(channel) } else { shell.open(channel) }
         } label: {
             HStack(spacing: 12) {
-                IconView(voice ? .speakerHighFill : channel.forum == true ? .chatsTeardropFill : .hashBold, size: 17, color: live ? Theme.success : Theme.muted)
+                IconView(voice ? .speakerHighFill : channel.forum == true ? .chatsTeardropFill : .hashBold, size: 17, color: live ? Theme.success : loud ? Theme.text : Theme.muted)
                     .frame(width: 34, height: 34)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11))
                 HStack(spacing: 8) {
-                    Text(channel.name).font(Theme.font(16, 500)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(channel.name).font(Theme.font(16, loud || live ? 700 : 500)).foregroundStyle(Theme.text).lineLimit(1)
                     Spacer(minLength: 0)
+                    UnreadPill(count: unread, mentions: mentions)
                 }
                 .padding(.trailing, 14)
                 .frame(minHeight: 52)
