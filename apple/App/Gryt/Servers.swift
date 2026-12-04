@@ -90,6 +90,9 @@ final class ServerConnection {
     @ObservationIgnored private var opening: Set<String> = []
     var dmLoaded: Set<String> = []
     var discord = DiscordImport()
+    var threads: [String: ThreadSummary] = [:]
+    var thread: OpenThread?
+    @ObservationIgnored var pendingRoot: String?
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
     private var serverMay: [String] = []
@@ -182,6 +185,7 @@ final class ServerConnection {
     }
 
     func open(_ channelId: String) {
+        if openChannel != channelId { thread = nil }
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
         fetchPins(channelId)
@@ -260,8 +264,8 @@ final class ServerConnection {
         try? session?.send(dms[c] != nil ? .reportMlsMessage(conversationId: c, messageId: id, senderId: message.senderId ?? "", text: message.text) : .reportMessage(conversationId: c, messageId: id))
     }
 
-    func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil) {
-        try? session?.send(.send(conversationId: channelId, text: text, files: files, replyTo: replyTo))
+    func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil) {
+        try? session?.send(.send(conversationId: channelId, text: text, files: files, replyTo: replyTo, threadId: threadId))
     }
 
     func discordOpen(_ path: String) {
@@ -476,6 +480,7 @@ final class ServerConnection {
             onName(name)
             onReady()
             if let openChannel { open(openChannel) }
+            if let t = thread?.summary { openThread(t) }
             if let system = audioWhenReady {
                 audioWhenReady = nil
                 startAudio(system: system)
@@ -487,6 +492,9 @@ final class ServerConnection {
             if changed { onChannels() }
         case let .members(list):
             members = list
+        case let .message(message) where message.threadId?.isEmpty == false:
+            if thread?.summary.threadId == message.threadId, thread?.replies.contains(where: { $0.messageId == message.messageId }) == false { thread?.replies.append(message) }
+            if let notice = message.notice { onNotice(notice) }
         case let .message(message):
             if let i = messages[message.conversationId]?.firstIndex(where: { $0.messageId == message.messageId }) {
                 messages[message.conversationId]![i] = message
@@ -508,13 +516,33 @@ final class ServerConnection {
         case let .pinned(channelId, _, _):
             fetchPins(channelId)
         case let .messageEdited(m):
+            if let i = thread?.replies.firstIndex(where: { $0.messageId == m.messageId }) { thread?.replies[i] = m }
+            if thread?.root?.messageId == m.messageId { thread?.root = m }
             if let i = messages[m.conversationId]?.firstIndex(where: { $0.messageId == m.messageId }) { messages[m.conversationId]![i] = m }
             if let i = pins[m.conversationId]?.firstIndex(where: { $0.messageId == m.messageId }) { pins[m.conversationId]![i] = m }
         case let .messageDeleted(conversationId, id):
+            thread?.replies.removeAll { $0.messageId == id }
+            if thread?.root?.messageId == id { thread?.root = nil }
             messages[conversationId]?.removeAll { $0.messageId == id }
             pins[conversationId]?.removeAll { $0.messageId == id }
             if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
+        case let .threads(kind, list): threadsChanged(kind, list)
+        case let .threadHistory(t, root, list, hasMore, older):
+            guard var open = thread, open.summary.threadId == t.threadId else { break }
+            if older { open.replies.insert(contentsOf: list, at: 0) } else { (open.root, open.replies) = (root, list) }
+            (open.loading, open.hasOlder, open.error) = (false, hasMore, nil)
+            thread = open
+        case let .threadError(text):
+            if pendingRoot != nil {
+                pendingRoot = nil
+                onChatError(text)
+            } else if thread?.loading == true {
+                thread?.loading = false
+                thread?.error = text
+            } else if thread != nil {
+                onChatError(text)
+            }
         case let .messageReported(text):
             onChatError(text)
         case let .mlsReports(taken):

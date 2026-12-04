@@ -57,6 +57,10 @@ impl Summaries {
         self.by_root.get(root).map(|t| t.get("reply_count").and_then(Value::as_f64).map_or(0, |n| n.max(0.0) as u64))
     }
 
+    pub fn get(&self, root: &str) -> Option<&Map<String, Value>> {
+        self.by_root.get(root)
+    }
+
     pub fn thread_id(&self, root: &str) -> Option<&str> {
         self.by_root.get(root).and_then(|t| t.get("thread_id")).and_then(Value::as_str)
     }

@@ -68,6 +68,7 @@ struct MessageActions: View {
     var picture: URL?
     var pinned = false
     var reply: (() -> Void)?
+    var thread: (label: String, run: () -> Void)?
     var edit: (() -> Void)?
     var report: (() -> Void)?
     var delete: (() -> Void)?
@@ -95,7 +96,8 @@ struct MessageActions: View {
                     .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         if let reply { action(.arrowBendUpLeftBold, "Reply", first: true, run: reply) }
-                        action(.copy, "Copy text", first: reply == nil) { UIPasteboard.general.string = message.text }
+                        if let thread { action(.chatsTeardropFill, thread.label, first: reply == nil, run: thread.run) }
+                        action(.copy, "Copy text", first: reply == nil && thread == nil) { UIPasteboard.general.string = message.text }
                         if let setPinned { action(pinned ? .pushPinSlash : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) } }
                         if let edit { action(.pencilSimpleFill, "Edit", run: edit) }
                         if let report { action(.flagFill, "Report", danger: true, run: report) }
