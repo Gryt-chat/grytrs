@@ -1,5 +1,6 @@
 package chat.gryt.app
 
+import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -54,6 +56,12 @@ fun NotificationsScreen(shell: Shell) {
             Group("Notification level", "Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.") {
                 for ((value, label) in LEVELS) ChoiceRow(label, null, global == value) { shell.setNotify(mapOf("level" to value)) }
             }
+            Group("Message sound", "Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.") {
+                SoundPicker(shell, "message", prefs?.messageSounds.orEmpty(), prefs?.messageSound)
+            }
+            Group("Ringtone", "Plays while somebody is calling you. Tap one to hear it.") {
+                SoundPicker(shell, "ring", prefs?.ringtones.orEmpty(), prefs?.ringtone)
+            }
             Group("Per server", "How loud each server is on its own. Set from its long-press menu too — this is the same setting, in one place.") {
                 if (shell.servers.isEmpty()) Empty("No servers yet. Join one and it will show up here.")
                 for (server in shell.servers) {
@@ -75,6 +83,15 @@ fun NotificationsScreen(shell: Shell) {
             }
             Spacer(Modifier.height(Bar.space()))
         }
+    }
+}
+
+@Composable
+private fun SoundPicker(shell: Shell, kind: String, presets: List<Pair<String, String>>, chosen: String?) {
+    val context = LocalContext.current
+    for ((id, label) in presets) ChoiceRow(label, null, chosen == id) {
+        shell.setSound(if (kind == "ring") "ringtone" else "message_sound", id.takeIf { it != presets.first().first })
+        MediaPlayer.create(context, soundRes(context, kind, id))?.apply { setOnCompletionListener { it.release() }; start() }
     }
 }
 

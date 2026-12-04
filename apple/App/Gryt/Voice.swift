@@ -269,7 +269,7 @@ struct IncomingCallCard: View {
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
         .padding(.horizontal, 12).padding(.top, 8)
-        .onAppear { Ringtone.shared.start() }
+        .onAppear { Ringtone.shared.start(shell.notify?.ringtone) }
         .onDisappear { Ringtone.shared.stop() }
         .task(id: ring.expiresAt) {
             let left = ring.expiresAt / 1000 - Date().timeIntervalSince1970
@@ -284,9 +284,9 @@ final class Ringtone {
     static let shared = Ringtone()
     private var player: AVAudioPlayer?
 
-    func start() {
+    func start(_ id: String?) {
         guard player == nil, ProcessInfo.processInfo.environment["GRYT_DEV_SILENT"] == nil,
-              let url = Bundle.main.url(forResource: "ring-classic", withExtension: "mp3") else { return }
+              let url = Bundle.main.url(forResource: "ring-\(id ?? "classic")", withExtension: "mp3") else { return }
         player = try? AVAudioPlayer(contentsOf: url)
         player?.numberOfLoops = -1
         player?.play()

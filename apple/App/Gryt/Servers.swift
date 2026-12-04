@@ -674,6 +674,7 @@ final class Shell {
         }
         if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] { named(dev) } else { try? session.send(.profile) }
         try? session.send(.account)
+        try? session.send(.notifyPrefs)
         try? session.send(.theme(id: themeId))
         try? session.send(.themePresets)
     }

@@ -80,6 +80,7 @@ public enum Command: Encodable, Sendable {
     case notifyPrefs
     case notifySet(host: String?, level: String?)
     case notifyDmText(Bool)
+    case notifySound(ringtone: Bool, id: String?)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -101,6 +102,8 @@ public enum Command: Encodable, Sendable {
         case deleteContent = "delete_content"
         case level
         case dmText = "dm_text"
+        case messageSound = "message_sound"
+        case ringtone
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -383,6 +386,9 @@ public enum Command: Encodable, Sendable {
         case let .notifyDmText(on):
             try c.encode("notify_set", forKey: .type)
             try c.encode(on, forKey: .dmText)
+        case let .notifySound(ringtone, id):
+            try c.encode("notify_set", forKey: .type)
+            try c.encode(id, forKey: ringtone ? .ringtone : .messageSound)
         }
     }
 }
@@ -608,6 +614,15 @@ public struct NotifyPrefs: Decodable, Sendable, Equatable {
     public let global: String
     public let servers: [String: String]
     public let dmText: Bool
+    public let messageSound: String
+    public let ringtone: String
+    public let messageSounds: [Preset]
+    public let ringtones: [Preset]
+
+    public struct Preset: Decodable, Sendable, Equatable {
+        public let id: String
+        public let label: String
+    }
 }
 
 public struct ThemeEditor: Decodable, Sendable, Equatable {

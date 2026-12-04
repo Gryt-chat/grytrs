@@ -390,7 +390,7 @@ fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
     val c = colors
     val context = LocalContext.current
     DisposableEffect(ring.conversationId) {
-        val tone = InAppRingtone(context).apply { if (!shell.calls.ringing(connection.server.host, ring.conversationId)) start() }
+        val tone = InAppRingtone(context, shell.notify?.ringtone).apply { if (!shell.calls.ringing(connection.server.host, ring.conversationId)) start() }
         onDispose { tone.stop() }
     }
     LaunchedEffect(ring) {
