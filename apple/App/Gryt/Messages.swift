@@ -369,17 +369,22 @@ struct DmScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     let rows = MessageTimes.rows(list)
+                    let byId = Dictionary(list.map { ($0.messageId, $0) }) { first, _ in first }
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
+                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)).replying(m.replyTo, m.quote)
+                            let parent = m.replyTo.flatMap { byId[$0] }.map { $0.named(name($0.senderId)) }
                             VStack(alignment: .leading, spacing: 2) {
                                 if let day = rows[index].day { DayDivider(label: day) }
                                 MessageRow(
-                                    message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)),
+                                    message: shown,
                                     showHeader: rows[index].header,
                                     picture: connection.picture(of: m.senderId),
-                                    mine: m.senderId == connection.me
-                                )
+                                    mine: m.senderId == connection.me,
+                                    parent: parent
+                                ) { if let id = parent?.messageId { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
+                                .modifier(SwipeToReply(enabled: m.canReply && state == nil) { connection.replying[conversation.id] = shown })
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
                                 if case let .failed(code) = state {
                                     Text(sendFailure(code)).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.leading, 16 + 52)
@@ -474,13 +479,32 @@ private struct DmComposer: View {
     let connection: ServerConnection
     let conversation: Conversation
     @State private var draft = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         let label = "Message \(conversation.title)"
+        VStack(spacing: 8) {
+            if let parent = connection.replying[conversation.id] {
+                ReplyBar(parent: parent) { connection.replying[conversation.id] = nil }
+            }
+            box(label)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .onChange(of: connection.returned[conversation.id]) { _, text in
+            if let text { (draft, connection.returned[conversation.id]) = (text, nil) }
+        }
+        .onChange(of: connection.replying[conversation.id]?.messageId) { _, id in
+            if id != nil { focused = true }
+        }
+    }
+
+    private func box(_ label: String) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             TextField("", text: $draft, prompt: Text(label).foregroundStyle(Theme.muted), axis: .vertical)
                 .font(Theme.font(16)).foregroundStyle(Theme.text)
                 .lineLimit(1...6)
+                .focused($focused)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .accessibilityLabel(label)
             if !trimmed.isEmpty {
@@ -495,11 +519,6 @@ private struct DmComposer: View {
         .padding(6)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28))
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .onChange(of: connection.returned[conversation.id]) { _, text in
-            if let text { (draft, connection.returned[conversation.id]) = (text, nil) }
-        }
     }
 
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -508,7 +527,8 @@ private struct DmComposer: View {
         if let notice = dmNotice(connection.dmModes[conversation.id], conversation) {
             return shell.show(notice, "Your message is still in the box.")
         }
-        if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id) } else { connection.sendDm(trimmed, to: conversation.id) }
-        draft = ""
+        let replyTo = connection.replying[conversation.id]?.messageId
+        if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id, replyTo: replyTo) } else { connection.sendDm(trimmed, to: conversation.id, replyTo: replyTo) }
+        (draft, connection.replying[conversation.id]) = ("", nil)
     }
 }

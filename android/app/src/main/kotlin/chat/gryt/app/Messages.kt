@@ -37,12 +37,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -62,6 +65,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class DmEntry(val host: String, val connection: ServerConnection, val conversation: Conversation)
 
@@ -376,6 +380,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     val newestFirst = messages.asReversed()
                     val list = rememberLazyListState()
                     LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
+                    val byId = remember(messages) { messages.associateBy { it.id } }
+                    val scope = rememberCoroutineScope()
                     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
                         val places = messagePlaces(messages)
                         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
@@ -383,7 +389,12 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                             val place = places[messages.lastIndex - i]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
                                 place.day?.let { DayDivider(it) }
-                                MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) {}
+                                val parent = m.replyTo?.let(byId::get)?.let { it.copy(name = name(it.sender)) }
+                                val jump: (() -> Unit)? = parent?.let { p -> { scope.launch { list.animateScrollToItem(newestFirst.indexOfFirst { it.id == p.id }) } } }
+                                val stub: (@Composable () -> Unit)? = m.replyTo?.let { { ReplyStub(parent, jump) } }
+                                SwipeToReply(canReplyTo(m) && state == null, { connection.replying[conversation.id] = m.copy(name = name(m.sender)) }) {
+                                    MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f)) {}
+                                }
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
                         }
@@ -400,16 +411,24 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
     val c = colors
     var text by remember(conversation.id) { mutableStateOf("") }
     LaunchedEffect(connection.returned[conversation.id]) { connection.returned.remove(conversation.id)?.let { text = it } }
+    val focus = remember { FocusRequester() }
+    val replying = connection.replying[conversation.id]
+    LaunchedEffect(replying?.id) { if (replying != null) focus.requestFocus() }
     val label = "Message ${conversation.title}"
     val send = {
         val body = text.trim()
         if (notice != null) shell.show(notice, "Your message is still in the box.")
         else shell.whenTermsAgreed {
-            if (conversation.kind == "group") connection.sendGroup(conversation.id, body) else connection.sendDm(conversation.id, body)
+            if (conversation.kind == "group") connection.sendGroup(conversation.id, body, replying?.id) else connection.sendDm(conversation.id, body, replying?.id)
             text = ""
+            connection.replying.remove(conversation.id)
         }
     }
-    Column(Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues()).padding(start = space(3), end = space(3), bottom = space(2))) {
+    Column(
+        Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues()).padding(start = space(3), end = space(3), bottom = space(2)),
+        verticalArrangement = Arrangement.spacedBy(space(2)),
+    ) {
+        replying?.let { ReplyBar(it) { connection.replying.remove(conversation.id) } }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.xl)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.xl)).padding(space(1.5f)),
             verticalAlignment = Alignment.Bottom,
@@ -418,7 +437,7 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
             BasicTextField(
                 text,
                 { text = it },
-                Modifier.weight(1f).heightIn(max = 140.dp).semantics { contentDescription = label },
+                Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = label },
                 textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                 cursorBrush = SolidColor(c.accent),
                 decorationBox = { inner ->
