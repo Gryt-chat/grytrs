@@ -13,6 +13,8 @@ struct ChannelScreen: View {
     @State private var held: Message?
     @State private var jump: String?
     @State private var deleting: Message?
+    @State private var info = false
+    @State private var searching = false
 
     private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
 
@@ -52,7 +54,7 @@ struct ChannelScreen: View {
 
     private var channelView: some View {
         VStack(spacing: 0) {
-            ChannelHeader(server: server, channel: channel) { pinsOpen = true }
+            ChannelHeader(server: server, channel: channel, openInfo: { info = true }) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             messages
             TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
@@ -60,6 +62,17 @@ struct ChannelScreen: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
+        .sheet(isPresented: $info) {
+            ChannelSheet(channel: channel, pins: { pinsOpen = true }, search: { searching = true },
+                         notifications: { connection.notifyFromChannel = true; connection.ask(.notifyMenu(conversationId: channel.id)) },
+                         markRead: { connection.markRead(channel.id) })
+        }
+        .fullScreenCover(isPresented: $searching) {
+            ChannelSearch(connection: connection, channel: channel) { id in
+                if connection.messages[channel.id]?.contains(where: { $0.messageId == id }) == true { jump = id } else { shell.show("That message is further back than what’s loaded") }
+            }
+        }
+        .modifier(NotifyMenuDialog(connection: connection, fromChannel: true))
         .overlay {
             if let held {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
@@ -144,6 +157,7 @@ private struct ChannelHeader: View {
     let server: JoinedServer
     let channel: Channel
     var newTopic: (() -> Void)? = nil
+    var openInfo: (() -> Void)? = nil
     let openPins: () -> Void
 
     var body: some View {
@@ -168,7 +182,10 @@ private struct ChannelHeader: View {
                 }
                 Spacer(minLength: 0)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { openInfo?() }
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(openInfo == nil ? [] : .isButton)
             if let newTopic { NewTopicButton(action: newTopic) }
             Button(action: openPins) {
                 PinnedMessagesIcon(color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())

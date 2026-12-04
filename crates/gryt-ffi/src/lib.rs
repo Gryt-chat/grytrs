@@ -826,7 +826,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
 fn channels_json(st: &ServerState) -> Value {
     let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
     let poll_roles: Vec<Value> = st.roles.iter().filter(|r| r.id != "owner").map(|r| json!({ "id": r.id, "name": if r.name.is_empty() { &r.id } else { &r.name }, "color": r.color })).collect();
-    json!({ "type": "channels", "open": st.open, "may": may(None), "polls": st.polls, "poll_roles": poll_roles, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() })
+    json!({ "type": "channels", "open": st.open, "may": may(None), "polls": st.polls, "poll_roles": poll_roles, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "description": c.description, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() })
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
@@ -895,7 +895,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::SearchResults(r) => {
             st.apply_search_results(r);
             let tab = |t: &gryt_session::state::SearchTab| {
-                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet })).collect();
+                let hits: Vec<Value> = t.items.iter().map(|h| json!({ "conversation_id": h.conversation_id, "message_id": h.message_id, "snippet": h.snippet, "sender_id": h.sender_server_id, "name": h.sender_display_name, "created_at": h.created_at })).collect();
                 json!({ "hits": hits, "total": t.total, "loading": t.loading, "error": t.error, "has_more": t.has_more })
             };
             let [messages, files] = &st.search_answers.tabs;
