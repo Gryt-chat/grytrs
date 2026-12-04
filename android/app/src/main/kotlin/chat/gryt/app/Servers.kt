@@ -344,7 +344,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         val list = dms[conversation] ?: return
         if (list.none { it.id == id && it.sender == sender }) return
         when (content.optString("type")) {
-            "edit" -> dms[conversation] = list.map { if (it.id == id) it.copy(text = content.optString("text"), blocks = blocks(event), quote = event.optString("quote"), edited = true, draft = event.text("draft")) else it }
+            "edit" -> dms[conversation] = list.map { if (it.id == id) it.copy(text = content.optString("text"), links = links(event), blocks = blocks(event), quote = event.optString("quote"), edited = true, draft = event.text("draft")) else it }
             "delete" -> {
                 dms[conversation] = list.filter { it.id != id }
                 if (editing[conversation]?.id == id) editing.remove(conversation)
@@ -722,8 +722,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_history" -> {
                 val id = event.getString("conversation_id")
                 val failed = dms[id].orEmpty().filter { dmStates[it.id] is DmState.Failed }
-                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) } + pending
+                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
                 val fresh = dms[id].orEmpty().map { it.id }.toSet()
                 dms[id] = dms[id].orEmpty() + failed.filter { it.id !in fresh }
@@ -731,7 +731,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"), importedFrom = event.text("imported_from"))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), links = links(event), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"), importedFrom = event.text("imported_from"))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
@@ -758,8 +758,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
                 val draft = event.text("draft")
-                if (list.any { it.id == mid }) dms[id] = list.map { if (it.id == mid) it.copy(draft = draft) else it }
-                else if (text != null) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), blocks = blocks(event), replyTo = event.optJSONObject("content")?.text("replyTo"), quote = event.optString("quote"), draft = draft)
+                if (list.any { it.id == mid }) dms[id] = list.map { if (it.id == mid) it.copy(draft = draft, links = links(event), blocks = blocks(event)) else it }
+                else if (text != null) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, links = links(event), createdAt = event.text("created_at"), blocks = blocks(event), replyTo = event.optJSONObject("content")?.text("replyTo"), quote = event.optString("quote"), draft = draft)
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
             "file_opened" -> event.text("path")?.let { opened[event.getString("id")] = it } ?: opening.remove(event.getString("id"))
@@ -844,8 +844,10 @@ fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.l
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
-        m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
+        links(m), m.text("created_at"),
         blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"), reactions = reactions(m))
+
+private fun links(m: JSONObject) = m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
 
 private fun emojiItems(a: org.json.JSONArray) = a.objects().map { EmojiItem(it.getString("e"), it.getString("n"), it.optString("u").ifEmpty { null }) }
 
