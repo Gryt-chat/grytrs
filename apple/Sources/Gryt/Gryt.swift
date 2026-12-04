@@ -970,7 +970,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public let nickname: String?
     public let text: String
     public let sealedNote: String?
-    public let links: [String]?
+    public var links: [String]?
     public let createdAt: String?
     public var notice: Notice? = nil
     public var blocks: [MdBlock]? = nil
@@ -1227,6 +1227,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var draft: String? = nil
     public var importedFrom: String? = nil
     public var reactions: [ReactionView]? = nil
+    public var links: [String]? = nil
 }
 
 public struct DiscordDm: Decodable, Sendable, Equatable, Identifiable {
@@ -1268,6 +1269,7 @@ public struct WaitingMessage: Decodable, Sendable, Equatable {
     public var blocks: [MdBlock]? = nil
     public var replyTo: String? = nil
     public var quote: String? = nil
+    public var links: [String]? = nil
 }
 
 private struct SentContent: Decodable {
@@ -1315,8 +1317,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case dms([Conversation])
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
-    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil, draft: String? = nil)
-    case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?, draft: String?)
+    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil, draft: String? = nil, links: [String]? = nil)
+    case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?, draft: String?, links: [String]? = nil)
     case dmWaiting(conversationId: String, id: String)
     case dmReactions(conversationId: String, id: String, reactions: [ReactionView])
     case typing(conversationId: String?, label: String?, threadId: String?, threadLabel: String?)
@@ -1401,7 +1403,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
-        case dms, withFiles
+        case dms, withFiles, links
         case hasOlder, detached, openAt
         case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label, threadId, threadLabel
     }
@@ -1478,7 +1480,8 @@ public enum Event: Decodable, Sendable, Equatable {
                 text: content.text,
                 blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks),
                 quote: try c.decodeIfPresent(String.self, forKey: .quote),
-                draft: try c.decodeIfPresent(String.self, forKey: .draft)
+                draft: try c.decodeIfPresent(String.self, forKey: .draft),
+                links: try c.decodeIfPresent([String].self, forKey: .links)
             )
         case "dm_sent":
             let content = try c.decodeIfPresent(SentContent.self, forKey: .content)
@@ -1490,7 +1493,8 @@ public enum Event: Decodable, Sendable, Equatable {
                 blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks),
                 replyTo: content?.replyTo,
                 quote: try c.decodeIfPresent(String.self, forKey: .quote),
-                draft: try c.decodeIfPresent(String.self, forKey: .draft)
+                draft: try c.decodeIfPresent(String.self, forKey: .draft),
+                links: try c.decodeIfPresent([String].self, forKey: .links)
             )
         case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "dm_failed":

@@ -405,7 +405,7 @@ struct DmScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
-                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files), reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft)
+                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, links: m.links, createdAt: m.createdAt, files: connection.opened(m.files), reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft)
                             let parent = m.replyTo.flatMap { byId[$0] }.map { $0.named(name($0.senderId)) }
                             VStack(alignment: .leading, spacing: 2) {
                                 if index > 0, list[index - 1].importedFrom != nil, m.importedFrom == nil { DayDivider(label: "Discord history ends here") }
