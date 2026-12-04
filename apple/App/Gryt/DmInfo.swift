@@ -2,6 +2,7 @@ import Gryt
 import SwiftUI
 
 private let statusLabel = ["in_voice": "In Voice", "online": "Online", "afk": "AFK", "offline": "Offline"]
+private let levelLabel = ["all": "Everything", "mentions": "Only mentions", "none": "Muted"]
 
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
 struct DmInfoSheet: View {
@@ -12,6 +13,7 @@ struct DmInfoSheet: View {
     @Binding var open: Bool
     let pick: (String) -> Void
     @State private var leaving = false
+    @State private var choosing = false
 
     private var group: Bool { conversation.kind == "group" }
 
@@ -39,6 +41,15 @@ struct DmInfoSheet: View {
             }
         }
         .animation(.easeOut(duration: 0.26), value: open)
+        .confirmationDialog("Notifications", isPresented: $choosing, titleVisibility: .visible) {
+            let level = shell.notify?.level(server.host, conversation.id) ?? "all"
+            ForEach(group ? ["all", "mentions", "none"] : ["all", "none"], id: \.self) { value in
+                Button(value == level ? "\(choice(value)) ✓" : choice(value)) {
+                    shell.setNotify(.notifyConversation(host: server.host, id: conversation.id, level: value == "all" ? nil : value))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .confirmationDialog("Leave \(conversation.title)?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave group", role: .destructive) {
                 connection.leaveGroup(conversation.id)
@@ -64,6 +75,19 @@ struct DmInfoSheet: View {
             }
             .frame(maxWidth: .infinity).padding(.top, 8)
         }
+
+        let level = shell.notify?.level(server.host, conversation.id) ?? "all"
+        Button { choosing = true } label: {
+            HStack(spacing: 10) {
+                IconView(level == "none" ? .bellSlashFill : .bellFill, size: 18, color: Theme.muted)
+                Text("Notifications").font(Theme.font(15)).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                Text(levelLabel[level] ?? "Everything").font(Theme.font(14)).foregroundStyle(Theme.muted)
+            }
+            .padding(.vertical, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Notifications, \(levelLabel[level] ?? "Everything")")
 
         if group {
             VStack(alignment: .leading, spacing: 8) {
@@ -137,6 +161,8 @@ struct DmInfoSheet: View {
         let list = (group ? connection.messages : connection.dms)[conversation.id] ?? []
         return list.reversed().flatMap { connection.opened($0.files) ?? [] }.filter { $0.state == "image" }
     }
+
+    private func choice(_ value: String) -> String { value == "none" ? "Nothing" : levelLabel[value] ?? value }
 
     private func editGroup() {
         open = false
