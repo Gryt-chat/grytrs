@@ -78,7 +78,7 @@ pub fn dialog(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        this.close_server_settings();
+                        this.close_server_settings(cx);
                         cx.notify();
                     }),
                 ),
