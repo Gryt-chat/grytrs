@@ -29,6 +29,7 @@ public enum Command: Encodable, Sendable {
     case emojiPicker
     case emojiSearch(query: String)
     case typing(conversationId: String, threadId: String?, typing: Bool)
+    case search(query: String, conversationId: String)
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -257,6 +258,10 @@ public enum Command: Encodable, Sendable {
         case let .emojiSearch(query):
             try c.encode("emoji_search", forKey: .type)
             try c.encode(query, forKey: .query)
+        case let .search(query, conversationId):
+            try c.encode("search", forKey: .type)
+            try c.encode(query, forKey: .query)
+            try c.encode(conversationId, forKey: .conversationId)
         case let .typing(conversationId, threadId, typing):
             try c.encode("typing", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -761,6 +766,24 @@ public struct Channel: Decodable, Sendable, Equatable {
     public let may: [String]?
     public var forum: Bool? = nil
     public var tags: [ForumTag]? = nil
+    public var description: String? = nil
+}
+
+public struct SearchHit: Decodable, Sendable, Equatable, Identifiable {
+    public let conversationId: String
+    public let messageId: String
+    public let snippet: String
+    public let senderId: String
+    public let name: String?
+    public let createdAt: String
+    public var id: String { messageId }
+}
+
+public struct SearchTab: Decodable, Sendable, Equatable {
+    public let hits: [SearchHit]
+    public let total: Int
+    public let loading: Bool
+    public let error: String?
 }
 
 public struct ReactionView: Decodable, Sendable, Equatable, Identifiable {
@@ -1281,6 +1304,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmWaiting(conversationId: String, id: String)
     case dmReactions(conversationId: String, id: String, reactions: [ReactionView])
     case typing(conversationId: String?, label: String?, threadId: String?, threadLabel: String?)
+    case search(SearchTab)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
     case groupSent(conversationId: String, id: String)
@@ -1421,6 +1445,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 messages: try c.decode([DirectMessage].self, forKey: .messages),
                 pending: try c.decode([WaitingMessage].self, forKey: .pending)
             )
+        case "search": self = .search(try c.decode(SearchTab.self, forKey: .messages))
         case "typing": self = .typing(conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId), label: try c.decodeIfPresent(String.self, forKey: .label),
                                       threadId: try c.decodeIfPresent(String.self, forKey: .threadId), threadLabel: try c.decodeIfPresent(String.self, forKey: .threadLabel))
         case "dm_reactions": self = .dmReactions(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), reactions: try c.decode([ReactionView].self, forKey: .reactions))
