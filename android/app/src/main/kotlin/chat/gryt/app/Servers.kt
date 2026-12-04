@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -600,6 +601,20 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         appearance = value
         prefs.edit().putString("gryt.appearance", value).apply()
     }
+    var themeId by mutableStateOf(prefs.getString("gryt.theme", null))
+        private set
+    var palette by mutableStateOf<Palette?>(null)
+        private set
+    var themePresets by mutableStateOf<List<ThemeCollection>>(emptyList())
+        private set
+    val themeName get() = themePresets.flatMap { it.themes }.firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
+
+    fun pickTheme(id: String?) {
+        themeId = id?.takeIf { it != "preset:gryt" }
+        prefs.edit().putString("gryt.theme", themeId).apply()
+        if (themeId == null) palette = null
+        you.send(JSONObject(mapOf("type" to "theme", "id" to themeId)))
+    }
     var tab by mutableStateOf(Tab.Server)
     var switcherOpen by mutableStateOf(false)
     var addServerOpen by mutableStateOf(false)
@@ -709,6 +724,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
         you.send(JSONObject(mapOf("type" to "account")))
+        themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
+        you.send(JSONObject(mapOf("type" to "theme_presets")))
     }
 
     private fun applyYou(e: JSONObject) {
@@ -754,6 +771,17 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 scanHint = null
                 if (want == "words") scannedWords = pending
                 else openPairing(LinkRole.Approver)?.send(JSONObject(mapOf("type" to "approve_start", "relay" to relay, "qr" to pending)))
+            }
+            "theme" -> if (e.text("id") == themeId) {
+                e.text("error")?.let {
+                    show(it)
+                    pickTheme(null)
+                } ?: run { palette = Palette(e.getJSONObject("dark").colours(), e.getJSONObject("light").colours()) }
+            }
+            "theme_presets" -> themePresets = e.getJSONArray("collections").objects().map { g ->
+                ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map {
+                    ThemeEntry(it.getString("id"), it.getString("name"), it.optString("note"), it.text("source"), it.text("accent")?.let(::parseHex))
+                })
             }
             "error" -> show(e.getString("message"))
         }
@@ -1321,3 +1349,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         return name == "localhost" || name.all { it.isDigit() || it == '.' } || ':' in name
     }
 }
+
+data class ThemeEntry(val id: String, val name: String, val note: String, val source: String?, val accent: Color?)
+data class ThemeCollection(val name: String, val note: String, val themes: List<ThemeEntry>)
+
+fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
+private fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHex(getString(k))?.let { k to it } }.toMap()

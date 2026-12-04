@@ -27,6 +27,7 @@ mod lan;
 mod lookup;
 mod pairing;
 mod picture;
+mod theme;
 mod scan;
 mod sidebar;
 #[cfg(test)]
@@ -252,6 +253,8 @@ impl GrytSession {
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("theme_presets"), _) => Some(theme::presets()),
+            (Some("theme"), _) => Some(theme::resolve(&command)),
             (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
                 (None, _) => json!({ "type": "error", "message": "that needs a session with storage" }),
                 (Some(store), _) if command["type"] == "profile" => profile(store),
