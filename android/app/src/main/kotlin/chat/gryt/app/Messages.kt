@@ -410,7 +410,11 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                                 SwipeToReply(canReplyTo(m) && state == null && connection.may(conversation.id, "send_messages"), { connection.replying[conversation.id] = m.copy(name = name(m.sender)) }) {
                                     MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = group && m.id in pinned, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, reply = stub, files = { Attachments(shell, connection.opened(m.files, shell.sealedDir)) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(m.sender, colors.bg.luminance() < 0.5f), onOpen = connection.members.firstOrNull { it.id == m.sender }?.let { mem -> { shell.card = CardOpen(connection.server.host, mem) } }) { shell.held = Held(m.copy(name = name(m.sender)), it) }
                                 }
-                                if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
+                                if (state is DmState.Failed) Row(Modifier.padding(start = space(4) + 40.dp + space(3)), horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.CenterVertically) {
+                                    Txt(sendFailure(state.code), c.danger, 13.sp)
+                                    Txt("Try again", c.text, 13.sp, Modifier.clickable(role = Role.Button) { connection.retrySend(m, group) }, weight = FontWeight.W700)
+                                    Txt("Discard", c.muted, 13.sp, Modifier.clickable(role = Role.Button) { connection.discardSend(m.id, m.conversation) })
+                                }
                             }
                         }
                     }
