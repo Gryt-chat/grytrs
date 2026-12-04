@@ -56,6 +56,10 @@ fun ReactionChips(shell: Shell, connection: ServerConnection, message: ChatMessa
                 .semantics { contentDescription = r.label; selected = r.mine }
                 .combinedClickable(onLongClickLabel = "See who reacted", onLongClick = { shown = r.src }) { if (toggle) connection.react(message, r.src) })
         }
+        if (toggle) Box(
+            Modifier.size(30.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).semantics { contentDescription = "Add a reaction" }.clickable(role = Role.Button) { connection.pickEmoji(message) },
+            contentAlignment = Alignment.Center,
+        ) { IconView(Icon.Smiley, 16.dp, colors.muted) }
     }
     if (shown != null && message.reactions.isNotEmpty()) ReactionPeople(shell, connection, message.reactions, shown!!, { shown = it }) { shown = null }
 }
@@ -108,7 +112,7 @@ private fun Chip(src: String, count: Int, on: Boolean, label: Int, modifier: Mod
 
 // The quick row over the hold menu: the six you use most on this server.
 @Composable
-fun QuickReactions(list: List<String>, pick: (String) -> Unit) {
+fun QuickReactions(list: List<String>, more: (() -> Unit)? = null, pick: (String) -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(50)
     Row(Modifier.clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -118,5 +122,9 @@ fun QuickReactions(list: List<String>, pick: (String) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) { Txt(src, c.text, 22.sp) }
         }
+        if (more != null) Box(
+            Modifier.size(40.dp).clip(CircleShape).background(c.surface).semantics { contentDescription = "More emoji" }.clickable(role = Role.Button, onClick = more),
+            contentAlignment = Alignment.Center,
+        ) { IconView(Icon.PlusBold, 18.dp, c.text) }
     }
 }
