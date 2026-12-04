@@ -85,11 +85,31 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
     StagedFile(file.name, json, preview)
 }.getOrNull()
 
+// BitmapFactory ignores the EXIF orientation, so a phone photo would draw on its side.
+fun decodeUpright(bytes: ByteArray): Bitmap? {
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val orientation = runCatching { ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+    return upright(bitmap, orientation)
+}
+
+private fun upright(bitmap: Bitmap, orientation: Int): Bitmap {
+    val m = Matrix()
+    when (orientation) {
+        2 -> m.postScale(-1f, 1f)
+        3 -> m.postRotate(180f)
+        4 -> m.postScale(1f, -1f)
+        5 -> m.apply { postRotate(90f); postScale(-1f, 1f) }
+        6 -> m.postRotate(90f)
+        7 -> m.apply { postRotate(270f); postScale(-1f, 1f) }
+        8 -> m.postRotate(270f)
+        else -> return bitmap
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+}
+
 // Drawn again rather than passed through, which drops the location a camera writes into the file.
-// shortcut: mirrored orientations (2, 4, 5, 7) come out unflipped; front cameras rarely write them.
 private fun redrawn(original: File, png: Boolean): Pair<File, String> {
-    val degrees = when (ExifInterface(original.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f }
-    val bitmap = BitmapFactory.decodeFile(original.path)!!.let { Bitmap.createBitmap(it, 0, 0, it.width, it.height, Matrix().apply { postRotate(degrees) }, true) }
+    val bitmap = upright(BitmapFactory.decodeFile(original.path)!!, ExifInterface(original.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1))
     val file = File(original.parentFile, if (png) "photo.png" else "photo.jpg")
     file.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, it) }
     if (file != original) original.delete()
