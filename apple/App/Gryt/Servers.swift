@@ -97,6 +97,8 @@ final class ServerConnection {
     var threadUnread: [String: Int] = [:]
     var unread = Unread()
     var notifyMenu: NotifyMenu?
+    var scope: ScopeView?
+    var scopeChannel: Channel?
     @ObservationIgnored var pendingRoot: String?
     var forum: ForumView?
     var composingTopic = false
@@ -251,6 +253,12 @@ final class ServerConnection {
 
     func ask(_ command: Command) {
         try? session?.send(command)
+    }
+
+    func openScope(_ channel: Channel) {
+        scope = nil
+        scopeChannel = channel
+        ask(.scopeOpen(channelId: channel.id))
     }
 
     func fetchPins(_ channelId: String) {
@@ -546,6 +554,7 @@ final class ServerConnection {
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .threads(kind, list): threadsChanged(kind, list)
         case let .notifyMenu(menu): notifyMenu = menu
+        case let .scope(view): scope = view
         case let .unread(counts):
             unread = counts
             threadUnread = counts.threads
