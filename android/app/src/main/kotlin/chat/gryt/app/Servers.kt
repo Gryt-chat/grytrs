@@ -256,6 +256,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         fetchPins(conversation)
     }
 
+    val waiting get() = unread.values.sum() + mentions.values.sum() + threadUnreadIn.values.sum()
+
+    fun markRead(conversation: String? = null) {
+        session?.send(JSONObject(mapOf("type" to "mark_read", "conversation_id" to conversation)))
+    }
+
     fun close(conversation: String) {
         if (joined == conversation) joined = null
         session?.send(JSONObject(mapOf("type" to "channel_close", "conversation_id" to conversation)))
@@ -924,6 +930,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     fun setNotify(change: Map<String, Any>) {
         you.send(JSONObject(mapOf("type" to "notify_set") + change))
+        connections.values.filter { it.status == ConnectionStatus.Ready }.forEach { it.ask(JSONObject(mapOf("type" to "unread"))) }
         connections.values.filter { pushChoice(it.server.host) == true }.forEach(::pushReady)
     }
 

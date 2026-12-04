@@ -197,6 +197,10 @@ final class ServerConnection {
         fetchPins(channelId)
     }
 
+    func markRead(_ conversationId: String? = nil) {
+        try? session?.send(.markRead(conversationId: conversationId))
+    }
+
     func close(_ channelId: String) {
         if openChannel == channelId { openChannel = nil }
         try? session?.send(.channelClose(conversationId: channelId))
