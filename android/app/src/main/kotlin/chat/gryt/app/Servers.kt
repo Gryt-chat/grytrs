@@ -478,14 +478,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "dm_history" -> {
                 val id = event.getString("conversation_id")
-                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at")) } + pending
+                val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), spans = spans(it)) }
+                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), spans = spans(it)) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")
                 val list = dms[id].orEmpty()
-                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"))
+                if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), createdAt = event.text("created_at"), spans = spans(event))
                 val sender = event.optString("sender_id")
                 event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
             }
@@ -495,7 +495,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 dmStates.remove(mid)
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
-                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"))
+                if (text != null && list.none { it.id == mid }) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, createdAt = event.text("created_at"), spans = spans(event))
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
             "dm_failed" -> {
@@ -579,7 +579,7 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        m.optJSONArray("spans")?.objects()?.map { Span(it.optString("text"), it.text("style")) })
+        spans(m))
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
@@ -1543,3 +1543,5 @@ data class ThemeCollection(val name: String, val note: String, val themes: List<
 
 fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
 private fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHex(getString(k))?.let { k to it } }.toMap()
+
+private fun spans(m: JSONObject) = m.optJSONArray("spans")?.objects()?.map { Span(it.optString("text"), it.text("style")) }
