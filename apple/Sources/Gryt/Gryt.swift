@@ -590,6 +590,10 @@ public struct Notice: Decodable, Sendable, Equatable {
     public let sender: String
     public let text: String
     public let sound: String
+
+    public init(channel: String?, sender: String, text: String, sound: String) {
+        (self.channel, self.sender, self.text, self.sound) = (channel, sender, text, sound)
+    }
 }
 
 public struct LinkCard: Decodable, Sendable, Equatable {
@@ -715,6 +719,7 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public let senderId: String
     public let text: String
     public let createdAt: String?
+    public var notice: Notice? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
