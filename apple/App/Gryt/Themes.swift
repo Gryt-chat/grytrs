@@ -4,23 +4,29 @@ import SwiftUI
 struct ThemeScreen: View {
     @Environment(Shell.self) private var shell
     @State private var open: Set<String> = []
+    @State private var deleting: ThemeCollection.Entry?
 
     var body: some View {
         VStack(spacing: 0) {
             YouHeader(title: "Theme")
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Every palette Gryt ships. Pick one to use it right away.")
+                    Text("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away.")
                         .font(Theme.font(15)).foregroundStyle(Theme.muted).lineSpacing(4)
                     ForEach(shell.themePresets, id: \.name) { group in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button { toggle(group.name) } label: { CollectionLabel(group: group, open: open.contains(group.name)) }
-                                .buttonStyle(PressScale())
-                            if open.contains(group.name) {
-                                ForEach(group.themes, id: \.id) { entry in
-                                    ThemeRow(entry: entry, active: entry.id == (shell.themeId ?? "preset:gryt")) { shell.themeId = entry.id == "preset:gryt" ? nil : entry.id }
-                                }
-                            }
+                        section(group.name, group.note, group.themes) { entry in
+                            ThemeRow(entry: entry, active: entry.id == (shell.themeId ?? "preset:gryt")) { shell.themeId = entry.id == "preset:gryt" ? nil : entry.id }
+                        }
+                    }
+                    if !shell.yourThemes.isEmpty {
+                        section(Themes.yours, "Imported from a link.", shell.yourThemes) { entry in
+                            ThemeRow(entry: entry, active: entry.id == shell.themeId, copy: { entry.link.map(shell.copyThemeLink) }, delete: { deleting = entry }) { shell.themeId = entry.id }
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        GrytButton(title: "Import a theme", size: .small, icon: .uploadSimpleFill) { shell.importingTheme = true }
+                        Link(destination: Themes.generator) {
+                            Text("Make one").font(Theme.font(13, 600)).foregroundStyle(Theme.accent).underline()
                         }
                     }
                 }
@@ -31,10 +37,28 @@ struct ThemeScreen: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { shell.loadThemePresets() }
+        .sheet(isPresented: Bindable(shell).importingTheme, onDismiss: { shell.themeReading = nil }) { ThemeImport() }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { entry in
+            Button("Delete", role: .destructive) { shell.deleteTheme(entry.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("It's only on this phone. Import it again from the link it came from, if you kept it.") }
         .onChange(of: shell.themePresets, initial: true) { if open.isEmpty, let collection { open = [collection] } }
     }
 
-    private var collection: String? { shell.themePresets.first { $0.themes.contains { $0.id == (shell.themeId ?? "preset:gryt") } }?.name }
+    private var collection: String? {
+        if shell.yourThemes.contains(where: { $0.id == shell.themeId }) { return Themes.yours }
+        return shell.themePresets.first { $0.themes.contains { $0.id == (shell.themeId ?? "preset:gryt") } }?.name
+    }
+
+    private func section(_ name: String, _ note: String, _ themes: [ThemeCollection.Entry], row: @escaping (ThemeCollection.Entry) -> ThemeRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { toggle(name) } label: { CollectionLabel(name: name, note: note, themes: themes, open: open.contains(name)) }
+                .buttonStyle(PressScale())
+            if open.contains(name) {
+                ForEach(themes, id: \.id) { row($0) }
+            }
+        }
+    }
 
     private func toggle(_ name: String) {
         if open.contains(name) { open.remove(name) } else { open.insert(name) }
@@ -42,23 +66,25 @@ struct ThemeScreen: View {
 }
 
 private struct CollectionLabel: View {
-    let group: ThemeCollection
+    let name: String
+    let note: String
+    let themes: [ThemeCollection.Entry]
     let open: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(group.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text)
-                Text(group.note).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(name).font(Theme.font(15, 600)).foregroundStyle(Theme.text)
+                Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
             HStack(spacing: 4) {
-                ForEach(Array(group.themes.prefix(4).enumerated()), id: \.offset) { _, entry in
+                ForEach(Array(themes.prefix(4).enumerated()), id: \.offset) { _, entry in
                     Circle().fill(Color(uiColor: entry.accent.flatMap(UIColor.init(hex:)) ?? .gray)).frame(width: 10, height: 10)
                         .overlay(Circle().strokeBorder(Theme.border))
                 }
             }
-            Text("\(group.themes.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text("\(themes.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
             IconView(.caretDownBold, size: 12, color: Theme.muted).rotationEffect(.degrees(open ? 180 : 0))
         }
         .padding(.vertical, 10)
@@ -69,12 +95,30 @@ private struct CollectionLabel: View {
     }
 }
 
+private enum Themes {
+    static let yours = "Yours"
+    static let generator = URL(string: "https://ui.gryt.chat/theme/generator")!
+}
+
 private struct ThemeRow: View {
     let entry: ThemeCollection.Entry
     let active: Bool
+    var copy: (() -> Void)?
+    var delete: (() -> Void)?
     let pick: () -> Void
 
     var body: some View {
+        HStack(spacing: 4) {
+            pickButton
+            if let copy { RowAction(icon: .linkFill, label: "Copy a link to \(entry.name)", action: copy) }
+            if let delete { RowAction(icon: .trashSimpleFill, label: "Delete \(entry.name)", action: delete) }
+        }
+        .padding(.trailing, copy == nil && delete == nil ? 0 : 8)
+        .background(active ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(active ? Theme.accent : Theme.border))
+    }
+
+    private var pickButton: some View {
         Button(action: pick) {
             HStack(spacing: 12) {
                 Circle().fill(Color(uiColor: entry.accent.flatMap(UIColor.init(hex:)) ?? .gray)).frame(width: 28, height: 28)
@@ -87,12 +131,78 @@ private struct ThemeRow: View {
                 if active { IconView(.checkCircleFill, size: 20, color: Theme.accent) } else { Color.clear.frame(width: 20, height: 20) }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(active ? Theme.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(active ? Theme.accent : Theme.border))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
         .accessibilityLabel("\(entry.name). \(entry.note)")
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct RowAction: View {
+    let icon: Icon
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { IconView(icon, size: 18, color: Theme.muted).frame(width: 36, height: 36) }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(label)
+    }
+}
+
+private struct ThemeImport: View {
+    @Environment(Shell.self) private var shell
+    @State private var input = ""
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Import a theme").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                Text("Paste a link from the theme generator, or the JSON it exports.").font(Theme.font(14)).foregroundStyle(Theme.muted)
+                TextField("", text: $input, prompt: Text(verbatim: "https://ui.gryt.chat/theme/generator?accent=…").foregroundStyle(Theme.muted), axis: .vertical)
+                    .lineLimit(3...6)
+                    .font(Theme.font(14))
+                    .foregroundStyle(Theme.text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .padding(12)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(focused ? Theme.accent : Theme.border))
+                    .accessibilityLabel("Theme link or JSON")
+                    .onChange(of: input) { shell.themeReading = nil }
+                GrytButton(title: "Read it", tone: .neutral, size: .small) { shell.readTheme(input) }
+                if let error = shell.themeReading?.error {
+                    Text(error).font(Theme.font(13)).foregroundStyle(Theme.danger)
+                }
+                if let reading = shell.themeReading, reading.error == nil {
+                    HStack(spacing: 4) {
+                        ForEach(Array(reading.swatches.enumerated()), id: \.offset) { _, hex in
+                            Color(uiColor: hex.flatMap(UIColor.init(hex:)) ?? .gray).frame(height: 28)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+                    .accessibilityHidden(true)
+                    Text("Name").font(Theme.font(13, 600)).foregroundStyle(Theme.muted)
+                    TextField("", text: $name, prompt: Text("Imported theme").foregroundStyle(Theme.muted))
+                        .font(Theme.font(14))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 40)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
+                        .accessibilityLabel("Name")
+                    GrytButton(title: "Save and use it", size: .large, wide: true) { shell.saveTheme(input, name: name) }
+                }
+                GrytButton(title: "Cancel", tone: .ghost, size: .small) { shell.importingTheme = false }
+            }
+            .padding(20)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .onChange(of: shell.themeReading) { if let n = shell.themeReading?.name { name = n } }
     }
 }

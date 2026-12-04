@@ -551,10 +551,27 @@ final class Shell {
         }
     }
     var themePresets: [ThemeCollection] = []
-    var themeName: String { themePresets.flatMap(\.themes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
+    var yourThemes: [ThemeCollection.Entry] = []
+    var themeReading: ThemeReading?
+    var importingTheme = false
+    var themeName: String { (themePresets.flatMap(\.themes) + yourThemes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
 
     func loadThemePresets() {
         if themePresets.isEmpty { try? you?.send(.themePresets) }
+    }
+
+    func readTheme(_ input: String) { try? you?.send(.themeRead(input: input)) }
+
+    func saveTheme(_ input: String, name: String) { try? you?.send(.themeSave(input: input, name: name)) }
+
+    func deleteTheme(_ id: String) {
+        if themeId == id { themeId = nil }
+        try? you?.send(.themeDelete(id: id))
+    }
+
+    func copyThemeLink(_ link: String) {
+        UIPasteboard.general.string = link
+        show("Link copied", "It opens the theme in the generator.")
     }
     var tab = Tab.server
     var switcherOpen = false
@@ -660,7 +677,16 @@ final class Shell {
             show(error)
             themeId = nil
         case let .theme(id, dark, light, nil) where id == themeId: Palette.shared.apply(dark: dark, light: light)
-        case let .themePresets(list): themePresets = list
+        case let .themePresets(list, yours):
+            themePresets = list
+            yourThemes = yours
+        case let .themeRead(name, swatches, error): themeReading = ThemeReading(name: name, swatches: swatches, error: error)
+        case let .themeSaved(_, error?): show(error)
+        case let .themeSaved(id?, nil):
+            importingTheme = false
+            themeReading = nil
+            themeId = id
+            try? you?.send(.themePresets)
         case let .art("owl", key, png?) where key == owlName: owl = UIImage(data: png)
         case let .seedWords(list) where revealing:
             revealing = false
@@ -1115,4 +1141,10 @@ final class Shell {
     private func save<T: Encodable>(_ value: T, _ key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
     }
+}
+
+struct ThemeReading: Equatable {
+    let name: String?
+    let swatches: [String?]
+    let error: String?
 }

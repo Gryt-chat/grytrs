@@ -607,7 +607,25 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var themePresets by mutableStateOf<List<ThemeCollection>>(emptyList())
         private set
-    val themeName get() = themePresets.flatMap { it.themes }.firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
+    var yourThemes by mutableStateOf<List<ThemeEntry>>(emptyList())
+        private set
+    var themeReading by mutableStateOf<ThemeReading?>(null)
+    var importingTheme by mutableStateOf(false)
+    val themeName get() = (themePresets.flatMap { it.themes } + yourThemes).firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
+
+    fun readTheme(input: String) = you.send(JSONObject(mapOf("type" to "theme_read", "input" to input)))
+
+    fun saveTheme(input: String, name: String) = you.send(JSONObject(mapOf("type" to "theme_save", "input" to input, "name" to name)))
+
+    fun deleteTheme(id: String) {
+        if (themeId == id) pickTheme(null)
+        you.send(JSONObject(mapOf("type" to "theme_delete", "id" to id)))
+    }
+
+    fun copyThemeLink(link: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Theme link", link))
+        show("Link copied", "It opens the theme in the generator.")
+    }
 
     fun pickTheme(id: String?) {
         themeId = id?.takeIf { it != "preset:gryt" }
@@ -778,10 +796,16 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                     pickTheme(null)
                 } ?: run { palette = Palette(e.getJSONObject("dark").colours(), e.getJSONObject("light").colours()) }
             }
-            "theme_presets" -> themePresets = e.getJSONArray("collections").objects().map { g ->
-                ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map {
-                    ThemeEntry(it.getString("id"), it.getString("name"), it.optString("note"), it.text("source"), it.text("accent")?.let(::parseHex))
-                })
+            "theme_presets" -> {
+                themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
+                yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
+            }
+            "theme_read" -> themeReading = ThemeReading(e.text("name"), e.optJSONArray("swatches")?.let { a -> (0 until a.length()).map { a.optString(it).let(::parseHex) } }.orEmpty(), e.text("error"))
+            "theme_saved" -> e.text("error")?.let { show(it) } ?: run {
+                importingTheme = false
+                themeReading = null
+                pickTheme(e.text("id"))
+                you.send(JSONObject(mapOf("type" to "theme_presets")))
             }
             "error" -> show(e.getString("message"))
         }
@@ -1350,7 +1374,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 }
 
-data class ThemeEntry(val id: String, val name: String, val note: String, val source: String?, val accent: Color?)
+data class ThemeEntry(val id: String, val name: String, val note: String, val source: String?, val accent: Color?, val link: String? = null)
+data class ThemeReading(val name: String?, val swatches: List<Color?>, val error: String?)
+
+private fun themeEntry(it: JSONObject) = ThemeEntry(it.getString("id"), it.getString("name"), it.optString("note"), it.text("source"), it.text("accent")?.let(::parseHex), it.text("link"))
 data class ThemeCollection(val name: String, val note: String, val themes: List<ThemeEntry>)
 
 fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
