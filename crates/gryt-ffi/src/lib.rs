@@ -21,6 +21,7 @@ mod account;
 mod admin;
 mod art;
 mod attach;
+mod card;
 mod contacts;
 mod dm;
 mod identity;
@@ -305,6 +306,10 @@ impl GrytSession {
             (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("open_file"), Some(l)) => sealed::open(&l.files, &self.events, &command),
+            (Some("member_card"), Some(l)) => Some(match (text("member_id"), l.state.lock().expect("state")) {
+                (Some(id), st) => st.members.iter().find(|m| m.id == id).map_or_else(|| json!({ "type": "error", "message": "no such member" }), |m| card::member_card(m, &command)),
+                (None, _) => json!({ "type": "error", "message": "member_card needs a member_id" }),
+            }),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
@@ -350,7 +355,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -677,7 +682,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let picture = |m: &gryt_session::state::MemberRow| m.avatar.as_ref().map(|id| s.file_access().url(host, secure, id, m.avatar_video, now_ms()));
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| {
                 let (color, color_light) = name_colors(st, &m.role);
-                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light })
+                let banner = m.banner.as_ref().map(|(id, video)| s.file_access().url(host, secure, id, *video, now_ms()));
+                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "tag": m.tag })
             }).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
