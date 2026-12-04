@@ -82,6 +82,7 @@ public enum Command: Encodable, Sendable {
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
+    case linkPreview(url: String, conversationId: String)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -394,6 +395,10 @@ public enum Command: Encodable, Sendable {
             try c.encode("mic_test", forKey: .type)
             try c.encode(on, forKey: .on)
             try c.encodeIfPresent(mic, forKey: .mic)
+        case let .linkPreview(url, conversationId):
+            try c.encode("link_preview", forKey: .type)
+            try c.encode(url, forKey: .url)
+            try c.encode(conversationId, forKey: .conversationId)
         }
     }
 }
@@ -571,10 +576,27 @@ public struct Message: Decodable, Sendable, Equatable {
     public let nickname: String?
     public let text: String
     public let sealedNote: String?
+    public let links: [String]?
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote) = (conversationId, messageId, senderId, nickname, text, sealedNote)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links) = (conversationId, messageId, senderId, nickname, text, sealedNote, links)
     }
+}
+
+public struct LinkCard: Decodable, Sendable, Equatable {
+    public let site: String
+    public let title: String?
+    public let subtitle: String?
+    public let description: String?
+    public let failure: String?
+    public let image: String?
+    public let imageAlt: String?
+    public let ratio: Double
+    public let thumbnail: Bool
+    public let favicon: String?
+    public let accent: String?
+    public let accentLight: String?
+    public let host: String
 }
 
 public struct Blocked: Decodable, Sendable, Equatable {
@@ -770,6 +792,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case pushPreview(PushOpened)
     case notifyPrefs(NotifyPrefs)
     case micLevel(db: Double, speaking: Bool)
+    case linkPreview(url: String, card: LinkCard?)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -779,7 +802,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections, yours, swatches, name, editor
+        case dark, light, collections, yours, swatches, name, editor, card
     }
 
     public init(from decoder: Decoder) throws {
@@ -888,6 +911,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
+        case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))
         case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)
         case "theme_edited": self = .themeEditor(try c.decode(ThemeEditor.self, forKey: .editor), edited: true)

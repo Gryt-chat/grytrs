@@ -47,7 +47,7 @@ struct ChannelScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
-                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me)
+                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection)
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }
@@ -152,6 +152,7 @@ struct MessageRow: View {
     let showHeader: Bool
     var picture: URL?
     var mine = false
+    var connection: ServerConnection?
 
     var body: some View {
         if message.senderId == "system" {
@@ -182,6 +183,9 @@ struct MessageRow: View {
                             .padding(right ? .leading : .trailing, 40)
                     } else {
                         body.multilineTextAlignment(right ? .trailing : .leading)
+                    }
+                    if let connection, let links = message.links, !links.isEmpty {
+                        LinkCards(urls: links, conversationId: message.conversationId, connection: connection)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)

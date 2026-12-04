@@ -46,7 +46,7 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList())
 
 data class Person(val id: String, val nickname: String?)
 
@@ -109,6 +109,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var me by mutableStateOf<String?>(null)
     val mine: Member? get() = members.firstOrNull { it.id == me }
     var pictureSaving by mutableStateOf(false)
+    val linkCards = mutableStateMapOf<String, LinkCard?>()
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
@@ -225,6 +226,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun pin(conversation: String, message: String, pinned: Boolean) {
         session?.send(JSONObject(mapOf("type" to "pin", "conversation_id" to conversation, "message_id" to message, "pinned" to pinned)))
+    }
+
+    fun preview(url: String, conversation: String) {
+        session?.send(JSONObject(mapOf("type" to "link_preview", "url" to url, "conversation_id" to conversation)))
     }
 
     fun send(conversation: String, text: String) {
@@ -412,6 +417,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 }
             }
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
+            "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
             "pinned" -> fetchPins(event.getString("conversation_id"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> rights = rightsTabs(event)
@@ -563,7 +569,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
 private fun chatMessage(m: JSONObject) =
-    ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"))
+    ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
+        m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty())
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
@@ -651,6 +658,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         authIdentity = identity
         prefs.edit().putString("gryt.authIssuer", issuer).putString("gryt.authIdentity", identity).apply()
         if (account != null) signOut()
+    }
+
+    var trustedPictureHosts by mutableStateOf(prefs.getStringSet("gryt.trustedPictureHosts", null)?.sorted().orEmpty())
+        private set
+
+    fun trustPictureHost(host: String) = savePictureHosts(trustedPictureHosts + host)
+
+    fun forgetPictureHost(host: String) = savePictureHosts(trustedPictureHosts - host)
+
+    private fun savePictureHosts(hosts: List<String>) {
+        trustedPictureHosts = hosts.distinct()
+        prefs.edit().putStringSet("gryt.trustedPictureHosts", hosts.toSet()).apply()
     }
 
     fun pickMessageLayout(value: String) {
