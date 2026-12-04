@@ -66,6 +66,7 @@ struct MessageActions: View {
     let message: Message
     var picture: URL?
     let pinned: Bool
+    var reply: (() -> Void)?
     let close: () -> Void
     let setPinned: (Bool) -> Void
 
@@ -89,7 +90,8 @@ struct MessageActions: View {
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border))
                     .allowsHitTesting(false)
                     VStack(spacing: 0) {
-                        action(.copy, "Copy text", first: true) { UIPasteboard.general.string = message.text }
+                        if let reply { action(.arrowBendUpLeftBold, "Reply", first: true, run: reply) }
+                        action(.copy, "Copy text", first: reply == nil) { UIPasteboard.general.string = message.text }
                         action(pinned ? .pushPinSlash : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) }
                     }
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))

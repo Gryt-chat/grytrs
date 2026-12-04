@@ -46,7 +46,7 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList())
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "")
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -124,6 +124,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
+    val replying = mutableStateMapOf<String, ChatMessage>()
     private val opened = mutableStateMapOf<String, String>()
     private val opening = mutableSetOf<String>()
     val dmModes = mutableStateMapOf<String, DmMode>()
@@ -256,8 +257,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         "file://$path".let { f.copy(url = it, full = it) }
     }
 
-    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList()) {
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null) {
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
+        replyTo?.let { command.put("reply_to", it) }
         if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
         session?.send(command)
     }
@@ -606,7 +608,7 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"))
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))

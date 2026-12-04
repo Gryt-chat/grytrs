@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -152,14 +154,17 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
         if (at >= 0) list.animateScrollToItem(at)
         shell.jumpTo = null
     }
+    val byId = remember(messages) { messages.associateBy { it.id } }
     LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
         val places = messagePlaces(messages)
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
             val place = places[messages.lastIndex - i]
             Column {
                 place.day?.let { DayDivider(it) }
-                MessageRow(message, showHeader = place.header, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
-                    shell.held = Held(message, it)
+                SwipeToReply(canReplyTo(message), { connection.replying[message.conversation] = message }) {
+                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
+                        shell.held = Held(message, it)
+                    }
                 }
             }
         }
@@ -181,6 +186,7 @@ fun MessageRow(
     files: (@Composable () -> Unit)? = null,
     links: ChannelLinks? = null,
     nameColor: Color? = null,
+    reply: (@Composable () -> Unit)? = null,
     onHold: (Float) -> Unit,
 ) {
     val c = colors
@@ -214,6 +220,7 @@ fun MessageRow(
             horizontalAlignment = if (right) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(if (bubbles) 4.dp else if (compact) 2.dp else 0.dp),
         ) {
+            reply?.invoke()
             if (showHeader) {
                 Row(horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.Bottom) {
                     // Your own bubbles on the right carry only the time.
@@ -260,10 +267,12 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     var uploading by remember(channel.id) { mutableStateOf(false) }
     var problem by remember(channel.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(connection.replying[channel.id]?.id) { if (connection.replying[channel.id] != null) focus.requestFocus() }
     LaunchedEffect(connection.filesSent[channel.id]) {
         val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
         uploading = false
-        if (done.error != null) problem = done.error else { text = ""; staged = emptyList() }
+        if (done.error != null) problem = done.error else { text = ""; staged = emptyList(); connection.replying.remove(channel.id) }
     }
     val room = MAX_ATTACHMENTS - staged.size
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
@@ -301,13 +310,15 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     val send = {
         val body = text.trim()
         if (!uploading) shell.whenTermsAgreed {
+            val replyTo = connection.replying[channel.id]?.id
             if (staged.isEmpty()) {
-                connection.send(channel.id, body)
+                connection.send(channel.id, body, replyTo = replyTo)
+                connection.replying.remove(channel.id)
                 text = ""
             } else {
                 uploading = true
                 problem = null
-                connection.send(channel.id, body, staged.map { it.json })
+                connection.send(channel.id, body, staged.map { it.json }, replyTo)
             }
         }
     }
@@ -315,46 +326,49 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     val shape = RoundedCornerShape(if (staged.isEmpty()) Radius.xl else 20.dp)
     Column(
         Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues())
-            .padding(start = space(3), end = space(3), bottom = space(2) + bottom)
-            .fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape),
+            .padding(start = space(3), end = space(3), bottom = space(2) + bottom),
+        verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        if (staged.isNotEmpty()) {
-            StagedStrip(staged, uploading) { gone ->
-                if (staged.size == 1) problem = null
-                staged = staged - gone
+        connection.replying[channel.id]?.let { ReplyBar(it) { connection.replying.remove(channel.id) } }
+        Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)) {
+            if (staged.isNotEmpty()) {
+                StagedStrip(staged, uploading) { gone ->
+                    if (staged.size == 1) problem = null
+                    staged = staged - gone
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-        }
-        problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
-        Row(
-            Modifier.fillMaxWidth().padding(space(1.5f)),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(space(1)),
-        ) {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).background(c.surfaceRaised).clickable(role = Role.Button, onClick = add)
-                    .semantics { contentDescription = "Add a picture or a file" },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.PlusBold, 18.dp, c.text) }
-            BasicTextField(
-                text,
-                { text = it },
-                Modifier.weight(1f).heightIn(max = 140.dp).semantics { contentDescription = label },
-                textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
-                cursorBrush = SolidColor(c.accent),
-                decorationBox = { inner ->
-                    Box(Modifier.padding(horizontal = space(3), vertical = space(2))) {
-                        if (text.isEmpty()) Txt(label, c.muted, 16.sp, oneLine = true)
-                        inner()
-                    }
-                },
-            )
-            if (text.isNotBlank() || staged.isNotEmpty()) {
+            problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
+            Row(
+                Modifier.fillMaxWidth().padding(space(1.5f)),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(space(1)),
+            ) {
                 Box(
-                    Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
-                        .semantics { contentDescription = if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
+                    Modifier.size(36.dp).clip(CircleShape).background(c.surfaceRaised).clickable(role = Role.Button, onClick = add)
+                        .semantics { contentDescription = "Add a picture or a file" },
                     contentAlignment = Alignment.Center,
-                ) { if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+                ) { IconView(Icon.PlusBold, 18.dp, c.text) }
+                BasicTextField(
+                    text,
+                    { text = it },
+                    Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = label },
+                    textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
+                    cursorBrush = SolidColor(c.accent),
+                    decorationBox = { inner ->
+                        Box(Modifier.padding(horizontal = space(3), vertical = space(2))) {
+                            if (text.isEmpty()) Txt(label, c.muted, 16.sp, oneLine = true)
+                            inner()
+                        }
+                    },
+                )
+                if (text.isNotBlank() || staged.isNotEmpty()) {
+                    Box(
+                        Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
+                            .semantics { contentDescription = if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
+                        contentAlignment = Alignment.Center,
+                    ) { if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+                }
             }
         }
     }
