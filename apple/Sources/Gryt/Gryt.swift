@@ -943,8 +943,8 @@ public struct Message: Decodable, Sendable, Equatable {
     public var poll: PollView? = nil
     public var reactions: [ReactionView]? = nil
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil, reactions: [ReactionView]? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files, self.reactions) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files, reactions)
     }
 }
 
