@@ -180,14 +180,48 @@ fn push(events: &Events, event: Value) {
     }
 }
 
-fn message_json(m: &Message) -> Value {
+// Mentions and channel links as runs to draw, with names looked up and whether each one means you.
+fn spans(st: &ServerState, text: &str) -> Option<Value> {
+    use gryt_core::mentions::{tokens, Target, PRIVATE_CHANNEL};
+    let found = tokens(text);
+    if found.is_empty() {
+        return None;
+    }
+    let roles = gryt_core::permissions::held_role_ids(&st.role, st.role_ids.as_deref());
+    let (mut out, mut at) = (Vec::new(), 0);
+    for (range, label, target) in found {
+        if range.start > at {
+            out.push(json!({ "text": &text[at..range.start] }));
+        }
+        let hit = |yes: bool| if yes { "hit" } else { "token" };
+        out.push(match target {
+            Target::User(id) => json!({ "text": label, "style": hit(id == st.me) }),
+            Target::Everyone | Target::Here => json!({ "text": label, "style": "hit" }),
+            Target::Role(id) => json!({ "text": label, "style": hit(roles.contains(&id)) }),
+            Target::Channel { id, host } => match st.channels.iter().find(|c| c.id == id && host.is_none()) {
+                Some(c) => json!({ "text": format!("#{}", c.name), "style": "channel", "channel": id }),
+                None => json!({ "text": PRIVATE_CHANNEL, "style": "private" }),
+            },
+        });
+        at = range.end;
+    }
+    if at < text.len() {
+        out.push(json!({ "text": &text[at..] }));
+    }
+    Some(json!(out))
+}
+
+fn message_json(st: &ServerState, m: &Message) -> Value {
     let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
         out["sealed_note"] = json!(sealed_message::placeholder(state));
-    } else if m.sender_id.as_deref() != Some("system") {
-        out["links"] = json!(previews::urls(&m.body()));
+    } else {
+        if m.sender_id.as_deref() != Some("system") {
+            out["links"] = json!(previews::urls(&m.body()));
+        }
+        out["spans"] = spans(st, m.body()).unwrap_or(Value::Null);
     }
     out
 }
@@ -595,7 +629,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m) })).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
-            let out = message_json(&m);
+            let out = message_json(st, &m);
             send(st.apply_message_arrival(m, now_ms()).1);
             Some(out)
         }
@@ -668,7 +702,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
-        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(message_json).collect::<Vec<_>>() })),
+        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m)).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
@@ -688,7 +722,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
                 Some(other) => other.items,
                 None => st.pins.clone(),
             };
-            Some(json!({ "type": "pins", "conversation_id": id, "messages": items.iter().map(message_json).collect::<Vec<_>>() }))
+            Some(json!({ "type": "pins", "conversation_id": id, "messages": items.iter().map(|m| message_json(st, m)).collect::<Vec<_>>() }))
         }
         Event::Pinned(ps) => {
             st.apply_pinned(&ps);
@@ -985,6 +1019,17 @@ mod tests {
         let v = serde_json::from_str(unsafe { CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
         gryt_string_free(p);
         Some(v)
+    }
+
+    #[test]
+    fn spans_name_who_a_mention_means_and_hide_unknown_channels() {
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        let got = spans(&st, "[@Me](mention:me), [@Kari](mention:u1) see [#x](channel:c9)").unwrap();
+        assert_eq!(got, json!([
+            { "text": "@Me", "style": "hit" }, { "text": ", " }, { "text": "@Kari", "style": "token" },
+            { "text": " see " }, { "text": gryt_core::mentions::PRIVATE_CHANNEL, "style": "private" },
+        ]));
+        assert!(spans(&st, "no mentions `[@Me](mention:me)`").is_none());
     }
 
     #[test]

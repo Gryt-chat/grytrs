@@ -579,10 +579,16 @@ public struct Message: Decodable, Sendable, Equatable {
     public let links: [String]?
     public let createdAt: String?
     public var notice: Notice? = nil
+    public var spans: [Span]? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt)
     }
+}
+
+public struct Span: Decodable, Sendable, Equatable {
+    public let text: String
+    public let style: String?
 }
 
 public struct Notice: Decodable, Sendable, Equatable {

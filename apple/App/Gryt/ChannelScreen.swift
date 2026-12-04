@@ -183,7 +183,8 @@ struct MessageRow: View {
                             if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
                         }
                     }
-                    let body = Text(verbatim: message.sealedNote ?? message.text)
+                    let words = message.sealedNote == nil ? message.spans.map { Text(spanned($0, size: compact ? 16.5 : 16)) } : nil
+                    let body = (words ?? Text(verbatim: message.sealedNote ?? message.text))
                         .font(Theme.font(compact ? 16.5 : 16)).italic(message.sealedNote != nil).lineSpacing(compact ? 8 : 6)
                         .foregroundStyle(message.sealedNote == nil ? Theme.text : Theme.muted)
                     if bubbles {
@@ -268,4 +269,19 @@ private struct Composer: View {
 
 extension String {
     var withoutMentionMarkup: String { replacingOccurrences(of: #"\[([^\]]+)\]\(mention:[^)]*\)"#, with: "$1", options: .regularExpression) }
+}
+
+// A mention of you gets a tint behind it, like the phone app; an unknown channel reads as private.
+@MainActor
+func spanned(_ spans: [Span], size: CGFloat) -> AttributedString {
+    spans.reduce(into: AttributedString()) { out, span in
+        var run = AttributedString(span.text)
+        switch span.style {
+        case "hit": (run.foregroundColor, run.font, run.backgroundColor) = (Theme.accent, Theme.font(size, 800), Theme.surfaceHover)
+        case "token", "channel": (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
+        case "private": (run.foregroundColor, run.font) = (Theme.muted, Theme.font(size, 600))
+        default: break
+        }
+        out += run
+    }
 }
