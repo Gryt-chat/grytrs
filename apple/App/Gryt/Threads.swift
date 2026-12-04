@@ -176,7 +176,8 @@ struct ThreadScreen: View {
                                delete: !root && ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
                                close: { self.held = nil },
                                quick: connection.quickReactions,
-                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil)
+                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
+                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)

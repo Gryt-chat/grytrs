@@ -107,6 +107,9 @@ final class ServerConnection {
     private var serverMay: [String] = []
     var pollRoles: [PollRole]?
     var quickReactions: [String] = []
+    var picking: Message?
+    var emojiPicker: (recent: [EmojiItem], groups: [EmojiGroup])?
+    var emojiResults: (query: String, items: [EmojiItem])?
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -255,6 +258,11 @@ final class ServerConnection {
 
     func ask(_ command: Command) {
         try? session?.send(command)
+    }
+
+    func pickEmoji(for message: Message) {
+        picking = message
+        ask(.emojiPicker)
     }
 
     func react(_ message: Message, _ src: String, record: Bool = false) {
@@ -518,6 +526,8 @@ final class ServerConnection {
                 startAudio(system: system)
             }
         case let .quickReactions(list): quickReactions = list
+        case let .emojiPicker(recent, groups): emojiPicker = (recent, groups)
+        case let .emojiResults(query, items): emojiResults = (query, items)
         case let .channels(list, may, roles):
             serverMay = may
             pollRoles = roles

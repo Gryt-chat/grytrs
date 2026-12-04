@@ -26,6 +26,8 @@ public enum Command: Encodable, Sendable {
     case pollVote(conversationId: String, messageId: String, choices: [Int])
     case react(conversationId: String, messageId: String, src: String, record: Bool)
     case quickReactions
+    case emojiPicker
+    case emojiSearch(query: String)
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -123,7 +125,7 @@ public enum Command: Encodable, Sendable {
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
         case answerMessageId = "answer_message_id"
-        case before, status, filter, tags, title
+        case before, status, filter, tags, title, query
         case tagIds = "tag_ids"
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
         case conversationId = "conversation_id"
@@ -249,6 +251,11 @@ public enum Command: Encodable, Sendable {
             try c.encode(record, forKey: .record)
         case .quickReactions:
             try c.encode("quick_reactions", forKey: .type)
+        case .emojiPicker:
+            try c.encode("emoji_picker", forKey: .type)
+        case let .emojiSearch(query):
+            try c.encode("emoji_search", forKey: .type)
+            try c.encode(query, forKey: .query)
         case let .poll(conversationId, question, options, multi, anonymous, endsInSeconds, allowedRoles):
             try c.encode("poll", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -759,6 +766,16 @@ public struct ReactionView: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { src }
 }
 
+public struct EmojiItem: Decodable, Sendable, Equatable {
+    public let e: String
+    public let n: String
+}
+
+public struct EmojiGroup: Decodable, Sendable, Equatable {
+    public let label: String
+    public let items: [EmojiItem]
+}
+
 public struct ReactionPerson: Decodable, Sendable, Equatable {
     public let id: String
     public let name: String
@@ -1224,6 +1241,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case ready(server: String, me: String?)
     case channels([Channel], may: [String], pollRoles: [PollRole]?)
     case quickReactions([String])
+    case emojiPicker(recent: [EmojiItem], groups: [EmojiGroup])
+    case emojiResults(query: String, items: [EmojiItem])
     case members([Member])
     case message(Message)
     case history([Message])
@@ -1327,7 +1346,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, recent, groups, query
     }
 
     public init(from decoder: Decoder) throws {
@@ -1345,6 +1364,8 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
         case "quick_reactions": self = .quickReactions(try c.decode([String].self, forKey: .list))
+        case "emoji_picker": self = .emojiPicker(recent: try c.decode([EmojiItem].self, forKey: .recent), groups: try c.decode([EmojiGroup].self, forKey: .groups))
+        case "emoji_results": self = .emojiResults(query: try c.decode(String.self, forKey: .query), items: try c.decode([EmojiItem].self, forKey: .items))
         case "channels":
             let polls = try c.decodeIfPresent(Bool.self, forKey: .polls) ?? false
             self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil)

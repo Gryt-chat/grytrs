@@ -76,6 +76,7 @@ struct MessageActions: View {
     var setPinned: ((Bool) -> Void)?
     var quick: [String] = []
     var react: ((String) -> Void)?
+    var more: (() -> Void)?
 
     var body: some View {
         GeometryReader { geo in
@@ -84,7 +85,7 @@ struct MessageActions: View {
                     .onTapGesture(perform: close)
                     .accessibilityLabel("Close")
                 VStack(spacing: 10) {
-                    if let react, !quick.isEmpty { QuickReactions(list: quick) { close(); react($0) } }
+                    if let react, !quick.isEmpty { QuickReactions(list: quick, pick: { close(); react($0) }, more: more.map { m in { close(); m() } }) }
                     HStack(alignment: .top, spacing: 12) {
                         Avatar(size: 36, picture: picture)
                         VStack(alignment: .leading, spacing: 0) {
