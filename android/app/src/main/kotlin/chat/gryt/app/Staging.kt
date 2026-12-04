@@ -56,7 +56,7 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
     val folder = File(context.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
     val original = File(folder, picked)
     resolver.openInputStream(uri)!!.use { input -> original.outputStream().use { input.copyTo(it) } }
-    val (file, mime) = if (photo && type != "image/gif") redrawn(original, type == "image/png") else original to type
+    val (file, mime) = if (photo && type.startsWith("image/") && type != "image/gif") redrawn(original, type == "image/png") else original to type
     val json = JSONObject(mapOf("path" to file.path, "name" to file.name, "mime" to mime))
     var preview: ImageBitmap? = null
     if (mime.startsWith("image/")) {

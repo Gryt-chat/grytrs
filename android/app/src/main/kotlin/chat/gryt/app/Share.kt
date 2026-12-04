@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class IncomingShare(val text: String?, val files: List<SharedFile>)
+data class IncomingShare(val text: String?, val files: List<SharedFile>, val dropped: Int = 0)
 
 data class SharedFile(val uri: Uri, val name: String?)
 
@@ -48,8 +48,8 @@ fun readShare(context: Context, intent: Intent): IncomingShare? {
     val uris = if (intent.action == Intent.ACTION_SEND) listOfNotNull(streamOf(intent)) else streamsOf(intent).orEmpty()
     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.ifEmpty { null }
         ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.ifEmpty { null }
-    val files = uris.take(4).map { SharedFile(it, nameOf(context, it)) }
-    return if (text == null && files.isEmpty()) null else IncomingShare(text, files)
+    val files = uris.take(MAX_ATTACHMENTS).map { SharedFile(it, nameOf(context, it)) }
+    return if (text == null && files.isEmpty()) null else IncomingShare(text, files, uris.size - files.size)
 }
 
 @Suppress("DEPRECATION")
@@ -94,22 +94,17 @@ fun ShareSheet(shell: Shell, share: IncomingShare) {
                 share.text?.let { Txt(it, c.text, 14.sp, maxLines = 4) }
                 share.files.forEach { Txt(it.name ?: "A file", c.muted, 13.sp, oneLine = true) }
             }
-            if (share.text == null) {
-                Txt("Gryt can’t send files from this app yet. Share them from the Gryt app on your computer for now.", c.muted, 13.sp)
-            } else {
-                val ready = shell.servers.mapNotNull { s -> shell.connections[s.host]?.let { s to it } }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
-                    if (ready.all { (_, conn) -> conn.channels.isEmpty() }) {
-                        item { Txt(if (shell.servers.isEmpty()) "Add a server first, then share again." else "Waiting for your servers to connect…", c.muted, 13.sp, Modifier.padding(vertical = space(2))) }
-                    }
-                    ready.forEach { (server, conn) ->
-                        item(key = server.host) { SectionLabel(server.name) }
-                        items(conn.channels.filter { it.kind == "text" }, key = { "${server.host}/${it.id}" }) { channel ->
-                            DestinationRow("# ${channel.name}") { shell.shareTo(server.host, channel.id) }
-                        }
+            val ready = shell.servers.mapNotNull { s -> shell.connections[s.host]?.let { s to it } }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                if (ready.all { (_, conn) -> conn.channels.isEmpty() }) {
+                    item { Txt(if (shell.servers.isEmpty()) "Add a server first, then share again." else "Waiting for your servers to connect…", c.muted, 13.sp, Modifier.padding(vertical = space(2))) }
+                }
+                ready.forEach { (server, conn) ->
+                    item(key = server.host) { SectionLabel(server.name) }
+                    items(conn.channels.filter { it.kind == "text" }, key = { "${server.host}/${it.id}" }) { channel ->
+                        DestinationRow("# ${channel.name}") { shell.shareTo(server.host, channel.id) }
                     }
                 }
-                if (share.files.isNotEmpty()) Txt("Gryt can’t send files from this app yet, so only the text goes.", c.muted, 12.sp)
             }
         }
     }

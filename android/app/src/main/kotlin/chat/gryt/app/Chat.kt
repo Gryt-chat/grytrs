@@ -274,6 +274,11 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
         }
         Unit
     }
+    LaunchedEffect(connection.shared[channel.id]) {
+        val incoming = connection.shared.remove(channel.id) ?: return@LaunchedEffect
+        if (text.isBlank()) incoming.text?.let { text = it }
+        take(incoming.files.map { it.uri }, true)
+    }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val add = {
