@@ -34,7 +34,8 @@ pub fn sound(store: Option<&dyn Storage>, which: &str) -> &'static str {
 pub fn view(store: Option<&dyn Storage>) -> Value {
     let p = prefs(store);
     let servers: Map<String, Value> = p.servers.iter().filter_map(|(host, s)| Some((host.clone(), json!(s.server?.as_str())))).collect();
-    let mut out = json!({ "type": "notify_prefs", "global": p.global.as_str(), "servers": servers, "dm_text": dm_text(store) });
+    let conversations: Vec<Value> = p.servers.iter().flat_map(|(host, s)| s.channels.iter().map(move |(id, l)| json!({ "host": host, "id": id, "level": l.as_str() }))).collect();
+    let mut out = json!({ "type": "notify_prefs", "global": p.global.as_str(), "servers": servers, "conversations": conversations, "dm_text": dm_text(store) });
     for (which, _, presets) in SOUNDS {
         out[which] = json!(sound(store, which));
         out[format!("{which}s")] = presets.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect();
@@ -57,7 +58,7 @@ pub fn set(store: Option<&dyn Storage>, command: &Value) -> Value {
         let level = command["level"].as_str().and_then(Level::parse);
         let mut p = prefs(store);
         match (command["host"].as_str(), level) {
-            (Some(host), level) => p.set_level(host, &Scope::Server, level),
+            (Some(host), level) => p.set_level(host, &command["conversation_id"].as_str().map_or(Scope::Server, |id| Scope::Channel(id.into())), level),
             (None, Some(level)) => p.global = level,
             (None, None) => return json!({ "type": "error", "message": "notify_set needs a level" }),
         }
@@ -139,6 +140,14 @@ mod tests {
         let mut old = dm(false);
         dm_notice(&store, "h", &mut old);
         assert!(old.get("notice").is_none());
+        let muted = set(Some(&store), &json!({ "host": "h", "conversation_id": "dm_a", "level": "none" }));
+        assert_eq!(muted["conversations"], json!([{ "host": "h", "id": "dm_a", "level": "none" }]));
+        assert_eq!(muted["servers"]["h"], Value::Null);
+        assert_eq!(push(Some(&store), "h", &[]).muted, ["dm_a"]);
+        let mut one = dm(true);
+        dm_notice(&store, "h", &mut one);
+        assert!(one.get("notice").is_none());
+        assert_eq!(set(Some(&store), &json!({ "host": "h", "conversation_id": "dm_a" }))["conversations"], json!([]));
         set(Some(&store), &json!({ "level": "none" }));
         let mut quiet = dm(true);
         dm_notice(&store, "h", &mut quiet);
