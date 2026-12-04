@@ -240,6 +240,7 @@ fun ShellView(shell: Shell) {
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
+        shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         shell.sheet?.let { ActionSheet(shell, it) }
         PushPrompt(shell)
         TermsPrompt(shell)

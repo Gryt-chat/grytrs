@@ -162,7 +162,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             Column {
                 place.day?.let { DayDivider(it) }
                 SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
-                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f)) {
+                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
                         shell.held = Held(message, it)
                     }
                 }
@@ -187,6 +187,7 @@ fun MessageRow(
     links: ChannelLinks? = null,
     nameColor: Color? = null,
     reply: (@Composable () -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
     onHold: (Float) -> Unit,
 ) {
     val c = colors
@@ -208,7 +209,8 @@ fun MessageRow(
     val bubbles = layout == "bubbles"
     val right = mine && side == "right"
     val face = !compact && !(bubbles && right)
-    val avatar = @Composable { if (showHeader) Avatar(40.dp, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp)) }
+    val open = onOpen?.let { Modifier.clickable(onClickLabel = "Show card", onClick = it) } ?: Modifier
+    val avatar = @Composable { if (showHeader) Avatar(40.dp, open, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp)) }
     Row(
         Modifier.fillMaxWidth().then(hold).semantics(mergeDescendants = true) {}
             .padding(start = space(4), end = space(4), top = if (showHeader) (if (compact) space(3) else space(2)) else 0.dp, bottom = 2.dp),
@@ -228,7 +230,7 @@ fun MessageRow(
                         if (compact) message.name.uppercase() else message.name,
                         nameColor ?: if (bubbles) c.muted else c.text,
                         if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
-                        Modifier.weight(1f, fill = false),
+                        Modifier.weight(1f, fill = false).then(open),
                         weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
                         lineHeight = if (bubbles || compact) 17.sp else 21.sp,
                         letterSpacing = if (compact) 0.7.sp else TextUnit.Unspecified,
