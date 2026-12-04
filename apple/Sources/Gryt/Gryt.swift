@@ -5,7 +5,7 @@ public enum Command: Encodable, Sendable {
     case ping(id: Int)
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
-    case send(conversationId: String, text: String)
+    case send(conversationId: String, text: String, files: [OutgoingFile] = [])
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
     case lanScan(start: Bool)
@@ -85,7 +85,7 @@ public enum Command: Encodable, Sendable {
     case linkPreview(url: String, conversationId: String)
 
     private enum Key: String, CodingKey {
-        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
+        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files
         case conversationId = "conversation_id"
         case messageId = "message_id"
         case serverUserId = "server_user_id"
@@ -123,10 +123,11 @@ public enum Command: Encodable, Sendable {
         case let .join(conversationId):
             try c.encode("join", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
-        case let .send(conversationId, text):
+        case let .send(conversationId, text, files):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(text, forKey: .text)
+            if !files.isEmpty { try c.encode(files, forKey: .files) }
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -589,6 +590,17 @@ public struct Message: Decodable, Sendable, Equatable {
     }
 }
 
+public struct OutgoingFile: Encodable, Sendable, Equatable {
+    public let path: String
+    public let name: String
+    public let mime: String
+    public var width: Int? = nil
+    public var height: Int? = nil
+    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil) {
+        (self.path, self.name, self.mime, self.width, self.height) = (path, name, mime, width, height)
+    }
+}
+
 public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -814,6 +826,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case callMembers(conversationId: String, people: [CallSeat])
     case profile(nickname: String)
     case pictureSaved(error: String?)
+    case filesSent(conversationId: String, error: String?)
     case theme(id: String?, dark: [String: String], light: [String: String], error: String?)
     case themePresets([ThemeCollection], yours: [ThemeCollection.Entry])
     case themeRead(name: String?, swatches: [String?], error: String?)
@@ -951,6 +964,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "call_members": self = .callMembers(conversationId: try c.decode(String.self, forKey: .conversationId), people: try c.decodeIfPresent([CallSeat].self, forKey: .people) ?? [])
         case "profile": self = .profile(nickname: try c.decode(String.self, forKey: .nickname))
         case "picture_saved": self = .pictureSaved(error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "files_sent": self = .filesSent(conversationId: try c.decode(String.self, forKey: .conversationId), error: try c.decodeIfPresent(String.self, forKey: .error))
         case "theme":
             self = .theme(
                 id: try c.decodeIfPresent(String.self, forKey: .id),

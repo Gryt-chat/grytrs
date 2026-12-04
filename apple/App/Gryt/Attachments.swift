@@ -33,9 +33,11 @@ private func box(_ file: MessageFile, available: CGFloat = 300) -> CGSize {
 private struct Picture: View {
     let file: MessageFile
     let onTap: () -> Void
+    @State private var tries = 0
 
     var body: some View {
         let size = box(file)
+        let placeholder = RoundedRectangle(cornerRadius: Theme.radiusMd).fill(Theme.surfaceRaised).frame(width: size.width, height: size.height)
         AsyncImage(url: file.url.flatMap(URL.init(string:))) { phase in
             if let image = phase.image {
                 Button(action: onTap) {
@@ -44,12 +46,16 @@ private struct Picture: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(file.name)
+            } else if (phase.error as? URLError)?.code == .cancelled, tries < 3 {
+                // A lazy stack cancels loads while it lays out, and AsyncImage never starts them again.
+                placeholder.onAppear { tries += 1 }
             } else if phase.error != nil {
                 FileCard(file: file, note: "Could not load")
             } else {
-                RoundedRectangle(cornerRadius: Theme.radiusMd).fill(Theme.surfaceRaised).frame(width: size.width, height: size.height)
+                placeholder
             }
         }
+        .id(tries)
     }
 }
 

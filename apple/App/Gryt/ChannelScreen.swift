@@ -1,4 +1,5 @@
 import Gryt
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -227,47 +228,113 @@ private struct Composer: View {
     let connection: ServerConnection
     let channel: Channel
     @State private var draft = ""
+    @State private var staged: [StagedFile] = []
+    @State private var uploading = false
+    @State private var problem: String?
+    @State private var choosingPhotos = false
+    @State private var choosingFiles = false
+    @State private var photos: [PhotosPickerItem] = []
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            TextField("", text: $draft, prompt: Text("Message #\(channel.name)").foregroundStyle(Theme.muted), axis: .vertical)
-                .font(Theme.font(16))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1...6)
-                .focused($focused)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .accessibilityLabel("Message #\(channel.name)")
-            if !trimmed(draft).isEmpty {
-                Button(action: send) {
-                    IconView(.arrowUpBold, size: 18, color: Theme.onAccent)
+        VStack(spacing: 0) {
+            if !staged.isEmpty {
+                StagedStrip(files: staged, busy: uploading) { gone in
+                    if staged.count == 1 { problem = nil }
+                    staged.removeAll { $0.id == gone.id }
+                }
+                Theme.border.frame(height: 1)
+            }
+            if let problem {
+                Text(verbatim: problem).font(Theme.font(12.5)).foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
+            }
+            HStack(alignment: .bottom, spacing: 4) {
+                add
+                TextField("", text: $draft, prompt: Text("Message #\(channel.name)").foregroundStyle(Theme.muted), axis: .vertical)
+                    .font(Theme.font(16))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1...6)
+                    .focused($focused)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    .accessibilityLabel("Message #\(channel.name)")
+                if !trimmed(draft).isEmpty || !staged.isEmpty {
+                    Button(action: send) {
+                        Group {
+                            if uploading { ProgressView().tint(Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
+                        }
                         .frame(width: 32, height: 32)
                         .background(Theme.accent, in: Circle())
+                    }
+                    .buttonStyle(PressScale())
+                    .padding(.bottom, 2)
+                    .accessibilityLabel(uploading ? "Sending" : "Send")
                 }
-                .buttonStyle(PressScale())
-                .padding(.bottom, 2)
-                .accessibilityLabel("Send")
             }
+            .padding(6)
         }
-        .padding(6)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
+        .overlay(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20).strokeBorder(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
         .onChange(of: connection.returned[channel.id], initial: true) { _, text in
             if let text { (draft, connection.returned[channel.id]) = (text, nil) }
         }
+        .onChange(of: connection.filesSent[channel.id]) { _, done in
+            guard let done else { return }
+            uploading = false
+            if let error = done.error { problem = error } else { (draft, staged) = ("", []) }
+        }
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .images, preferredItemEncoding: .compatible)
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            Task { await stage(items) }
+        }
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            let urls = (try? result.get()) ?? []
+            staged = Array((staged + urls.prefix(room).compactMap(stagedFile)).prefix(maxAttachments))
+        }
+    }
+
+    private var room: Int { max(maxAttachments - staged.count, 0) }
+
+    @ViewBuilder private var add: some View {
+        let label = IconView(.plusBold, size: 18, color: Theme.text).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle())
+        if room == 0 || uploading {
+            Button { shell.show(uploading ? "Still sending the last files" : "You can send up to \(maxAttachments) files at once") } label: { label }
+                .accessibilityLabel("Add a picture or a file")
+        } else {
+            Menu {
+                Button("Photos") { problem = nil; choosingPhotos = true }
+                Button("Files") { problem = nil; choosingFiles = true }
+            } label: { label }
+            .accessibilityLabel("Add a picture or a file")
+        }
+    }
+
+    private func stage(_ items: [PhotosPickerItem]) async {
+        var picked: [StagedFile] = []
+        for item in items { if let file = await stagedPhoto(item) { picked.append(file) } else { problem = "Couldn’t read that picture." } }
+        staged = Array((staged + picked).prefix(maxAttachments))
     }
 
     private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func send() {
+        guard !uploading else { return }
         guard connection.status == .ready, connection.online else {
             return shell.show("\(server.name) isn’t connected", "Your message is still in the box. Send it again once the server is back.")
         }
-        connection.send(trimmed(draft), to: channel.id)
-        draft = ""
+        if staged.isEmpty {
+            connection.send(trimmed(draft), to: channel.id)
+            draft = ""
+        } else {
+            (uploading, problem) = (true, nil)
+            connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file))
+        }
     }
 }
 
