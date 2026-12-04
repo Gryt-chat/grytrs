@@ -161,15 +161,27 @@ private extension View {
     }
 }
 
+// Keyed by path, since the member list re-signs picture links every few minutes.
+@MainActor private var avatars: [String: UIImage] = [:]
+
 struct Avatar: View {
     var size: CGFloat
     var image: UIImage?
     var picture: URL?
+    @State private var loaded: UIImage?
 
     var body: some View {
         if let picture {
-            AsyncImage(url: picture) { $0.resizable().scaledToFill() } placeholder: { Avatar(size: size, image: image) }
-                .frame(width: size, height: size).clipShape(Circle())
+            Group {
+                if let shown = loaded ?? avatars[picture.path] { Image(uiImage: shown).resizable().scaledToFill() } else { Avatar(size: size, image: image) }
+            }
+            .frame(width: size, height: size).clipShape(Circle())
+            .task(id: picture) {
+                guard avatars[picture.path] == nil, let (data, response) = try? await URLSession.shared.data(from: picture),
+                      (response as? HTTPURLResponse)?.statusCode == 200, let got = UIImage(data: data) else { return }
+                avatars[picture.path] = got
+                loaded = got
+            }
         } else if let image {
             Image(uiImage: image).resizable().frame(width: size, height: size).clipShape(Circle())
         } else {

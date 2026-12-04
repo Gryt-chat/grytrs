@@ -1246,13 +1246,13 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     val shownName: String? get() = connection?.mine?.name ?: nickname
     val picture: ImageBitmap? get() = image(connection?.mine?.picture)
     private val images = mutableStateMapOf<String, ImageBitmap>()
-    private val fetching = mutableSetOf<String>()
+    private val tried = mutableMapOf<String, String>()
 
     fun picture(conn: ServerConnection?, id: String?) = image(conn?.members?.firstOrNull { it.id == id }?.picture)
 
     fun image(url: String?): ImageBitmap? {
         val key = url?.substringBefore('?') ?: return null
-        if (fetching.add(key)) you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))
+        if (images[key] == null && tried.put(key, url) != url) you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))
         return images[key]
     }
     private var owlName: String? = null
