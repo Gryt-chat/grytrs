@@ -21,11 +21,16 @@ pub struct Mls {
     pub pushes: UnboundedSender<Push>,
 }
 
-pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, events: Events) -> Mls {
+pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, commands: UnboundedSender<Command>, events: Events) -> Mls {
     let (requests_tx, requests) = unbounded_channel();
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
-    rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| push(&events, event_json(e))));
+    let prefs = store.clone();
+    rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
+        let mut event = event_json(e);
+        crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
+        push(&events, event)
+    }));
     Mls { inputs, requests, pushes }
 }
 
