@@ -31,7 +31,9 @@ pub struct ServerState {
     // While history is open at an old message, `messages` is that window and this is the run to the present.
     pub present: Option<(Vec<Message>, bool)>,
     pub typing: Vec<(String, String)>,
-    pub typing_until: HashMap<String, i64>,
+    pub thread_typing: Vec<(String, String)>,
+    // Keyed by (in a thread, user id).
+    pub typing_until: HashMap<(bool, String), i64>,
     pub unread: HashMap<String, usize>,
     pub mentions: gryt_core::unread::Counts,
     pub first_unread: HashMap<String, String>,
@@ -422,7 +424,7 @@ impl ServerState {
     pub fn apply_thread_reply(&mut self, m: Message) -> Option<Message> {
         let Some(thread_id) = m.thread_id.clone().filter(|id| !id.is_empty()) else { return Some(m) };
         let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
-        let on_screen = self.thread_on_screen.as_deref().or(self.thread.as_ref().map(|o| o.thread.thread_id.as_str()));
+        let on_screen = self.thread_shown();
         if !mine && !m.is_system_line() && on_screen != Some(thread_id.as_str()) {
             self.thread_unread.entry(thread_id.clone()).or_insert((m.conversation_id.clone(), 0)).1 += 1;
         }
@@ -437,6 +439,10 @@ impl ServerState {
     pub fn show_thread(&mut self, id: Option<String>) {
         if let Some(id) = &id {
             self.thread_unread.remove(id);
+        }
+        if id != self.thread_on_screen {
+            self.thread_typing.clear();
+            self.typing_until.retain(|(thread, _), _| !thread);
         }
         self.thread_on_screen = id;
     }
@@ -643,7 +649,11 @@ impl ServerState {
     }
 
     pub fn apply_typing(&mut self, who: Typing, typing: bool, now: i64) {
-        if who.thread_id.is_some() {
+        if let Some(thread_id) = who.thread_id.as_deref() {
+            if self.thread_shown() == Some(thread_id) && who.server_user_id != self.me {
+                let list = &mut self.thread_typing;
+                set_typer(list, &mut self.typing_until, true, who.server_user_id, who.nickname, typing, now);
+            }
             return;
         }
         if self.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
@@ -654,22 +664,22 @@ impl ServerState {
             );
         }
         if self.open.as_deref() == Some(who.conversation_id.as_str()) && who.server_user_id != self.me {
-            self.typing.retain(|(id, _)| id != &who.server_user_id);
-            self.typing_until.remove(&who.server_user_id);
-            if typing {
-                self.typing_until.insert(who.server_user_id.clone(), now + gryt_core::call_bubbles::TYPING_MS);
-                self.typing.push((who.server_user_id, who.nickname));
-            }
+            set_typer(&mut self.typing, &mut self.typing_until, false, who.server_user_id, who.nickname, typing, now);
         }
     }
 
-    // A typer whose stop never came drops off after TYPING_MS; true when the list changed.
+    pub fn thread_shown(&self) -> Option<&str> {
+        self.thread_on_screen.as_deref().or(self.thread.as_ref().map(|o| o.thread.thread_id.as_str()))
+    }
+
+    // A typer whose stop never came drops off after TYPING_MS; true when a list changed.
     pub fn expire_typing(&mut self, now: i64) -> bool {
-        let before = self.typing.len();
+        let before = self.typing.len() + self.thread_typing.len();
         self.typing_until.retain(|_, until| *until > now);
         let alive = &self.typing_until;
-        self.typing.retain(|(id, _)| alive.contains_key(id));
-        self.typing.len() != before
+        self.typing.retain(|(id, _)| alive.contains_key(&(false, id.clone())));
+        self.thread_typing.retain(|(id, _)| alive.contains_key(&(true, id.clone())));
+        self.typing.len() + self.thread_typing.len() != before
     }
 
     pub fn apply_dm_problem(&mut self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
@@ -1245,7 +1255,7 @@ impl ServerState {
         }
         let fetch = self.switch_open(next.clone(), now);
         self.typing.clear();
-        self.typing_until.clear();
+        self.typing_until.retain(|(thread, _), _| *thread);
         self.loading_older = false;
         self.exhausted = false;
         let mut fetches = Vec::new();
@@ -1407,6 +1417,15 @@ impl ServerState {
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
         gryt_core::permissions::can(held, &self.catalogue, permission)
+    }
+}
+
+fn set_typer(list: &mut Vec<(String, String)>, until: &mut HashMap<(bool, String), i64>, thread: bool, id: String, name: String, typing: bool, now: i64) {
+    list.retain(|(x, _)| x != &id);
+    until.remove(&(thread, id.clone()));
+    if typing {
+        until.insert((thread, id.clone()), now + gryt_core::call_bubbles::TYPING_MS);
+        list.push((id, name));
     }
 }
 
@@ -1721,7 +1740,12 @@ mod tests {
         st.apply_typing(who("v"), true, 1);
         assert!(st.call_bubbles.typing.contains("u") && st.typing.is_empty());
         st.apply_typing(Typing { thread_id: Some("t".into()), ..who("c") }, true, 2);
-        assert!(st.typing.is_empty(), "typing in a thread is not typing in the channel");
+        assert!(st.typing.is_empty() && st.thread_typing.is_empty(), "typing in a thread is not typing in the channel");
+        st.show_thread(Some("t".into()));
+        st.apply_typing(Typing { thread_id: Some("t".into()), ..who("c") }, true, 2);
+        assert!(st.typing.is_empty() && st.thread_typing.len() == 1, "typing in the thread on screen shows there");
+        st.show_thread(None);
+        assert!(st.thread_typing.is_empty());
         st.apply_typing(who("c"), true, 2);
         assert_eq!(st.typing, vec![("u".to_string(), "Kari".to_string())]);
         assert!(!st.expire_typing(8_001) && st.expire_typing(8_002) && st.typing.is_empty());
