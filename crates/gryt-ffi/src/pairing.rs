@@ -308,6 +308,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let named = schemes.clone();
             let own_hosts: Vec<String> = command["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
             let device = DeviceInfo { name: text(command, "name").unwrap_or_else(|| "Phone".into()), app: text(command, "app").unwrap_or_default(), platform: text(command, "platform").unwrap_or_default() };
+            let (device_name, platform) = (device.name.clone(), device.platform.clone());
             let in_qr = command["qr_relay"].as_bool().unwrap_or(false).then(|| origin.clone());
             let (on_state, on_commit) = (events.clone(), events.clone());
             let o = pn::Options {
@@ -320,6 +321,10 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                     push(&on_commit, json!({ "type": "link_committing" }));
                     if let Some(store) = &storage {
                         keep(&**store, envelope, &own_hosts)?;
+                        // The link still counts without the account; signing in again from You fixes it.
+                        if let Some(Err(message)) = tokens.map(|t| crate::account::adopt(&**store, t, envelope.account.as_ref(), &device_name, &platform)) {
+                            push(&on_commit, json!({ "type": "error", "message": format!("Linked, but this phone isn't signed in to your Gryt account: {message}") }));
+                        }
                     }
                     push(&on_commit, commit_json(envelope, tokens)?);
                     answer.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the link".to_string())?

@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
+mod account;
 mod admin;
 mod art;
 mod contacts;
@@ -236,7 +237,7 @@ impl GrytSession {
                             let secure = command.get("secure").and_then(Value::as_bool);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
-                            let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
+                            let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, store: self.storage.clone(), closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::Calls::default() };
                             *link = Some(start(phone, secure, self.storage.clone()));
                             None
                         }
@@ -245,6 +246,7 @@ impl GrytSession {
                 }
             },
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
+            (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("profile" | "set_nickname"), _) => Some(match (self.storage.as_deref(), text("nickname").filter(|n| !n.trim().is_empty())) {
@@ -400,6 +402,7 @@ struct Phone {
     pins: Option<Arc<Mutex<Pins>>>,
     invite: Option<String>,
     note: Option<String>,
+    store: Option<Arc<HostStorage>>,
     closing: Arc<AtomicBool>,
     events: Events,
     call: voice::Calls,
@@ -417,6 +420,9 @@ impl connection::Host for Phone {
         }
         if let Some(note) = &self.note {
             session = session.with_note(note);
+        }
+        if let Some((key, certificate, sub)) = self.store.as_deref().and_then(|s| gryt_session::account::for_session(s)) {
+            session = session.with_account(key, certificate, sub);
         }
         match self.seed {
             Some(seed) if !self.scope_fixed => session.with_seed(seed).with_imported(self.imported.clone()),
@@ -453,6 +459,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     std::thread::spawn(move || {
         let (_idle_tx, mut idle) = unbounded_channel();
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
+        // shortcut: renewed once per connect, so a certificate that lapses mid-connection waits for the next one.
+        if let (Some(store), Some(seed)) = (storage.as_deref(), dm_seed) {
+            rt.block_on(gryt_session::account::fresh(store, &seed));
+        }
         let (requests, pushes) = match mls.as_mut() {
             Some(m) => (&mut m.requests, Some(m.pushes.clone())),
             None => (&mut idle, None),
