@@ -230,7 +230,7 @@ fun ShellView(shell: Shell) {
             if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
             dm.first.picking?.let { EmojiPicker(shell, dm.first, it) }
         } else if (connection != null && channel != null) {
-            if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { shell.jumpTo = it }
+            if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { connection.jumpTo(channel.id, it) { id -> shell.jumpTo = id } }
             if (connection.composingTopic) NewTopicSheet(connection, channel.tags)
             if (connection.polling) PollSheet(connection, channel.id)
             connection.picking?.let { EmojiPicker(shell, connection, it) }

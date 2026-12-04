@@ -139,6 +139,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
     var notifyMenu by mutableStateOf<JSONObject?>(null)
     var searchAnswer by mutableStateOf<JSONObject?>(null)
+    val hasOlder = mutableStateMapOf<String, Boolean>()
+    val detached = mutableStateMapOf<String, Boolean>()
+    val newBelow = mutableStateMapOf<String, Int>()
+    var openedAt by mutableStateOf<JSONObject?>(null)
     var scopeView by mutableStateOf<JSONObject?>(null)
     var scopeChannel by mutableStateOf<Channel?>(null)
     var pendingRoot: String? = null
@@ -290,6 +294,19 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun fetchPins(conversation: String) {
         session?.send(JSONObject(mapOf("type" to "pins", "conversation_id" to conversation)))
+    }
+
+    // TS jumpTo: a loaded message scrolls into view, anything else opens history at it.
+    fun jumpTo(conversation: String, id: String, scroll: (String) -> Unit) {
+        if (messages[conversation]?.any { it.id == id } == true) return scroll(id)
+        ask(JSONObject(mapOf("type" to "history_around", "conversation_id" to conversation, "message_id" to id)))
+    }
+
+    fun history(conversation: String, page: String) = ask(JSONObject(mapOf("type" to "history_$page", "conversation_id" to conversation)))
+
+    fun toPresent(conversation: String) {
+        newBelow.remove(conversation)
+        if (detached[conversation] == true) history(conversation, "present")
     }
 
     fun pin(conversation: String, message: String, pinned: Boolean) {
@@ -573,11 +590,19 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "history" -> {
                 val page = event.getJSONArray("messages").objects().map(::chatMessage)
-                (page.firstOrNull()?.conversation ?: joined)?.let { messages[it] = page }
+                (page.firstOrNull()?.conversation ?: joined)?.let { id ->
+                    messages[id] = page
+                    hasOlder[id] = event.optBoolean("has_older")
+                    if (event.optBoolean("detached")) detached[id] = true else { detached.remove(id); newBelow.remove(id) }
+                }
+                event.optJSONObject("open_at")?.let { openedAt = it }
             }
+            "open_at" -> openedAt = event
             "message" -> {
                 val m = chatMessage(event)
-                val list = messages[m.conversation].takeIf { m.threadId == null }
+                val below = event.optBoolean("below")
+                if (below) newBelow[m.conversation] = (newBelow[m.conversation] ?: 0) + 1
+                val list = messages[m.conversation].takeIf { m.threadId == null && !below }
                 thread?.takeIf { it.summary.threadId == m.threadId }?.let { t ->
                     val at = t.replies.indexOfFirst { it.id == m.id }
                     thread = t.copy(replies = if (at < 0) t.replies + m else t.replies.toMutableList().also { it[at] = m })

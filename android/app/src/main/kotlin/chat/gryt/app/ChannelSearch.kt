@@ -169,8 +169,7 @@ private fun HitRow(shell: Shell, connection: ServerConnection, hit: JSONObject) 
 
 private fun open(shell: Shell, connection: ServerConnection, conversation: String, id: String) {
     shell.searchingChannel = false
-    if (connection.messages[conversation]?.any { it.id == id } == true) shell.jumpTo = id
-    else shell.show("That message is further back than what’s loaded")
+    connection.jumpTo(conversation, id) { shell.jumpTo = it }
 }
 
 // The server marks a hit with \u0002 before it and \u0003 after.
