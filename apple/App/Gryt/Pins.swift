@@ -51,7 +51,8 @@ struct PinsDrawer: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(message.nickname ?? message.senderId ?? "").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
-                Text(verbatim: message.text).font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(3)
+                Text(verbatim: message.text.isEmpty ? (message.sealed != nil ? "Encrypted message" : message.files?.isEmpty == false ? "Attachment" : "") : message.text)
+                    .font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)

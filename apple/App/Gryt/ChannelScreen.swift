@@ -171,6 +171,7 @@ struct MessageRow: View {
     var mine = false
     var connection: ServerConnection?
     var parent: Message?
+    var pinned = false
     var jump: (() -> Void)?
 
     var body: some View {
@@ -214,7 +215,7 @@ struct MessageRow: View {
                     if let connection, let links = message.links, !links.isEmpty {
                         LinkCards(urls: links, conversationId: message.conversationId, connection: connection)
                     }
-                    let marks = [connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+                    let marks = [pinned || connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
                     if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)

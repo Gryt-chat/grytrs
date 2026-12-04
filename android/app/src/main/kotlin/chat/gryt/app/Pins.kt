@@ -65,9 +65,9 @@ fun PinnedMessagesIcon(size: Dp, color: Color) {
 }
 
 @Composable
-fun PinsDrawer(connection: ServerConnection, channel: Channel, onClose: () -> Unit, onPick: (String) -> Unit) {
+fun PinsDrawer(connection: ServerConnection, conversation: String, onClose: () -> Unit, onPick: (String) -> Unit) {
     val c = colors
-    val items = connection.pins[channel.id]
+    val items = connection.pins[conversation]
     val names = connection.members.associate { it.id to it.name }
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
@@ -90,7 +90,7 @@ fun PinsDrawer(connection: ServerConnection, channel: Channel, onClose: () -> Un
                             .padding(space(2)),
                     ) {
                         Txt(names[item.sender] ?: item.name.ifEmpty { "Someone" }, c.text, 14.sp, weight = FontWeight.W600)
-                        Txt(item.text, c.text, 15.sp, maxLines = 3)
+                        Txt(item.text.ifEmpty { if (item.sealed) "Encrypted message" else if (item.files.isNotEmpty()) "Attachment" else "" }, c.text, 15.sp, maxLines = 3)
                     }
                 }
             }
@@ -130,7 +130,7 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
         Action("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
         }.takeIf { m.text.isNotEmpty() },
-        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel && ours && may("manage_messages") },
+        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
         Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
         Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) && may("report_messages") },
         Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine && may("delete_own_messages") },
