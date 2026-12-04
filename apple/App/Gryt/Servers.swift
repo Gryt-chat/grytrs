@@ -89,6 +89,7 @@ final class ServerConnection {
     @ObservationIgnored private var opening: Set<String> = []
     var dmLoaded: Set<String> = []
     var dmStates: [String: DmState] = [:]
+    var mlsReports = false
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
     var mlsReady = false
@@ -251,7 +252,8 @@ final class ServerConnection {
     }
 
     func report(_ message: Message) {
-        try? session?.send(.reportMessage(conversationId: message.conversationId, messageId: message.messageId))
+        let (c, id) = (message.conversationId, message.messageId)
+        try? session?.send(dms[c] != nil ? .reportMlsMessage(conversationId: c, messageId: id, senderId: message.senderId ?? "", text: message.text) : .reportMessage(conversationId: c, messageId: id))
     }
 
     func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil) {
@@ -475,6 +477,8 @@ final class ServerConnection {
             if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
         case let .messageReported(text):
             onChatError(text)
+        case let .mlsReports(taken):
+            mlsReports = taken
         case let .chatError(message?):
             onChatError(message)
         case let .dropped(_, _, gaveUp):

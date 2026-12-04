@@ -131,7 +131,7 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
         }.takeIf { m.text.isNotEmpty() },
         Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel },
         Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed },
-        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m.id) }.takeIf { ours && !mine && !mls },
+        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) },
         Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine },
     )
     BackHandler(onBack = onClose)

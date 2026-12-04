@@ -11,6 +11,7 @@ public enum Command: Encodable, Sendable {
     case edit(conversationId: String, messageId: String, text: String)
     case delete(conversationId: String, messageId: String)
     case reportMessage(conversationId: String, messageId: String)
+    case reportMlsMessage(conversationId: String, messageId: String, senderId: String, text: String)
     case lanScan(start: Bool)
     case dmOpen(serverUserId: String)
     case dmHistory(conversationId: String)
@@ -94,6 +95,7 @@ public enum Command: Encodable, Sendable {
         case replyTo = "reply_to"
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content
         case conversationId = "conversation_id"
+        case senderId = "sender_id"
         case messageId = "message_id"
         case serverUserId = "server_user_id"
         case memberIds = "member_ids"
@@ -153,6 +155,12 @@ public enum Command: Encodable, Sendable {
             if case .delete = self { try c.encode("delete", forKey: .type) } else { try c.encode("report_message", forKey: .type) }
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(messageId, forKey: .messageId)
+        case let .reportMlsMessage(conversationId, messageId, senderId, text):
+            try c.encode("report_message", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
+            try c.encode(senderId, forKey: .senderId)
+            try c.encode(text, forKey: .text)
         case let .lanScan(start):
             try c.encode("lan_scan", forKey: .type)
             try c.encode(start ? "start" : "stop", forKey: .action)
@@ -842,6 +850,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case messageEdited(Message)
     case messageDeleted(conversationId: String, messageId: String)
     case messageReported(String)
+    case mlsReports(Bool)
     case lanScan(state: String)
     case lanServer(LanServer)
     case lanServerGone(host: String, port: Int)
@@ -914,7 +923,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case unknown(String)
 
     private enum Key: String, CodingKey {
-        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
+        case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
@@ -944,6 +953,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "message_edited": self = .messageEdited(try Message(from: decoder))
         case "message_deleted": self = .messageDeleted(conversationId: try c.decode(String.self, forKey: .conversationId), messageId: try c.decode(String.self, forKey: .messageId))
         case "message_reported": self = .messageReported(try c.decode(String.self, forKey: .message))
+        case "mls_reports": self = .mlsReports(try c.decode(Bool.self, forKey: .taken))
         case "chat_error": self = .chatError(try c.decodeIfPresent(String.self, forKey: .message))
         case "pins": self = .pins(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages))
         case "pinned":
