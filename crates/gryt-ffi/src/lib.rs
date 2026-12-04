@@ -181,7 +181,7 @@ fn push(events: &Events, event: Value) {
 }
 
 // Mentions and channel links as runs to draw, with names looked up and whether each one means you.
-fn spans(st: &ServerState, text: &str) -> Option<Value> {
+pub(crate) fn spans(st: &ServerState, text: &str) -> Option<Value> {
     use gryt_core::mentions::{tokens, Target, PRIVATE_CHANNEL};
     let found = tokens(text);
     if found.is_empty() {
@@ -510,7 +510,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let (n, st, events, host, tx, phone_host) = (nudge.clone(), state.clone(), phone.events.clone(), phone.host.clone(), commands.clone(), phone.host.clone());
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
     let dm_seed = phone.seed;
-    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), commands.clone(), events.clone()));
+    let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
     let inputs = mls_inputs.clone();
     if let Some(mls) = &mls_inputs {

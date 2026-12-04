@@ -581,8 +581,8 @@ public struct Message: Decodable, Sendable, Equatable {
     public var notice: Notice? = nil
     public var spans: [Span]? = nil
 
-    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil) {
-        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt)
+    public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, spans: [Span]? = nil) {
+        (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.spans) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, spans)
     }
 }
 
@@ -726,12 +726,14 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public let text: String
     public let createdAt: String?
     public var notice: Notice? = nil
+    public var spans: [Span]? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
     public let id: String
     public let text: String
     public let createdAt: String?
+    public var spans: [Span]? = nil
 }
 
 private struct SentContent: Decodable {
@@ -759,7 +761,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dms([Conversation])
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
-    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?)
+    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, spans: [Span]?)
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
@@ -825,7 +827,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, spans
     }
 
     public init(from decoder: Decoder) throws {
@@ -879,7 +881,8 @@ public enum Event: Decodable, Sendable, Equatable {
                 conversationId: try c.decode(String.self, forKey: .conversationId),
                 id: try c.decode(String.self, forKey: .id),
                 text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text,
-                createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt)
+                createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt),
+                spans: try c.decodeIfPresent([Span].self, forKey: .spans)
             )
         case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "dm_failed":

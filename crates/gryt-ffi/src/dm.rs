@@ -9,7 +9,8 @@ use gryt_core::push_rules::{tap_target, Tap};
 use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
 use gryt_session::storage::{load_push, Storage};
 use base64::Engine as _;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -21,7 +22,7 @@ pub struct Mls {
     pub pushes: UnboundedSender<Push>,
 }
 
-pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, commands: UnboundedSender<Command>, events: Events) -> Mls {
+pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, store: Arc<dyn Storage>, host: String, state: Arc<Mutex<ServerState>>, commands: UnboundedSender<Command>, events: Events) -> Mls {
     let (requests_tx, requests) = unbounded_channel();
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
@@ -29,6 +30,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         let mut event = event_json(e);
         crate::notify::dm_notice(prefs.as_ref(), &host, &mut event);
+        with_spans(&state.lock().expect("state"), &mut event);
         push(&events, event)
     }));
     Mls { inputs, requests, pushes }
@@ -165,6 +167,30 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Op
     None
 }
 
+fn with_spans(st: &ServerState, event: &mut Value) {
+    let fill = |o: &mut Value, text: Option<String>| {
+        if let Some(spans) = text.and_then(|t| crate::spans(st, &t)) {
+            o["spans"] = spans;
+        }
+    };
+    let text = |v: &Value| v.as_str().map(str::to_string);
+    match event["type"].as_str() {
+        Some("dm_message" | "dm_sent") => {
+            let t = text(&event["text"]).or_else(|| text(&event["content"]["text"]));
+            fill(event, t);
+        }
+        Some("dm_history") => {
+            for key in ["messages", "pending"] {
+                for m in event[key].as_array_mut().into_iter().flatten() {
+                    let t = text(&m["text"]);
+                    fill(m, t);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn event_json(e: DmEvent) -> Value {
     match e {
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
@@ -226,6 +252,18 @@ fn event_json(e: DmEvent) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dm_text_gets_the_same_spans_as_a_channel() {
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        let mut e = json!({ "type": "dm_history", "messages": [{ "text": "hi [@Me](mention:me)" }, { "text": "plain" }], "pending": [] });
+        with_spans(&st, &mut e);
+        assert_eq!(e["messages"][0]["spans"], json!([{ "text": "hi " }, { "text": "@Me", "style": "hit" }]));
+        assert!(e["messages"][1].get("spans").is_none());
+        let mut sent = json!({ "type": "dm_sent", "content": { "text": "[@Me](mention:me)" } });
+        with_spans(&st, &mut sent);
+        assert_eq!(sent["spans"][0]["style"], "hit");
+    }
 
     #[test]
     fn own_device_commands_reach_the_driver_and_bad_ones_are_refused() {
