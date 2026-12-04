@@ -9,6 +9,7 @@ public enum Command: Encodable, Sendable {
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
     case threadStatus(conversationId: String, threadId: String, status: String, answerMessageId: String? = nil)
+    case threadTags(conversationId: String, threadId: String, tagIds: [String])
     case forumFilter(filter: String? = nil, tags: [String]? = nil)
     case forumCreate(title: String, text: String, tagIds: [String])
     case pin(conversationId: String, messageId: String, pinned: Bool)
@@ -173,6 +174,11 @@ public enum Command: Encodable, Sendable {
             try c.encode(threadId, forKey: .threadId)
             try c.encode(status, forKey: .status)
             try c.encodeIfPresent(answerMessageId, forKey: .answerMessageId)
+        case let .threadTags(conversationId, threadId, tagIds):
+            try c.encode("thread_tags", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(threadId, forKey: .threadId)
+            try c.encode(tagIds, forKey: .tagIds)
         case let .forumFilter(filter, tags):
             try c.encode("forum_filter", forKey: .type)
             try c.encodeIfPresent(filter, forKey: .filter)
@@ -696,6 +702,7 @@ public struct ForumView: Decodable, Sendable, Equatable {
         public var preview: String? = nil
         public let status: String
         public let tags: [String]
+        public var answerMessageId: String? = nil
         public let replyCount: Int
         public let by: String
         public let line: String
@@ -715,7 +722,7 @@ public struct ForumView: Decodable, Sendable, Equatable {
 
 extension ForumView.Topic {
     public var summary: ThreadSummary {
-        ThreadSummary(threadId: threadId, rootMessageId: rootMessageId, conversationId: conversationId, title: title, createdBy: createdBy, status: status, replyCount: replyCount, tags: tags)
+        ThreadSummary(threadId: threadId, rootMessageId: rootMessageId, conversationId: conversationId, title: title, createdBy: createdBy, status: status, replyCount: replyCount, tags: tags, answerMessageId: answerMessageId)
     }
 }
 

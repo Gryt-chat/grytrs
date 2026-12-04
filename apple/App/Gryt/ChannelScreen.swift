@@ -214,6 +214,7 @@ struct MessageRow: View {
     var parent: Message?
     var pinned = false
     var showsThread = true
+    var answer = false
     var jump: (() -> Void)?
 
     var body: some View {
@@ -231,6 +232,12 @@ struct MessageRow: View {
             HStack(alignment: .top, spacing: compact ? 0 : 12) {
                 if face && !right { avatar }
                 VStack(alignment: right ? .trailing : .leading, spacing: bubbles ? 4 : compact ? 2 : 0) {
+                    if answer {
+                        HStack(spacing: 4) {
+                            IconView(.checkBold, size: 12, color: Theme.success)
+                            Text("The answer").font(Theme.font(12, 700)).foregroundStyle(Theme.success)
+                        }
+                    }
                     if message.replyTo != nil { ReplyStub(parent: parent, jump: jump) }
                     if showHeader {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {

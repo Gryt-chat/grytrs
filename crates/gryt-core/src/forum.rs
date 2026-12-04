@@ -46,6 +46,8 @@ pub struct Topic {
     #[serde(default)]
     pub status: String,
     #[serde(default)]
+    pub answer_message_id: Option<String>,
+    #[serde(default)]
     pub reply_count: usize,
     #[serde(default)]
     pub participant_count: usize,

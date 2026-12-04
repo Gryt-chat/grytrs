@@ -194,6 +194,7 @@ fun MessageRow(
     links: ChannelLinks? = null,
     nameColor: Color? = null,
     reply: (@Composable () -> Unit)? = null,
+    answer: Boolean = false,
     onOpen: (() -> Unit)? = null,
     onHold: (Float) -> Unit,
 ) {
@@ -229,6 +230,10 @@ fun MessageRow(
             horizontalAlignment = if (right) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(if (bubbles) 4.dp else if (compact) 2.dp else 0.dp),
         ) {
+            if (answer) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconView(Icon.CheckBold, 12.dp, c.success)
+                Txt("The answer", c.success, 12.sp, weight = FontWeight.W700)
+            }
             reply?.invoke()
             if (showHeader) {
                 Row(horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.Bottom) {
