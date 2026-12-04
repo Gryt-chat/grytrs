@@ -769,6 +769,12 @@ public struct ReactionView: Decodable, Sendable, Equatable, Identifiable {
 public struct EmojiItem: Decodable, Sendable, Equatable {
     public let e: String
     public let n: String
+    public let u: String?
+}
+
+public struct CustomEmoji: Decodable, Sendable, Equatable {
+    public let name: String
+    public let url: String
 }
 
 public struct EmojiGroup: Decodable, Sendable, Equatable {
@@ -1241,7 +1247,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case ready(server: String, me: String?)
     case channels([Channel], may: [String], pollRoles: [PollRole]?)
     case quickReactions([String])
-    case emojiPicker(recent: [EmojiItem], groups: [EmojiGroup])
+    case emojiPicker(custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])
+    case customEmojis([CustomEmoji])
     case emojiResults(query: String, items: [EmojiItem])
     case members([Member])
     case message(Message)
@@ -1346,7 +1353,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, recent, groups, query
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query
     }
 
     public init(from decoder: Decoder) throws {
@@ -1364,7 +1371,8 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
         case "quick_reactions": self = .quickReactions(try c.decode([String].self, forKey: .list))
-        case "emoji_picker": self = .emojiPicker(recent: try c.decode([EmojiItem].self, forKey: .recent), groups: try c.decode([EmojiGroup].self, forKey: .groups))
+        case "custom_emojis": self = .customEmojis(try c.decode([CustomEmoji].self, forKey: .items))
+        case "emoji_picker": self = .emojiPicker(custom: try c.decode([EmojiItem].self, forKey: .custom), recent: try c.decode([EmojiItem].self, forKey: .recent), groups: try c.decode([EmojiGroup].self, forKey: .groups))
         case "emoji_results": self = .emojiResults(query: try c.decode(String.self, forKey: .query), items: try c.decode([EmojiItem].self, forKey: .items))
         case "channels":
             let polls = try c.decodeIfPresent(Bool.self, forKey: .polls) ?? false

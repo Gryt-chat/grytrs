@@ -27,17 +27,33 @@ fn items<'a>(list: impl IntoIterator<Item = &'a emoji::Emoji>) -> Vec<Value> {
     list.into_iter().map(|e| json!({ "e": e.emoji, "n": e.name })).collect()
 }
 
-// shortcut: no custom server emoji yet; add them once the app has the server's emoji list.
-pub fn picker(store: Option<&dyn Storage>, host: &str) -> Value {
-    let raw = store.and_then(|s| stored(s, host));
-    let all = || emoji::GROUPS.iter().flat_map(|g| g.items);
-    let recent: Vec<&emoji::Emoji> = rr::recent_reactions(raw.as_deref(), super::now_ms() as f64, 16).iter().filter_map(|src| all().find(|e| e.emoji == src)).collect();
-    let groups: Vec<Value> = emoji::GROUPS.iter().map(|g| json!({ "label": g.label, "items": items(g.items) })).collect();
-    json!({ "type": "emoji_picker", "recent": items(recent), "groups": groups })
+// A server's own emoji react as their :name: shortcode, as in TS reactionSrcFor.
+fn custom_item((name, url): &(String, String)) -> Value {
+    json!({ "e": format!(":{name}:"), "n": name, "u": url })
 }
 
-pub fn search(query: &str) -> Value {
-    json!({ "type": "emoji_results", "query": query, "items": items(emoji::search(query, 0)) })
+pub fn picker(store: Option<&dyn Storage>, host: &str, custom: &[(String, String)]) -> Value {
+    let raw = store.and_then(|s| stored(s, host));
+    let all = || emoji::GROUPS.iter().flat_map(|g| g.items);
+    let recent: Vec<Value> = rr::recent_reactions(raw.as_deref(), super::now_ms() as f64, 16).iter().filter_map(|src| match src.strip_prefix(':').and_then(|s| s.strip_suffix(':')) {
+        Some(name) => custom.iter().find(|c| c.0 == name).map(custom_item),
+        None => all().find(|e| e.emoji == src).map(|e| json!({ "e": e.emoji, "n": e.name })),
+    }).collect();
+    let groups: Vec<Value> = emoji::GROUPS.iter().map(|g| json!({ "label": g.label, "items": items(g.items) })).collect();
+    json!({ "type": "emoji_picker", "custom": custom.iter().map(custom_item).collect::<Vec<_>>(), "recent": recent, "groups": groups })
+}
+
+// shortcut: the server's matches come before every standard one, where TS ranks both together by tier.
+pub fn search(query: &str, custom: &[(String, String)]) -> Value {
+    let q = query.trim().to_lowercase();
+    let tier = |name: &str| {
+        let name = name.to_lowercase();
+        if name.starts_with(&q) { Some(0) } else if name.split(['_', '-']).any(|p| p.starts_with(&q)) { Some(1) } else if name.contains(&q) { Some(2) } else { None }
+    };
+    let mut own: Vec<(u8, &(String, String))> = if q.is_empty() { Vec::new() } else { custom.iter().filter_map(|c| tier(&c.0).map(|t| (t, c))).collect() };
+    own.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.0.cmp(&b.1.0)));
+    let found: Vec<Value> = own.into_iter().map(|(_, c)| custom_item(c)).chain(items(emoji::search(query, 0))).collect();
+    json!({ "type": "emoji_results", "query": query, "items": found })
 }
 
 // TS reactionSummaries: the server sends null for none, and amount wins over a short users list.
@@ -59,10 +75,16 @@ mod tests {
     fn the_picker_puts_recent_reactions_first() {
         let store = Memory::default();
         record(Some(&store), "h", "🎉");
-        let v = picker(Some(&store), "h");
+        let v = picker(Some(&store), "h", &[]);
         assert_eq!(v["recent"][0]["e"], "🎉");
         assert_eq!(v["groups"][0]["label"], "Smileys");
-        assert_eq!(search("tada")["items"][0]["e"], "🎉");
+        assert_eq!(search("tada", &[])["items"][0]["e"], "🎉");
+        let own = [("party_owl".to_string(), "http://h/p".to_string())];
+        record(Some(&store), "h", ":party_owl:");
+        let v = picker(Some(&store), "h", &own);
+        assert_eq!(v["custom"][0]["e"], ":party_owl:");
+        assert_eq!(v["recent"][0]["u"], "http://h/p");
+        assert_eq!(search("owl", &own)["items"][0]["n"], "party_owl");
     }
 
     #[test]
