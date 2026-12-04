@@ -78,6 +78,7 @@ final class ServerConnection {
     var loaded: Set<String> = []
     var pins: [String: [Message]] = [:]
     var me: String?
+    var pictureSaving = false
     var mine: Member? { members.first { $0.id == me } }
     var conversations: [Conversation] = []
     var dms: [String: [Message]] = [:]
@@ -172,6 +173,11 @@ final class ServerConnection {
 
     func setNickname(_ name: String) {
         try? session?.send(.setNickname(name))
+    }
+
+    func setPicture(path: String, mime: String) {
+        pictureSaving = true
+        do { try session?.send(.setPicture(path: path, mime: mime)) } catch { pictureSaving = false }
     }
 
     func listDevices() {
@@ -497,6 +503,9 @@ final class ServerConnection {
             memberActions = (id, items, report)
         case let .moderationDone(message), let .reportUser(_, message):
             onChatError(message)
+        case let .pictureSaved(error):
+            pictureSaving = false
+            if let error { onChatError(error) }
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -848,6 +857,23 @@ final class Shell {
         guard let name = shownName, name != owlName else { return }
         owlName = name
         try? you?.send(.owl(nickname: name, px: 192))
+    }
+
+    func setPicture(_ data: Data) {
+        guard let connection else { return }
+        let (bytes, mime) = Self.uploadable(data)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard let bytes, (try? bytes.write(to: file)) != nil else { return show("Couldn't read that picture") }
+        connection.setPicture(path: file.path, mime: mime)
+    }
+
+    static func uploadable(_ data: Data) -> (Data?, String) {
+        let head = [UInt8](data.prefix(12))
+        if head.starts(with: [0xFF, 0xD8]) { return (data, "image/jpeg") }
+        if head.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png") }
+        if head.starts(with: Array("GIF8".utf8)) { return (data, "image/gif") }
+        if head.count == 12, head[8...].elementsEqual("WEBP".utf8) { return (data, "image/webp") }
+        return (UIImage(data: data)?.jpegData(compressionQuality: 0.9), "image/jpeg")
     }
 
     func setNickname(_ typed: String) {

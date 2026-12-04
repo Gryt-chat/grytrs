@@ -102,6 +102,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var members by mutableStateOf(emptyList<Member>())
     var me by mutableStateOf<String?>(null)
     val mine: Member? get() = members.firstOrNull { it.id == me }
+    var pictureSaving by mutableStateOf(false)
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
@@ -178,6 +179,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun setNickname(name: String) {
         session?.send(JSONObject(mapOf("type" to "set_nickname", "nickname" to name)))
+    }
+
+    fun setPicture(path: String, mime: String) {
+        pictureSaving = true
+        session?.send(JSONObject(mapOf("type" to "set_picture", "path" to path, "mime" to mime))) ?: run { pictureSaving = false }
     }
 
     fun ask(command: JSONObject) {
@@ -395,6 +401,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 onMemberActions(it.id)
             }
             "moderation_done", "report_user" -> event.text("message")?.let(onToast)
+            "picture_saved" -> {
+                pictureSaving = false
+                event.text("error")?.let(onToast)
+            }
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
@@ -705,6 +715,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 e.text("error")?.let { show(it) }
                 if (changed) connections.values.forEach { it.reconnect() }
             }
+            "image" -> e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }?.let { images[e.getString("url").substringBefore('?')] = it }
             "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == owlName) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
@@ -932,7 +943,15 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     val shownName: String? get() = connection?.mine?.name ?: nickname
-    val picture: String? get() = connection?.mine?.picture
+    val picture: ImageBitmap? get() = image(connection?.mine?.picture)
+    private val images = mutableStateMapOf<String, ImageBitmap>()
+    private val fetching = mutableSetOf<String>()
+
+    fun image(url: String?): ImageBitmap? {
+        val key = url?.substringBefore('?') ?: return null
+        if (fetching.add(key)) you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))
+        return images[key]
+    }
     private var owlName: String? = null
 
     fun drawOwl() {
@@ -940,6 +959,14 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         if (name == owlName) return
         owlName = name
         you.send(JSONObject(mapOf("type" to "owl", "nickname" to name, "px" to 192)))
+    }
+
+    fun setPicture(uri: android.net.Uri) {
+        val connection = connection ?: return
+        val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        val file = java.io.File(context.cacheDir, java.util.UUID.randomUUID().toString())
+        val copied = runCatching { context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } } }.isSuccess
+        if (copied) connection.setPicture(file.path, mime) else show("Couldn't read that picture")
     }
 
     fun rename(typed: String) {
