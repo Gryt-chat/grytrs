@@ -214,6 +214,7 @@ fun ShellView(shell: Shell) {
             }
         }
         val connection = shell.connection
+        connection?.let { NotifyMenu(shell, it) }
         val beside = twoPane(shell)
         val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId } }
         val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
