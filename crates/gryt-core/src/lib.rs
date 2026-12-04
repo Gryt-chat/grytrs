@@ -182,6 +182,8 @@ pub mod text_mute;
 pub mod theme;
 pub mod token_refresh;
 pub mod tour;
+pub mod guide_owl;
+pub mod phone_tour;
 pub mod tray;
 pub mod update_toast;
 pub mod user_settings;
