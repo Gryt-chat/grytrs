@@ -109,6 +109,14 @@ impl HostStorage {
     }
 }
 
+// The apps edit the shown draft; this puts each mention back as the link it was loaded from.
+fn restored(state: &Mutex<ServerState>, original: Option<&str>, text: String) -> String {
+    match original {
+        Some(o) => gryt_core::edit_draft::restore(&text, &markdown::edit_draft(&state.lock().expect("state"), o)),
+        None => text,
+    }
+}
+
 // What the hold menu asks of a channel, or of the server in a DM.
 const HOLD_MENU: &[&str] = &["send_messages", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages"];
 
@@ -224,6 +232,7 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
             out["links"] = json!(previews::urls(&m.body()));
         }
         out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
+        out["draft"] = json!(markdown::draft(st, &m.body()));
     }
     out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
     out
@@ -396,7 +405,14 @@ impl GrytSession {
                 None
             }
             (Some("push_presence"), None) => None,
-            (Some("dm_send"), Some(Link { mls: Some(mls), .. })) => dm::send(mls, &command),
+            (Some("dm_send"), Some(Link { mls: Some(mls), state, .. })) => {
+                let mut command = command.clone();
+                if let (Some(original), Some(text)) = (command["content"]["original"].as_str().map(str::to_string), command["content"]["text"].as_str().map(str::to_string)) {
+                    command["content"]["text"] = json!(restored(state, Some(&original), text));
+                    command["content"].as_object_mut().map(|c| c.remove("original"));
+                }
+                dm::send(mls, &command)
+            }
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
@@ -410,6 +426,7 @@ impl GrytSession {
             (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("edit"), Some(l)) => match (text("conversation_id"), text("message_id"), text("text")) {
                 (Some(conversation_id), Some(message_id), Some(text)) => {
+                    let text = restored(&l.state, command["original"].as_str(), text);
                     let _ = l.commands.send(Command::Edit { conversation_id, message_id, text });
                     None
                 }

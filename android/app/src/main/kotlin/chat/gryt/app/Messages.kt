@@ -417,13 +417,13 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
     val replying = connection.replying[conversation.id]
     LaunchedEffect(replying?.id) { if (replying != null) focus.requestFocus() }
     val editing = connection.editing[conversation.id]
-    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.text; focus.requestFocus() } }
+    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.draft ?: editing.text; focus.requestFocus() } }
     val stopEditing = { connection.editing.remove(conversation.id); text = "" }
     val label = if (editing != null) "Edit your message" else "Message ${conversation.title}"
     val send = {
         val body = text.trim()
         if (editing != null) {
-            connection.edit(conversation.id, editing.id, body)
+            connection.edit(conversation.id, editing, body)
             stopEditing()
         } else if (notice != null) shell.show(notice, "Your message is still in the box.")
         else shell.whenTermsAgreed {

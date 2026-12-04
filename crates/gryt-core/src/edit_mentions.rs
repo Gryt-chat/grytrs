@@ -9,7 +9,7 @@ pub struct MentionLink {
     pub target: Target,
 }
 
-fn literal_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+pub(crate) fn literal_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < text.len() {
