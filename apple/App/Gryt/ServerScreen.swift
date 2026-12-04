@@ -244,7 +244,7 @@ private struct ChannelRow: View {
             if voice { shell.joinVoice(channel) } else { shell.open(channel) }
         } label: {
             HStack(spacing: 12) {
-                IconView(voice ? .speakerHighFill : .hashBold, size: 17, color: live ? Theme.success : Theme.muted)
+                IconView(voice ? .speakerHighFill : channel.forum == true ? .chatsTeardropFill : .hashBold, size: 17, color: live ? Theme.success : Theme.muted)
                     .frame(width: 34, height: 34)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11))
                 HStack(spacing: 8) {
