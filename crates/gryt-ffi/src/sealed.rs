@@ -26,6 +26,12 @@ pub fn signed_in(files: &Files, host: &str, secure: bool, access: &Access) {
     }
 }
 
+// Signed now, so a link handed out when the card opens hasn't lapsed like the member list's.
+pub fn link(files: &Files, id: &str, thumb: bool) -> Option<String> {
+    let held = files.lock().expect("sealed files");
+    held.access.as_ref().map(|(host, secure, access)| access.url(host, *secure, id, thumb, crate::now_ms()))
+}
+
 pub fn keep(files: &Files, conversation_id: &str, keys: impl IntoIterator<Item = (String, SealedAttachmentKey)>) {
     let mut held = files.lock().expect("sealed files");
     for (id, key) in keys {
@@ -91,6 +97,14 @@ mod tests {
         assert_eq!(ask("f2")["error"], "not a sealed file");
         assert!(ask("f1")["error"].as_str().unwrap().contains("connected"));
         assert!(row("f1", &key).open_sealed);
+    }
+
+    #[test]
+    fn a_link_is_signed_only_once_signed_in() {
+        let files = Files::default();
+        assert!(link(&files, "f1", false).is_none());
+        signed_in(&files, "h:1", false, &Access::Token("tok".into()));
+        assert_eq!(link(&files, "f1", true).as_deref(), Some("http://h:1/api/uploads/files/f1?t=tok&thumb=1"));
     }
 
     #[test]
