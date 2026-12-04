@@ -144,6 +144,11 @@ pub struct ScopePicker {
     pub folder: Option<(String, Option<String>)>,
     pub follows_folder: bool,
     pub loading: bool,
+    pub about: Option<String>,
+    pub saved_choice: String,
+    pub saved_rules: Vec<gryt_core::scope::Rule>,
+    pub role: Option<String>,
+    pub saving: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1184,6 +1189,9 @@ impl ServerState {
             self.scope.folder = state.folder.map(|f| (f.id, f.name));
             self.scope.follows_folder = state.follows_folder;
             self.scope.loading = false;
+            self.scope.saving = false;
+            self.scope.saved_choice = self.scope.choice.clone();
+            self.scope.saved_rules = self.scope.rules.clone();
         }
     }
 

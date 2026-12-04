@@ -31,6 +31,7 @@ mod lan;
 mod lookup;
 mod markdown;
 mod notify;
+mod scope;
 mod pairing;
 mod picture;
 mod previews;
@@ -121,7 +122,7 @@ fn restored(state: &Mutex<ServerState>, original: Option<&str>, text: String) ->
 }
 
 // What the hold menu asks of a channel, or of the server in a DM.
-const HOLD_MENU: &[&str] = &["send_messages", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages"];
+const HOLD_MENU: &[&str] = &["send_messages", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages", "manage_channels"];
 
 fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
@@ -395,7 +396,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -506,6 +507,7 @@ impl GrytSession {
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
             (Some("forum_filter" | "forum_create"), Some(l)) => forum::handle(&l.commands, &l.state, &command),
+            (Some(kind), Some(l)) if scope::COMMANDS.contains(&kind) => scope::handle(&l.commands, &l.state, &command),
             (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
                 (Some(conversation_id), Some(root_message_id)) => {
                     let _ = l.commands.send(Command::CreateThread { conversation_id, root_message_id, title: None });
@@ -782,10 +784,9 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
         }
         Event::Scope(state) => {
-            let about = state.channel_id.clone().or_else(|| state.folder_id.clone());
-            st.apply_scope(state, about.clone());
-            let s = &st.scope;
-            Some(json!({ "type": "scope", "id": about, "choice": s.choice, "permissions": s.permissions, "templates": s.templates, "folder": s.folder, "follows_folder": s.follows_folder }))
+            let want = st.scope.about.clone();
+            st.apply_scope(state, want);
+            Some(scope::view(st))
         }
         Event::Typing(who, typing) => {
             let id = who.conversation_id.clone();
@@ -990,11 +991,17 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::RoleDefinitions { roles, listed, permissions, defaults, identity_tiers } => {
             st.apply_role_definitions(roles, listed, permissions, defaults, identity_tiers);
+            if st.scope.about.is_some() {
+                return Some(scope::view(st));
+            }
             let roles: Vec<Value> = st.tpl_roles.iter().map(|r| json!({ "id": r.id, "name": r.name, "rank": r.rank, "permissions": r.permissions })).collect();
             Some(json!({ "type": "roles", "roles": roles, "permissions": st.role_catalogue }))
         }
         Event::PermissionTemplates { permissions, templates } => {
             st.apply_permission_templates(permissions, templates);
+            if st.scope.about.is_some() {
+                return Some(scope::view(st));
+            }
             Some(json!({ "type": "templates", "templates": st.tpl_list.iter().map(|t| json!({ "id": t.id, "name": t.name })).collect::<Vec<_>>() }))
         }
         Event::MemberRoleUpdated(one) => {

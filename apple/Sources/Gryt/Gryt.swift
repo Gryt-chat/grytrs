@@ -8,6 +8,12 @@ public enum Command: Encodable, Sendable {
     case channelClose(conversationId: String)
     case markRead(conversationId: String?)
     case notifyMenu(conversationId: String)
+    case scopeOpen(channelId: String)
+    case scopeChoose(value: String)
+    case scopeRole(roleId: String)
+    case scopeCell(roleId: String, permission: String)
+    case scopeSave
+    case scopeFollow
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
@@ -140,6 +146,8 @@ public enum Command: Encodable, Sendable {
         case memberId = "member_id"
         case width, scale, light, surface
         case cardHeight = "card_height"
+        case roleId = "role_id"
+        case permission
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -166,6 +174,23 @@ public enum Command: Encodable, Sendable {
         case let .notifyMenu(conversationId):
             try c.encode("notify_menu", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .scopeOpen(channelId):
+            try c.encode("scope_open", forKey: .type)
+            try c.encode(channelId, forKey: .channelId)
+        case let .scopeChoose(value):
+            try c.encode("scope_choose", forKey: .type)
+            try c.encode(value, forKey: .value)
+        case let .scopeRole(roleId):
+            try c.encode("scope_role", forKey: .type)
+            try c.encode(roleId, forKey: .roleId)
+        case let .scopeCell(roleId, permission):
+            try c.encode("scope_cell", forKey: .type)
+            try c.encode(roleId, forKey: .roleId)
+            try c.encode(permission, forKey: .permission)
+        case .scopeSave:
+            try c.encode("scope_save", forKey: .type)
+        case .scopeFollow:
+            try c.encode("scope_follow", forKey: .type)
         case let .send(conversationId, text, files, replyTo, threadId):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1211,6 +1236,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case threads(kind: String, [ThreadSummary])
     case unread(Unread)
     case notifyMenu(NotifyMenu)
+    case scope(ScopeView)
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
     case forum(ForumView)
@@ -1364,6 +1390,7 @@ public enum Event: Decodable, Sendable, Equatable {
                                   hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
         case "unread": self = .unread(try Unread(from: decoder))
         case "notify_menu": self = .notifyMenu(try NotifyMenu(from: decoder))
+        case "scope": self = .scope(try ScopeView(from: decoder))
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
@@ -1521,6 +1548,23 @@ public struct NotifyMenu: Decodable, Equatable, Sendable, Identifiable {
     public let message: String
     public let choices: [Choice]
     public var id: String { conversationId }
+}
+
+public struct ScopeView: Decodable, Equatable, Sendable {
+    public struct Option: Decodable, Equatable, Sendable { public let value: String; public let label: String; public let hint: String; public let selected: Bool }
+    public struct Role: Decodable, Equatable, Sendable { public let id: String; public let name: String; public let selected: Bool }
+    public struct Row: Decodable, Equatable, Sendable { public let permission: String; public let label: String; public let state: String; public let inherited: Bool }
+    public let channelId: String?
+    public let loading: Bool
+    public let saving: Bool
+    public let unchanged: Bool
+    public let folderNote: String?
+    public let canFollow: Bool
+    public let options: [Option]
+    public let line: String
+    public let custom: Bool
+    public let roles: [Role]
+    public let rows: [Row]
 }
 
 public struct Unread: Decodable, Equatable, Sendable {
