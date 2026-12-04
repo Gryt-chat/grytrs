@@ -98,6 +98,7 @@ final class ServerConnection {
     var held: HeldSend?
     var returned: [String: String] = [:]
     var replying: [String: Message] = [:]
+    var editing: [String: Message] = [:]
     var shared: [String: IncomingShare] = [:]
     var voiceSeats: [String: [Seat]] = [:]
     var call: VoiceCall?
@@ -234,6 +235,20 @@ final class ServerConnection {
 
     func setPinned(_ message: Message, _ pinned: Bool) {
         try? session?.send(.pin(conversationId: message.conversationId, messageId: message.messageId, pinned: pinned))
+    }
+
+    func acknowledged(_ id: String) -> Bool { !echoes.contains(id) }
+
+    func edit(_ message: Message, _ text: String) {
+        try? session?.send(.edit(conversationId: message.conversationId, messageId: message.messageId, text: text))
+    }
+
+    func delete(_ message: Message) {
+        try? session?.send(.delete(conversationId: message.conversationId, messageId: message.messageId))
+    }
+
+    func report(_ message: Message) {
+        try? session?.send(.reportMessage(conversationId: message.conversationId, messageId: message.messageId))
     }
 
     func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil) {
@@ -447,6 +462,16 @@ final class ServerConnection {
             pins[channelId] = list
         case let .pinned(channelId, _, _):
             fetchPins(channelId)
+        case let .messageEdited(m):
+            if let i = messages[m.conversationId]?.firstIndex(where: { $0.messageId == m.messageId }) { messages[m.conversationId]![i] = m }
+            if let i = pins[m.conversationId]?.firstIndex(where: { $0.messageId == m.messageId }) { pins[m.conversationId]![i] = m }
+        case let .messageDeleted(conversationId, id):
+            messages[conversationId]?.removeAll { $0.messageId == id }
+            pins[conversationId]?.removeAll { $0.messageId == id }
+            if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
+            if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
+        case let .messageReported(text):
+            onChatError(text)
         case let .chatError(message?):
             onChatError(message)
         case let .dropped(_, _, gaveUp):

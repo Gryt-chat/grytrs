@@ -211,7 +211,7 @@ fn file_json(a: &gryt_core::protocol::Attachment, url: FileUrl) -> Value {
 }
 
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
-    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to });
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
@@ -338,7 +338,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -405,6 +405,20 @@ impl GrytSession {
             }
             (Some("push_unregister"), Some(Link { mls: Some(mls), host, .. })) => dm::push_unregister(mls, host, &command),
             (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
+            (Some("edit"), Some(l)) => match (text("conversation_id"), text("message_id"), text("text")) {
+                (Some(conversation_id), Some(message_id), Some(text)) => {
+                    let _ = l.commands.send(Command::Edit { conversation_id, message_id, text });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "edit needs a conversation_id, message_id and text" })),
+            },
+            (Some(kind @ ("delete" | "report_message")), Some(l)) => match (text("conversation_id"), text("message_id")) {
+                (Some(conversation_id), Some(message_id)) => {
+                    let _ = l.commands.send(if kind == "delete" { Command::Delete { conversation_id, message_id } } else { Command::ReportMessage { conversation_id, message_id } });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id and message_id") })),
+            },
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
                     let pinned = command.get("pinned").and_then(Value::as_bool).unwrap_or(true);
@@ -646,6 +660,17 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             send(st.apply_message_arrival(m, now_ms()).1);
             Some(out)
         }
+        Event::Edited(m) => {
+            let mut out = message_json(st, &m, &url);
+            out["type"] = json!("message_edited");
+            st.apply_edited(m);
+            Some(out)
+        }
+        Event::Deleted(d) => {
+            st.apply_deleted(&d.message_id);
+            Some(json!({ "type": "message_deleted", "conversation_id": d.conversation_id, "message_id": d.message_id }))
+        }
+        Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { "Report sent. Whoever runs this server can see it." } else { "You have already reported this" } })),
         Event::EmojiQueue(q) => {
             st.apply_emoji_queue(q);
             Some(json!({ "type": "emoji_jobs", "jobs": st.emoji_jobs.iter().map(|j| json!({ "id": j.job_id, "name": j.name, "status": j.status })).collect::<Vec<_>>() }))

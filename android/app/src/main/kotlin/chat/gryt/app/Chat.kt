@@ -251,7 +251,7 @@ fun MessageRow(
             }
             if (message.files.isNotEmpty()) files?.invoke()
             if (message.links.isNotEmpty()) cards?.invoke()
-            if (pinned) Txt("pinned", c.muted, 12.sp)
+            if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp)
         }
         if (face && right) avatar()
     }
@@ -269,6 +269,9 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
     val focus = remember { FocusRequester() }
     LaunchedEffect(connection.replying[channel.id]?.id) { if (connection.replying[channel.id] != null) focus.requestFocus() }
+    val editing = connection.editing[channel.id]
+    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.text; focus.requestFocus() } }
+    val stopEditing = { connection.editing.remove(channel.id); text = "" }
     LaunchedEffect(connection.filesSent[channel.id]) {
         val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
         uploading = false
@@ -306,10 +309,13 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
         ))
     }
-    val label = "Message #${shortChannelName(channel.name)}"
+    val label = if (editing != null) "Edit your message" else "Message #${shortChannelName(channel.name)}"
     val send = {
         val body = text.trim()
-        if (!uploading) shell.whenTermsAgreed {
+        if (editing != null) {
+            connection.edit(channel.id, editing.id, body)
+            stopEditing()
+        } else if (!uploading) shell.whenTermsAgreed {
             val replyTo = connection.replying[channel.id]?.id
             if (staged.isEmpty()) {
                 connection.send(channel.id, body, replyTo = replyTo)
@@ -329,7 +335,8 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
             .padding(start = space(3), end = space(3), bottom = space(2) + bottom),
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        connection.replying[channel.id]?.let { ReplyBar(it) { connection.replying.remove(channel.id) } }
+        if (editing != null) EditBar(editing, stopEditing)
+        else connection.replying[channel.id]?.let { ReplyBar(it) { connection.replying.remove(channel.id) } }
         Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)) {
             if (staged.isNotEmpty()) {
                 StagedStrip(staged, uploading) { gone ->
@@ -344,7 +351,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(space(1)),
             ) {
-                Box(
+                if (editing == null) Box(
                     Modifier.size(36.dp).clip(CircleShape).background(c.surfaceRaised).clickable(role = Role.Button, onClick = add)
                         .semantics { contentDescription = "Add a picture or a file" },
                     contentAlignment = Alignment.Center,
@@ -365,9 +372,9 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
                 if (text.isNotBlank() || staged.isNotEmpty()) {
                     Box(
                         Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(c.accent)
-                            .semantics { contentDescription = if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
+                            .semantics { contentDescription = if (editing != null) "Save" else if (uploading) "Sending" else "Send" }.clickable(role = Role.Button, onClick = send),
                         contentAlignment = Alignment.Center,
-                    ) { if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
+                    ) { if (editing != null) IconView(Icon.CheckBold, 20.dp, c.onAccent) else if (uploading) Spinner(c.onAccent, 18.dp) else IconView(Icon.ArrowUpBold, 18.dp, c.onAccent) }
                 }
             }
         }

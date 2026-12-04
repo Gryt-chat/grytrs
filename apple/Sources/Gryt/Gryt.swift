@@ -8,6 +8,9 @@ public enum Command: Encodable, Sendable {
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
+    case edit(conversationId: String, messageId: String, text: String)
+    case delete(conversationId: String, messageId: String)
+    case reportMessage(conversationId: String, messageId: String)
     case lanScan(start: Bool)
     case dmOpen(serverUserId: String)
     case dmHistory(conversationId: String)
@@ -140,6 +143,15 @@ public enum Command: Encodable, Sendable {
         case let .pins(conversationId):
             try c.encode("pins", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .edit(conversationId, messageId, text):
+            try c.encode("edit", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
+            try c.encode(text, forKey: .text)
+        case let .delete(conversationId, messageId), let .reportMessage(conversationId, messageId):
+            if case .delete = self { try c.encode("delete", forKey: .type) } else { try c.encode("report_message", forKey: .type) }
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
         case let .lanScan(start):
             try c.encode("lan_scan", forKey: .type)
             try c.encode(start ? "start" : "stop", forKey: .action)
@@ -596,6 +608,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var files: [MessageFile]? = nil
     public var replyTo: String? = nil
     public var quote: String? = nil
+    public var edited: Bool? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
@@ -811,6 +824,9 @@ public enum Event: Decodable, Sendable, Equatable {
     case history([Message])
     case pins(conversationId: String, messages: [Message])
     case pinned(conversationId: String, messageId: String, pinned: Bool)
+    case messageEdited(Message)
+    case messageDeleted(conversationId: String, messageId: String)
+    case messageReported(String)
     case lanScan(state: String)
     case lanServer(LanServer)
     case lanServerGone(host: String, port: Int)
@@ -909,6 +925,9 @@ public enum Event: Decodable, Sendable, Equatable {
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
         case "history": self = .history(try c.decode([Message].self, forKey: .messages))
+        case "message_edited": self = .messageEdited(try Message(from: decoder))
+        case "message_deleted": self = .messageDeleted(conversationId: try c.decode(String.self, forKey: .conversationId), messageId: try c.decode(String.self, forKey: .messageId))
+        case "message_reported": self = .messageReported(try c.decode(String.self, forKey: .message))
         case "chat_error": self = .chatError(try c.decodeIfPresent(String.self, forKey: .message))
         case "pins": self = .pins(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages))
         case "pinned":

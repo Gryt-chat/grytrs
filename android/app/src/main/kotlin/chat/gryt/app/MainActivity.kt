@@ -222,8 +222,8 @@ fun ShellView(shell: Shell) {
         else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
         shell.inCall?.let { c -> c.call?.let { call -> if (!shell.callOpen) CallButton(shell, c, call) } }
         MembersDrawer(shell)
-        if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), pinnable = false) { shell.held = null } }
-        else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), pinnable = true) { shell.held = null } }
+        if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), channel = false) { shell.held = null } }
+        else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true) { shell.held = null } }
         if (connection != null && channel != null) {
             if (shell.pinsOpen) PinsDrawer(connection, channel, { shell.pinsOpen = false }) { shell.jumpTo = it }
         }

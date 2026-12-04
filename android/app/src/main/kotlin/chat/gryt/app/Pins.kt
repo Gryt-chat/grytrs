@@ -113,17 +113,25 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
     }
 }
 
+private data class Action(val label: String, val icon: Icon, val danger: Boolean = false, val run: () -> Unit)
+
 @Composable
-fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, pinnable: Boolean, onClose: () -> Unit) {
+fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, onClose: () -> Unit) {
     val c = colors
     val context = LocalContext.current
-    val pinned = connection.pins[conversation].orEmpty().any { it.id == held.message.id }
+    val m = held.message
+    val pinned = connection.pins[conversation].orEmpty().any { it.id == m.id }
+    val ours = channel && m.sender != "system" && connection.acknowledged(m.id)
+    val mine = m.sender == connection.me
     val actions = listOfNotNull(
-        Triple("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = held.message }.takeIf { canReplyTo(held.message) && connection.dmStates[held.message.id] == null },
-        Triple("Copy text", Icon.Copy) {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", held.message.text))
-        }.takeIf { held.message.text.isNotEmpty() },
-        Triple(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, held.message.id, !pinned) }.takeIf { pinnable },
+        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = m }.takeIf { canReplyTo(m) && connection.dmStates[m.id] == null },
+        Action("Copy text", Icon.Copy) {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
+        }.takeIf { m.text.isNotEmpty() },
+        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel },
+        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && m.sealedNote == null },
+        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m.id) }.takeIf { ours && !mine },
+        Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine },
     )
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
@@ -139,15 +147,15 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
                 HeldPreview(held.message, picture)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surfaceRaised).border(1.dp, c.border, RoundedCornerShape(Radius.lg))) {
-                actions.forEachIndexed { i, (label, icon, run) ->
+                actions.forEachIndexed { i, (label, icon, danger, run) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().size(0.dp, 1.dp).background(c.border))
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button) { onClose(); run() }.padding(horizontal = space(4)),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(space(3)),
                     ) {
-                        IconView(icon, 19.dp, c.muted)
-                        Txt(label, c.text, 16.sp)
+                        IconView(icon, 19.dp, if (danger) c.danger else c.muted)
+                        Txt(label, if (danger) c.danger else c.text, 16.sp)
                     }
                 }
             }
