@@ -26,7 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,18 +43,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class LinkCard(
     val site: String, val title: String?, val subtitle: String?, val description: String?, val failure: String?,
-    val image: String?, val imageAlt: String?, val ratio: Float, val thumbnail: Boolean, val favicon: String?,
+    val image: String?, val imageAlt: String?, val ratio: Float, val thumbnail: Boolean, val favicon: String?, val logo: JSONArray?,
     val accent: String?, val accentLight: String?, val host: String,
 )
 
 fun linkCard(j: JSONObject?) = j?.let {
     LinkCard(
         it.optString("site"), it.text("title"), it.text("subtitle"), it.text("description"), it.text("failure"),
-        it.text("image"), it.text("image_alt"), it.optDouble("ratio", 16.0 / 9).toFloat(), it.optBoolean("thumbnail"), it.text("favicon"),
+        it.text("image"), it.text("image_alt"), it.optDouble("ratio", 16.0 / 9).toFloat(), it.optBoolean("thumbnail"), it.text("favicon"), it.optJSONArray("logo"),
         it.text("accent"), it.text("accent_light"), it.optString("host"),
     )
 }
@@ -93,7 +97,9 @@ private fun LinkCardView(shell: Shell, url: String, card: LinkCard) {
             Row {
                 Column(Modifier.weight(1f).padding(space(3)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
-                        if (favicon != null) Image(favicon, null, Modifier.size(14.dp).clip(RoundedCornerShape(2.dp)))
+                        val logo = remember(card.logo) { card.logo?.let(::pathOf) }
+                        if (logo != null) Canvas(Modifier.size(14.dp)) { scale(size.width / 24, Offset.Zero) { drawPath(logo, accent) } }
+                        else if (favicon != null) Image(favicon, null, Modifier.size(14.dp).clip(RoundedCornerShape(2.dp)))
                         else IconView(Icon.GlobeFill, 14.dp, accent)
                         Txt(card.site, c.muted, 12.sp, oneLine = true)
                     }
