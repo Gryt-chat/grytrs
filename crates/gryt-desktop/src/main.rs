@@ -12866,6 +12866,30 @@ fn main() {
                         f.height = Some(34.0);
                         f
                     }),
+                    invite_max: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), "1");
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
+                    invite_hours: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::EXPIRES_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
+                    invite_code: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::CUSTOM_CODE_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
+                    invite_note: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::NOTE_PLACEHOLDER);
+                        f.roomy = true;
+                        f.height = Some(34.0);
+                        f
+                    }),
                     webhook_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
                         f.roomy = true;
@@ -12884,15 +12908,26 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
-                let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 4] = [
+                let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 7] = [
                     (&overview_fields.roles_query, |st| &mut st.roles_query),
                     (&overview_fields.grid_query, |st| &mut st.grid_query),
                     (&overview_fields.bot_name, |st| &mut st.bot_name),
                     (&overview_fields.tpl_name, |st| &mut st.tpl_name),
+                    (&overview_fields.invite_max, |st| &mut st.invite_draft.max_uses),
+                    (&overview_fields.invite_hours, |st| &mut st.invite_draft.expires_in_hours),
+                    (&overview_fields.invite_note, |st| &mut st.invite_draft.note),
                 ];
                 for (field, slot) in typed {
                     _overview_blur.push(cx.observe(field, move |this: &mut Client, f, cx| this.typed_into(&f, slot, cx)));
                 }
+                _overview_blur.push(cx.observe(&overview_fields.invite_code, |this: &mut Client, f, cx| {
+                    let typed = f.read(cx).text().to_string();
+                    let clean = gryt_core::invites::filter_code_input(&typed);
+                    if clean != typed {
+                        f.update(cx, |f, cx| f.set_text_quietly(clean, cx));
+                    }
+                    this.typed_into(&f, |st| &mut st.invite_draft.custom_code, cx);
+                }));
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();

@@ -24,6 +24,10 @@ pub struct Fields {
     pub grid_query: Entity<Composer>,
     pub bot_name: Entity<Composer>,
     pub tpl_name: Entity<Composer>,
+    pub invite_max: Entity<Composer>,
+    pub invite_hours: Entity<Composer>,
+    pub invite_code: Entity<Composer>,
+    pub invite_note: Entity<Composer>,
     pub seen: std::cell::Cell<u64>,
 }
 
