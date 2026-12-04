@@ -69,6 +69,8 @@ struct MemberCard: View {
         let textHex = look?.text ?? hexOf(Theme.text, scheme)
         let heading = color(look.map { blend(String(textHex.prefix(7)), $0.accent, 0.75) }) ?? text
         let hasBanner = member.banner != nil
+        let banner = (art?.banner ?? member.banner).flatMap(URL.init(string:))
+        let video = member.bannerVideo == nil ? nil : (art?.bannerVideo ?? member.bannerVideo).flatMap(URL.init(string:))
         let game = member.presence == "offline" ? nil : art?.game
         let under = game != nil ? color(look?.band?.colour) ?? Theme.surface : Theme.surface
         let overInk = game != nil ? color(look?.band?.ink) : nil
@@ -76,12 +78,12 @@ struct MemberCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 if let image = png(art?.bannerPng) { Image(uiImage: image).resizable() } else if art == nil { color(look?.banner.from) ?? Theme.surfaceRaised }
-                if let banner = member.banner.flatMap(URL.init(string:)) {
+                if let banner {
                     AsyncImage(url: banner) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
                         .frame(width: width, height: bannerHeight).clipped()
                 }
-                if let video = member.bannerVideo.flatMap(URL.init(string:)) {
-                    BannerVideo(url: video).frame(width: width, height: bannerHeight).clipped().allowsHitTesting(false)
+                if let video {
+                    BannerVideo(url: video).id(video).frame(width: width, height: bannerHeight).clipped().allowsHitTesting(false)
                 }
                 if hasBanner, full, let card = look?.card, look?.fade != "none" {
                     let under = color(blend(card.from, card.to, cardHeight > 0 ? min(1, bannerHeight / cardHeight) : 0.4)) ?? .clear
@@ -93,7 +95,7 @@ struct MemberCard: View {
                         .frame(height: 112).frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 HStack(alignment: .bottom, spacing: 12) {
-                    Avatar(size: 54, picture: member.picture.flatMap(URL.init(string:)))
+                    Avatar(size: 54, picture: (art?.picture ?? member.picture).flatMap(URL.init(string:)))
                         .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                         .padding(3)
                         .background(ring, in: Circle())
