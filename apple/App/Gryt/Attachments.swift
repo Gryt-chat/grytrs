@@ -3,13 +3,17 @@ import SwiftUI
 
 struct Attachments: View {
     let files: [MessageFile]
-    @State private var open: MessageFile?
+    @State private var openAt: Int?
 
     var body: some View {
+        let pictures = files.filter { $0.state == "image" }
         VStack(alignment: .leading, spacing: 8) {
             ForEach(files) { file in
                 switch file.state {
-                case "image": Picture(file: file) { open = file }
+                case "image":
+                    // Two or more pictures go in one gallery, where the first of them would be.
+                    if pictures.count < 2 { Picture(file: file) { openAt = 0 } }
+                    else if file.id == pictures[0].id { Gallery(files: pictures) { openAt = $0 } }
                 case "checking": Checking(file: file)
                 case "refused": FileCard(file: file, note: "Couldn't be used")
                 default: FileCard(file: file)
@@ -17,7 +21,9 @@ struct Attachments: View {
             }
         }
         .padding(.top, 8)
-        .fullScreenCover(item: $open) { Lightbox(file: $0) }
+        .fullScreenCover(isPresented: Binding(get: { openAt != nil }, set: { if !$0 { openAt = nil } })) {
+            Lightbox(files: pictures, start: openAt ?? 0)
+        }
     }
 }
 
@@ -32,11 +38,12 @@ private func box(_ file: MessageFile, available: CGFloat = 300) -> CGSize {
 
 private struct Picture: View {
     let file: MessageFile
+    var size: CGSize?
     let onTap: () -> Void
     @State private var tries = 0
 
     var body: some View {
-        let size = box(file)
+        let size = size ?? box(file)
         let placeholder = RoundedRectangle(cornerRadius: Theme.radiusMd).fill(Theme.surfaceRaised).frame(width: size.width, height: size.height)
         AsyncImage(url: file.url.flatMap(URL.init(string:))) { phase in
             if let image = phase.image {
@@ -56,6 +63,49 @@ private struct Picture: View {
             }
         }
         .id(tries)
+    }
+}
+
+// The desktop's shape: the first picture's, kept between 4:5 and 16:9, with the next one peeking in.
+// shortcut: stops at either end where the TS gallery loops round.
+private struct Gallery: View {
+    let files: [MessageFile]
+    let onTap: (Int) -> Void
+    @State private var shown: String?
+    private let width: CGFloat = 300
+    private let peek: CGFloat = 28
+
+    var body: some View {
+        let first = files[0]
+        let ratio = first.width.flatMap { w in first.height.map { h in CGFloat(w) / CGFloat(max(h, 1)) } } ?? 1
+        let slide = CGSize(width: width - peek, height: ((width - peek) / min(max(ratio, 4 / 5), 16 / 9)).rounded())
+        let index = files.firstIndex { $0.id == shown } ?? 0
+        VStack(alignment: .trailing, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
+                        Picture(file: file, size: slide) { onTap(i) }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $shown)
+            .frame(width: width, height: slide.height)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(files[index].name)
+            .accessibilityValue("\(index + 1) / \(files.count)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap(index) }
+            .accessibilityAdjustableAction { direction in
+                let next = direction == .increment ? min(index + 1, files.count - 1) : max(index - 1, 0)
+                withAnimation { shown = files[next].id }
+            }
+            Text(verbatim: "\(index + 1) / \(files.count)").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                .padding(.trailing, peek)
+                .accessibilityHidden(true)
+        }
+        .frame(width: width)
     }
 }
 
@@ -96,18 +146,31 @@ private struct FileCard: View {
 
 private struct Lightbox: View {
     @Environment(\.dismiss) private var dismiss
-    let file: MessageFile
+    let files: [MessageFile]
+    @State private var page: Int
+
+    init(files: [MessageFile], start: Int) {
+        self.files = files
+        _page = State(initialValue: start)
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                ProgressView().tint(.white)
+            TabView(selection: $page) {
+                ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
+                    AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView().tint(.white)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel(file.name)
+                    .tag(i)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityLabel(file.name)
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
             Button { dismiss() } label: {
                 IconView(.xBold, size: 20, color: .white)
                     .frame(width: 44, height: 44)
@@ -115,6 +178,7 @@ private struct Lightbox: View {
             }
             .accessibilityLabel("Close")
             .padding(16)
+            .zIndex(1)
         }
     }
 }
