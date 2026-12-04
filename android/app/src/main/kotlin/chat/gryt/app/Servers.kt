@@ -127,7 +127,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
     val pins = mutableStateMapOf<String, List<ChatMessage>>()
     val threads = mutableStateMapOf<String, ThreadSummary>()
-    var thread by mutableStateOf<OpenThread?>(null)
+    private var shownThread by mutableStateOf<OpenThread?>(null)
+    var thread: OpenThread?
+        get() = shownThread
+        set(value) {
+            if (value == null && shownThread != null) ask(JSONObject(mapOf("type" to "thread_close")))
+            shownThread = value
+        }
+    var threadUnread by mutableStateOf(emptyMap<String, Int>())
+    var threadUnreadIn by mutableStateOf(emptyMap<String, Int>())
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
@@ -592,6 +600,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()
+                threadUnread = event.optJSONObject("threads").counts()
+                threadUnreadIn = event.optJSONObject("thread_unread").counts()
             }
             "channels" -> {
                 val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty()) }

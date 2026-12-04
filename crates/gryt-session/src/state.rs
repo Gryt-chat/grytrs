@@ -34,6 +34,9 @@ pub struct ServerState {
     pub unread: HashMap<String, usize>,
     pub mentions: gryt_core::unread::Counts,
     pub first_unread: HashMap<String, String>,
+    // Replies per thread since connect, with the channel each hangs off.
+    pub thread_unread: HashMap<String, (String, usize)>,
+    pub thread_on_screen: Option<String>,
     pub pins: Vec<Message>,
     pub dm_messages: HashMap<String, Vec<Message>>,
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
@@ -407,12 +410,32 @@ impl ServerState {
 
     pub fn apply_thread_reply(&mut self, m: Message) -> Option<Message> {
         let Some(thread_id) = m.thread_id.clone().filter(|id| !id.is_empty()) else { return Some(m) };
+        let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
+        let on_screen = self.thread_on_screen.as_deref().or(self.thread.as_ref().map(|o| o.thread.thread_id.as_str()));
+        if !mine && !m.is_system_line() && on_screen != Some(thread_id.as_str()) {
+            self.thread_unread.entry(thread_id.clone()).or_insert((m.conversation_id.clone(), 0)).1 += 1;
+        }
         if let Some(open) = self.thread.as_mut() {
             if open.thread.thread_id == thread_id {
                 open.replies.push(m);
             }
         }
         None
+    }
+
+    pub fn show_thread(&mut self, id: Option<String>) {
+        if let Some(id) = &id {
+            self.thread_unread.remove(id);
+        }
+        self.thread_on_screen = id;
+    }
+
+    pub fn thread_unread_in(&self) -> HashMap<&str, usize> {
+        let mut out = HashMap::new();
+        for (conversation, n) in self.thread_unread.values() {
+            *out.entry(conversation.as_str()).or_insert(0) += n;
+        }
+        out
     }
 
     pub fn apply_merge_user(&mut self, from: &str, to: &str) {
@@ -1489,6 +1512,23 @@ mod tests {
         assert_eq!((st.forum.creating, st.forum.error.as_deref()), (false, Some("no")));
         st.apply_topic_created();
         assert_eq!(st.forum.error, None);
+    }
+
+    #[test]
+    fn thread_replies_count_until_the_thread_is_shown() {
+        let mut st = ServerState { me: "me".into(), ..Default::default() };
+        let reply = |t: &str, from: &str| Message { thread_id: Some(t.into()), sender_id: Some(from.into()), ..msg("c", "r") };
+        st.apply_thread_reply(reply("t", "u"));
+        st.apply_thread_reply(reply("t", "u"));
+        st.apply_thread_reply(reply("t", "me"));
+        st.apply_thread_reply(reply("s", "system"));
+        assert_eq!((st.thread_unread.get("t"), st.thread_unread_in().get("c")), (Some(&("c".to_string(), 2)), Some(&2)));
+        st.show_thread(Some("t".into()));
+        st.apply_thread_reply(reply("t", "u"));
+        assert!(st.thread_unread.is_empty());
+        st.show_thread(None);
+        st.apply_thread_reply(reply("t", "u"));
+        assert_eq!(st.thread_unread_in().get("c"), Some(&1));
     }
 
     #[test]

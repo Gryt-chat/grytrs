@@ -68,17 +68,18 @@ extension ServerConnection {
     }
 }
 
-// shortcut: no unread count on the line yet; add it with thread read state.
 struct RepliesLine: View {
     let thread: ThreadSummary
     let connection: ServerConnection
 
     var body: some View {
         let faces = (thread.recentRepliers ?? []).prefix(3).compactMap { id in connection.members.first { $0.id == id } }
+        let unread = connection.threadUnread[thread.threadId] ?? 0
+        let tint = unread > 0 ? Theme.accent : Theme.text
         Button { connection.openThread(thread) } label: {
             HStack(spacing: 6) {
                 if faces.isEmpty {
-                    IconView(.chatsTeardropFill, size: 15, color: Theme.text)
+                    IconView(.chatsTeardropFill, size: 15, color: tint)
                 } else {
                     HStack(spacing: -6) {
                         ForEach(faces, id: \.id) { m in
@@ -86,8 +87,9 @@ struct RepliesLine: View {
                         }
                     }
                 }
-                Text(repliesLabel(thread.replies)).font(Theme.font(13, 600)).foregroundStyle(Theme.text)
+                Text(repliesLabel(thread.replies)).font(Theme.font(13, 600)).foregroundStyle(tint)
                 if let at = thread.lastMessageAt { Text("· \(MessageTimes.time(MessageTimes.date(at)))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                UnreadPill(count: unread)
             }
             .padding(.leading, 10).padding(.trailing, 12).frame(height: 32)
             .background(Theme.surface, in: Capsule())
@@ -95,7 +97,22 @@ struct RepliesLine: View {
         }
         .buttonStyle(PressScale())
         .padding(.top, 8)
-        .accessibilityLabel("\(repliesLabel(thread.replies)). Open thread")
+        .accessibilityLabel("\(repliesLabel(thread.replies))\(unread > 0 ? ", \(unread) new" : ""). Open thread")
+    }
+}
+
+struct UnreadPill: View {
+    let count: Int
+    var mentions = 0
+
+    var body: some View {
+        if count > 0 || mentions > 0 {
+            let shown = mentions > 0 ? mentions : count
+            let capped = shown > 9 ? "9+" : "\(shown)"
+            Text(mentions > 0 ? "@\(capped)" : capped).font(Theme.font(12, 700)).foregroundStyle(Theme.onAccent).lineLimit(1)
+                .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: Capsule())
+                .accessibilityLabel(mentions > 0 ? (mentions == 1 ? "1 mention" : "\(mentions) mentions") : "\(count) unread")
+        }
     }
 }
 

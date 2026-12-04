@@ -135,24 +135,26 @@ fun ServerConnection.threadError(said: String) {
     }
 }
 
-// shortcut: no unread count on the line yet; add it with thread read state.
 @Composable
 fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
     val c = colors
     val faces = t.recentRepliers.take(3).filter { id -> connection.members.any { it.id == id } }
+    val unread = connection.threadUnread[t.threadId] ?: 0
+    val tint = if (unread > 0) c.accent else c.text
     Row(
         Modifier.padding(top = space(2)).height(32.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}. Open thread" }
+            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}${if (unread > 0) ", $unread new" else ""}. Open thread" }
             .clickable(role = Role.Button) { connection.openThread(t) }.padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (faces.isEmpty()) IconView(Icon.ChatsTeardropFill, 15.dp, c.text)
+        if (faces.isEmpty()) IconView(Icon.ChatsTeardropFill, 15.dp, tint)
         else Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
             faces.forEach { Avatar(20.dp, Modifier.border(1.5.dp, c.surface, CircleShape), picture = shell.picture(connection, it)) }
         }
-        Txt(repliesLabel(t.replies), c.text, 13.sp, weight = FontWeight.W600)
+        Txt(repliesLabel(t.replies), tint, 13.sp, weight = FontWeight.W600)
         messageTime(t.lastMessageAt)?.let { Txt("· $it", c.muted, 13.sp) }
+        UnreadPill(unread)
     }
 }
 
