@@ -95,6 +95,10 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
     BackHandler(!beside) { shell.channelId = null }
     connection.thread?.let { return ThreadScreen(shell, connection, channel, it, beside) }
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
+    if (channel.forum) return Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
+        ChannelHeader(shell, connection, channel, beside, newTopic = if (connection.may(channel.id, "send_messages")) { { connection.composingTopic = true } } else null)
+        ForumBody(shell, connection, channel, Modifier.weight(1f))
+    }
     Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
         ChannelHeader(shell, connection, channel, beside)
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -110,7 +114,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
 }
 
 @Composable
-private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean) {
+private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, newTopic: (() -> Unit)? = null) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -127,13 +131,14 @@ private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: C
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-                IconView(Icon.HashBold, 16.dp, c.muted)
+                IconView(if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 16.dp, c.muted)
             }
             Column(Modifier.weight(1f)) {
                 Txt(channel.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 shell.server?.let { Txt(it.name.ifEmpty { it.host }, c.muted, 12.sp, oneLine = true) }
             }
         }
+        newTopic?.let { NewTopicButton(it) }
         Box(
             Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) {
                 connection.pins.remove(channel.id)

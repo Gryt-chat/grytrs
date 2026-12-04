@@ -229,6 +229,7 @@ fun ShellView(shell: Shell) {
             if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
         } else if (connection != null && channel != null) {
             if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { shell.jumpTo = it }
+            if (connection.composingTopic) NewTopicSheet(connection, channel.tags)
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
