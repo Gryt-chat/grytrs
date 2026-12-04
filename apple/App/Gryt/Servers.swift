@@ -834,6 +834,9 @@ final class Shell {
     var servers: [JoinedServer] { didSet { save(servers, "gryt.servers") } }
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
+    var tourSeen: Bool { didSet { UserDefaults.standard.set(tourSeen, forKey: "gryt.onboardingTour") } }
+    var ownerTourSeen: Bool { didSet { UserDefaults.standard.set(ownerTourSeen, forKey: "gryt.ownerTour") } }
+    var touring: TourKind?
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
@@ -950,6 +953,8 @@ final class Shell {
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
+        tourSeen = defaults.bool(forKey: "gryt.onboardingTour")
+        ownerTourSeen = defaults.bool(forKey: "gryt.ownerTour")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
         lastChannels = defaults.dictionary(forKey: "gryt.lastChannels") as? [String: String] ?? [:]
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
