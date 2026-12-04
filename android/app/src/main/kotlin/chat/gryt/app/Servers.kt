@@ -49,7 +49,7 @@ data class Channel(val id: String, val name: String, val kind: String, val may: 
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null, val reactions: List<ReactionView> = emptyList())
 
 data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
 
@@ -144,6 +144,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
     var polling by mutableStateOf(false)
+    var quickReactions by mutableStateOf(listOf<String>())
     var pollRoles by mutableStateOf<List<PollRole>?>(null)
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
@@ -243,6 +244,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "set_picture", "path" to path, "mime" to mime))) ?: run { pictureSaving = false }
     }
 
+    fun react(m: ChatMessage, src: String, record: Boolean = false) = ask(JSONObject(mapOf("type" to "react", "conversation_id" to m.conversation, "message_id" to m.id, "src" to src, "record" to record)))
     fun vote(m: ChatMessage, choices: List<Int>) = ask(JSONObject(mapOf("type" to "poll_vote", "conversation_id" to m.conversation, "message_id" to m.id, "choices" to JSONArray(choices))))
 
     fun ask(command: JSONObject) {
@@ -549,6 +551,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 onName(event.optString("server"))
                 onReady()
                 session?.send(JSONObject(mapOf("type" to "unread")))
+                session?.send(JSONObject(mapOf("type" to "quick_reactions")))
                 session?.send(JSONObject(mapOf("type" to "friends")))
                 joined?.let(::open)
                 thread?.let { openThread(it.summary) }
@@ -598,6 +601,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
+            "quick_reactions" -> quickReactions = event.getJSONArray("list").let { a -> (0 until a.length()).map(a::getString) }
             "forum" -> {
                 if (event.optBoolean("created")) composingTopic = false
                 forum = forumView(event)
@@ -788,7 +792,11 @@ fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.l
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"), reactions = reactions(m))
+
+private fun reactions(m: JSONObject) = m.optJSONArray("reactions")?.objects()?.map { r ->
+    ReactionView(r.getString("src"), r.optInt("count"), r.optBoolean("mine"), r.optJSONArray("people")?.objects()?.map { Person(it.getString("id"), it.text("name")) }.orEmpty(), r.optString("label"))
+}.orEmpty()
 
 private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
     MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))

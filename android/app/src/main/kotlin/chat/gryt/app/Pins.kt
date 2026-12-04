@@ -150,9 +150,10 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
             else ask(Sheet("Delete message?", "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption("Delete", destructive = true, run = delete))))
         }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
+    val react = channel && ours && may("add_reactions") && connection.quickReactions.isNotEmpty()
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
-        val stack = 120.dp + 50.dp * actions.size + 20.dp
+        val stack = 120.dp + 50.dp * actions.size + 20.dp + if (react) 58.dp else 0.dp
         val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
         val anchor = with(LocalDensity.current) { held.anchorY.toDp() }
         val top = maxOf(48.dp, minOf(anchor - 90.dp, maxHeight - inset - stack))
@@ -160,6 +161,7 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
             Modifier.offset(y = top).padding(horizontal = space(4)).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {},
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (react) QuickReactions(connection.quickReactions) { onClose(); connection.react(m, it, record = true) }
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(18.dp)).padding(space(3))) {
                 HeldPreview(held.message, picture)
             }
