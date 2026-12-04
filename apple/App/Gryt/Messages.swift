@@ -315,6 +315,8 @@ struct DmScreen: View {
     let conversation: Conversation
     @State private var held: Message?
 
+    private func may(_ permission: String) -> Bool { connection.may(conversation.id, permission) }
+
     var body: some View {
         VStack(spacing: 0) {
             DmHeader(server: server, connection: connection, conversation: conversation)
@@ -329,11 +331,11 @@ struct DmScreen: View {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
                 let mine = held.senderId == connection.me
                 MessageActions(message: held, picture: connection.picture(of: held.senderId),
-                               reply: held.canReply && connection.dmStates[held.messageId] == nil ? { connection.replying[conversation.id] = held } : nil,
-                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealed == nil
+                               reply: held.canReply && connection.dmStates[held.messageId] == nil && may("send_messages") ? { connection.replying[conversation.id] = held } : nil,
+                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealed == nil && may("edit_own_messages")
                                    ? { (connection.replying[conversation.id], connection.editing[conversation.id]) = (nil, held) } : nil,
-                               report: ours && !mine && (connection.dms[conversation.id] == nil || connection.mlsReports) ? { connection.report(held) } : nil,
-                               delete: ours && mine ? { connection.delete(held) } : nil) {
+                               report: ours && !mine && (connection.dms[conversation.id] == nil || connection.mlsReports) && may("report_messages") ? { connection.report(held) } : nil,
+                               delete: ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil) {
                     self.held = nil
                 }
             }
@@ -404,7 +406,7 @@ struct DmScreen: View {
                                     mine: m.senderId == connection.me,
                                     parent: parent
                                 ) { if let id = parent?.messageId { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
-                                .modifier(SwipeToReply(enabled: m.canReply && state == nil) { connection.replying[conversation.id] = shown })
+                                .modifier(SwipeToReply(enabled: m.canReply && state == nil && may("send_messages")) { connection.replying[conversation.id] = shown })
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = shown }
                                 .accessibilityAction(named: "Actions") { held = shown }

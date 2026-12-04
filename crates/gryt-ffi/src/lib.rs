@@ -109,6 +109,9 @@ impl HostStorage {
     }
 }
 
+// What the hold menu asks of a channel, or of the server in a DM.
+const HOLD_MENU: &[&str] = &["send_messages", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages"];
+
 fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
 }
@@ -628,7 +631,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::Channels(cs) => {
             st.apply_channels(cs);
             st.pick_channel(host, None, now_ms() as f64, 50);
-            Some(json!({ "type": "channels", "open": st.open, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind })).collect::<Vec<_>>() }))
+            let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
+            Some(json!({ "type": "channels", "open": st.open, "may": may(None), "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() }))
         }
         Event::Scope(state) => {
             let about = state.channel_id.clone().or_else(|| state.folder_id.clone());

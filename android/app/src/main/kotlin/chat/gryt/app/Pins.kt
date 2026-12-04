@@ -124,15 +124,16 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
     val ours = m.sender != "system" && connection.acknowledged(m.id)
     val mine = m.sender == connection.me
     val mls = conversation in connection.dms
+    val may = { p: String -> connection.may(conversation, p) }
     val actions = listOfNotNull(
-        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = m }.takeIf { canReplyTo(m) && connection.dmStates[m.id] == null },
+        Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[conversation] = m }.takeIf { canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
         Action("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
         }.takeIf { m.text.isNotEmpty() },
-        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel },
-        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed },
-        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) },
-        Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine },
+        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { channel && ours && may("manage_messages") },
+        Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(conversation); connection.editing[conversation] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
+        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) && may("report_messages") },
+        Action("Delete", Icon.TrashSimpleFill, danger = true) { connection.delete(conversation, m.id) }.takeIf { ours && mine && may("delete_own_messages") },
     )
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {

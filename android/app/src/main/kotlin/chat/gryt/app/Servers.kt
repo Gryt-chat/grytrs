@@ -42,7 +42,7 @@ data class NotifyPrefs(
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
-data class Channel(val id: String, val name: String, val kind: String)
+data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet())
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
 
@@ -111,6 +111,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Connecting)
     var online by mutableStateOf(false)
     var channels by mutableStateOf(emptyList<Channel>())
+    private var serverMay by mutableStateOf(emptySet<String>())
     var members by mutableStateOf(emptyList<Member>())
     var me by mutableStateOf<String?>(null)
     val mine: Member? get() = members.firstOrNull { it.id == me }
@@ -245,6 +246,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun acknowledged(id: String) = id !in echoes && dmStates[id] == null
+    fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
 
     // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
     fun edit(conversation: String, message: String, text: String) {
@@ -527,7 +529,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 mentions = event.optJSONObject("mentions").counts()
             }
             "channels" -> {
-                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind")) }
+                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may")) }
+                serverMay = event.strings("may")
                 val changed = list.map { it.id } != channels.map { it.id }
                 channels = list
                 if (changed) onChannels()
@@ -661,6 +664,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 }
 
 fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
