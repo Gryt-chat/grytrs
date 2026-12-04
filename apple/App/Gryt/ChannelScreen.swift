@@ -22,7 +22,7 @@ struct ChannelScreen: View {
         .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
         .overlay {
             if let held {
-                MessageActions(message: held, pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true) {
+                MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true) {
                     self.held = nil
                 } setPinned: { connection.setPinned(held, $0) }
             }
@@ -47,7 +47,7 @@ struct ChannelScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
-                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId)
+                            MessageRow(message: message, showHeader: index == 0 || list[index - 1].senderId != message.senderId, picture: connection.picture(of: message.senderId))
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }
@@ -149,17 +149,18 @@ struct ConnectionNotice: View {
 struct MessageRow: View {
     let message: Message
     let showHeader: Bool
+    var picture: URL?
 
     var body: some View {
         if message.senderId == "system" {
             HStack(spacing: 8) {
                 IconView(.signInBold, size: 14, color: Theme.muted)
-                Text(verbatim: message.text).font(Theme.font(14)).foregroundStyle(Theme.muted)
+                Text(verbatim: message.text.withoutMentionMarkup).font(Theme.font(14)).foregroundStyle(Theme.muted)
             }
             .padding(.leading, 16 + 52).padding(.trailing, 16).padding(.vertical, 6)
         } else {
             HStack(alignment: .top, spacing: 12) {
-                if showHeader { Avatar(size: 40) } else { Color.clear.frame(width: 40, height: 1) }
+                if showHeader { Avatar(size: 40, picture: picture) } else { Color.clear.frame(width: 40, height: 1) }
                 VStack(alignment: .leading, spacing: 0) {
                     if showHeader {
                         Text(name).font(Theme.font(16, 700)).foregroundStyle(Theme.text).lineLimit(1)
@@ -227,4 +228,8 @@ private struct Composer: View {
         connection.send(trimmed(draft), to: channel.id)
         draft = ""
     }
+}
+
+extension String {
+    var withoutMentionMarkup: String { replacingOccurrences(of: #"\[([^\]]+)\]\(mention:[^)]*\)"#, with: "$1", options: .regularExpression) }
 }

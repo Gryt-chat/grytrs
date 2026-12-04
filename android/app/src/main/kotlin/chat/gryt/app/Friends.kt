@@ -66,7 +66,7 @@ private fun Request(shell: Shell, f: FriendEntry, line: String, actions: @Compos
     val c = colors
     Column(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), verticalArrangement = Arrangement.spacedBy(space(1.5f))) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
-            Avatar(40.dp)
+            Avatar(40.dp, picture = shell.picture(f.connection, f.person.id))
             Column(Modifier.weight(1f)) {
                 Txt(f.name, c.text, 15.sp, weight = FontWeight.W600, oneLine = true)
                 Txt(shell.serverName(f.host), c.muted, 13.sp, oneLine = true)
@@ -87,7 +87,7 @@ private fun Friend(shell: Shell, f: FriendEntry) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Avatar(40.dp)
+        Avatar(40.dp, picture = shell.picture(f.connection, f.person.id))
         Column(Modifier.weight(1f)) {
             Txt(f.name, c.text, 15.sp, weight = FontWeight.W600, oneLine = true)
             Txt(presence?.let { STATUS_LABEL[it] } ?: shell.serverName(f.host), c.muted, 13.sp, oneLine = true)

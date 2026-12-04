@@ -182,7 +182,7 @@ private struct ConversationRow: View {
         let c = entry.conversation
         Button { shell.openDm = DmTarget(host: entry.host, id: c.id) } label: {
             HStack(spacing: 12) {
-                Avatar(size: 40)
+                Avatar(size: 40, picture: entry.connection.picture(of: c.other?.id))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(c.title).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
@@ -241,7 +241,7 @@ struct NewMessageSheet: View {
                                     person.connection.startDm(with: person.member.id)
                                 } label: {
                                     HStack(spacing: 12) {
-                                        Avatar(size: 36)
+                                        Avatar(size: 36, picture: person.member.picture.flatMap(URL.init(string:)))
                                         VStack(alignment: .leading, spacing: 0) {
                                             Text(person.member.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                                             Text(place(person)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -374,7 +374,8 @@ struct DmScreen: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 MessageRow(
                                     message: Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote),
-                                    showHeader: index == 0 || list[index - 1].senderId != m.senderId
+                                    showHeader: index == 0 || list[index - 1].senderId != m.senderId,
+                                    picture: connection.picture(of: m.senderId)
                                 )
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
                                 if case let .failed(code) = state {
@@ -435,7 +436,7 @@ private struct DmHeader: View {
             .buttonStyle(PressScale())
             .accessibilityLabel("Back")
             HStack(spacing: 10) {
-                Avatar(size: 32)
+                Avatar(size: 32, picture: connection.picture(of: conversation.other?.id))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(conversation.title).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(server.name).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
