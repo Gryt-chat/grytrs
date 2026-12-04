@@ -12,7 +12,7 @@ public enum Command: Encodable, Sendable {
     case dmOpen(serverUserId: String)
     case dmHistory(conversationId: String)
     case dmMode(conversationId: String, peer: String)
-    case dmSend(conversationId: String, id: String, text: String)
+    case dmSend(conversationId: String, id: String, text: String, replyTo: String? = nil)
     case reachable(ids: [String])
     case friends
     case friend(action: String, serverUserId: String)
@@ -21,7 +21,7 @@ public enum Command: Encodable, Sendable {
     case groupRename(conversationId: String, name: String?)
     case groupAdd(conversationId: String, serverUserId: String)
     case groupLeave(conversationId: String)
-    case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool)
+    case groupSend(conversationId: String, id: String, text: String, plaintextOk: Bool, replyTo: String? = nil)
     case voiceJoin(channelId: String, mic: String? = nil, session: String? = nil)
     case voiceLeave
     case voiceMute(muted: Bool, deafened: Bool)
@@ -157,11 +157,12 @@ public enum Command: Encodable, Sendable {
             try c.encode("dm_mode", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(peer, forKey: .peer)
-        case let .dmSend(conversationId, id, text):
+        case let .dmSend(conversationId, id, text, replyTo):
             try c.encode("dm_send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
+            try c.encodeIfPresent(replyTo, forKey: .replyTo)
         case let .reachable(ids):
             try c.encode("reachable", forKey: .type)
             try c.encode(ids, forKey: .ids)
@@ -188,12 +189,13 @@ public enum Command: Encodable, Sendable {
         case let .groupLeave(conversationId):
             try c.encode("group_leave", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
-        case let .groupSend(conversationId, id, text, plaintextOk):
+        case let .groupSend(conversationId, id, text, plaintextOk, replyTo):
             try c.encode("group_send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
             try c.encode(plaintextOk, forKey: .plaintextOk)
+            try c.encodeIfPresent(replyTo, forKey: .replyTo)
         case let .voiceJoin(channelId, mic, session):
             try c.encode("voice_join", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
@@ -779,6 +781,8 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var notice: Notice? = nil
     public var blocks: [MdBlock]? = nil
     public var files: [MessageFile]? = nil
+    public var replyTo: String? = nil
+    public var quote: String? = nil
 }
 
 public struct WaitingMessage: Decodable, Sendable, Equatable {
@@ -786,10 +790,13 @@ public struct WaitingMessage: Decodable, Sendable, Equatable {
     public let text: String
     public let createdAt: String?
     public var blocks: [MdBlock]? = nil
+    public var replyTo: String? = nil
+    public var quote: String? = nil
 }
 
 private struct SentContent: Decodable {
     let text: String?
+    let replyTo: String?
 }
 
 public enum Event: Decodable, Sendable, Equatable {
@@ -813,7 +820,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dms([Conversation])
     case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
     case dmMessage(conversationId: String, message: DirectMessage)
-    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?)
+    case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil)
     case dmWaiting(conversationId: String, id: String)
     case dmFailed(conversationId: String, id: String, error: String?)
     case dmMode(conversationId: String, mode: String, reason: String?)
@@ -881,7 +888,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url, path
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks
+        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote
     }
 
     public init(from decoder: Decoder) throws {
@@ -931,12 +938,15 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "dm_message": self = .dmMessage(conversationId: try c.decode(String.self, forKey: .conversationId), message: try DirectMessage(from: decoder))
         case "dm_sent":
+            let content = try c.decodeIfPresent(SentContent.self, forKey: .content)
             self = .dmSent(
                 conversationId: try c.decode(String.self, forKey: .conversationId),
                 id: try c.decode(String.self, forKey: .id),
-                text: try c.decodeIfPresent(SentContent.self, forKey: .content)?.text,
+                text: content?.text,
                 createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt),
-                blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks)
+                blocks: try c.decodeIfPresent([MdBlock].self, forKey: .blocks),
+                replyTo: content?.replyTo,
+                quote: try c.decodeIfPresent(String.self, forKey: .quote)
             )
         case "dm_waiting": self = .dmWaiting(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id))
         case "dm_failed":

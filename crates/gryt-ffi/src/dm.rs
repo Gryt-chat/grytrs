@@ -178,6 +178,8 @@ pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Op
 
 fn with_blocks(st: &ServerState, event: &mut Value) {
     let fill = |o: &mut Value, text: Option<String>| {
+        let files = o["files"].as_array().map_or(0, Vec::len);
+        o["quote"] = json!(crate::markdown::quote(st, text.as_deref().unwrap_or(""), files));
         if let Some(spans) = text.and_then(|t| crate::markdown::blocks(st, &t)) {
             o["blocks"] = spans;
         }
@@ -211,8 +213,8 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()) })).collect();
-            let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at) })).collect();
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to })).collect();
+            let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at), "reply_to": o.reply_to })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
         DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
@@ -277,6 +279,19 @@ mod tests {
         let mut sent = json!({ "type": "dm_sent", "content": { "text": "[@Me](mention:me)" } });
         with_blocks(&st, &mut sent);
         assert_eq!(sent["blocks"][0]["runs"][0]["style"], "hit");
+    }
+
+    #[test]
+    fn a_dm_reply_keeps_its_parent_and_every_message_gets_a_quote() {
+        let st = ServerState::default();
+        let content = Content::Message { id: "m2".into(), text: "yes **please**".into(), reply_to: Some("m1".into()), attachments: None };
+        let mut e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 2, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
+        with_blocks(&st, &mut e);
+        assert_eq!((&e["reply_to"], &e["quote"]), (&json!("m1"), &json!("yes please")));
+        let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m3".into(), text: String::new(), reply_to: Some("m2".into()), at: 0 };
+        let mut h = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
+        with_blocks(&st, &mut h);
+        assert_eq!((&h["pending"][0]["reply_to"], &h["pending"][0]["quote"]), (&json!("m2"), &json!("a message")));
     }
 
     #[test]
