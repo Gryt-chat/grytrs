@@ -121,9 +121,31 @@ fn links(text: &str) -> Vec<(std::ops::Range<usize>, &str, &str)> {
 }
 
 fn without_literals(text: &str) -> String {
-    let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
-    let (mut i, mut kept) = (0, 0);
+    let mut kept = 0;
+    for r in literal_ranges(text) {
+        out.push_str(&text[kept..r.start]);
+        out.push(' ');
+        kept = r.end;
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
+// Mention, role and channel links outside code, with where each sits in the text.
+pub fn tokens(text: &str) -> Vec<(std::ops::Range<usize>, &str, Target)> {
+    let literals = literal_ranges(text);
+    links(text)
+        .into_iter()
+        .filter(|(r, ..)| !literals.iter().any(|l| l.start < r.end && r.start < l.end))
+        .filter_map(|(r, label, href)| Some((r, label, target(href)?)))
+        .collect()
+}
+
+fn literal_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
     while i < b.len() {
         let end = if text[i..].starts_with("```") || text[i..].starts_with("~~~") {
             let fence = &text[i..i + 3];
@@ -135,15 +157,12 @@ fn without_literals(text: &str) -> String {
         };
         match end {
             Some(end) => {
-                out.push_str(&text[kept..i]);
-                out.push(' ');
+                out.push(i..end);
                 i = end;
-                kept = end;
             }
             None => i += text[i..].chars().next().map_or(1, char::len_utf8),
         }
     }
-    out.push_str(&text[kept..]);
     out
 }
 
@@ -307,6 +326,13 @@ pub fn plain_text(raw: &str, channel_name: &dyn Fn(&str, Option<&str>) -> Option
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tokens_skip_code_and_keep_their_place() {
+        let text = "hi [@Kari](mention:u1) `[@x](mention:u2)` [#chat](channel:c1)";
+        let got: Vec<_> = super::tokens(text).into_iter().map(|(r, label, _)| (&text[r], label)).collect();
+        assert_eq!(got, [("[@Kari](mention:u1)", "@Kari"), ("[#chat](channel:c1)", "#chat")]);
+    }
+
     use super::*;
 
     fn none(_: &str, _: Option<&str>) -> Option<String> {

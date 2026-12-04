@@ -46,7 +46,9 @@ data class Channel(val id: String, val name: String, val kind: String)
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null)
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val spans: List<Span>? = null)
+
+data class Span(val text: String, val style: String?)
 
 data class Person(val id: String, val nickname: String?)
 
@@ -576,7 +578,8 @@ fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
 private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
-        m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"))
+        m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
+        m.optJSONArray("spans")?.objects()?.map { Span(it.optString("text"), it.text("style")) })
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
