@@ -150,6 +150,7 @@ struct ConnectionNotice: View {
 
 struct MessageRow: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.colorScheme) private var scheme
     let message: Message
     let showHeader: Bool
     var picture: URL?
@@ -178,7 +179,7 @@ struct MessageRow: View {
                                 Text(compact ? name.uppercased() : name)
                                     .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
                                     .tracking(compact ? 0.7 : 0)
-                                    .foregroundStyle(bubbles ? Theme.muted : Theme.text).lineLimit(1)
+                                    .foregroundStyle(nameColor ?? (bubbles ? Theme.muted : Theme.text)).lineLimit(1)
                             }
                             if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
                         }
@@ -210,6 +211,10 @@ struct MessageRow: View {
     }
 
     private var name: String { message.nickname ?? message.senderId ?? "" }
+    private var nameColor: Color? {
+        let member = connection?.members.first { $0.id == message.senderId }
+        return (scheme == .dark ? member?.color : member?.colorLight).flatMap(UIColor.init(hex:)).map(Color.init(uiColor:))
+    }
     private var time: String? { message.createdAt.map { MessageTimes.time(MessageTimes.date($0)) } }
 }
 

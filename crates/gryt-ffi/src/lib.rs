@@ -181,7 +181,13 @@ fn push(events: &Events, event: Value) {
     }
 }
 
-// Mentions and channel links as runs to draw, with names looked up and whether each one means you.
+// The name in the member's top role colour, banded for dark and light like the desktop.
+fn name_colors(st: &ServerState, role: &str) -> (Option<String>, Option<String>) {
+    let rgb = st.roles.iter().find(|r| r.id == role).and_then(|r| r.color.as_deref()).and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
+    let hex = |dark| rgb.map(|c| format!("#{:06x}", gryt_core::role_color::readable(c, dark)));
+    (hex(true), hex(false))
+}
+
 fn message_json(st: &ServerState, m: &Message) -> Value {
     let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at });
     if m.sealed.is_some() {
@@ -597,7 +603,10 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::Members(ms) => {
             st.apply_members(ms);
             let picture = |m: &gryt_session::state::MemberRow| m.avatar.as_ref().map(|id| s.file_access().url(host, secure, id, m.avatar_video, now_ms()));
-            Some(json!({ "type": "members", "members": st.members.iter().map(|m| json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m) })).collect::<Vec<_>>() }))
+            Some(json!({ "type": "members", "members": st.members.iter().map(|m| {
+                let (color, color_light) = name_colors(st, &m.role);
+                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light })
+            }).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
             let out = message_json(st, &m);
@@ -981,6 +990,15 @@ pub extern "C" fn gryt_session_free(session: *mut GrytSession) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_takes_its_role_colour_and_none_without_one() {
+        let roles = serde_json::from_value(json!([{ "id": "mod", "name": "Mods", "color": "#3b82f6" }, { "id": "member", "name": "Member" }])).unwrap();
+        let st = ServerState { roles, ..Default::default() };
+        let (dark, light) = name_colors(&st, "mod");
+        assert!(dark.is_some() && light.is_some() && dark != light);
+        assert_eq!(name_colors(&st, "member"), (None, None));
+    }
 
     fn poll(s: *mut GrytSession) -> Option<Value> {
         let p = gryt_session_poll_event_json(s);
