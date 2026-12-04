@@ -295,11 +295,10 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     var uploading by remember(key) { mutableStateOf(false) }
     var problem by remember(key) { mutableStateOf<String?>(null) }
     var typedAt by remember(key) { mutableLongStateOf(0L) }
-    val stopTyping = { if (typedAt != 0L) { typedAt = 0L; connection.sendTyping(channel.id, false) } }
+    val stopTyping = { if (typedAt != 0L) { typedAt = 0L; connection.sendTyping(channel.id, threadId, false) } }
     LaunchedEffect(text) {
-        if (threadId != null) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        if (text.isBlank()) stopTyping() else if (now - typedAt >= 3000) { typedAt = now; connection.sendTyping(channel.id, true) }
+        if (text.isBlank()) stopTyping() else if (now - typedAt >= 3000) { typedAt = now; connection.sendTyping(channel.id, threadId, true) }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, key) {

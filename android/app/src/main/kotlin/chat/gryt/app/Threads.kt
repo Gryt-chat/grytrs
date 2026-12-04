@@ -184,7 +184,10 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel, o
         }
         if (open.gone == null) {
             offered(connection, channel, open)?.let { SolvedOffer(connection, it) }
-            if (open.summary.takesReplies) Composer(shell, connection, channel, beside, open.summary.threadId)
+            if (open.summary.takesReplies) {
+                TypingLine(connection.threadTypingLine?.takeIf { it.first == open.summary.threadId }?.second)
+                Composer(shell, connection, channel, beside, open.summary.threadId)
+            }
             else Txt(
                 "This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.", c.muted, 13.sp,
                 Modifier.fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues()).padding(horizontal = space(6), vertical = space(3)).padding(bottom = if (beside) Bar.space() else 0.dp), align = TextAlign.Center,
