@@ -243,6 +243,8 @@ pub struct ServerInfo {
     #[serde(default)]
     pub video_profiles: bool,
     #[serde(default)]
+    pub polls: bool,
+    #[serde(default)]
     pub discord_bridge: bool,
     #[serde(default)]
     pub discord_offer: bool,
