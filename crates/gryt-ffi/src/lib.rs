@@ -181,6 +181,7 @@ struct Link {
     upload: picture::Upload,
     files: sealed::Files,
     emojis: custom_emoji::List,
+    dm_reactions: dm::Reactions,
 }
 
 impl Drop for Link {
@@ -511,7 +512,11 @@ impl GrytSession {
             (Some("quick_reactions"), Some(l)) => Some(reactions::quick(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host)),
             (Some("react"), Some(l)) => match (text("conversation_id"), text("message_id"), text("src")) {
                 (Some(conversation_id), Some(message_id), Some(src)) => {
-                    let _ = l.commands.send(Command::React { conversation_id, message_id, src: src.clone() });
+                    let me = l.state.lock().expect("state").me.clone();
+                    let mls = l.mls.as_ref().is_some_and(|m| dm::react(m, &l.dm_reactions, &me, &conversation_id, &message_id, &src));
+                    if !mls {
+                        let _ = l.commands.send(Command::React { conversation_id, message_id, src: src.clone() });
+                    }
                     command["record"].as_bool().unwrap_or(false).then(|| reactions::record(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &src))
                 }
                 _ => Some(json!({ "type": "error", "message": "react needs a conversation_id, message_id and src" })),
@@ -721,6 +726,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let dm_seed = phone.seed;
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
+    let dm_reactions = mls.as_ref().map(|m| m.reactions.clone()).unwrap_or_default();
     let inputs = mls_inputs.clone();
     if let Some(mls) = &mls_inputs {
         pairing::register(&phone_host, mls);
@@ -803,7 +809,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             true
         }));
     });
-    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis }
+    Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis, dm_reactions }
 }
 
 fn channels_json(st: &ServerState) -> Value {

@@ -330,7 +330,7 @@ struct DmScreen: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay { DmInfoSheet(server: server, connection: connection, conversation: conversation, open: $infoOpen) { jump = $0 } }
-        .sheet(isPresented: Binding { group && connection.picking != nil } set: { if !$0 { connection.picking = nil } }) {
+        .sheet(isPresented: Binding { connection.picking != nil } set: { if !$0 { connection.picking = nil } }) {
             EmojiPicker(connection: connection) { src in if let m = connection.picking { connection.react(m, src, record: true) } }
         }
         .overlay {
@@ -346,8 +346,8 @@ struct DmScreen: View {
                                close: { self.held = nil },
                                setPinned: ours && group ? { connection.setPinned(held, $0) } : nil,
                                quick: connection.quickReactions,
-                               react: ours && group && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
-                               more: ours && group && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil, emoji: connection.emojiPicture)
+                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
+                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil, emoji: connection.emojiPicture)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
@@ -405,7 +405,7 @@ struct DmScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
-                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files), reactions: group ? m.reactions : nil).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft)
+                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files), reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed, draft: m.draft)
                             let parent = m.replyTo.flatMap { byId[$0] }.map { $0.named(name($0.senderId)) }
                             VStack(alignment: .leading, spacing: 2) {
                                 if index > 0, list[index - 1].importedFrom != nil, m.importedFrom == nil { DayDivider(label: "Discord history ends here") }
@@ -415,7 +415,7 @@ struct DmScreen: View {
                                     showHeader: rows[index].header,
                                     picture: connection.picture(of: m.senderId),
                                     mine: m.senderId == connection.me,
-                                    connection: group ? connection : nil,
+                                    connection: connection,
                                     parent: parent,
                                     pinned: group && pinned(m.messageId)
                                 ) { if let id = parent?.messageId { withAnimation { proxy.scrollTo(id, anchor: .center) } } }

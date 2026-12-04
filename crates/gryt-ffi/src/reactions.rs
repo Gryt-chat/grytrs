@@ -58,11 +58,15 @@ pub fn search(query: &str, custom: &[(String, String)]) -> Value {
 
 // TS reactionSummaries: the server sends null for none, and amount wins over a short users list.
 pub fn json(st: &ServerState, m: &Message) -> Value {
+    view(st, m.reactions.iter().flatten().map(|r| (r.src.as_str(), usize::try_from(r.amount).unwrap_or(0), r.users.as_slice())))
+}
+
+pub fn view<'a>(st: &ServerState, list: impl Iterator<Item = (&'a str, usize, &'a [String])>) -> Value {
     let name = |id: &str| if id == st.me { "You".to_string() } else { st.members.iter().find(|m| m.id == id).map_or("Someone".into(), |m| m.name.clone()) };
-    m.reactions.iter().flatten().filter(|r| r.amount > 0 && !r.src.is_empty()).map(|r| {
-        let people: Vec<Value> = r.users.iter().map(|u| json!({ "id": u, "name": name(u) })).collect();
-        let mine = r.users.iter().any(|u| *u == st.me);
-        json!({ "src": r.src, "count": r.amount, "mine": mine, "people": people, "label": format!("{}, {}{}", r.src, r.amount, if mine { ", including you" } else { "" }) })
+    list.filter(|(src, amount, _)| *amount > 0 && !src.is_empty()).map(|(src, amount, users)| {
+        let people: Vec<Value> = users.iter().map(|u| json!({ "id": u, "name": name(u) })).collect();
+        let mine = users.iter().any(|u| *u == st.me);
+        json!({ "src": src, "count": amount, "mine": mine, "people": people, "label": format!("{src}, {amount}{}", if mine { ", including you" } else { "" }) })
     }).collect()
 }
 
