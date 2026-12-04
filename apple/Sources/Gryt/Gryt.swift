@@ -8,6 +8,7 @@ public enum Command: Encodable, Sendable {
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
+    case threadClose
     case threadStatus(conversationId: String, threadId: String, status: String, answerMessageId: String? = nil)
     case threadTags(conversationId: String, threadId: String, tagIds: [String])
     case forumFilter(filter: String? = nil, tags: [String]? = nil)
@@ -168,6 +169,8 @@ public enum Command: Encodable, Sendable {
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(threadId, forKey: .threadId)
             try c.encodeIfPresent(before, forKey: .before)
+        case .threadClose:
+            try c.encode("thread_close", forKey: .type)
         case let .threadStatus(conversationId, threadId, status, answerMessageId):
             try c.encode("thread_status", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1191,6 +1194,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmImported(conversationId: String)
     case sound(String)
     case threads(kind: String, [ThreadSummary])
+    case threadUnread([String: Int])
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
     case forum(ForumView)
@@ -1342,6 +1346,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "thread_history":
             self = .threadHistory(thread: try c.decode(ThreadSummary.self, forKey: .thread), root: try c.decodeIfPresent(Message.self, forKey: .root), messages: try c.decode([Message].self, forKey: .messages),
                                   hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
+        case "unread": self = .threadUnread(try c.decodeIfPresent([String: Int].self, forKey: .threads) ?? [:])
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))

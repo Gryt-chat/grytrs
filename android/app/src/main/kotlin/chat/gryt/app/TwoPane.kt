@@ -110,7 +110,7 @@ private fun RailServer(shell: Shell, server: JoinedServer) {
     val current = server.host == shell.activeHost
     val connection = shell.connections[server.host]
     val ids = connection?.channels.orEmpty().map { it.id }.toSet()
-    val count = connection?.unread.orEmpty().filterKeys { it in ids }.values.sum()
+    val count = listOfNotNull(connection?.unread, connection?.threadUnreadIn).sumOf { m -> m.filterKeys { it in ids }.values.sum() }
     val mentions = connection?.mentions.orEmpty().filterKeys { it in ids }.values.sum()
     Box(
         Modifier.semantics { contentDescription = server.name.ifEmpty { server.host }; selected = current }

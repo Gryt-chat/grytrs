@@ -90,7 +90,7 @@ struct ForumTopics: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 10) {
-                            ForEach(f.topics) { TopicRow(topic: $0, tags: byId) { connection.openThread($0) } }
+                            ForEach(f.topics) { TopicRow(topic: $0, tags: byId, unread: connection.threadUnread[$0.threadId] ?? 0) { connection.openThread($0) } }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 10)
                     }
@@ -105,12 +105,17 @@ struct ForumTopics: View {
 private struct TopicRow: View {
     let topic: ForumView.Topic
     let tags: [String: ForumTag]
+    let unread: Int
     let open: (ThreadSummary) -> Void
 
     var body: some View {
         Button { open(topic.summary) } label: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(topic.title).font(Theme.font(16, 600)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                HStack(spacing: 8) {
+                    Text(topic.title).font(Theme.font(16, unread > 0 ? 700 : 600)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    UnreadPill(count: unread)
+                }
                 if let preview = topic.preview {
                     Text(preview).font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                 }
