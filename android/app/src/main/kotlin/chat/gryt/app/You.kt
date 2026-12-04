@@ -85,16 +85,20 @@ fun YouScreen(shell: Shell) {
 @Composable
 private fun YouHome(shell: Shell) {
     val c = colors
+    val scroll = rememberScrollState()
+    LaunchedEffect(shell.touring) { if (shell.touring == TourKind.First) scroll.scrollTo(0) }
     Column(
-        Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().background(c.bg).verticalScroll(scroll)
             .padding(WindowInsets.statusBars.asPaddingValues()).padding(space(4)),
         verticalArrangement = Arrangement.spacedBy(space(5)),
     ) {
-        CardHeader(shell)
+        Box(Modifier.tourTarget("profile-card")) { CardHeader(shell) }
         YouGroup("Account & security") {
-            YouRow("Gryt account", shell.account?.let { it.email ?: "Signed in" } ?: "Not signed in", Icon.UserCircleFill) {
-                if (shell.account == null) shell.signIn()
-                else shell.sheet = Sheet("Sign out of your Gryt account?", "Servers that need an account will stop letting you in on this phone.", listOf(SheetOption("Sign out", destructive = true) { shell.signOut() }))
+            Box(Modifier.tourTarget("account-row")) {
+                YouRow("Gryt account", shell.account?.let { it.email ?: "Signed in" } ?: "Not signed in", Icon.UserCircleFill) {
+                    if (shell.account == null) shell.signIn()
+                    else shell.sheet = Sheet("Sign out of your Gryt account?", "Servers that need an account will stop letting you in on this phone.", listOf(SheetOption("Sign out", destructive = true) { shell.signOut() }))
+                }
             }
             YouRow("Your identity", icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
             YouRow("Your devices", icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
@@ -130,6 +134,7 @@ private fun YouHome(shell: Shell) {
             YouRow("Auth server", shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
         }
         YouGroup("About") {
+            YouRow("Show the tour again", icon = Icon.CompassFill) { shell.showTour() }
             BuildRow()
             LinkRow(Icon.GlobeFill, "Gryt.chat", "The site", "https://gryt.chat")
             LinkRow(Icon.BookOpenFill, "Documentation", "docs.gryt.chat", "https://docs.gryt.chat")
