@@ -23,6 +23,7 @@ mod art;
 mod attach;
 mod card;
 mod contacts;
+mod discord;
 mod dm;
 mod identity;
 mod lan;
@@ -328,6 +329,11 @@ impl GrytSession {
                 (None, _) => json!({ "type": "error", "message": "member_card needs a member_id" }),
             }),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
+            (Some("discord_open"), _) => discord::open(&self.events, &command),
+            (Some("discord_plan"), _) => discord::plan(&self.events, &command),
+            (Some("discord_stop"), _) => discord::stop(),
+            (Some("discord_start"), Some(Link { mls: Some(mls), upload, state, .. })) => discord::start(mls, upload, state.lock().expect("state").me.clone(), &self.events, &command),
+            (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": "Wait until you're connected." })),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
