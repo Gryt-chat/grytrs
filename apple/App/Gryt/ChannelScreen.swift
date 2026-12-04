@@ -24,7 +24,8 @@ struct ChannelScreen: View {
         .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
         .overlay {
             if let held {
-                MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true) {
+                MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true,
+                               reply: held.canReply ? { connection.replying[channel.id] = held } : nil) {
                     self.held = nil
                 } setPinned: { connection.setPinned(held, $0) }
             }
@@ -48,10 +49,13 @@ struct ChannelScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     let rows = MessageTimes.rows(list)
+                    let byId = Dictionary(list.map { ($0.messageId, $0) }) { first, _ in first }
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
                             if let day = rows[index].day { DayDivider(label: day) }
-                            MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection)
+                            MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
+                                       parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo, byId[id] != nil { jump = id } }
+                                .modifier(SwipeToReply(enabled: message.canReply) { connection.replying[channel.id] = message })
                                 .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
                                 .contentShape(Rectangle())
                                 .onLongPressGesture { held = message }
@@ -158,6 +162,8 @@ struct MessageRow: View {
     var picture: URL?
     var mine = false
     var connection: ServerConnection?
+    var parent: Message?
+    var jump: (() -> Void)?
 
     var body: some View {
         if message.senderId == "system" {
@@ -174,6 +180,7 @@ struct MessageRow: View {
             HStack(alignment: .top, spacing: compact ? 0 : 12) {
                 if face && !right { avatar }
                 VStack(alignment: right ? .trailing : .leading, spacing: bubbles ? 4 : compact ? 2 : 0) {
+                    if message.replyTo != nil { ReplyStub(parent: parent, jump: jump) }
                     if showHeader {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             // Your own bubbles on the right carry only the time.
@@ -239,46 +246,51 @@ private struct Composer: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !staged.isEmpty {
-                StagedStrip(files: staged, busy: uploading) { gone in
-                    if staged.count == 1 { problem = nil }
-                    staged.removeAll { $0.id == gone.id }
-                }
-                Theme.border.frame(height: 1)
+        VStack(spacing: 8) {
+            if let parent = connection.replying[channel.id] {
+                ReplyBar(parent: parent) { connection.replying[channel.id] = nil }
             }
-            if let problem {
-                Text(verbatim: problem).font(Theme.font(12.5)).foregroundStyle(Theme.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
-            }
-            HStack(alignment: .bottom, spacing: 4) {
-                add
-                TextField("", text: $draft, prompt: Text("Message #\(channel.name)").foregroundStyle(Theme.muted), axis: .vertical)
-                    .font(Theme.font(16))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1...6)
-                    .focused($focused)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                    .accessibilityLabel("Message #\(channel.name)")
-                if !trimmed(draft).isEmpty || !staged.isEmpty {
-                    Button(action: send) {
-                        Group {
-                            if uploading { ProgressView().tint(Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
-                        }
-                        .frame(width: 32, height: 32)
-                        .background(Theme.accent, in: Circle())
+            VStack(spacing: 0) {
+                if !staged.isEmpty {
+                    StagedStrip(files: staged, busy: uploading) { gone in
+                        if staged.count == 1 { problem = nil }
+                        staged.removeAll { $0.id == gone.id }
                     }
-                    .buttonStyle(PressScale())
-                    .padding(.bottom, 2)
-                    .accessibilityLabel(uploading ? "Sending" : "Send")
+                    Theme.border.frame(height: 1)
                 }
+                if let problem {
+                    Text(verbatim: problem).font(Theme.font(12.5)).foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    add
+                    TextField("", text: $draft, prompt: Text("Message #\(channel.name)").foregroundStyle(Theme.muted), axis: .vertical)
+                        .font(Theme.font(16))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1...6)
+                        .focused($focused)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .accessibilityLabel("Message #\(channel.name)")
+                    if !trimmed(draft).isEmpty || !staged.isEmpty {
+                        Button(action: send) {
+                            Group {
+                                if uploading { ProgressView().tint(Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
+                            }
+                            .frame(width: 32, height: 32)
+                            .background(Theme.accent, in: Circle())
+                        }
+                        .buttonStyle(PressScale())
+                        .padding(.bottom, 2)
+                        .accessibilityLabel(uploading ? "Sending" : "Send")
+                    }
+                }
+                .padding(6)
             }
-            .padding(6)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
+            .overlay(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20).strokeBorder(Theme.border))
+            .clipShape(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
-        .overlay(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20).strokeBorder(Theme.border))
-        .clipShape(RoundedRectangle(cornerRadius: staged.isEmpty ? 28 : 20))
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
         .onChange(of: connection.returned[channel.id], initial: true) { _, text in
@@ -295,7 +307,10 @@ private struct Composer: View {
         .onChange(of: connection.filesSent[channel.id]) { _, done in
             guard let done else { return }
             uploading = false
-            if let error = done.error { problem = error } else { (draft, staged) = ("", []) }
+            if let error = done.error { problem = error } else { (draft, staged, connection.replying[channel.id]) = ("", [], nil) }
+        }
+        .onChange(of: connection.replying[channel.id]?.messageId) { _, id in
+            if id != nil { focused = true }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
@@ -355,12 +370,13 @@ private struct Composer: View {
         guard connection.status == .ready, connection.online else {
             return shell.show("\(server.name) isn’t connected", "Your message is still in the box. Send it again once the server is back.")
         }
+        let replyTo = connection.replying[channel.id]?.messageId
         if staged.isEmpty {
-            connection.send(trimmed(draft), to: channel.id)
-            draft = ""
+            connection.send(trimmed(draft), to: channel.id, replyTo: replyTo)
+            (draft, connection.replying[channel.id]) = ("", nil)
         } else {
             (uploading, problem) = (true, nil)
-            connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file))
+            connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file), replyTo: replyTo)
         }
     }
 }

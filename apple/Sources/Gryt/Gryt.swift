@@ -5,7 +5,7 @@ public enum Command: Encodable, Sendable {
     case ping(id: Int)
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
-    case send(conversationId: String, text: String, files: [OutgoingFile] = [])
+    case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
     case lanScan(start: Bool)
@@ -87,6 +87,7 @@ public enum Command: Encodable, Sendable {
 
     private enum Key: String, CodingKey {
         case dir
+        case replyTo = "reply_to"
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files
         case conversationId = "conversation_id"
         case messageId = "message_id"
@@ -125,11 +126,12 @@ public enum Command: Encodable, Sendable {
         case let .join(conversationId):
             try c.encode("join", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
-        case let .send(conversationId, text, files):
+        case let .send(conversationId, text, files, replyTo):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(text, forKey: .text)
             if !files.isEmpty { try c.encode(files, forKey: .files) }
+            try c.encodeIfPresent(replyTo, forKey: .replyTo)
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -590,6 +592,8 @@ public struct Message: Decodable, Sendable, Equatable {
     public var notice: Notice? = nil
     public var blocks: [MdBlock]? = nil
     public var files: [MessageFile]? = nil
+    public var replyTo: String? = nil
+    public var quote: String? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)

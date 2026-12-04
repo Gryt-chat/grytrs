@@ -122,9 +122,33 @@ pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
     (!list.is_empty()).then(|| json!(list))
 }
 
+// The one line a reply shows of the message it answers, as the TS quoteOf.
+pub fn quote(st: &ServerState, text: &str, files: usize) -> String {
+    let words = |runs: &Value| runs.as_array().into_iter().flatten().filter_map(|r| r["text"].as_str()).collect::<String>();
+    let full = match blocks(st, text) {
+        Some(list) => list.as_array().into_iter().flatten().map(|b| words(&b["runs"])).collect::<Vec<_>>().join(" "),
+        None => gryt_core::emoji::shortcodes(text).into_owned(),
+    };
+    let line = full.split_whitespace().collect::<Vec<_>>().join(" ");
+    match (line.is_empty(), files) {
+        (false, _) => line,
+        (true, 0) => "a message".into(),
+        (true, 1) => "an attachment".into(),
+        (true, n) => format!("{n} attachments"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quote_is_one_plain_line_or_says_what_was_sent() {
+        let st = ServerState::default();
+        assert_eq!(quote(&st, "**hei**\n\n- one\n- two", 0), "hei one two");
+        assert_eq!(quote(&st, "plain  text", 0), "plain text");
+        assert_eq!((quote(&st, "", 0), quote(&st, " ", 1), quote(&st, "", 3)), ("a message".into(), "an attachment".into(), "3 attachments".into()));
+    }
 
     #[test]
     fn a_role_mention_takes_the_role_name_and_colour() {

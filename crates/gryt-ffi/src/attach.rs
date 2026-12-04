@@ -39,7 +39,7 @@ fn upload(rt: &tokio::runtime::Runtime, base: &str, token: &str, f: &Staged) -> 
 }
 
 // One file a request, as the route takes them; a refusal stops the rest and keeps the copies for another try.
-pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events: &Events, conversation_id: String, text: String, files: &[Value]) -> Option<Value> {
+pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events: &Events, conversation_id: String, text: String, reply_to: Option<String>, files: &[Value]) -> Option<Value> {
     let failed = |message: &str| Some(json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message }));
     let Some(files) = staged(files) else { return failed("send needs each file's path, name and mime") };
     let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
@@ -52,7 +52,7 @@ pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events
                 for f in &files {
                     let _ = std::fs::remove_file(&f.path);
                 }
-                let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to: None, attachments });
+                let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to, attachments });
                 push(&events, json!({ "type": "files_sent", "conversation_id": conversation_id }));
             }
             Err(message) => push(&events, json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message })),
@@ -69,9 +69,9 @@ mod tests {
     fn a_file_without_a_path_is_refused_before_anything_uploads() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let up = Upload::default();
-        let got = send_with(&up, &tx, &Events::default(), "c".into(), "".into(), &[json!({ "name": "a.png", "mime": "image/png" })]).unwrap();
+        let got = send_with(&up, &tx, &Events::default(), "c".into(), "".into(), None, &[json!({ "name": "a.png", "mime": "image/png" })]).unwrap();
         assert!(got["error"].as_str().unwrap().contains("path"));
-        let got = send_with(&up, &tx, &Events::default(), "c".into(), "".into(), &[json!({ "path": "/x", "name": "a.png", "mime": "image/png" })]).unwrap();
+        let got = send_with(&up, &tx, &Events::default(), "c".into(), "".into(), None, &[json!({ "path": "/x", "name": "a.png", "mime": "image/png" })]).unwrap();
         assert!(got["error"].as_str().unwrap().contains("connected"));
     }
 }
