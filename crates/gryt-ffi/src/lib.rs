@@ -25,6 +25,7 @@ mod card;
 mod contacts;
 mod discord;
 mod forum;
+mod history;
 mod dm;
 mod identity;
 mod lan;
@@ -405,7 +406,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -413,6 +414,7 @@ impl GrytSession {
                     let mut st = l.state.lock().expect("state");
                     let before = st.open.replace(id.clone());
                     if before.as_deref() != Some(id.as_str()) {
+                        history::opened(&mut st);
                         st.typing.clear();
                         st.typing_until.retain(|(thread, _), _| *thread);
                         push(&self.events, typing_json(&st));
@@ -422,7 +424,7 @@ impl GrytSession {
                         let _ = l.commands.send(read);
                     }
                     push(&self.events, unread_json(&st));
-                    let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: 50 });
+                    let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: history::PAGE });
                     Some(sidebar::json(&st))
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
@@ -598,6 +600,7 @@ impl GrytSession {
                 }
                 _ => Some(json!({ "type": "error", "message": "thread_tags needs a conversation_id, thread_id and tag_ids" })),
             },
+            (Some("history_older" | "history_newer" | "history_around" | "history_present"), Some(l)) => history::command(&mut l.state.lock().expect("state"), &l.commands, &command, now_ms()),
             (Some("pins"), Some(l)) => match text("conversation_id") {
                 Some(conversation_id) => {
                     let _ = l.commands.send(Command::FetchPins { conversation_id });
@@ -725,8 +728,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             waited = (waited + 1) % 240;
             let mut st = listed.lock().expect("state");
             let expired = st.expire_typing(now_ms()).then(|| typing_json(&st));
+            let jump = history::expire(&mut st, now_ms());
             drop(st);
-            expired.into_iter().for_each(|o| push(&told, o));
+            expired.into_iter().chain(jump).for_each(|o| push(&told, o));
             let Some((host, secure, access)) = (waited == 0).then(|| sealed::access(&links)).flatten() else { continue };
             let st = listed.lock().expect("state");
             let out = (!st.members.is_empty()).then(|| members_json(&st, &|id, thumb| access.url(&host, secure, id, thumb, now_ms())));
@@ -872,8 +876,11 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(members_json(st, &|id, thumb| s.file_access().url(host, secure, id, thumb, now_ms())))
         }
         Event::Message(m) => {
-            let out = message_json(st, &m, &url);
+            let mut out = message_json(st, &m, &url);
+            let here = st.open.as_deref() == Some(m.conversation_id.as_str()) && m.thread_id.is_none();
             send(st.apply_message_arrival(m, now_ms()).1);
+            // Shown while history is open at an old message: it waits at the present, below the window.
+            out["below"] = json!(here && st.present.is_some());
             Some(out)
         }
         Event::Edited(m) => {
@@ -979,7 +986,17 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::ThreadHistory(h) => Some(json!({ "type": "thread_history", "conversation_id": h.conversation_id, "thread": thread_json(&h.thread), "root": h.root.map(|m| message_json(st, &m, &url)), "messages": h.items.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>(), "has_more": h.has_more, "older": h.before.is_some() })),
         Event::ThreadError(said) => Some(json!({ "type": "thread_error", "message": said })),
-        Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>() })),
+        Event::History(ms, page) => {
+            if page.conversation_id.as_str().is_some_and(|c| st.open.as_deref() != Some(c)) {
+                st.cache_pages(ms);
+                return None;
+            }
+            let asked = st.opening_at.as_ref().map(|(id, _)| id.clone());
+            let gone = st.apply_history(ms, &page, history::PAGE as usize);
+            let open_at = history::open_at(st, asked, &page, gone);
+            let messages: Vec<Value> = st.messages.iter().map(|m| message_json(st, m, &url)).collect();
+            Some(json!({ "type": "history", "conversation_id": page.conversation_id, "messages": messages, "has_older": !st.exhausted, "detached": st.present.is_some(), "open_at": open_at }))
+        }
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
             let shown = st.apply_refused(&why, &refusal, false, fatal);
