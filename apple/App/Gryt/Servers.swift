@@ -63,6 +63,8 @@ struct VoiceCall: Equatable {
     var deafened = false
     var speaking: Set<String> = []
     var micSpeaking = false
+    var camera = false
+    var front = true
 }
 
 private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
@@ -135,7 +137,8 @@ final class ServerConnection {
     var editing: [String: Message] = [:]
     var shared: [String: IncomingShare] = [:]
     var voiceSeats: [String: [Seat]] = [:]
-    var call: VoiceCall?
+    var call: VoiceCall? { didSet { if call?.camera != true { cameraSender?.stop(); cameraSender = nil } } }
+    private var cameraSender: CameraSender?
     var pushToTalk = false { didSet { talking = false } }
     var talking = false { didSet { if talking != oldValue { sendMute() } } }
     var serverMuted = false
@@ -214,6 +217,18 @@ final class ServerConnection {
 
     func watch(user: String, track: Int, on: Bool) {
         try? session?.send(.videoWatch(user: user, track: track, on: on))
+    }
+
+    func setCamera(on: Bool, front: Bool = true, failed: @escaping (String) -> Void = { _ in }) {
+        guard call != nil, let session, let me else { return }
+        call?.front = front
+        call?.camera = on
+        try? session.send(.camera(on: on))
+        guard on else { return }
+        cameraSender?.stop()
+        let sender = CameraSender(session: session, me: me)
+        cameraSender = sender
+        sender.start(front: front) { [weak self] problem in self?.setCamera(on: false); failed(problem) }
     }
 
     func open(_ channelId: String) {

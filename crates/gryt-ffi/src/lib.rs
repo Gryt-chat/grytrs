@@ -129,7 +129,7 @@ fn restored(state: &Mutex<ServerState>, original: Option<&str>, text: String) ->
 }
 
 // What the hold menu asks of a channel, or of the server in a DM.
-const HOLD_MENU: &[&str] = &["send_messages", "add_reactions", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages", "manage_channels"];
+const HOLD_MENU: &[&str] = &["send_messages", "add_reactions", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages", "manage_channels", "share_video", "share_screen"];
 
 fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
@@ -445,6 +445,10 @@ impl GrytSession {
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
             (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some("video_watch"), _) => video::watch(&self.video, &command),
+            (Some("camera"), Some(l)) => {
+                let _ = l.commands.send(Command::CameraState(command.get("on").and_then(Value::as_bool).unwrap_or(false)));
+                None
+            }
             (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
                 Some(_) if l.state.lock().expect("state").me.is_empty() => Some(json!({ "type": "call_error", "error": "not_joined", "message": "Not connected to the server yet" })),
                 Some(id) => {
@@ -1320,6 +1324,17 @@ pub extern "C" fn gryt_session_set_video_callback(session: *mut GrytSession, cal
     // SAFETY: as in gryt_session_send_json.
     let Some(session) = (unsafe { session.as_ref() }) else { return };
     video::set_sink(&session.video, callback, user_data);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, keyframe: i32, data: *const u8, len: usize) -> i32 {
+    // SAFETY: as in gryt_session_send_json.
+    let Some(session) = (unsafe { session.as_ref() }) else { return -1 };
+    if data.is_null() {
+        return -1;
+    }
+    // SAFETY: gryt.h asks for len readable bytes at data.
+    video::send(&session.video, track, keyframe != 0, unsafe { std::slice::from_raw_parts(data, len) })
 }
 
 #[unsafe(no_mangle)]

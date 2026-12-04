@@ -17,7 +17,7 @@ extension ServerConnection {
     func people(in call: VoiceCall) -> [CallPerson] {
         let seats = voiceSeats[call.channelId] ?? []
         let myName = seats.first { $0.user == me }?.name ?? members.first { $0.id == me }?.name ?? "You"
-        let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted, picture: self.mine?.picture.flatMap(URL.init(string:)))
+        let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted, picture: self.mine?.picture.flatMap(URL.init(string:)), camera: call.camera)
         guard call.conversation else {
             return [mine] + seats.filter { $0.user != me }.map {
                 CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user), picture: picture(of: $0.user), camera: $0.camera, shares: $0.shares)
@@ -197,8 +197,9 @@ private struct CallTile: View {
             let avatar = min(geo.size.width, geo.size.height) * 0.38
             ZStack {
                 RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
-                if person.camera && person.id != connection.me {
-                    VideoView(connection: connection, user: person.id, track: 0, fill: true).clipShape(RoundedRectangle(cornerRadius: 16))
+                if person.camera {
+                    let mirrored = person.id == connection.me && connection.call?.front == true
+                    VideoView(connection: connection, user: person.id, track: 0, fill: true).scaleEffect(x: mirrored ? -1 : 1).clipShape(RoundedRectangle(cornerRadius: 16))
                 } else {
                     Avatar(size: avatar, picture: person.picture)
                         .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3).padding(-5).opacity(person.speaking ? 1 : 0))
@@ -219,7 +220,7 @@ private struct CallTile: View {
     }
 }
 
-enum ControlState { case idle, off, blocked }
+enum ControlState { case idle, off, blocked, live }
 
 struct ControlButton: View {
     let icon: Icon
@@ -229,17 +230,46 @@ struct ControlButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            IconView(icon, size: 22, color: state == .idle ? Theme.text : Theme.danger)
-                .frame(width: size, height: size)
-                .background(state == .off ? Theme.danger.opacity(0.18) : Theme.surfaceRaised, in: Circle())
-                .overlay(alignment: .bottomTrailing) {
-                    if state == .blocked { IconView(.lockSimpleFill, size: size / 4.3, color: Theme.danger).padding(size * 0.16) }
-                }
-                .opacity(state == .blocked ? 0.6 : 1)
+        Button(action: action) { ControlFace(icon: icon, state: state, size: size) }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(label)
+    }
+}
+
+struct ControlFace: View {
+    let icon: Icon
+    var state = ControlState.idle
+    var size: CGFloat = 52
+
+    var body: some View {
+        let tint = state == .live ? Theme.success : state == .idle ? Theme.text : Theme.danger
+        IconView(icon, size: 22, color: tint)
+            .frame(width: size, height: size)
+            .background(state == .off || state == .live ? tint.opacity(0.18) : Theme.surfaceRaised, in: Circle())
+            .overlay(alignment: .bottomTrailing) {
+                if state == .blocked { IconView(.lockSimpleFill, size: size / 4.3, color: Theme.danger).padding(size * 0.16) }
+            }
+            .opacity(state == .blocked ? 0.6 : 1)
+    }
+}
+
+private struct CameraButton: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let call: VoiceCall
+
+    var body: some View {
+        if call.camera {
+            Menu {
+                Button("Switch camera") { connection.setCamera(on: true, front: !call.front) { shell.show($0) } }
+                Button("Turn camera off", role: .destructive) { connection.setCamera(on: false) }
+            } label: {
+                ControlFace(icon: .cameraFill, state: .live)
+            }
+            .accessibilityLabel("Camera is on")
+        } else if call.conversation || connection.may(call.channelId, "share_video") {
+            ControlButton(icon: .cameraSlashFill, label: "Turn the camera on") { connection.setCamera(on: true, front: call.front) { shell.show($0) } }
         }
-        .buttonStyle(PressScale())
-        .accessibilityLabel(label)
     }
 }
 
@@ -277,6 +307,7 @@ private struct CallControls: View {
             ControlButton(icon: call.deafened || lockedEar ? .earSlashFill : .earFill, label: call.deafened || lockedEar ? "Undeafen" : "Deafen", state: lockedEar ? .blocked : call.deafened ? .off : .idle) {
                 if lockedEar { shell.show("You are server deafened by an admin.") } else { onDeafen() }
             }
+            CameraButton(connection: connection, call: call)
             RouteButton()
             Button(action: onLeave) {
                 IconView(call.conversation ? .phoneDisconnectFill : .signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
