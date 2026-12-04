@@ -327,6 +327,17 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text)).putOpt("reply_to", replyTo))
     }
 
+    fun discardSend(id: String, conversation: String) {
+        dmStates.remove(id)
+        dms[conversation]?.let { list -> dms[conversation] = list.filter { it.id != id } }
+        messages[conversation]?.let { list -> messages[conversation] = list.filter { it.id != id } }
+    }
+
+    fun retrySend(m: ChatMessage, group: Boolean) {
+        discardSend(m.id, m.conversation)
+        if (group) sendGroup(m.conversation, m.text, m.replyTo) else sendDm(m.conversation, m.text, m.replyTo)
+    }
+
     private fun echo(id: String, conversation: String, text: String, replyTo: String?) =
         ChatMessage(id, conversation, me.orEmpty(), "", text, createdAt = java.time.Instant.now().toString(), replyTo = replyTo, quote = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "))
 
@@ -591,9 +602,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "dm_history" -> {
                 val id = event.getString("conversation_id")
+                val failed = dms[id].orEmpty().filter { dmStates[it.id] is DmState.Failed }
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
                 dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from")) } + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
+                val fresh = dms[id].orEmpty().map { it.id }.toSet()
+                dms[id] = dms[id].orEmpty() + failed.filter { it.id !in fresh }
             }
             "dm_message" -> {
                 val id = event.getString("conversation_id")

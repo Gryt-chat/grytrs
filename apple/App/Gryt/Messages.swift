@@ -419,7 +419,12 @@ struct DmScreen: View {
                                 .accessibilityAction(named: "Actions") { held = shown }
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
                                 if case let .failed(code) = state {
-                                    Text(sendFailure(code)).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.leading, 16 + 52)
+                                    HStack(spacing: 8) {
+                                        Text(sendFailure(code)).foregroundStyle(Theme.danger)
+                                        Button("Try again") { connection.retrySend(m, group: group) }.font(Theme.font(13, 700)).foregroundStyle(Theme.text)
+                                        Button("Discard") { connection.discardSend(m.messageId, in: m.conversationId) }.foregroundStyle(Theme.muted)
+                                    }
+                                    .font(Theme.font(13)).buttonStyle(.plain).padding(.leading, 16 + 52)
                                 }
                             }
                             .id(m.messageId)
