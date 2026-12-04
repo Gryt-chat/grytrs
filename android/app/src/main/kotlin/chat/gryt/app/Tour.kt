@@ -124,7 +124,7 @@ object Tour {
     fun owl(pose: JSONObject): JSONArray = GrytSession.ask(JSONObject(mapOf("type" to "guide_owl", "pose" to pose)))?.optJSONArray("shapes") ?: JSONArray()
 }
 
-private fun pathOf(segments: JSONArray) = Path().apply {
+fun pathOf(segments: JSONArray) = Path().apply {
     for (s in segments.let { a -> (0 until a.length()).map(a::getJSONArray) }) {
         val n = (1 until s.length()).map { s.getDouble(it).toFloat() }
         when (s.getString(0)) {
