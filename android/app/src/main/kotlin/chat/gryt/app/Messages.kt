@@ -382,7 +382,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                             val place = places[messages.lastIndex - i]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
                                 place.day?.let { DayDivider(it) }
-                                MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me) {}
+                                MessageRow(m.copy(name = name(m.sender)), showHeader = place.header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me, links = shell.channelLinks(connection.server.host)) {}
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
                         }
