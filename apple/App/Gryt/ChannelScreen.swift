@@ -18,6 +18,8 @@ struct ChannelScreen: View {
     @State private var top = false
     @State private var near = true
     @State private var far = false
+    @State private var moving = false
+    @State private var parked: String?
 
     private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
 
@@ -145,10 +147,12 @@ struct ChannelScreen: View {
                         }
                     }
                     .padding(.vertical, 12)
+                    .modifier(ListFrame(top: $top, near: $near, far: $far))
                 }
+                .coordinateSpace(.named(ListFrame.space))
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
-                .modifier(ScrollDistance(top: $top, near: $near, far: $far))
+                .modifier(ScrollDistance(top: $top, near: $near, far: $far, moving: $moving))
                 .onChange(of: top) { _, top in
                     if top && connection.hasOlder.contains(channel.id) { connection.ask(.history(.older, conversationId: channel.id)) }
                 }
@@ -159,7 +163,13 @@ struct ChannelScreen: View {
                     connection.newBelow[channel.id, default: 0] += 1
                 }
                 .onChange(of: list.first?.messageId) { old, _ in
-                    if let old, list.dropFirst().contains(where: { $0.messageId == old }) { proxy.scrollTo(old, anchor: .top) }
+                    guard let old, list.dropFirst().contains(where: { $0.messageId == old }) else { return }
+                    if moving { parked = old } else { proxy.scrollTo(old, anchor: .top) }
+                }
+                .onChange(of: moving) { _, moving in
+                    guard !moving, let id = parked else { return }
+                    parked = nil
+                    proxy.scrollTo(id, anchor: .top)
                 }
                 .onChange(of: near) { _, near in
                     if near && detached { connection.ask(.history(.newer, conversationId: channel.id)) }
@@ -619,10 +629,13 @@ private struct ScrollDistance: ViewModifier {
     @Binding var top: Bool
     @Binding var near: Bool
     @Binding var far: Bool
+    @Binding var moving: Bool
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: [Bool].self) { g in
+            // scrollTo is dropped while the list still flings or bounces, so the older-page jump waits for idle.
+            content.onScrollPhaseChange { _, phase in moving = phase != .idle }
+            .onScrollGeometryChange(for: [Bool].self) { g in
                 let below = g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
                 return [below < 120, below > g.containerSize.height * 2, g.contentOffset.y + g.contentInsets.top < g.containerSize.height]
             } action: { _, now in
@@ -630,6 +643,27 @@ private struct ScrollDistance: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+// iOS 17 has no onScrollGeometryChange, so the list measures itself against the scroll view instead.
+private struct ListFrame: ViewModifier {
+    static let space = "channel-list"
+    @Binding var top: Bool
+    @Binding var near: Bool
+    @Binding var far: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+        } else {
+            content.onGeometryChange(for: [Bool].self) { g in
+                let frame = g.frame(in: .named(Self.space)), height = g.bounds(of: .named(Self.space))?.height ?? 0
+                return [frame.maxY - height < 120, frame.maxY - height > height * 2, frame.minY > -height]
+            } action: { now in
+                (near, far, top) = (now[0], now[1], now[2])
+            }
         }
     }
 }
