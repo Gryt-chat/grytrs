@@ -81,6 +81,7 @@ public enum Command: Encodable, Sendable {
     case notifySet(host: String?, level: String?)
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
+    case micTest(Bool, mic: String? = nil)
 
     private enum Key: String, CodingKey {
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids
@@ -95,7 +96,7 @@ public enum Command: Encodable, Sendable {
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
         case appearance, kind, key, value
         case deviceId = "device_id"
-        case role, add, phrase, duration
+        case role, add, phrase, duration, on
         case grytUserId = "gryt_user_id"
         case issuer
         case identityService = "identity_service"
@@ -389,6 +390,10 @@ public enum Command: Encodable, Sendable {
         case let .notifySound(ringtone, id):
             try c.encode("notify_set", forKey: .type)
             try c.encode(id, forKey: ringtone ? .ringtone : .messageSound)
+        case let .micTest(on, mic):
+            try c.encode("mic_test", forKey: .type)
+            try c.encode(on, forKey: .on)
+            try c.encodeIfPresent(mic, forKey: .mic)
         }
     }
 }
@@ -764,12 +769,13 @@ public enum Event: Decodable, Sendable, Equatable {
     case memberRoles(roles: [ServerRole], held: [HeldRoles], mine: String)
     case pushPreview(PushOpened)
     case notifyPrefs(NotifyPrefs)
+    case micLevel(db: Double, speaking: Bool)
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
-        case rows, ok, speaking, micSpeaking, voice, muted, deafened, people
+        case rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
@@ -882,6 +888,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
+        case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
         case "theme_editor": self = .themeEditor(try ThemeEditor(from: decoder), edited: false)
         case "theme_edited": self = .themeEditor(try c.decode(ThemeEditor.self, forKey: .editor), edited: true)
         case "theme_saved": self = .themeSaved(id: try c.decodeIfPresent(String.self, forKey: .id), error: try c.decodeIfPresent(String.self, forKey: .error))

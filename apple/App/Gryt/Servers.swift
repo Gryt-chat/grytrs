@@ -559,6 +559,7 @@ final class Shell {
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
+    let micCheck = MicCheck()
     var pushToTalk: Bool {
         didSet {
             UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
@@ -713,6 +714,7 @@ final class Shell {
             yourThemes = yours
         case let .themeRead(name, swatches, error): themeReading = ThemeReading(name: name, swatches: swatches, error: error)
         case let .notifyPrefs(prefs): notify = prefs
+        case let .micLevel(db, _): micCheck.push(db)
         case let .themeEditor(editor, edited):
             themeEditor = editor
             guard edited else { break }
@@ -1091,6 +1093,20 @@ final class Shell {
             let was = inCall?.call
             inCall?.leaveVoice()
             connection.joinVoice(channel.id, name: channel.name, muted: was?.muted ?? false, deafened: was?.deafened ?? false)
+        }
+    }
+
+    func micTest(_ on: Bool) {
+        micCheck.reset(running: on)
+        guard on else {
+            try? you?.send(.micTest(false))
+            return
+        }
+        Task {
+            let dev = ProcessInfo.processInfo.environment["GRYT_DEV_MIC"]
+            let allowed = dev != nil ? true : await AVAudioApplication.requestRecordPermission()
+            guard micCheck.running else { return }
+            if allowed { try? you?.send(.micTest(true, mic: dev)) } else { micCheck.blocked = true }
         }
     }
 
