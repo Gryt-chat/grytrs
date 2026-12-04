@@ -114,7 +114,7 @@ fun ServerConnection.threadsChanged(kind: String, list: List<ThreadSummary>) {
         if (kind == "created" && pendingRoot == t.rootMessageId) {
             pendingRoot = null
             openThread(t)
-        }
+        } else if (kind == "created" && forum?.creating == true && t.createdBy == me) openThread(t)
     }
 }
 

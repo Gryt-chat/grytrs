@@ -45,7 +45,7 @@ data class NotifyPrefs(
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
-data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet())
+data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet(), val forum: Boolean = false, val tags: List<ForumTag> = emptyList())
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
@@ -129,6 +129,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val threads = mutableStateMapOf<String, ThreadSummary>()
     var thread by mutableStateOf<OpenThread?>(null)
     var pendingRoot: String? = null
+    var forum by mutableStateOf<ForumView?>(null)
+    var composingTopic by mutableStateOf(false)
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
@@ -563,6 +565,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
+            "forum" -> {
+                if (event.optBoolean("created")) composingTopic = false
+                forum = forumView(event)
+            }
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
@@ -588,7 +594,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 mentions = event.optJSONObject("mentions").counts()
             }
             "channels" -> {
-                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may")) }
+                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty()) }
                 serverMay = event.strings("may")
                 val changed = list.map { it.id } != channels.map { it.id }
                 channels = list
