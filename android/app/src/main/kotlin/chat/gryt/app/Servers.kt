@@ -124,6 +124,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
+    var mlsReports by mutableStateOf(false)
     val replying = mutableStateMapOf<String, ChatMessage>()
     val editing = mutableStateMapOf<String, ChatMessage>()
     private val opened = mutableStateMapOf<String, String>()
@@ -275,8 +276,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         }
     }
 
-    fun report(conversation: String, message: String) {
-        session?.send(JSONObject(mapOf("type" to "report_message", "conversation_id" to conversation, "message_id" to message)))
+    fun report(conversation: String, message: ChatMessage) {
+        val copy = if (conversation in dms) mapOf("sender_id" to message.sender, "text" to message.text) else emptyMap()
+        session?.send(JSONObject(mapOf("type" to "report_message", "conversation_id" to conversation, "message_id" to message.id) + copy))
     }
 
     fun preview(url: String, conversation: String) {
@@ -500,6 +502,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (replying[conversation]?.id == id) replying.remove(conversation)
             }
             "message_reported" -> event.text("message")?.let(onToast)
+            "mls_reports" -> mlsReports = event.optBoolean("taken")
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))

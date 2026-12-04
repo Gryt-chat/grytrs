@@ -414,7 +414,11 @@ impl GrytSession {
             },
             (Some(kind @ ("delete" | "report_message")), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
-                    let _ = l.commands.send(if kind == "delete" { Command::Delete { conversation_id, message_id } } else { Command::ReportMessage { conversation_id, message_id } });
+                    let _ = l.commands.send(match (kind, text("sender_id"), text("text")) {
+                        ("delete", ..) => Command::Delete { conversation_id, message_id },
+                        (_, Some(sender_server_user_id), Some(text)) => Command::ReportMlsMessage { conversation_id, message_id, sender_server_user_id, text },
+                        _ => Command::ReportMessage { conversation_id, message_id },
+                    });
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id and message_id") })),
@@ -670,6 +674,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             st.apply_deleted(&d.message_id);
             Some(json!({ "type": "message_deleted", "conversation_id": d.conversation_id, "message_id": d.message_id }))
         }
+        Event::MlsReports(taken) => Some(json!({ "type": "mls_reports", "taken": taken })),
         Event::MessageReported { new, .. } => Some(json!({ "type": "message_reported", "message": if new { "Report sent. Whoever runs this server can see it." } else { "You have already reported this" } })),
         Event::EmojiQueue(q) => {
             st.apply_emoji_queue(q);

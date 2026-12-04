@@ -12099,6 +12099,7 @@ fn spawn_session(
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
+                        Event::MlsReports(_) => {}
                         Event::UserReportSubmitted(id) => {
                             if let Some(text) = st.state.apply_user_report_answer(&id, false) {
                                 let line = toasts::line("report-user", text, toasts::Tone::Good, now_ms());

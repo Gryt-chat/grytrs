@@ -120,6 +120,7 @@ pub enum Event {
     PlanModeRefused(&'static str),
     Reachable(Vec<String>),
     JoinPolicy(String),
+    MlsReports(bool),
     UserReportSubmitted(String),
     UserReportAlready(String),
     MessageReported { message_id: String, new: bool },
@@ -368,6 +369,8 @@ pub enum Command {
     Edit { conversation_id: String, message_id: String, text: String },
     Delete { conversation_id: String, message_id: String },
     ReportMessage { conversation_id: String, message_id: String },
+    // The server has no copy of an MLS message, so the reporter sends theirs; it's shown as unverified.
+    ReportMlsMessage { conversation_id: String, message_id: String, sender_server_user_id: String, text: String },
     Pin { conversation_id: String, message_id: String, pinned: bool },
     FetchPins { conversation_id: String },
     Search(protocol::SearchRequest),
@@ -1345,6 +1348,10 @@ impl Session {
                 events::CHAT_REPORT,
                 json!({ "conversationId": conversation_id, "messageId": message_id }),
             ),
+            Command::ReportMlsMessage { conversation_id, message_id, sender_server_user_id, text } => self.emit(
+                events::CHAT_REPORT,
+                json!({ "conversationId": conversation_id, "messageId": message_id, "mls": { "senderServerUserId": sender_server_user_id, "text": text } }),
+            ),
             Command::Pin { conversation_id, message_id, pinned } => self.emit(
                 events::CHAT_PIN,
                 json!({
@@ -1855,12 +1862,11 @@ impl Session {
                 let ids = first.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
                 vec![Action::Event(Event::Reachable(ids))]
             }
-            events::SERVER_INFO => first
-                .get("joinPolicy")
-                .and_then(Value::as_str)
-                .filter(|p| matches!(*p, "invite" | "request" | "open"))
-                .map(|p| vec![Action::Event(Event::JoinPolicy(p.to_string()))])
-                .unwrap_or_default(),
+            events::SERVER_INFO => {
+                let policy = first.get("joinPolicy").and_then(Value::as_str).filter(|p| matches!(*p, "invite" | "request" | "open"));
+                let reports = first.get("mls").map(|m| m.get("reports") == Some(&Value::Bool(true)));
+                policy.map(|p| Event::JoinPolicy(p.to_string())).into_iter().chain(reports.map(Event::MlsReports)).map(Action::Event).collect()
+            }
             events::READ_LIST => {
                 let counts = counts_of(first.get("counts"));
                 let marked = first
@@ -2629,6 +2635,8 @@ mod tests {
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"name":"Home","joinPolicy":"open"}]"#)), vec![Event::JoinPolicy("open".into())]);
         assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home","joinPolicy":"anyone"}]"#)).is_empty());
         assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home"}]"#)).is_empty());
+        assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":{"version":1,"reports":true}}]"#)), vec![Event::MlsReports(true)]);
+        assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":null}]"#)), vec![Event::MlsReports(false)]);
     }
 
     #[test]
@@ -3031,6 +3039,10 @@ mod tests {
         assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: true }]);
         let out = s.on_frame(r#"42["report:already_reported",{"messageId":"m"}]"#);
         assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: false }]);
+        let Some(Action::Send(frame)) = s.apply(Command::ReportMlsMessage { conversation_id: "d".into(), message_id: "m2".into(), sender_server_user_id: "u".into(), text: "hei".into() }) else {
+            panic!("a frame")
+        };
+        assert!(frame.contains(r#""mls":{"senderServerUserId":"u","text":"hei"}"#) && frame.contains(r#""conversationId":"d""#));
     }
 
     #[test]
