@@ -153,10 +153,11 @@ fun serverMenu(shell: Shell, server: JoinedServer) {
             }),
         )
     }
+    val read = shell.connections[server.host]?.takeIf { it.waiting > 0 }?.let { k -> SheetOption("Mark as read") { k.markRead() } }
     val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
     val settings = SheetOption("Server settings") { shell.openSettings() }
         .takeIf { server.host == shell.activeHost && pagesFor(shell.connection?.rights.orEmpty()).isNotEmpty() }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, copy, leave))
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, read, copy, leave))
 }
 
 @Composable

@@ -182,6 +182,7 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                 ChannelRow(
                     channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id,
                     unread = (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0), mentions = connection.mentions[channel.id] ?: 0,
+                    onHold = { shell.sheet = Sheet(channel.name, null, listOf(SheetOption("Mark as read") { connection.markRead(channel.id) })) },
                 ) {
                     if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
                 }
@@ -198,12 +199,14 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, unread: Int, mentions: Int, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, unread: Int, mentions: Int, onHold: () -> Unit, onClick: () -> Unit) {
     val c = colors
     val loud = unread + mentions > 0
     val voice = channel.kind == "voice"
     Row(
-        Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent).clickable(onClick = onClick).padding(start = space(3.5f)),
+        Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent)
+            .combinedClickable(onLongClick = if (loud) onHold else null, onClick = onClick).padding(start = space(3.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {

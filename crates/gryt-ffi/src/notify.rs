@@ -76,6 +76,11 @@ pub fn push(store: Option<&dyn Storage>, host: &str, channel_ids: &[String]) -> 
     Push { off: push_level(&p, host) == Level::None, muted: muted_conversations(&p, host, &channels), loud: loud_conversations(&p, host, &channels), dm_text: dm_text(store) }
 }
 
+pub fn muted(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> std::collections::HashSet<String> {
+    let channels: Vec<(&str, Option<Level>)> = st.channels.iter().map(|c| (c.id.as_str(), c.level.as_deref().and_then(Level::parse))).collect();
+    muted_conversations(&prefs(store), host, &channels).into_iter().collect()
+}
+
 // The banner and sound for a message on a server that isn't on screen; the app checks which one is.
 pub fn notice(store: Option<&dyn Storage>, st: &ServerState, host: &str, m: &Message) -> Option<Value> {
     if m.is_system || m.sender_id.as_deref() == Some("system") {

@@ -6,6 +6,7 @@ public enum Command: Encodable, Sendable {
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
     case channelClose(conversationId: String)
+    case markRead(conversationId: String?)
     case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
     case threadStart(conversationId: String, rootMessageId: String)
     case threadFetch(conversationId: String, threadId: String, before: String? = nil)
@@ -158,6 +159,9 @@ public enum Command: Encodable, Sendable {
         case let .channelClose(conversationId):
             try c.encode("channel_close", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .markRead(conversationId):
+            try c.encode("mark_read", forKey: .type)
+            try c.encodeIfPresent(conversationId, forKey: .conversationId)
         case let .send(conversationId, text, files, replyTo, threadId):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1510,4 +1514,5 @@ public struct Unread: Decodable, Equatable, Sendable {
     public var threads: [String: Int] = [:]
     public var threadUnread: [String: Int] = [:]
     public init() {}
+    public var waiting: Int { [unread, mentions, threadUnread].reduce(0) { $0 + $1.values.reduce(0, +) } }
 }

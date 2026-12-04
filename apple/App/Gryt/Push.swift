@@ -54,7 +54,10 @@ extension Shell {
 
     func setNotify(_ command: Command) {
         try? you?.send(command)
-        for (host, connection) in connections where pushChoices[host] == true { pushReady(connection) }
+        for (host, connection) in connections {
+            if connection.status == .ready { connection.ask(.unread) }
+            if pushChoices[host] == true { pushReady(connection) }
+        }
     }
 
     private func askForPushToken() {
