@@ -5,7 +5,10 @@ public enum Command: Encodable, Sendable {
     case ping(id: Int)
     case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
-    case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil)
+    case send(conversationId: String, text: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil)
+    case threadStart(conversationId: String, rootMessageId: String)
+    case threadFetch(conversationId: String, threadId: String, before: String? = nil)
+    case threadStatus(conversationId: String, threadId: String, status: String, answerMessageId: String? = nil)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -99,6 +102,10 @@ public enum Command: Encodable, Sendable {
     private enum Key: String, CodingKey {
         case dir
         case replyTo = "reply_to"
+        case threadId = "thread_id"
+        case rootMessageId = "root_message_id"
+        case answerMessageId = "answer_message_id"
+        case before, status
         case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
         case conversationId = "conversation_id"
         case senderId = "sender_id"
@@ -141,12 +148,28 @@ public enum Command: Encodable, Sendable {
         case let .join(conversationId):
             try c.encode("join", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
-        case let .send(conversationId, text, files, replyTo):
+        case let .send(conversationId, text, files, replyTo, threadId):
             try c.encode("send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(text, forKey: .text)
             if !files.isEmpty { try c.encode(files, forKey: .files) }
             try c.encodeIfPresent(replyTo, forKey: .replyTo)
+            try c.encodeIfPresent(threadId, forKey: .threadId)
+        case let .threadStart(conversationId, rootMessageId):
+            try c.encode("thread_start", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(rootMessageId, forKey: .rootMessageId)
+        case let .threadFetch(conversationId, threadId, before):
+            try c.encode("thread_fetch", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(threadId, forKey: .threadId)
+            try c.encodeIfPresent(before, forKey: .before)
+        case let .threadStatus(conversationId, threadId, status, answerMessageId):
+            try c.encode("thread_status", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(threadId, forKey: .threadId)
+            try c.encode(status, forKey: .status)
+            try c.encodeIfPresent(answerMessageId, forKey: .answerMessageId)
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -733,10 +756,27 @@ public struct Message: Decodable, Sendable, Equatable {
     public var sealed: String? = nil
     public var draft: String? = nil
     public var importedFrom: String? = nil
+    public var threadId: String? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
     }
+}
+
+public struct ThreadSummary: Decodable, Sendable, Equatable, Identifiable {
+    public let threadId: String
+    public let rootMessageId: String
+    public var conversationId: String? = nil
+    public var title: String? = nil
+    public var createdBy: String? = nil
+    public var status: String? = nil
+    public var replyCount: Int? = nil
+    public var locked: Bool? = nil
+    public var tags: [String]? = nil
+    public var answerMessageId: String? = nil
+    public var lastMessageAt: String? = nil
+    public var recentRepliers: [String]? = nil
+    public var id: String { threadId }
 }
 
 public struct OutgoingFile: Encodable, Sendable, Equatable {
@@ -1082,6 +1122,9 @@ public enum Event: Decodable, Sendable, Equatable {
     case discordDone(conversationId: String?, DiscordDone)
     case dmImported(conversationId: String)
     case sound(String)
+    case threads(kind: String, [ThreadSummary])
+    case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
+    case threadError(String)
     case unknown(String)
 
     private enum Key: String, CodingKey {
@@ -1093,6 +1136,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
+        case threads, thread, root, hasMore, older
     }
 
     public init(from decoder: Decoder) throws {
@@ -1225,6 +1269,11 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
+        case "threads": self = .threads(kind: try c.decode(String.self, forKey: .kind), try c.decode([ThreadSummary].self, forKey: .threads))
+        case "thread_history":
+            self = .threadHistory(thread: try c.decode(ThreadSummary.self, forKey: .thread), root: try c.decodeIfPresent(Message.self, forKey: .root), messages: try c.decode([Message].self, forKey: .messages),
+                                  hasMore: try c.decode(Bool.self, forKey: .hasMore), older: try c.decode(Bool.self, forKey: .older))
+        case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
         case "discord_plan":
             self = .discordPlan(messages: try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0, withFiles: try c.decodeIfPresent(Int.self, forKey: .withFiles) ?? 0, error: try c.decodeIfPresent(String.self, forKey: .error))

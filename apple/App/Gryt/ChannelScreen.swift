@@ -12,10 +12,24 @@ struct ChannelScreen: View {
     @State private var pinsOpen = false
     @State private var held: Message?
     @State private var jump: String?
+    @State private var deleting: Message?
 
     private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
 
+    // The channel's list stays out of the hierarchy while a thread is open.
     var body: some View {
+        ZStack {
+            if let open = connection.thread {
+                ThreadScreen(server: server, connection: connection, channel: channel, open: open).transition(.move(edge: .trailing))
+            } else {
+                channelView
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: connection.thread?.summary.threadId)
+        .task(id: channel.id) { connection.open(channel.id) }
+    }
+
+    private var channelView: some View {
         VStack(spacing: 0) {
             ChannelHeader(server: server, channel: channel) { pinsOpen = true }
             ConnectionNotice(connection: connection)
@@ -28,21 +42,29 @@ struct ChannelScreen: View {
             if let held {
                 let ours = held.canReply && connection.acknowledged(held.messageId)
                 let mine = held.senderId == connection.me
+                let thread = connection.threads[held.messageId]
                 MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true,
                                reply: held.canReply && may("send_messages") ? { connection.replying[channel.id] = held } : nil,
+                               thread: !ours ? nil : thread.map { t in (t.replies > 0 ? "Open thread (\(t.replies))" : "Open thread", { connection.openThread(t) }) }
+                                   ?? (may("send_messages") ? ("Start thread", { connection.startThread(on: held) }) : nil),
                                edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealedNote == nil && may("edit_own_messages")
                                    ? { (connection.replying[channel.id], connection.editing[channel.id]) = (nil, held) } : nil,
                                report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
-                               delete: ours && mine && may("delete_own_messages") ? { connection.delete(held) } : nil,
+                               delete: ours && mine && may("delete_own_messages") ? { if (thread?.replies ?? 0) > 0 { deleting = held } else { connection.delete(held) } } : nil,
                                close: { self.held = nil },
                                setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil)
             }
         }
         .animation(.easeOut(duration: 0.15), value: held?.messageId)
+        .confirmationDialog("Delete message?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible, presenting: deleting) { m in
+            Button("Delete", role: .destructive) { connection.delete(m) }
+            Button("Cancel", role: .cancel) {}
+        } message: { m in
+            Text("This deletes the message and the \(repliesLabel(connection.threads[m.messageId]?.replies ?? 0)) in its thread. You can’t undo it.")
+        }
         .onChange(of: pinsOpen || held != nil) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
-        .task(id: channel.id) { connection.open(channel.id) }
     }
 
     @ViewBuilder private var messages: some View {
@@ -172,6 +194,7 @@ struct MessageRow: View {
     var connection: ServerConnection?
     var parent: Message?
     var pinned = false
+    var showsThread = true
     var jump: (() -> Void)?
 
     var body: some View {
@@ -218,6 +241,7 @@ struct MessageRow: View {
                     }
                     let marks = [pinned || connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
                     if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                    if showsThread, let connection, message.threadId == nil, let t = connection.threads[message.messageId], t.replies > 0 { RepliesLine(thread: t, connection: connection) }
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
                 if face && right { avatar }
@@ -247,12 +271,13 @@ struct MessageRow: View {
     private var time: String? { message.createdAt.map { MessageTimes.time(MessageTimes.date($0)) } }
 }
 
-private struct Composer: View {
+struct Composer: View {
     @Environment(Shell.self) private var shell
     @Environment(\.twoPane) private var twoPane
     let server: JoinedServer
     let connection: ServerConnection
     let channel: Channel
+    var threadId: String?
     @State private var draft = ""
     @State private var staged: [StagedFile] = []
     @State private var uploading = false
@@ -267,8 +292,8 @@ private struct Composer: View {
         VStack(spacing: 8) {
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
-            } else if let parent = connection.replying[channel.id] {
-                ReplyBar(parent: parent) { connection.replying[channel.id] = nil }
+            } else if let parent = connection.replying[key] {
+                ReplyBar(parent: parent) { connection.replying[key] = nil }
             }
             VStack(spacing: 0) {
                 if !staged.isEmpty {
@@ -313,23 +338,23 @@ private struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
-        .onChange(of: connection.returned[channel.id], initial: true) { _, text in
-            if let text { (draft, connection.returned[channel.id]) = (text, nil) }
+        .onChange(of: connection.returned[key], initial: true) { _, text in
+            if let text { (draft, connection.returned[key]) = (text, nil) }
         }
-        .onChange(of: connection.shared[channel.id], initial: true) { _, incoming in
+        .onChange(of: connection.shared[key], initial: true) { _, incoming in
             guard let incoming else { return }
-            connection.shared[channel.id] = nil
+            connection.shared[key] = nil
             if trimmed(draft).isEmpty, let text = incoming.text { draft = text }
             let picked = incoming.files.compactMap(stagedShared)
             if picked.count < incoming.files.count { problem = "Couldn’t read that file." }
             staged = Array((staged + picked).prefix(maxAttachments))
         }
         .onChange(of: connection.filesSent[channel.id]) { _, done in
-            guard let done else { return }
+            guard let done, uploading else { return }
             uploading = false
-            if let error = done.error { problem = error } else { (draft, staged, connection.replying[channel.id]) = ("", [], nil) }
+            if let error = done.error { problem = error } else { (draft, staged, connection.replying[key]) = ("", [], nil) }
         }
-        .onChange(of: connection.replying[channel.id]?.messageId) { _, id in
+        .onChange(of: connection.replying[key]?.messageId) { _, id in
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
@@ -388,11 +413,12 @@ private struct Composer: View {
 
     private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var editing: Message? { connection.editing[channel.id] }
-    private var placeholder: String { editing == nil ? "Message #\(channel.name)" : "Edit your message" }
+    private var editing: Message? { connection.editing[key] }
+    private var key: String { threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
+    private var placeholder: String { editing != nil ? "Edit your message" : threadId != nil ? "Reply in thread" : "Message #\(channel.name)" }
 
     private func stopEditing() {
-        (connection.editing[channel.id], draft) = (nil, "")
+        (connection.editing[key], draft) = (nil, "")
     }
 
     private func send() {
@@ -404,13 +430,13 @@ private struct Composer: View {
             connection.edit(editing, trimmed(draft))
             return stopEditing()
         }
-        let replyTo = connection.replying[channel.id]?.messageId
+        let replyTo = connection.replying[key]?.messageId
         if staged.isEmpty {
-            connection.send(trimmed(draft), to: channel.id, replyTo: replyTo)
-            (draft, connection.replying[channel.id]) = ("", nil)
+            connection.send(trimmed(draft), to: channel.id, replyTo: replyTo, threadId: threadId)
+            (draft, connection.replying[key]) = ("", nil)
         } else {
             (uploading, problem) = (true, nil)
-            connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file), replyTo: replyTo)
+            connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file), replyTo: replyTo, threadId: threadId)
         }
     }
 }

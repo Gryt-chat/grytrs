@@ -234,6 +234,22 @@ fn file_json(a: &gryt_core::protocol::Attachment, url: FileUrl) -> Value {
     }
 }
 
+// An update carries only what changed, so the apps get the merged summary.
+fn threads_json(st: &mut ServerState, kind: &str, payload: Value) -> Value {
+    st.apply_thread_summary(kind, &payload);
+    let list = if payload.is_array() { payload } else { json!([payload]) };
+    let threads: Vec<Value> = list.as_array().into_iter().flatten().filter_map(|t| match (kind, t["root_message_id"].as_str()) {
+        ("deleted", _) => Some(t.clone()),
+        (_, Some(root)) => st.thread_summaries.get(root).map(|m| Value::Object(m.clone())),
+        _ => None,
+    }).collect();
+    json!({ "type": "threads", "kind": kind, "threads": threads })
+}
+
+fn thread_json(t: &gryt_core::protocol::Thread) -> Value {
+    json!({ "thread_id": t.thread_id, "conversation_id": t.conversation_id, "root_message_id": t.root_message_id, "title": t.title, "created_by": t.created_by, "status": t.status, "reply_count": t.reply_count, "locked": t.locked, "tags": t.tags, "answer_message_id": t.answer_message_id, "last_message_at": t.last_message_at })
+}
+
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
     let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
     if m.sealed.is_some() {
@@ -378,7 +394,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_status"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -479,6 +495,27 @@ impl GrytSession {
                 }
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
+            (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
+                (Some(conversation_id), Some(root_message_id)) => {
+                    let _ = l.commands.send(Command::CreateThread { conversation_id, root_message_id, title: None });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "thread_start needs a conversation_id and root_message_id" })),
+            },
+            (Some("thread_fetch"), Some(l)) => match (text("conversation_id"), text("thread_id")) {
+                (Some(conversation_id), Some(thread_id)) => {
+                    let _ = l.commands.send(Command::FetchThread { conversation_id, thread_id, limit: 50, before: text("before") });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "thread_fetch needs a conversation_id and thread_id" })),
+            },
+            (Some("thread_status"), Some(l)) => match (text("conversation_id"), text("thread_id"), text("status")) {
+                (Some(conversation_id), Some(thread_id), Some(status)) => {
+                    let _ = l.commands.send(Command::SetThreadStatus { conversation_id, thread_id, status, answer_message_id: text("answer_message_id") });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "thread_status needs a conversation_id, thread_id and status" })),
+            },
             (Some("pins"), Some(l)) => match text("conversation_id") {
                 Some(conversation_id) => {
                     let _ = l.commands.send(Command::FetchPins { conversation_id });
@@ -510,11 +547,11 @@ impl GrytSession {
                 None => Some(json!({ "type": "error", "message": "search needs a query" })),
             },
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
-                (Some(conversation_id), Some(text)) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => {
-                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text, reply_to(), command["files"].as_array().expect("checked"))
+                (Some(conversation_id), Some(body)) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => {
+                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text("thread_id"), body, reply_to(), command["files"].as_array().expect("checked"))
                 }
-                (Some(conversation_id), Some(text)) => {
-                    let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: reply_to(), attachments: vec![] });
+                (Some(conversation_id), Some(body)) => {
+                    let _ = l.commands.send(Command::Send { thread_id: text("thread_id"), conversation_id, text: body, reply_to: reply_to(), attachments: vec![] });
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": "send needs a conversation_id and text" })),
@@ -804,6 +841,9 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             dm_feeds::store().apply_left(host, &id);
             Some(dms_json(host))
         }
+        Event::ThreadSummary { kind, payload } => Some(threads_json(st, kind, payload)),
+        Event::ThreadHistory(h) => Some(json!({ "type": "thread_history", "conversation_id": h.conversation_id, "thread": thread_json(&h.thread), "root": h.root.map(|m| message_json(st, &m, &url)), "messages": h.items.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>(), "has_more": h.has_more, "older": h.before.is_some() })),
+        Event::ThreadError(said) => Some(json!({ "type": "thread_error", "message": said })),
         Event::History(ms, page) => Some(json!({ "type": "history", "conversation_id": page.conversation_id, "has_more": page.has_more, "messages": ms.iter().map(|m| message_json(st, m, &url)).collect::<Vec<_>>() })),
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
@@ -1125,6 +1165,17 @@ mod tests {
         let (dark, light) = name_colors(&st, "mod");
         assert!(dark.is_some() && light.is_some() && dark != light);
         assert_eq!(name_colors(&st, "member"), (None, None));
+    }
+
+    #[test]
+    fn thread_updates_go_out_merged_and_deletes_as_sent() {
+        let mut st = ServerState { open: Some("c".into()), ..Default::default() };
+        threads_json(&mut st, "history", json!([{ "thread_id": "t", "root_message_id": "m", "conversation_id": "c", "title": "Plan", "reply_count": 1 }]));
+        let out = threads_json(&mut st, "updated", json!({ "thread_id": "t", "root_message_id": "m", "conversation_id": "c", "reply_count": 2 }));
+        assert_eq!((out["threads"][0]["title"].as_str(), out["threads"][0]["reply_count"].as_u64()), (Some("Plan"), Some(2)));
+        let gone = threads_json(&mut st, "deleted", json!({ "thread_id": "t", "root_message_id": "m", "conversation_id": "c" }));
+        assert_eq!(gone["threads"][0]["thread_id"], "t");
+        assert!(st.thread_summaries.get("m").is_none());
     }
 
     #[test]
