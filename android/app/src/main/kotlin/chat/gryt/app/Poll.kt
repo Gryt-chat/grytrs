@@ -32,6 +32,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import org.json.JSONArray
 import org.json.JSONObject
 
 // TS Poll: options until you vote, bars after. Holding an option lists who picked it, unless the poll is anonymous.
@@ -86,4 +108,147 @@ fun PollCard(poll: JSONObject, vote: (List<Int>) -> Unit) {
         }
         poll.text("roles")?.let { Txt(it, c.muted, 13.sp) }
     }
+}
+
+data class PollRole(val id: String, val name: String, val color: String?)
+
+private val durations = listOf("1 hour" to 3600, "1 day" to 86400, "2 days" to 172_800, "1 week" to 604_800, "Never" to null)
+
+// TS PollSheet: one empty option stays at the end to type into, up to ten.
+@Composable
+fun PollSheet(connection: ServerConnection, conversationId: String) {
+    val c = colors
+    var question by remember { mutableStateOf("") }
+    var options by remember { mutableStateOf(listOf("", "")) }
+    var multi by remember { mutableStateOf(false) }
+    var anonymous by remember { mutableStateOf(false) }
+    var duration by remember { mutableStateOf<Int?>(86400) }
+    var limitRoles by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(listOf<String>()) }
+    var tried by remember { mutableStateOf(false) }
+    val close = { connection.polling = false }
+    BackHandler(onBack = close)
+    val filled = options.map { it.trim() }.filter { it.isNotEmpty() }
+    val repeated = filled.map { it.lowercase() }.toSet().size != filled.size
+    val problem = when {
+        question.isBlank() -> "Add a question first."
+        filled.size < 2 -> "Add at least two options."
+        repeated -> "Two of the options are the same."
+        limitRoles && picked.isEmpty() -> "Pick at least one role."
+        else -> null
+    }
+    val setOption = { i: Int, v: String ->
+        val next = options.toMutableList().also { it[i] = v.take(100) }
+        if (next.none { it.isBlank() } && next.size < 10) next += ""
+        options = next
+    }
+    val move = { from: Int, to: Int -> if (to in options.indices) options = options.toMutableList().also { java.util.Collections.swap(it, from, to) } }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocus() }
+    val card = RoundedCornerShape(26.dp)
+    Column(
+        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)
+            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()).padding(space(3.5f)),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(card).background(c.surfaceRaised).border(1.dp, c.border, card)
+                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(space(4)),
+            verticalArrangement = Arrangement.spacedBy(space(4)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt("Cancel", c.accent, 16.sp, Modifier.clickable(role = Role.Button, onClick = close))
+                Txt("New poll", c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center)
+                Txt("Post", if (problem == null) c.accent else c.muted, 16.sp, Modifier.clickable(role = Role.Button) {
+                    tried = true
+                    if (problem == null) {
+                        connection.ask(JSONObject().put("type", "poll").put("conversation_id", conversationId).put("question", question.trim()).put("options", JSONArray(filled))
+                            .put("multi", multi).put("anonymous", anonymous).put("ends_in_seconds", duration ?: JSONObject.NULL).put("allowed_roles", if (limitRoles) JSONArray(picked) else JSONObject.NULL))
+                        close()
+                    }
+                }, weight = FontWeight.W700)
+            }
+            if (tried && problem != null) Txt(problem, c.danger, 13.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Txt("Question", c.muted, 13.sp, weight = FontWeight.W700)
+                PollField(question, "What are we playing Friday?", "Question", Modifier.focusRequester(first)) { question = it.take(300) }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
+                Txt("Options", c.muted, 13.sp, weight = FontWeight.W700)
+                options.forEachIndexed { i, o ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PollField(o, if (i < 2) "Option ${i + 1}" else "Add an option", "Option ${i + 1}", Modifier.weight(1f)) { setOption(i, it) }
+                        if (o.isNotBlank()) {
+                            PollIcon(Icon.ArrowUpBold, "Move option ${i + 1} up", i > 0) { move(i, i - 1) }
+                            PollIcon(Icon.ArrowDownBold, "Move option ${i + 1} down", options.getOrNull(i + 1)?.isNotBlank() == true) { move(i, i + 1) }
+                            PollIcon(Icon.XBold, "Remove option ${i + 1}", true) { options = options.filterIndexed { j, _ -> j != i }.let { it + List(maxOf(0, 2 - it.size)) { "" } } }
+                        }
+                    }
+                }
+                if (repeated) Txt("Two of the options are the same.", c.danger, 13.sp)
+            }
+            Column(Modifier.layout { m, cs ->
+                val inset = space(4).roundToPx()
+                val p = m.measure(cs.copy(minWidth = cs.maxWidth + 2 * inset, maxWidth = cs.maxWidth + 2 * inset))
+                layout(cs.maxWidth, p.height) { p.place(-inset, 0) }
+            }) {
+                SwitchRow("Allow more than one answer", "People can pick several options.", multi) { multi = it }
+                SwitchRow("Anonymous", "Nobody sees who voted for what, only the totals.", anonymous) { anonymous = it }
+                SwitchRow("Only some roles can answer", "Everyone else sees the results.", limitRoles) { limitRoles = it }
+            }
+            if (limitRoles) Pills {
+                connection.pollRoles.orEmpty().forEach { r ->
+                    val on = r.id in picked
+                    PollPill(on, { picked = if (on) picked - r.id else picked + r.id }) {
+                        r.color?.let(::parseHex)?.let { Box(Modifier.size(10.dp).clip(CircleShape).background(it)) }
+                        Txt(r.name, c.text, 14.sp, oneLine = true)
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Txt("Ends", c.muted, 13.sp, weight = FontWeight.W700)
+                Pills { durations.forEach { (label, seconds) -> PollPill(duration == seconds, { duration = seconds }) { Txt(label, c.text, 14.sp, oneLine = true) } } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pills(content: @Composable () -> Unit) =
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+
+@Composable
+private fun PollPill(on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val c = colors
+    Row(
+        Modifier.height(36.dp).clip(CircleShape).background(if (on) c.accent.copy(alpha = 0.16f) else c.surfaceRaised).border(1.dp, if (on) c.accent else c.border, CircleShape)
+            .semantics { selected = on }.clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
+}
+
+@Composable
+private fun PollIcon(icon: Icon, name: String, on: Boolean, onClick: () -> Unit) =
+    Box(Modifier.size(32.dp, 44.dp).semantics { contentDescription = name }.clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        IconView(icon, 18.dp, colors.muted.copy(alpha = if (on) 1f else 0.3f))
+    }
+
+@Composable
+private fun PollField(value: String, placeholder: String, name: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val c = colors
+    val shape = RoundedCornerShape(12.dp)
+    BasicTextField(
+        value, onChange,
+        modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).semantics { contentDescription = name },
+        textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Atkinson),
+        singleLine = true,
+        cursorBrush = SolidColor(c.accent),
+        decorationBox = { inner ->
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                if (value.isEmpty()) Txt(placeholder, c.muted, 16.sp, oneLine = true)
+                inner()
+            }
+        },
+    )
 }

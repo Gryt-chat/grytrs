@@ -230,6 +230,7 @@ fun ShellView(shell: Shell) {
         } else if (connection != null && channel != null) {
             if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { shell.jumpTo = it }
             if (connection.composingTopic) NewTopicSheet(connection, channel.tags)
+            if (connection.polling) PollSheet(connection, channel.id)
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
