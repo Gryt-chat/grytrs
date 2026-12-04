@@ -20,6 +20,9 @@ pub enum Input {
     Ready { scope: String, me: String },
     Session(Event),
     Send { conversation_id: String, content: Content },
+    Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
+    Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
+    Ids { conversation_id: String, done: std::sync::mpsc::Sender<HashSet<String>> },
     GroupSend { conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool },
     Mode { conversation_id: String, peer: String },
     History { conversation_id: String },
@@ -67,6 +70,7 @@ pub enum DmEvent {
     Undecryptable { conversation_id: String, seq: u64, reason: String },
     Lost { conversation_id: String, reason: String },
     Joined { conversation_id: String },
+    Imported { conversation_id: String },
     // Failures carry the driver's code and its message for the person.
     OwnDevices(Result<Vec<OwnDevice>, (String, String)>),
     OwnDeviceRemoved { device_id: String, error: Option<(String, String)> },
@@ -401,6 +405,30 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     let flight = Flight::for_content(&o.conversation_id, &peer, &content, Some(&device_name), &files);
                     r.deliver(&*store, &seed, flight, o, content, &mut out).await;
                     r.sync_outbox(&*store, &seed);
+                }
+                Some(Input::Import { conversation_id, content, attachment_ids, done }) => {
+                    let Some(r) = running.as_mut().filter(|r| r.started) else { let _ = done.send(Err("Encrypted messages aren't ready on this server yet.".into())); continue };
+                    let peer = r.people.members.lock().unwrap().get(&conversation_id).and_then(|ms| ms.iter().find(|m| **m != r.people.me).cloned());
+                    let Some(peer) = peer else { let _ = done.send(Err("This conversation isn't ready to send to.".into())); continue };
+                    let mut flight = Flight::for_content(&conversation_id, &peer, &content, None, &attachment_ids);
+                    let sent = match r.driver.fly(&mut flight).await {
+                        Ok(_) => {
+                            let (me, device) = (r.people.me.clone(), r.driver.device_id().to_string());
+                            r.apply(&*store, &seed, &conversation_id, &me, &device, content, now_ms());
+                            out(DmEvent::Imported { conversation_id });
+                            Ok(())
+                        }
+                        Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
+                    };
+                    let _ = done.send(sent);
+                }
+                Some(Input::Imported { conversation_id, sender, id, entries, at }) => if let Some(r) = running.as_mut() {
+                    r.archive.apply(&conversation_id, &sender, None, Content::Import { id, entries }, at);
+                    r.save(&*store, &seed);
+                    out(DmEvent::Imported { conversation_id });
+                },
+                Some(Input::Ids { conversation_id, done }) => {
+                    let _ = done.send(running.as_ref().map(|r| r.archive.messages(&conversation_id).iter().map(|m| m.message_id.clone()).collect()).unwrap_or_default());
                 }
                 Some(Input::GroupSend { conversation_id, id, text, reply_to, plaintext_ok }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Failed { conversation_id, id, error: "not_ready".into() }); continue };
