@@ -2,6 +2,10 @@ package chat.gryt.app
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -117,7 +121,20 @@ private fun CardHeader(shell: Shell) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Avatar(96.dp, image = shell.owl, picture = shell.picture)
+        val connection = shell.connection
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(shell::setPicture) }
+        if (connection == null) Avatar(96.dp, image = shell.owl)
+        else Box(
+            Modifier.alpha(if (connection.pictureSaving) 0.6f else 1f)
+                .clickable(enabled = connection.online && !connection.pictureSaving, role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                .semantics { contentDescription = "Change your picture" },
+        ) {
+            Avatar(96.dp, image = shell.owl, picture = shell.picture)
+            Box(Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(c.accent).border(2.dp, c.surface, CircleShape), contentAlignment = Alignment.Center) {
+                if (connection.pictureSaving) Spinner(c.onAccent, 14.dp)
+                else IconView(Icon.PencilSimpleFill, 14.dp, c.onAccent)
+            }
+        }
         BasicTextField(
             draft,
             { draft = it },
@@ -133,8 +150,7 @@ private fun CardHeader(shell: Shell) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         )
-        val n = shell.servers.size
-        Txt(if (n == 0) "Not on a server yet" else if (n == 1) "On 1 server" else "On $n servers", c.muted, 14.sp)
+        Txt(connection?.let { "on ${shell.serverName(it.server.host)}" } ?: "On this device", c.muted, 14.sp)
     }
 }
 

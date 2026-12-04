@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
@@ -61,11 +62,37 @@ struct YouScreen: View {
 private struct CardHeader: View {
     @Environment(Shell.self) private var shell
     @State private var draft = ""
+    @State private var picked: PhotosPickerItem?
     @FocusState private var editing: Bool
 
     var body: some View {
         VStack(spacing: 12) {
-            Avatar(size: 96, image: shell.owl, picture: shell.picture)
+            if let connection = shell.connection {
+                PhotosPicker(selection: $picked, matching: .images, preferredItemEncoding: .compatible) {
+                    Avatar(size: 96, image: shell.owl, picture: shell.picture)
+                        .overlay(alignment: .bottomTrailing) {
+                            Group {
+                                if connection.pictureSaving { ProgressView().tint(Theme.onAccent) } else { IconView(.pencilSimpleFill, size: 14, color: Theme.onAccent) }
+                            }
+                            .frame(width: 30, height: 30)
+                            .background(Theme.accent, in: Circle())
+                            .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
+                        }
+                        .opacity(connection.pictureSaving ? 0.6 : 1)
+                }
+                .disabled(!connection.online || connection.pictureSaving)
+                .accessibilityLabel("Change your picture")
+                .onChange(of: picked) {
+                    guard let item = picked else { return }
+                    picked = nil
+                    Task {
+                        guard let data = try? await item.loadTransferable(type: Data.self) else { return shell.show("Couldn't read that picture") }
+                        shell.setPicture(data)
+                    }
+                }
+            } else {
+                Avatar(size: 96, image: shell.owl)
+            }
             TextField("Nickname", text: $draft)
                 .font(Theme.font(22, 700)).foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
@@ -84,11 +111,7 @@ private struct CardHeader: View {
     }
 
     private var servers: String {
-        switch shell.servers.count {
-        case 0: "Not on a server yet"
-        case 1: "On 1 server"
-        case let n: "On \(n) servers"
-        }
+        shell.server.map { "on \($0.name)" } ?? "On this device"
     }
 }
 
