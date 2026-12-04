@@ -67,6 +67,9 @@ struct MessageActions: View {
     var picture: URL?
     var pinned = false
     var reply: (() -> Void)?
+    var edit: (() -> Void)?
+    var report: (() -> Void)?
+    var delete: (() -> Void)?
     let close: () -> Void
     var setPinned: ((Bool) -> Void)?
 
@@ -93,6 +96,9 @@ struct MessageActions: View {
                         if let reply { action(.arrowBendUpLeftBold, "Reply", first: true, run: reply) }
                         action(.copy, "Copy text", first: reply == nil) { UIPasteboard.general.string = message.text }
                         if let setPinned { action(pinned ? .pushPinSlash : .pushPin, pinned ? "Unpin" : "Pin") { setPinned(!pinned) } }
+                        if let edit { action(.pencilSimpleFill, "Edit", run: edit) }
+                        if let report { action(.flagFill, "Report", danger: true, run: report) }
+                        if let delete { action(.trashSimpleFill, "Delete", danger: true, run: delete) }
                     }
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
@@ -105,14 +111,14 @@ struct MessageActions: View {
         .transition(.opacity)
     }
 
-    private func action(_ icon: Icon, _ label: String, first: Bool = false, run: @escaping () -> Void) -> some View {
+    private func action(_ icon: Icon, _ label: String, first: Bool = false, danger: Bool = false, run: @escaping () -> Void) -> some View {
         Button {
             close()
             run()
         } label: {
             HStack(spacing: 12) {
-                IconView(icon, size: 19, color: Theme.muted)
-                Text(label).font(Theme.font(16)).foregroundStyle(Theme.text)
+                IconView(icon, size: 19, color: danger ? Theme.danger : Theme.muted)
+                Text(label).font(Theme.font(16)).foregroundStyle(danger ? Theme.danger : Theme.text)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)

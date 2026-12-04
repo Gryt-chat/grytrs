@@ -24,8 +24,14 @@ struct ChannelScreen: View {
         .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { jump = $0 } }
         .overlay {
             if let held {
+                let ours = held.canReply && connection.acknowledged(held.messageId)
+                let mine = held.senderId == connection.me
                 MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true,
-                               reply: held.canReply ? { connection.replying[channel.id] = held } : nil) {
+                               reply: held.canReply ? { connection.replying[channel.id] = held } : nil,
+                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealedNote == nil
+                                   ? { (connection.replying[channel.id], connection.editing[channel.id]) = (nil, held) } : nil,
+                               report: ours && !mine ? { connection.report(held) } : nil,
+                               delete: ours && mine ? { connection.delete(held) } : nil) {
                     self.held = nil
                 } setPinned: { connection.setPinned(held, $0) }
             }
@@ -206,6 +212,8 @@ struct MessageRow: View {
                     if let connection, let links = message.links, !links.isEmpty {
                         LinkCards(urls: links, conversationId: message.conversationId, connection: connection)
                     }
+                    let marks = [connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+                    if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 }
                 .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
                 if face && right { avatar }
@@ -247,7 +255,9 @@ private struct Composer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let parent = connection.replying[channel.id] {
+            if let editing {
+                ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
+            } else if let parent = connection.replying[channel.id] {
                 ReplyBar(parent: parent) { connection.replying[channel.id] = nil }
             }
             VStack(spacing: 0) {
@@ -263,26 +273,26 @@ private struct Composer: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
-                    add
-                    TextField("", text: $draft, prompt: Text("Message #\(channel.name)").foregroundStyle(Theme.muted), axis: .vertical)
+                    if editing == nil { add }
+                    TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: .vertical)
                         .font(Theme.font(16))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1...6)
                         .focused($focused)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 8)
-                        .accessibilityLabel("Message #\(channel.name)")
+                        .accessibilityLabel(placeholder)
                     if !trimmed(draft).isEmpty || !staged.isEmpty {
                         Button(action: send) {
                             Group {
-                                if uploading { ProgressView().tint(Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
+                                if editing != nil { IconView(.checkBold, size: 20, color: Theme.onAccent) } else if uploading { ProgressView().tint(Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
                             }
                             .frame(width: 32, height: 32)
                             .background(Theme.accent, in: Circle())
                         }
                         .buttonStyle(PressScale())
                         .padding(.bottom, 2)
-                        .accessibilityLabel(uploading ? "Sending" : "Send")
+                        .accessibilityLabel(editing != nil ? "Save" : uploading ? "Sending" : "Send")
                     }
                 }
                 .padding(6)
@@ -311,6 +321,9 @@ private struct Composer: View {
         }
         .onChange(of: connection.replying[channel.id]?.messageId) { _, id in
             if id != nil { focused = true }
+        }
+        .onChange(of: editing?.messageId, initial: true) { _, id in
+            if id != nil, let editing { (draft, focused) = (editing.text, true) }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
@@ -365,10 +378,21 @@ private struct Composer: View {
 
     private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var editing: Message? { connection.editing[channel.id] }
+    private var placeholder: String { editing == nil ? "Message #\(channel.name)" : "Edit your message" }
+
+    private func stopEditing() {
+        (connection.editing[channel.id], draft) = (nil, "")
+    }
+
     private func send() {
         guard !uploading else { return }
         guard connection.status == .ready, connection.online else {
             return shell.show("\(server.name) isn’t connected", "Your message is still in the box. Send it again once the server is back.")
+        }
+        if let editing {
+            connection.edit(editing, trimmed(draft))
+            return stopEditing()
         }
         let replyTo = connection.replying[channel.id]?.messageId
         if staged.isEmpty {
