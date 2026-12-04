@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val STATUS = mapOf("in_voice" to "In Voice", "online" to "Online", "afk" to "AFK", "offline" to "Offline")
+private val LEVEL = mapOf("all" to "Everything", "mentions" to "Only mentions", "none" to "Muted")
 
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
 @Composable
@@ -64,6 +65,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                         GrytButton("Edit group", Tone.Neutral, size = ButtonSize.Small, onClick = editGroup)
                     }
                 }
+                Notifications(shell, connection.server.host, conversation.id, group)
                 if (group) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Section("Members", "${conversation.members.size + 1} with you")
@@ -120,6 +122,26 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Notifications(shell: Shell, host: String, id: String, group: Boolean) {
+    val c = colors
+    val level = shell.notify?.level(host, id) ?: "all"
+    val choices = if (group) listOf("all", "mentions", "none") else listOf("all", "none")
+    Row(
+        Modifier.fillMaxWidth().semantics { contentDescription = "Notifications, ${LEVEL[level]}" }.clickable(role = Role.Button) {
+            shell.sheet = Sheet("Notifications", null, choices.map { value ->
+                val label = if (value == "none") "Nothing" else LEVEL.getValue(value)
+                SheetOption(if (value == level) "$label ✓" else label) { shell.setNotify(mapOf("host" to host, "conversation_id" to id) + if (value == "all") emptyMap() else mapOf("level" to value)) }
+            })
+        }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        IconView(if (level == "none") Icon.BellSlashFill else Icon.BellFill, 18.dp, c.muted)
+        Txt("Notifications", c.text, 15.sp, Modifier.weight(1f))
+        Txt(LEVEL[level] ?: "Everything", c.muted, 14.sp)
     }
 }
 

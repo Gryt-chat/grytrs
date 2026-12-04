@@ -84,6 +84,7 @@ public enum Command: Encodable, Sendable {
     case pushUnregister(relay: String?)
     case notifyPrefs
     case notifySet(host: String?, level: String?)
+    case notifyConversation(host: String, id: String, level: String?)
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
@@ -425,6 +426,11 @@ public enum Command: Encodable, Sendable {
         case let .notifySet(host, level):
             try c.encode("notify_set", forKey: .type)
             try c.encodeIfPresent(host, forKey: .host)
+            try c.encodeIfPresent(level, forKey: .level)
+        case let .notifyConversation(host, id, level):
+            try c.encode("notify_set", forKey: .type)
+            try c.encode(host, forKey: .host)
+            try c.encode(id, forKey: .conversationId)
             try c.encodeIfPresent(level, forKey: .level)
         case let .notifyDmText(on):
             try c.encode("notify_set", forKey: .type)
@@ -825,6 +831,7 @@ public struct ThemeCollection: Decodable, Sendable, Equatable {
 public struct NotifyPrefs: Decodable, Sendable, Equatable {
     public let global: String
     public let servers: [String: String]
+    public let conversations: [Conversation]
     public let dmText: Bool
     public let messageSound: String
     public let ringtone: String
@@ -834,6 +841,16 @@ public struct NotifyPrefs: Decodable, Sendable, Equatable {
     public struct Preset: Decodable, Sendable, Equatable {
         public let id: String
         public let label: String
+    }
+
+    public struct Conversation: Decodable, Sendable, Equatable {
+        public let host: String
+        public let id: String
+        public let level: String
+    }
+
+    public func level(_ host: String, _ id: String) -> String {
+        conversations.first { $0.host == host && $0.id == id }?.level ?? "all"
     }
 }
 

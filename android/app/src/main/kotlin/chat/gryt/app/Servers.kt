@@ -38,7 +38,10 @@ data class JoinedServer(val host: String, val name: String, val secure: Boolean)
 data class NotifyPrefs(
     val global: String, val servers: Map<String, String>, val dmText: Boolean,
     val messageSound: String, val ringtone: String, val messageSounds: List<Pair<String, String>>, val ringtones: List<Pair<String, String>>,
-)
+    val conversations: Map<Pair<String, String>, String> = emptyMap(),
+) {
+    fun level(host: String, id: String) = conversations[host to id] ?: "all"
+}
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
@@ -1033,6 +1036,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 notify = NotifyPrefs(
                     e.getString("global"), e.getJSONObject("servers").let { s -> s.keys().asSequence().associateWith { s.getString(it) } }, e.getBoolean("dm_text"),
                     e.getString("message_sound"), e.getString("ringtone"), presets("message_sounds"), presets("ringtones"),
+                    e.getJSONArray("conversations").objects().associate { (it.getString("host") to it.getString("id")) to it.getString("level") },
                 )
             }
             "theme_editor" -> themeEditor = themeEditorView(e)
