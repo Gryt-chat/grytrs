@@ -15,6 +15,7 @@ internal object GrytNative {
     external fun sessionPollEventJson(session: Long): ByteArray?
     external fun sessionFree(session: Long)
     external fun sessionSetEventReceiver(session: Long, receiver: Any): Long
+    external fun sessionSetVideoReceiver(session: Long, receiver: Any): Long
     external fun receiverFree(receiver: Long)
     external fun storeNew(storage: DeviceStorage): Long
     external fun storeFree(store: Long)
@@ -25,12 +26,23 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
     private var handle = GrytNative.sessionNew(config.toString().toByteArray(), store)
     private val received = Channel<JSONObject>(Channel.UNLIMITED)
     private val receiver: Long
+    private val videoReceiver: Long
+
+    // Called on the call's thread with whole frames of the video asked for with video_watch.
+    @Volatile var onVideo: ((user: String, track: Int, codec: Int, data: ByteArray) -> Unit)? = null
 
     init {
         if (handle == 0L) GrytNative.storeFree(store)
         check(handle != 0L) { "gryt_session_new refused the config" }
         receiver = GrytNative.sessionSetEventReceiver(handle, this)
         check(receiver != 0L) { "the event receiver couldn't be set" }
+        videoReceiver = GrytNative.sessionSetVideoReceiver(handle, this)
+        check(videoReceiver != 0L) { "the video receiver couldn't be set" }
+    }
+
+    @Suppress("unused")
+    private fun onFrame(user: String, track: Int, codec: Int, data: ByteArray) {
+        onVideo?.invoke(user, track, codec, data)
     }
 
     @Suppress("unused")
@@ -73,6 +85,7 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
         if (handle != 0L) {
             GrytNative.sessionFree(handle)
             GrytNative.receiverFree(receiver)
+            GrytNative.receiverFree(videoReceiver)
             GrytNative.storeFree(store)
             received.close()
         }

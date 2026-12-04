@@ -91,6 +91,37 @@ JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionSetEventReceiver(J
     return (jlong)(intptr_t)r;
 }
 
+static void frame(void *user_data, const char *user, uint8_t track, uint8_t codec, int keyframe, const uint8_t *data, size_t len) {
+    Receiver *r = user_data;
+    JNIEnv *env = attach();
+    if (env == NULL) return;
+    jstring who = (*env)->NewStringUTF(env, user);
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)len);
+    if (who != NULL && bytes != NULL) {
+        (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)len, (const jbyte *)data);
+        (*env)->CallVoidMethod(env, r->receiver, r->on_event, who, (jint)track, (jint)codec, bytes);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    }
+    if (who) (*env)->DeleteLocalRef(env, who);
+    if (bytes) (*env)->DeleteLocalRef(env, bytes);
+}
+
+JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionSetVideoReceiver(JNIEnv *env, jobject self, jlong session, jobject receiver) {
+    Receiver *r = malloc(sizeof *r);
+    if (r == NULL) return 0;
+    r->receiver = (*env)->NewGlobalRef(env, receiver);
+    jclass cls = (*env)->GetObjectClass(env, receiver);
+    r->on_event = (*env)->GetMethodID(env, cls, "onFrame", "(Ljava/lang/String;II[B)V");
+    (*env)->DeleteLocalRef(env, cls);
+    if (r->on_event == NULL) {
+        (*env)->DeleteGlobalRef(env, r->receiver);
+        free(r);
+        return 0;
+    }
+    gryt_session_set_video_callback((GrytSession *)(intptr_t)session, frame, r);
+    return (jlong)(intptr_t)r;
+}
+
 JNIEXPORT void JNICALL Java_chat_gryt_core_GrytNative_receiverFree(JNIEnv *env, jobject self, jlong receiver) {
     Receiver *r = (Receiver *)(intptr_t)receiver;
     if (r == NULL) return;
