@@ -163,6 +163,19 @@ struct ControlButton: View {
     }
 }
 
+private struct TalkButton: View {
+    let connection: ServerConnection
+
+    var body: some View {
+        IconView(.microphoneFill, size: 22, color: connection.talking ? Theme.onAccent : Theme.text)
+            .frame(width: 52, height: 52)
+            .background(connection.talking ? Theme.accent : Theme.surfaceRaised, in: Circle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in connection.talking = true }.onEnded { _ in connection.talking = false })
+            .accessibilityLabel("Hold to talk")
+            .accessibilityAddTraits(connection.talking ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
 private struct CallControls: View {
     @Environment(Shell.self) private var shell
     let connection: ServerConnection
@@ -174,8 +187,12 @@ private struct CallControls: View {
     var body: some View {
         HStack(spacing: 12) {
             let (lockedMic, lockedEar) = (connection.serverMuted, connection.serverDeafened)
-            ControlButton(icon: call.muted || lockedMic ? .microphoneSlashFill : .microphoneFill, label: call.muted || lockedMic ? "Unmute" : "Mute", state: lockedMic ? .blocked : call.muted ? .off : .idle) {
-                if lockedMic { shell.show("You are server muted by an admin.") } else { onMute() }
+            if connection.pushToTalk, !call.muted, !lockedMic {
+                TalkButton(connection: connection)
+            } else {
+                ControlButton(icon: call.muted || lockedMic ? .microphoneSlashFill : .microphoneFill, label: call.muted || lockedMic ? "Unmute" : "Mute", state: lockedMic ? .blocked : call.muted ? .off : .idle) {
+                    if lockedMic { shell.show("You are server muted by an admin.") } else { onMute() }
+                }
             }
             ControlButton(icon: call.deafened || lockedEar ? .earSlashFill : .earFill, label: call.deafened || lockedEar ? "Undeafen" : "Deafen", state: lockedEar ? .blocked : call.deafened ? .off : .idle) {
                 if lockedEar { shell.show("You are server deafened by an admin.") } else { onDeafen() }

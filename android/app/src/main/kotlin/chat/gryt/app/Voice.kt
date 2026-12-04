@@ -54,7 +54,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -204,7 +208,8 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
         }
         Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
             val (lockedMic, lockedEar) = connection.serverMuted to connection.serverDeafened
-            ControlButton(if (call.muted || lockedMic) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted || lockedMic) "Unmute" else "Mute", call.muted, blocked = lockedMic) {
+            if (connection.pushToTalk && !call.muted && !lockedMic) TalkButton(connection)
+            else ControlButton(if (call.muted || lockedMic) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted || lockedMic) "Unmute" else "Mute", call.muted, blocked = lockedMic) {
                 if (lockedMic) shell.show("You are server muted by an admin.") else connection.setVoice(!call.muted, call.deafened)
             }
             ControlButton(if (call.deafened || lockedEar) Icon.EarSlashFill else Icon.EarFill, if (call.deafened || lockedEar) "Undeafen" else "Deafen", call.deafened, blocked = lockedEar) {
@@ -282,6 +287,17 @@ private fun CallTile(person: CallPerson, picture: ImageBitmap?, modifier: Modifi
             }
         }
     }
+}
+
+@Composable
+private fun TalkButton(connection: ServerConnection) {
+    val c = colors
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(if (connection.talking) c.accent else c.surfaceRaised)
+            .pointerInput(connection) { detectTapGestures(onPress = { connection.talk(true); tryAwaitRelease(); connection.talk(false) }) }
+            .semantics { contentDescription = "Hold to talk"; role = Role.Button; selected = connection.talking },
+        contentAlignment = Alignment.Center,
+    ) { IconView(Icon.MicrophoneFill, 22.dp, if (connection.talking) c.onAccent else c.text) }
 }
 
 @Composable
