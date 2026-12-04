@@ -560,6 +560,8 @@ final class Shell {
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
     let micCheck = MicCheck()
+    var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
+    var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
     var pushToTalk: Bool {
         didSet {
             UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
@@ -668,6 +670,8 @@ final class Shell {
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
+        messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
+        ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
         themeId = defaults.string(forKey: "gryt.theme")
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {

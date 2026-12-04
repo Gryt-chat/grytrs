@@ -379,7 +379,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
                             val state = connection.dmStates[m.id]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
-                                MessageRow(m.copy(name = name(m.sender)), showHeader = newestFirst.getOrNull(i + 1)?.sender != m.sender, pinned = false, picture = shell.picture(connection, m.sender)) {}
+                                MessageRow(m.copy(name = name(m.sender)), showHeader = newestFirst.getOrNull(i + 1)?.sender != m.sender, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me) {}
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
                         }
