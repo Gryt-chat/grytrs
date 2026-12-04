@@ -395,7 +395,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "mark_read" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -552,10 +552,20 @@ impl GrytSession {
                 }
                 None => Some(json!({ "type": "error", "message": "pins needs a conversation_id" })),
             },
+            (Some("mark_read"), Some(l)) => {
+                let scope = text("conversation_id").map_or(gryt_core::mark_read::Scope::Server, |id| gryt_core::mark_read::Scope::Conversation { id });
+                let mut st = l.state.lock().expect("state");
+                for c in st.mark_read(&scope) {
+                    let _ = l.commands.send(c);
+                }
+                Some(unread_json(&st))
+            }
             (Some("unread"), Some(l)) => {
                 let _ = l.commands.send(Command::ListRead);
                 let _ = l.commands.send(Command::ListMentions);
-                None
+                let mut st = l.state.lock().expect("state");
+                st.muted = notify::muted(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &st);
+                Some(unread_json(&st))
             }
             (Some("typing"), Some(l)) => match text("conversation_id") {
                 Some(conversation_id) => {
@@ -720,14 +730,18 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let before = matches!(event, Event::Roster(_) | Event::CallMembers { .. }).then(|| state.call_members.clone());
             let unread_before = matches!(event, Event::Message(_)).then(|| unread_json(&state));
             let notice = if let Event::Message(m) = &event { notify::notice(storage.as_deref().map(|s| s as &dyn Storage), &state, &host, m) } else { None };
+            let channels = matches!(event, Event::Channels(_));
             let mut out = apply(&mut state, &host, secure, s, event, at, &tx);
+            if channels {
+                state.muted = notify::muted(storage.as_deref().map(|s| s as &dyn Storage), &host, &state);
+            }
             if let (Some(n), Some(o)) = (notice, out.as_mut()) {
                 o["notice"] = n;
             }
             if let Some(peer) = before.and_then(|b| voice::peer_sound(&state, &b)) {
                 voice::sound(&events, peer);
             }
-            let unread = unread_before.map(|b| (b, unread_json(&state))).and_then(|(b, now)| (b != now).then_some(now));
+            let unread = unread_before.map(|b| (b, unread_json(&state))).and_then(|(b, now)| (b != now).then_some(now)).or_else(|| channels.then(|| unread_json(&state)));
             let side = redraw.then(|| sidebar::json(&state));
             let rights = rights.then(|| admin::rights(&state));
             drop(state);
@@ -1083,8 +1097,11 @@ fn ring_json(kind: &str, r: &gryt_core::dm_call::Ring) -> Value {
 }
 
 fn unread_json(st: &ServerState) -> Value {
-    let threads: HashMap<&str, usize> = st.thread_unread.iter().map(|(id, (_, n))| (id.as_str(), *n)).collect();
-    json!({ "type": "unread", "unread": st.unread, "mentions": st.mentions, "threads": threads, "thread_unread": st.thread_unread_in() })
+    let loud = |id: &str| !st.muted.contains(id);
+    let keep = |m: &HashMap<String, usize>| m.iter().filter(|(id, _)| loud(id)).map(|(id, n)| (id.clone(), *n)).collect::<HashMap<_, _>>();
+    let threads: HashMap<&str, usize> = st.thread_unread.iter().filter(|(_, (c, _))| loud(c)).map(|(id, (_, n))| (id.as_str(), *n)).collect();
+    let thread_unread: HashMap<&str, usize> = st.thread_unread_in().into_iter().filter(|(c, _)| loud(c)).collect();
+    json!({ "type": "unread", "unread": keep(&st.unread), "mentions": keep(&st.mentions), "threads": threads, "thread_unread": thread_unread })
 }
 
 fn reports_json(st: &ServerState, toast: Option<String>) -> Value {

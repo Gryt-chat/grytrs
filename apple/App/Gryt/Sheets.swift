@@ -102,6 +102,9 @@ struct ServerMenu: ViewModifier {
                 if server.host == shell.activeHost, shell.connection?.rights?.tabs.contains(where: { AdminPage.entry($0) != nil }) == true {
                     Button("Server settings") { shell.openSettings() }
                 }
+                if let c = shell.connections[server.host], c.unread.waiting > 0 {
+                    Button("Mark as read") { c.markRead() }
+                }
                 Button("Copy address") { shell.copyAddress(server.host) }
                 Button("Leave \(server.name)", role: .destructive) { leaving = server }
                 Button("Cancel", role: .cancel) {}

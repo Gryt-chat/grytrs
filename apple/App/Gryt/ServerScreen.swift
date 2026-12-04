@@ -264,6 +264,11 @@ private struct ChannelRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPress())
+        .contextMenu {
+            if loud {
+                Button("Mark as read") { shell.connection?.markRead(channel.id) }
+            }
+        }
         .accessibilityLabel(channel.name)
     }
 

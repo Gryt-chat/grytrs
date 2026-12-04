@@ -37,6 +37,8 @@ pub struct ServerState {
     // Replies per thread since connect, with the channel each hangs off.
     pub thread_unread: HashMap<String, (String, usize)>,
     pub thread_on_screen: Option<String>,
+    // Channels whose notification level is Nothing; their counts never reach a pill.
+    pub muted: HashSet<String>,
     pub pins: Vec<Message>,
     pub dm_messages: HashMap<String, Vec<Message>>,
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
@@ -758,6 +760,30 @@ impl ServerState {
         }
         out.push(Command::MarkRead(Emit::ReadSet { conversation_id: id.to_string(), message_id: None }));
         out
+    }
+
+    // Clears the counts here at once and tells the server, threads included, as TS readConversation and readServer do.
+    pub fn mark_read(&mut self, scope: &gryt_core::mark_read::Scope) -> Vec<Command> {
+        use gryt_core::mark_read::Clear;
+        let unread: Vec<String> = self.unread.keys().cloned().collect();
+        let work = gryt_core::mark_read::work_for(scope, &unread);
+        for clear in &work.clears {
+            match clear {
+                Clear::Server => {
+                    self.unread.clear();
+                    self.mentions.clear();
+                    self.first_unread.clear();
+                    self.thread_unread.clear();
+                }
+                Clear::Conversation { id } => {
+                    self.unread.remove(id);
+                    self.mentions.remove(id);
+                    self.first_unread.remove(id);
+                    self.thread_unread.retain(|_, (c, _)| c != id);
+                }
+            }
+        }
+        work.emits.into_iter().map(Command::MarkRead).collect()
     }
 
     pub fn seen_open(&mut self) -> Option<Command> {
@@ -1529,6 +1555,20 @@ mod tests {
         st.show_thread(None);
         st.apply_thread_reply(reply("t", "u"));
         assert_eq!(st.thread_unread_in().get("c"), Some(&1));
+    }
+
+    #[test]
+    fn mark_read_clears_a_channel_with_its_threads_or_the_whole_server() {
+        use gryt_core::mark_read::{Emit, Scope};
+        let mut st = ServerState::default();
+        st.unread.extend([("a".to_string(), 2), ("b".to_string(), 1)]);
+        st.mentions.insert("a".into(), 1);
+        st.thread_unread.extend([("t".to_string(), ("a".to_string(), 3)), ("u".to_string(), ("b".to_string(), 1))]);
+        let sent = st.mark_read(&Scope::Conversation { id: "a".into() });
+        assert!(matches!(&sent[..], [Command::MarkRead(Emit::MentionsSeen { include_threads: true, .. }), Command::MarkRead(Emit::ReadSet { .. })]));
+        assert_eq!((st.unread.len(), st.mentions.len(), st.thread_unread.keys().collect::<Vec<_>>()), (1, 0, vec![&"u".to_string()]));
+        assert_eq!(st.mark_read(&Scope::Server).len(), 2);
+        assert!(st.unread.is_empty() && st.thread_unread.is_empty());
     }
 
     #[test]
