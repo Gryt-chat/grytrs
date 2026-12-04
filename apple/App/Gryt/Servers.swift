@@ -1164,6 +1164,12 @@ final class Shell {
         if let activeHost { openChannels[activeHost] = nil }
     }
 
+    func goToChannel(host: String, id: String) {
+        guard connections[host] != nil else { return }
+        (activeHost, tab, switcherOpen) = (host, .server, false)
+        openChannels[host] = id
+    }
+
     func pick(_ server: JoinedServer) {
         activeHost = server.host
         tab = .server

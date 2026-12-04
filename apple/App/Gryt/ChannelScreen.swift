@@ -183,7 +183,7 @@ struct MessageRow: View {
                             if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
                         }
                     }
-                    let body = MessageText(message: message, size: compact ? 16.5 : 16, lineSpacing: compact ? 8 : 6)
+                    let body = MessageText(message: message, host: connection?.server.host, size: compact ? 16.5 : 16, lineSpacing: compact ? 8 : 6)
                     if bubbles {
                         body.padding(10)
                             .background(mine ? Theme.accent.opacity(0.2) : Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd + 10))
