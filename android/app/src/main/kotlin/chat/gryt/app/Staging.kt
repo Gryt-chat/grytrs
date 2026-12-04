@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.Image
@@ -72,6 +73,13 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
             json.put("width", if (turned) bounds.outHeight else bounds.outWidth).put("height", if (turned) bounds.outWidth else bounds.outHeight)
             val sample = Integer.highestOneBit(maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 168))
             preview = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
+    } else if (mime.startsWith("video/")) {
+        val r = MediaMetadataRetriever()
+        val frame = try { r.setDataSource(file.path); r.frameAtTime } finally { r.release() }
+        if (frame != null) {
+            json.put("width", frame.width).put("height", frame.height)
+            preview = frame.asImageBitmap()
         }
     }
     StagedFile(file.name, json, preview)

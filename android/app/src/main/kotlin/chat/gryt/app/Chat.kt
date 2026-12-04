@@ -269,7 +269,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
         scope.launch {
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { stage(context, it, photo) } }
-            if (null in picked) problem = if (photo) "Couldn’t read that picture." else "Couldn’t read that file."
+            if (null in picked) problem = "Couldn’t read that file."
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
     }
@@ -293,7 +293,7 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
         if (room <= 0 || uploading) shell.show(if (uploading) "Still sending the last files" else "You can send up to $MAX_ATTACHMENTS files at once")
         else shell.sheet = Sheet("Add a picture or a file", null, listOf(
             SheetOption("Camera") { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
-            SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
         ))
     }
