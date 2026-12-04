@@ -26,10 +26,13 @@ pub fn signed_in(files: &Files, host: &str, secure: bool, access: &Access) {
     }
 }
 
+pub fn access(files: &Files) -> Option<(String, bool, Access)> {
+    files.lock().expect("sealed files").access.clone()
+}
+
 // Signed now, so a link handed out when the card opens hasn't lapsed like the member list's.
 pub fn link(files: &Files, id: &str, thumb: bool) -> Option<String> {
-    let held = files.lock().expect("sealed files");
-    held.access.as_ref().map(|(host, secure, access)| access.url(host, *secure, id, thumb, crate::now_ms()))
+    access(files).map(|(host, secure, access)| access.url(&host, secure, id, thumb, crate::now_ms()))
 }
 
 pub fn keep(files: &Files, conversation_id: &str, keys: impl IntoIterator<Item = (String, SealedAttachmentKey)>) {
