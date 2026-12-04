@@ -22,6 +22,25 @@ pub fn set_mentions(map: &mut Counts, counts: &Counts) {
 pub struct MentionRow {
     pub conversation_id: String,
     pub kind: Option<String>,
+    pub thread_id: Option<String>,
+}
+
+// Thread id to its channel and unseen mentions; the server's threadCounts carries no channel.
+pub type ThreadCounts = HashMap<String, (String, usize)>;
+
+pub fn thread_mention_counts(rows: &[MentionRow], suppress: bool) -> ThreadCounts {
+    let mut out = ThreadCounts::new();
+    for row in rows.iter().filter(|r| !suppressed(r.kind.as_deref(), suppress)) {
+        if let Some(t) = row.thread_id.as_deref().filter(|t| !t.is_empty()) {
+            out.entry(t.to_string()).or_insert((row.conversation_id.clone(), 0)).1 += 1;
+        }
+    }
+    out
+}
+
+// The channel's own mention count includes these.
+pub fn thread_mentions_in(map: &ThreadCounts, conversation_id: &str) -> usize {
+    map.values().filter(|(c, _)| c == conversation_id).map(|(_, n)| n).sum()
 }
 
 pub fn suppressed(kind: Option<&str>, on: bool) -> bool {
@@ -105,7 +124,18 @@ mod tests {
     }
 
     fn row(id: &str, kind: Option<&str>) -> MentionRow {
-        MentionRow { conversation_id: id.into(), kind: kind.map(str::to_string) }
+        MentionRow { conversation_id: id.into(), kind: kind.map(str::to_string), thread_id: None }
+    }
+
+    #[test]
+    fn thread_mentions_count_per_thread_with_their_channel() {
+        let mut rows = vec![row("a", None), row("a", Some("everyone")), row("b", None)];
+        rows[0].thread_id = Some("t".into());
+        rows[1].thread_id = Some("t".into());
+        let all = thread_mention_counts(&rows, false);
+        assert_eq!(all.get("t"), Some(&("a".to_string(), 2)));
+        assert_eq!((all.len(), thread_mentions_in(&all, "a"), thread_mentions_in(&all, "b")), (1, 2, 0));
+        assert_eq!(thread_mention_counts(&rows, true).get("t"), Some(&("a".to_string(), 1)));
     }
 
     #[test]

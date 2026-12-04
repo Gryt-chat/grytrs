@@ -715,7 +715,7 @@ async fn main() {
             println!("mentions {}", counts.values().sum::<usize>());
             true
         }
-        Event::MentionNew(id, _) => {
+        Event::MentionNew(id, ..) => {
             println!("mention  in {id}");
             true
         }

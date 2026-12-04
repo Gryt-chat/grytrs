@@ -37,6 +37,7 @@ pub struct ServerState {
     // Replies per thread since connect, with the channel each hangs off.
     pub thread_unread: HashMap<String, (String, usize)>,
     pub thread_on_screen: Option<String>,
+    pub thread_mentions: gryt_core::unread::ThreadCounts,
     // Channels whose notification level is Nothing; their counts never reach a pill.
     pub muted: HashSet<String>,
     pub pins: Vec<Message>,
@@ -754,8 +755,9 @@ impl ServerState {
         self.unread.remove(id);
         self.first_unread.remove(id);
         let mut out = Vec::new();
-        if self.mentions.contains_key(id) {
-            gryt_core::unread::clear_mentions(&mut self.mentions, id, 0);
+        let keep = gryt_core::unread::thread_mentions_in(&self.thread_mentions, id);
+        if self.mentions.get(id).is_some_and(|n| *n > keep) {
+            gryt_core::unread::clear_mentions(&mut self.mentions, id, keep);
             out.push(Command::MarkRead(Emit::MentionsSeen { conversation_id: Some(id.to_string()), include_threads: false }));
         }
         out.push(Command::MarkRead(Emit::ReadSet { conversation_id: id.to_string(), message_id: None }));
@@ -774,22 +776,44 @@ impl ServerState {
                     self.mentions.clear();
                     self.first_unread.clear();
                     self.thread_unread.clear();
+                    self.thread_mentions.clear();
                 }
                 Clear::Conversation { id } => {
                     self.unread.remove(id);
                     self.mentions.remove(id);
                     self.first_unread.remove(id);
                     self.thread_unread.retain(|_, (c, _)| c != id);
+                    self.thread_mentions.retain(|_, (c, _)| c != id);
                 }
             }
         }
         work.emits.into_iter().map(Command::MarkRead).collect()
     }
 
+    // Phone apps only: the desktop has no thread view to read these, so its channel badge clears on open.
+    pub fn apply_thread_mentions(&mut self, rows: &[gryt_core::unread::MentionRow], suppress_everyone: bool) {
+        self.thread_mentions = gryt_core::unread::thread_mention_counts(rows, suppress_everyone);
+    }
+
+    pub fn add_thread_mention(&mut self, conversation_id: &str, thread_id: &str, kind: Option<&str>, suppress_everyone: bool) {
+        if !gryt_core::unread::suppressed(kind, suppress_everyone) {
+            self.thread_mentions.entry(thread_id.to_string()).or_insert((conversation_id.to_string(), 0)).1 += 1;
+        }
+    }
+
+    // The server answers with fresh counts, which takes the thread's part off its channel.
+    pub fn seen_thread(&mut self) -> Option<Command> {
+        let thread_id = self.thread_on_screen.clone()?;
+        let (conversation_id, _) = self.thread_mentions.remove(&thread_id)?;
+        Some(Command::MarkRead(gryt_core::mark_read::Emit::ThreadMentionsSeen { conversation_id, thread_id }))
+    }
+
     pub fn seen_open(&mut self) -> Option<Command> {
         let open = self.open.clone()?;
-        if self.mentions.contains_key(&open) {
-            gryt_core::unread::clear_mentions(&mut self.mentions, &open, 0);
+        // Opening a channel reads its timeline, not its threads; clearing those too made the server put them back.
+        let keep = gryt_core::unread::thread_mentions_in(&self.thread_mentions, &open);
+        if self.mentions.get(&open).is_some_and(|n| *n > keep) {
+            gryt_core::unread::clear_mentions(&mut self.mentions, &open, keep);
             return Some(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
                 conversation_id: Some(open),
                 include_threads: false,
@@ -1427,7 +1451,7 @@ mod tests {
         assert_eq!(st.mentions.get("d"), Some(&1));
         assert!(matches!(st.apply_mention_new("c", None, false), Some(Command::MarkRead(_))));
         assert!(!st.mentions.contains_key("c"));
-        let rows = [gryt_core::unread::MentionRow { conversation_id: "e".into(), kind: None }];
+        let rows = [gryt_core::unread::MentionRow { conversation_id: "e".into(), kind: None, thread_id: None }];
         assert!(st.apply_mention_counts(&[("e".to_string(), 1)].into(), &rows, false).is_none());
         assert_eq!(st.mentions.get("e"), Some(&1));
     }
@@ -1555,6 +1579,24 @@ mod tests {
         st.show_thread(None);
         st.apply_thread_reply(reply("t", "u"));
         assert_eq!(st.thread_unread_in().get("c"), Some(&1));
+    }
+
+    #[test]
+    fn opening_a_channel_keeps_its_thread_mentions_until_the_thread_opens() {
+        use gryt_core::mark_read::Emit;
+        use gryt_core::unread::MentionRow;
+        let mut st = ServerState { open: Some("c".into()), ..Default::default() };
+        let rows = [MentionRow { conversation_id: "c".into(), kind: None, thread_id: Some("t".into()) }];
+        st.apply_thread_mentions(&rows, false);
+        assert!(st.apply_mention_counts(&HashMap::from([("c".to_string(), 1)]), &rows, false).is_none());
+        assert_eq!(st.mentions.get("c"), Some(&1));
+        assert!(matches!(st.apply_mention_new("c", None, false), Some(Command::MarkRead(Emit::MentionsSeen { include_threads: false, .. }))));
+        assert_eq!(st.mentions.get("c"), Some(&1));
+        st.add_thread_mention("c", "t", Some("here"), true);
+        assert!(st.seen_thread().is_none());
+        st.show_thread(Some("t".into()));
+        assert!(matches!(st.seen_thread(), Some(Command::MarkRead(Emit::ThreadMentionsSeen { thread_id, .. })) if thread_id == "t"));
+        assert!(st.thread_mentions.is_empty() && st.seen_thread().is_none());
     }
 
     #[test]

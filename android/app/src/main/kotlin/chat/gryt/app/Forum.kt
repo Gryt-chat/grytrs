@@ -126,13 +126,13 @@ fun ForumTopics(connection: ServerConnection, channel: Channel, modifier: Modifi
             Txt(if (f.empty) "No topics yet. Start the first one." else "Nothing matches this filter.", c.muted, 14.sp, align = TextAlign.Center)
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = space(4), vertical = space(2.5f)), verticalArrangement = Arrangement.spacedBy(space(2.5f))) {
             val byId = channel.tags.associateBy { it.id }
-            items(f.topics, key = { it.summary.threadId }) { TopicRow(it, byId, connection.threadUnread[it.summary.threadId] ?: 0) { connection.openThread(it.summary) } }
+            items(f.topics, key = { it.summary.threadId }) { TopicRow(it, byId, connection.threadUnread[it.summary.threadId] ?: 0, connection.threadMentions[it.summary.threadId] ?: 0) { connection.openThread(it.summary) } }
         }
     }
 }
 
 @Composable
-private fun TopicRow(topic: ForumTopic, tags: Map<String, ForumTag>, unread: Int, open: () -> Unit) {
+private fun TopicRow(topic: ForumTopic, tags: Map<String, ForumTag>, unread: Int, mentions: Int, open: () -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.lg)
     val chip = @Composable { label: String -> Txt(label, c.text, 12.sp, Modifier.clip(CircleShape).background(c.surfaceRaised).padding(horizontal = space(2), vertical = 3.dp), weight = FontWeight.W600) }
@@ -143,8 +143,8 @@ private fun TopicRow(topic: ForumTopic, tags: Map<String, ForumTag>, unread: Int
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
-            Txt(topic.title, c.text, 16.sp, Modifier.weight(1f), weight = if (unread > 0) FontWeight.W700 else FontWeight.W600, maxLines = 2)
-            UnreadPill(unread)
+            Txt(topic.title, c.text, 16.sp, Modifier.weight(1f), weight = if (unread + mentions > 0) FontWeight.W700 else FontWeight.W600, maxLines = 2)
+            UnreadPill(unread, mentions)
         }
         topic.preview?.let { Txt(it, c.muted, 14.sp, lineHeight = 19.sp, maxLines = 2) }
         val shown = topic.tags.mapNotNull { tags[it] }

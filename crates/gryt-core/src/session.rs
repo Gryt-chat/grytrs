@@ -115,7 +115,7 @@ pub enum Event {
     VersionStatus(crate::protocol::VersionStatus),
     ReadList { counts: crate::unread::Counts, marked: Vec<String> },
     MentionCounts(crate::unread::Counts, Vec<crate::unread::MentionRow>),
-    MentionNew(String, Option<String>),
+    MentionNew(String, Option<String>, Option<String>),
     ServerNotice(Value),
     PlanModeRefused(&'static str),
     Reachable(Vec<String>),
@@ -1152,6 +1152,9 @@ impl Session {
                     events::MENTIONS_SEEN,
                     json!({ "conversationId": id, "includeThreads": include_threads }),
                 ),
+                crate::mark_read::Emit::ThreadMentionsSeen { conversation_id, thread_id } => {
+                    self.emit(events::MENTIONS_SEEN, json!({ "conversationId": conversation_id, "threadId": thread_id }))
+                }
             },
             Command::SaveSidebarItem {
                 item_id,
@@ -1886,6 +1889,7 @@ impl Session {
                                 Some(crate::unread::MentionRow {
                                     conversation_id: m.get("conversation_id")?.as_str()?.to_string(),
                                     kind: m.get("kind").and_then(Value::as_str).map(str::to_string),
+                                    thread_id: m.get("thread_id").and_then(Value::as_str).map(str::to_string),
                                 })
                             })
                             .collect()
@@ -1897,6 +1901,7 @@ impl Session {
                 Some(id) => vec![Action::Event(Event::MentionNew(
                     id.to_string(),
                     first.get("kind").and_then(Value::as_str).map(str::to_string),
+                    first.get("threadId").and_then(Value::as_str).map(str::to_string),
                 ))],
                 None => vec![],
             },

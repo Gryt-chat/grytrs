@@ -1513,6 +1513,7 @@ public struct Unread: Decodable, Equatable, Sendable {
     public var mentions: [String: Int] = [:]
     public var threads: [String: Int] = [:]
     public var threadUnread: [String: Int] = [:]
+    public var threadMentions: [String: Int] = [:]
     public init() {}
     public var waiting: Int { [unread, mentions, threadUnread].reduce(0) { $0 + $1.values.reduce(0, +) } }
 }
