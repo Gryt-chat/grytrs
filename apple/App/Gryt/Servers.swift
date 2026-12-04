@@ -540,6 +540,10 @@ final class ServerConnection {
             pins[channelId] = list
         case let .pinned(channelId, _, _):
             fetchPins(channelId)
+        case let .poll(conversationId, id, poll):
+            if let i = thread?.replies.firstIndex(where: { $0.messageId == id }) { thread?.replies[i].poll = poll }
+            if thread?.root?.messageId == id { thread?.root?.poll = poll }
+            if let i = messages[conversationId]?.firstIndex(where: { $0.messageId == id }) { messages[conversationId]![i].poll = poll }
         case let .messageEdited(m):
             if let i = thread?.replies.firstIndex(where: { $0.messageId == m.messageId }) { thread?.replies[i] = m }
             if thread?.root?.messageId == m.messageId { thread?.root = m }

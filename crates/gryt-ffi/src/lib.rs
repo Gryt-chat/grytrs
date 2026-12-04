@@ -34,6 +34,7 @@ mod notify;
 mod scope;
 mod pairing;
 mod picture;
+mod poll;
 mod previews;
 mod theme;
 mod scan;
@@ -266,6 +267,9 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         out["draft"] = json!(markdown::draft(st, &m.body()));
     }
     out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
+    if let Some(p) = &m.poll {
+        (out["poll"], out["text"], out["blocks"], out["links"]) = (poll::view(st, &m.conversation_id, p, now_ms()), json!(""), Value::Null, json!([]));
+    }
     out
 }
 
@@ -396,7 +400,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -497,6 +501,14 @@ impl GrytSession {
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id and message_id") })),
+            },
+            (Some("poll_vote"), Some(l)) => match (text("conversation_id"), text("message_id")) {
+                (Some(conversation_id), Some(message_id)) => {
+                    let choices = command["choices"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|c| c as usize).collect();
+                    let _ = l.commands.send(Command::Vote { conversation_id, message_id, choices });
+                    None
+                }
+                _ => Some(json!({ "type": "error", "message": "poll_vote needs a conversation_id and message_id" })),
             },
             (Some("pin"), Some(l)) => match (text("conversation_id"), text("message_id")) {
                 (Some(conversation_id), Some(message_id)) => {
@@ -929,11 +941,9 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(json!({ "type": "refused", "message": refusal.message.unwrap_or(why), "error": refusal.error, "fatal": fatal, "voice": refusal.voice_room }))
         }
         Event::PollUpdated(u) => {
-            let (conversation_id, message_id) = (u.conversation_id.clone(), u.message_id.clone());
-            let options: Vec<Value> = u.poll.options.iter().map(|o| json!({ "text": o.text, "count": o.count })).collect();
-            let (voters, mine) = (u.poll.voter_count, u.poll.mine.clone());
+            let out = json!({ "type": "poll", "conversation_id": u.conversation_id, "message_id": u.message_id, "poll": poll::view(st, &u.conversation_id, &u.poll, now_ms()) });
             st.apply_poll_updated(u);
-            Some(json!({ "type": "poll", "conversation_id": conversation_id, "message_id": message_id, "options": options, "voters": voters, "mine": mine }))
+            Some(out)
         }
         Event::Pins(ps) => {
             let id = ps.conversation_id.clone();

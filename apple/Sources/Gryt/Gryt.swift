@@ -23,6 +23,7 @@ public enum Command: Encodable, Sendable {
     case forumFilter(filter: String? = nil, tags: [String]? = nil)
     case forumCreate(title: String, text: String, tagIds: [String])
     case pin(conversationId: String, messageId: String, pinned: Bool)
+    case pollVote(conversationId: String, messageId: String, choices: [Int])
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
     case delete(conversationId: String, messageId: String)
@@ -132,7 +133,7 @@ public enum Command: Encodable, Sendable {
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
-        case appearance, kind, key, value
+        case appearance, kind, key, value, choices
         case deviceId = "device_id"
         case role, add, phrase, duration, on, everything
         case grytUserId = "gryt_user_id"
@@ -229,6 +230,11 @@ public enum Command: Encodable, Sendable {
             try c.encode(title, forKey: .title)
             try c.encode(text, forKey: .text)
             try c.encode(tagIds, forKey: .tagIds)
+        case let .pollVote(conversationId, messageId, choices):
+            try c.encode("poll_vote", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
+            try c.encode(choices, forKey: .choices)
         case let .pin(conversationId, messageId, pinned):
             try c.encode("pin", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -868,6 +874,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var draft: String? = nil
     public var importedFrom: String? = nil
     public var threadId: String? = nil
+    public var poll: PollView? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
@@ -899,6 +906,29 @@ public struct OutgoingFile: Encodable, Sendable, Equatable {
     public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil) {
         (self.path, self.name, self.mime, self.width, self.height) = (path, name, mime, width, height)
     }
+}
+
+public struct PollView: Decodable, Sendable, Equatable {
+    public let question: String
+    public let multi: Bool
+    public let results: Bool
+    public let vote: Bool
+    public var hint: String? = nil
+    public let options: [PollOptionView]
+    public let footer: String
+    public let takeBack: Bool
+    public var roles: String? = nil
+}
+
+public struct PollOptionView: Decodable, Sendable, Equatable {
+    public let text: String
+    public let picked: Bool
+    public let pct: Int
+    public let votes: String
+    public let winner: Bool
+    public var voters: String? = nil
+    public let choices: [Int]
+    public let label: String
 }
 
 public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
@@ -1154,6 +1184,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case history([Message])
     case pins(conversationId: String, messages: [Message])
     case pinned(conversationId: String, messageId: String, pinned: Bool)
+    case poll(conversationId: String, messageId: String, poll: PollView)
     case messageEdited(Message)
     case messageDeleted(conversationId: String, messageId: String)
     case messageReported(String)
@@ -1251,7 +1282,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older
+        case threads, thread, root, hasMore, older, poll
     }
 
     public init(from decoder: Decoder) throws {
@@ -1278,6 +1309,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "mls_reports": self = .mlsReports(try c.decode(Bool.self, forKey: .taken))
         case "chat_error": self = .chatError(try c.decodeIfPresent(String.self, forKey: .message))
         case "pins": self = .pins(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages))
+        case "poll": self = .poll(conversationId: try c.decode(String.self, forKey: .conversationId), messageId: try c.decode(String.self, forKey: .messageId), poll: try c.decode(PollView.self, forKey: .poll))
         case "pinned":
             self = .pinned(
                 conversationId: try c.decode(String.self, forKey: .conversationId),
