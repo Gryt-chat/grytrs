@@ -46,6 +46,14 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
     val events: Flow<JSONObject> = received.receiveAsFlow()
 
     companion object {
+        private val bare by lazy { GrytNative.sessionNew("{}".toByteArray(), 0L) }
+
+        // Commands a session answers on the spot with no server, like the tour's.
+        fun ask(command: JSONObject): JSONObject? = synchronized(this) {
+            bare.takeIf { it != 0L && GrytNative.sessionSendJson(it, command.toString().toByteArray()) == 0 }
+                ?.let { GrytNative.sessionPollEventJson(it) }?.let { JSONObject(String(it)) }
+        }
+
         fun openPush(storage: DeviceStorage, tag: String, blob: String): JSONObject? {
             val store = GrytNative.storeNew(storage).takeIf { it != 0L } ?: return null
             val handle = GrytNative.sessionNew("{}".toByteArray(), store)

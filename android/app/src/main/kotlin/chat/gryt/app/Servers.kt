@@ -207,6 +207,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onNotice: (JSONObject) -> Unit = {}
     var onSound: (String) -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
+    var owner by mutableStateOf(false)
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
@@ -657,7 +658,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
-            "rights" -> rights = rightsTabs(event)
+            "rights" -> {
+                rights = rightsTabs(event)
+                owner = event.optBoolean("owner")
+            }
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
@@ -909,6 +913,24 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var welcomeSeen by mutableStateOf(prefs.getBoolean("gryt.welcome", false))
         private set
+    var tourSeen by mutableStateOf(prefs.getBoolean("gryt.onboardingTour", false))
+        private set
+    var ownerTourSeen by mutableStateOf(prefs.getBoolean("gryt.ownerTour", false))
+        private set
+    var touring by mutableStateOf<TourKind?>(null)
+
+    fun showTour() {
+        tourSeen = false
+        prefs.edit().putBoolean("gryt.onboardingTour", false).apply()
+        touring = TourKind.First
+    }
+
+    fun finishTour() {
+        val owner = touring == TourKind.Owner
+        if (owner) ownerTourSeen = true else tourSeen = true
+        prefs.edit().putBoolean(if (owner) "gryt.ownerTour" else "gryt.onboardingTour", true).apply()
+        touring = null
+    }
     var appearance by mutableStateOf(prefs.getString("gryt.appearance", null) ?: "system")
         private set
 
