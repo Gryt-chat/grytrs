@@ -26,6 +26,10 @@ private func copy(_ write: (URL) throws -> Void, name: String, mime: String) -> 
     return redrawn(data)
 }
 
+@MainActor func stagedShot(_ image: UIImage) -> StagedFile? {
+    image.jpegData(compressionQuality: 1).flatMap(redrawn)
+}
+
 @MainActor func stagedShared(_ file: IncomingShare.File) -> StagedFile? {
     guard UTType(filenameExtension: file.url.pathExtension)?.conforms(to: .image) == true, let data = try? Data(contentsOf: file.url) else {
         return stagedFile(file.url, name: file.name)
