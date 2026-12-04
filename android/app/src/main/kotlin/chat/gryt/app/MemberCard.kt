@@ -4,7 +4,12 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.content.Intent
 import android.net.Uri
+import android.media.AudioManager
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableLongStateOf
@@ -202,8 +207,9 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (drawn != null) Image(drawn, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             else if (art == null) Box(Modifier.matchParentSize().background(c.surfaceRaised))
             banner?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+            member.bannerVideo?.let { BannerVideo(it, Modifier.matchParentSize()) }
             val card = art?.card
-            if (banner != null && full && card != null && art.fade != "none") {
+            if (member.banner != null && full && card != null && art.fade != "none") {
                 val under = blend(cardColor(card.from) ?: c.surface, cardColor(card.to) ?: c.surface, if (cardHeight > 0) (bannerHeight.value / cardHeight).coerceAtMost(1f) else 0.4f)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(if (art.fade == "full") 0f to under.copy(alpha = 0f) else 0.45f to under.copy(alpha = 0f), 1f to under)))
             }
@@ -333,5 +339,33 @@ private fun GameBand(shell: Shell, game: CardGame, pip: Color, buttonBg: Color, 
                 Txt(host, buttonFg.copy(alpha = 0.8f), 13.sp, oneLine = true)
             }
         }
+    }
+}
+
+// A video banner, muted and looping over the still, as desktop's is. Scaled up so it covers the banner.
+@Composable
+private fun BannerVideo(url: String, modifier: Modifier) {
+    var cover by remember(url) { mutableFloatStateOf(1f) }
+    Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            { context ->
+                VideoView(context).apply {
+                    setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
+                    setOnErrorListener { _, _, _ -> true }
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        mp.setVolume(0f, 0f)
+                        if (mp.videoWidth > 0 && mp.videoHeight > 0 && width > 0 && height > 0) {
+                            val (sx, sy) = width / mp.videoWidth.toFloat() to height / mp.videoHeight.toFloat()
+                            cover = maxOf(sx, sy) / minOf(sx, sy)
+                        }
+                        start()
+                    }
+                    setVideoURI(Uri.parse(url))
+                }
+            },
+            Modifier.fillMaxSize().graphicsLayer { scaleX = cover; scaleY = cover },
+            onRelease = { it.stopPlayback() },
+        )
     }
 }

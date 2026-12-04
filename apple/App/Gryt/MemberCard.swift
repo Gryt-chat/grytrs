@@ -1,3 +1,4 @@
+import AVFoundation
 import Gryt
 import SwiftUI
 import UIKit
@@ -79,6 +80,9 @@ struct MemberCard: View {
                 if let banner = member.banner.flatMap(URL.init(string:)) {
                     AsyncImage(url: banner) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
                         .frame(width: width, height: bannerHeight).clipped()
+                }
+                if let video = member.bannerVideo.flatMap(URL.init(string:)) {
+                    BannerVideo(url: video).frame(width: width, height: bannerHeight).clipped().allowsHitTesting(false)
                 }
                 if hasBanner, full, let card = look?.card, look?.fade != "none" {
                     let under = color(blend(card.from, card.to, cardHeight > 0 ? min(1, bannerHeight / cardHeight) : 0.4)) ?? .clear
@@ -218,6 +222,34 @@ private struct GameBand: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .overlay(alignment: .bottom) { if let line { line.frame(height: 1) } }
+    }
+}
+
+// A video banner, muted and looping over the still, as desktop's is.
+private struct BannerVideo: UIViewRepresentable {
+    let url: URL
+
+    final class PlayerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var looper: AVPlayerLooper?
+    }
+
+    func makeUIView(context: Context) -> PlayerView {
+        let view = PlayerView()
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        view.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        (view.layer as? AVPlayerLayer).map { $0.player = player; $0.videoGravity = .resizeAspectFill }
+        player.play()
+        return view
+    }
+
+    func updateUIView(_ view: PlayerView, context: Context) {}
+
+    static func dismantleUIView(_ view: PlayerView, coordinator: ()) {
+        (view.layer as? AVPlayerLayer)?.player?.pause()
+        view.looper = nil
     }
 }
 
