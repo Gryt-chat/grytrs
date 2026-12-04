@@ -37,6 +37,9 @@ public enum Command: Encodable, Sendable {
     case setPicture(path: String, mime: String)
     case theme(id: String?)
     case themePresets
+    case themeRead(input: String)
+    case themeSave(input: String, name: String)
+    case themeDelete(id: String)
     case owl(nickname: String, px: Int)
     case contactPrefs(messages: String, calls: String)
     case qr(text: String, px: Int)
@@ -82,7 +85,7 @@ public enum Command: Encodable, Sendable {
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
         case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
-        case token, sandbox, background, tag, blob, device, register, url, path, mime
+        case token, sandbox, background, tag, blob, device, register, url, path, mime, input
         case deviceId = "device_id"
         case role, add, phrase, duration
         case grytUserId = "gryt_user_id"
@@ -212,6 +215,16 @@ public enum Command: Encodable, Sendable {
             try c.encodeIfPresent(id, forKey: .id)
         case .themePresets:
             try c.encode("theme_presets", forKey: .type)
+        case let .themeRead(input):
+            try c.encode("theme_read", forKey: .type)
+            try c.encode(input, forKey: .input)
+        case let .themeSave(input, name):
+            try c.encode("theme_save", forKey: .type)
+            try c.encode(input, forKey: .input)
+            try c.encode(name, forKey: .name)
+        case let .themeDelete(id):
+            try c.encode("theme_delete", forKey: .type)
+            try c.encode(id, forKey: .id)
         case let .setPicture(path, mime):
             try c.encode("set_picture", forKey: .type)
             try c.encode(path, forKey: .path)
@@ -553,6 +566,7 @@ public struct ThemeCollection: Decodable, Sendable, Equatable {
         public let note: String
         public let source: String?
         public let accent: String?
+        public let link: String?
     }
     public let name: String
     public let note: String
@@ -652,7 +666,9 @@ public enum Event: Decodable, Sendable, Equatable {
     case profile(nickname: String)
     case pictureSaved(error: String?)
     case theme(id: String?, dark: [String: String], light: [String: String], error: String?)
-    case themePresets([ThemeCollection])
+    case themePresets([ThemeCollection], yours: [ThemeCollection.Entry])
+    case themeRead(name: String?, swatches: [String?], error: String?)
+    case themeSaved(id: String?, error: String?)
     case account(signedIn: Bool, email: String?, error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
@@ -685,7 +701,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine
         case signedIn, email, url
-        case dark, light, collections
+        case dark, light, collections, yours, swatches, name
     }
 
     public init(from decoder: Decoder) throws {
@@ -786,7 +802,14 @@ public enum Event: Decodable, Sendable, Equatable {
                 light: try c.decodeIfPresent([String: String].self, forKey: .light) ?? [:],
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
-        case "theme_presets": self = .themePresets(try c.decode([ThemeCollection].self, forKey: .collections))
+        case "theme_presets": self = .themePresets(try c.decode([ThemeCollection].self, forKey: .collections), yours: try c.decodeIfPresent([ThemeCollection.Entry].self, forKey: .yours) ?? [])
+        case "theme_read":
+            self = .themeRead(
+                name: try c.decodeIfPresent(String.self, forKey: .name),
+                swatches: try c.decodeIfPresent([String?].self, forKey: .swatches) ?? [],
+                error: try c.decodeIfPresent(String.self, forKey: .error)
+            )
+        case "theme_saved": self = .themeSaved(id: try c.decodeIfPresent(String.self, forKey: .id), error: try c.decodeIfPresent(String.self, forKey: .error))
         case "account":
             self = .account(
                 signedIn: try c.decode(Bool.self, forKey: .signedIn),
