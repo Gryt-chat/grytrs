@@ -979,7 +979,17 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private var lanJob: Job? = null
     private var multicast: WifiManager.MulticastLock? = null
     var membersOpen by mutableStateOf(false)
-    var channelId by mutableStateOf<String?>(null)
+    private val lastChannels = prefs.getString("gryt.lastChannels", null)?.let(::JSONObject) ?: JSONObject()
+    private var openId by mutableStateOf<String?>(null)
+    var channelId: String?
+        get() = openId
+        set(id) {
+            openId = id
+            val host = activeHost ?: return
+            if (id != null && lastChannels.optString(host) != id) prefs.edit().putString("gryt.lastChannels", lastChannels.put(host, id).toString()).apply()
+        }
+
+    fun lastChannel(): String? = activeHost?.let { lastChannels.optString(it).ifEmpty { null } }
     var held by mutableStateOf<Held?>(null)
     var pinsOpen by mutableStateOf(false)
     var dmInfoOpen by mutableStateOf(false)
@@ -1497,7 +1507,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun select(host: String) {
-        if (host != activeHost) channelId = null
+        if (host != activeHost) openId = lastChannels.optString(host).ifEmpty { null }
         activeHost = host
         save()
     }
