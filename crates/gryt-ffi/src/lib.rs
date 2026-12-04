@@ -412,6 +412,11 @@ impl GrytSession {
                 Some(id) => {
                     let mut st = l.state.lock().expect("state");
                     let before = st.open.replace(id.clone());
+                    if before.as_deref() != Some(id.as_str()) {
+                        st.typing.clear();
+                        st.typing_until.clear();
+                        push(&self.events, typing_json(&st));
+                    }
                     forum::joined(&mut st, before.as_deref(), &id, &l.commands);
                     for read in st.mark_opened_read(&id) {
                         let _ = l.commands.send(read);
@@ -716,6 +721,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
         while !done.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_secs(1));
             waited = (waited + 1) % 240;
+            let mut st = listed.lock().expect("state");
+            let expired = st.expire_typing(now_ms()).then(|| typing_json(&st));
+            drop(st);
+            expired.into_iter().for_each(|o| push(&told, o));
             let Some((host, secure, access)) = (waited == 0).then(|| sealed::access(&links)).flatten() else { continue };
             let st = listed.lock().expect("state");
             let out = (!st.members.is_empty()).then(|| members_json(&st, &|id, thumb| access.url(&host, secure, id, thumb, now_ms())));
@@ -845,8 +854,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         Event::Typing(who, typing) => {
             let id = who.conversation_id.clone();
             st.apply_typing(who, typing, now_ms());
-            let open = st.open.as_deref() == Some(id.as_str());
-            Some(json!({ "type": "typing", "conversation_id": id, "names": open.then(|| st.typing.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>()) }))
+            (st.open.as_deref() == Some(id.as_str())).then(|| typing_json(st))
         }
         Event::Sidebar(items) => {
             st.apply_sidebar(items);
@@ -1191,6 +1199,18 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
     json!({ "type": kind, "message": message, "failed": st.failed, "failure": st.failure })
 }
 
+// TS typingLabel, for the open conversation.
+fn typing_json(st: &ServerState) -> Value {
+    let names: Vec<&str> = st.typing.iter().map(|(_, n)| n.as_str()).collect();
+    let label = match names.as_slice() {
+        [] => None,
+        [a] => Some(format!("{a} is typing…")),
+        [a, b] => Some(format!("{a} and {b} are typing…")),
+        [a, b, rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
+    };
+    json!({ "type": "typing", "conversation_id": st.open, "label": label })
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -1297,6 +1317,18 @@ pub extern "C" fn gryt_session_free(session: *mut GrytSession) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_typing_line_reads_like_the_phone_app() {
+        let label = |names: &[&str]| {
+            let st = ServerState { open: Some("c".into()), typing: names.iter().map(|n| (n.to_string(), n.to_string())).collect(), ..Default::default() };
+            typing_json(&st)["label"].clone()
+        };
+        assert_eq!(label(&[]), Value::Null);
+        assert_eq!(label(&["Kari"]), "Kari is typing…");
+        assert_eq!(label(&["Kari", "Per"]), "Kari and Per are typing…");
+        assert_eq!(label(&["Kari", "Per", "Liv", "Nils"]), "Kari, Per and 2 more are typing…");
+    }
 
     #[test]
     fn a_name_takes_its_role_colour_and_none_without_one() {

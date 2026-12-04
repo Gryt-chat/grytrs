@@ -55,6 +55,7 @@ struct ChannelScreen: View {
             ChannelHeader(server: server, channel: channel) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             messages
+            TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
             Composer(server: server, connection: connection, channel: channel)
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -311,8 +312,43 @@ struct MessageRow: View {
     private var time: String? { message.createdAt.map { MessageTimes.time(MessageTimes.date($0)) } }
 }
 
+// TS TypingLine: grows in over 160ms, three dots breathing on a 1240ms cycle.
+struct TypingLine: View {
+    let label: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let label {
+                HStack(spacing: 8) {
+                    TimelineView(.animation) { t in
+                        HStack(spacing: 3) {
+                            ForEach(0 ..< 3, id: \.self) { i in Circle().fill(Theme.muted).frame(width: 4, height: 4).opacity(breath(t.date, delay: Double(i) * 0.16)) }
+                        }
+                    }
+                    Text(verbatim: label).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.bottom, 4)
+                .transition(.opacity)
+                .accessibilityElement(children: .ignore).accessibilityLabel(label)
+            }
+        }
+        .clipped()
+        .animation(.easeInOut(duration: 0.16), value: label == nil)
+        .onChange(of: label) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
+    }
+
+    private func breath(_ date: Date, delay: Double) -> Double {
+        let p = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.24) - delay
+        guard p > 0, p < 0.76 else { return 0.3 }
+        let x = p < 0.38 ? p / 0.38 : 2 - p / 0.38
+        return 0.3 + 0.7 * (x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2)
+    }
+}
+
 struct Composer: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.scenePhase) private var phase
     @Environment(\.twoPane) private var twoPane
     let server: JoinedServer
     let connection: ServerConnection
@@ -327,6 +363,7 @@ struct Composer: View {
     @State private var choosingFiles = false
     @State private var polling = false
     @State private var photos: [PhotosPickerItem] = []
+    @State private var typedAt: Date?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -379,6 +416,17 @@ struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
+        .onChange(of: draft) { _, text in
+            guard threadId == nil else { return }
+            if trimmed(text).isEmpty { return stopTyping() }
+            if typedAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true {
+                typedAt = Date()
+                connection.ask(.typing(conversationId: channel.id, typing: true))
+            }
+        }
+        .onChange(of: focused) { _, on in if !on { stopTyping() } }
+        .onChange(of: phase) { _, now in if now != .active { stopTyping() } }
+        .onDisappear(perform: stopTyping)
         .onChange(of: connection.returned[key], initial: true) { _, text in
             if let text { (draft, connection.returned[key]) = (text, nil) }
         }
@@ -466,8 +514,15 @@ struct Composer: View {
         (connection.editing[key], draft) = (nil, "")
     }
 
+    private func stopTyping() {
+        guard typedAt != nil else { return }
+        typedAt = nil
+        connection.ask(.typing(conversationId: channel.id, typing: false))
+    }
+
     private func send() {
         guard !uploading else { return }
+        stopTyping()
         guard connection.status == .ready, connection.online else {
             return shell.show("\(server.name) isn’t connected", "Your message is still in the box. Send it again once the server is back.")
         }

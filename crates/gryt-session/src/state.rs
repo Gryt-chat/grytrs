@@ -31,6 +31,7 @@ pub struct ServerState {
     // While history is open at an old message, `messages` is that window and this is the run to the present.
     pub present: Option<(Vec<Message>, bool)>,
     pub typing: Vec<(String, String)>,
+    pub typing_until: HashMap<String, i64>,
     pub unread: HashMap<String, usize>,
     pub mentions: gryt_core::unread::Counts,
     pub first_unread: HashMap<String, String>,
@@ -652,12 +653,23 @@ impl ServerState {
                 now,
             );
         }
-        if self.open.as_deref() == Some(who.conversation_id.as_str()) {
+        if self.open.as_deref() == Some(who.conversation_id.as_str()) && who.server_user_id != self.me {
             self.typing.retain(|(id, _)| id != &who.server_user_id);
+            self.typing_until.remove(&who.server_user_id);
             if typing {
+                self.typing_until.insert(who.server_user_id.clone(), now + gryt_core::call_bubbles::TYPING_MS);
                 self.typing.push((who.server_user_id, who.nickname));
             }
         }
+    }
+
+    // A typer whose stop never came drops off after TYPING_MS; true when the list changed.
+    pub fn expire_typing(&mut self, now: i64) -> bool {
+        let before = self.typing.len();
+        self.typing_until.retain(|_, until| *until > now);
+        let alive = &self.typing_until;
+        self.typing.retain(|(id, _)| alive.contains_key(id));
+        self.typing.len() != before
     }
 
     pub fn apply_dm_problem(&mut self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
@@ -1233,6 +1245,7 @@ impl ServerState {
         }
         let fetch = self.switch_open(next.clone(), now);
         self.typing.clear();
+        self.typing_until.clear();
         self.loading_older = false;
         self.exhausted = false;
         let mut fetches = Vec::new();
@@ -1711,6 +1724,10 @@ mod tests {
         assert!(st.typing.is_empty(), "typing in a thread is not typing in the channel");
         st.apply_typing(who("c"), true, 2);
         assert_eq!(st.typing, vec![("u".to_string(), "Kari".to_string())]);
+        assert!(!st.expire_typing(8_001) && st.expire_typing(8_002) && st.typing.is_empty());
+        st.me = "u".into();
+        st.apply_typing(who("c"), true, 3);
+        assert!(st.typing.is_empty(), "your own typing never shows");
     }
 
     #[test]
