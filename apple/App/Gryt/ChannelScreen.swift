@@ -1,3 +1,4 @@
+import AVFoundation
 import Gryt
 import PhotosUI
 import SwiftUI
@@ -232,6 +233,7 @@ private struct Composer: View {
     @State private var uploading = false
     @State private var problem: String?
     @State private var choosingPhotos = false
+    @State private var choosingCamera = false
     @State private var choosingFiles = false
     @State private var photos: [PhotosPickerItem] = []
     @FocusState private var focused: Bool
@@ -301,10 +303,26 @@ private struct Composer: View {
             photos = []
             Task { await stage(items) }
         }
+        .fullScreenCover(isPresented: $choosingCamera) {
+            CameraPicker { image in
+                choosingCamera = false
+                guard let image else { return }
+                if let shot = stagedShot(image) { staged = Array((staged + [shot]).prefix(maxAttachments)) } else { problem = "Couldn’t read that picture." }
+            }
+            .ignoresSafeArea()
+        }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let urls = (try? result.get()) ?? []
             staged = Array((staged + urls.prefix(room).compactMap { stagedFile($0) }).prefix(maxAttachments))
         }
+    }
+
+    private func openCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return problem = "There’s no camera on this device." }
+        if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) {
+            return problem = "Camera access is off for Gryt. Turn it on in Settings."
+        }
+        choosingCamera = true
     }
 
     private var room: Int { max(maxAttachments - staged.count, 0) }
@@ -316,6 +334,7 @@ private struct Composer: View {
                 .accessibilityLabel("Add a picture or a file")
         } else {
             Menu {
+                Button("Camera") { problem = nil; openCamera() }
                 Button("Photos") { problem = nil; choosingPhotos = true }
                 Button("Files") { problem = nil; choosingFiles = true }
             } label: { label }
