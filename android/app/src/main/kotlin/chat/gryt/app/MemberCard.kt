@@ -227,7 +227,13 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
                         },
                         overInk ?: text, 21.sp, weight = FontWeight.W800, maxLines = 2,
                     )
-                    Txt(STATUS[member.presence] ?: "Online", overInk ?: statusInk, 12.5.sp)
+                    Txt(
+                        buildAnnotatedString {
+                            append(STATUS[member.presence] ?: "Online")
+                            member.voiceChannel?.takeIf { member.presence == "in_voice" }?.let { withStyle(SpanStyle(color = muted)) { append(" · $it") } }
+                        },
+                        overInk ?: statusInk, 12.5.sp,
+                    )
                 }
             }
         }

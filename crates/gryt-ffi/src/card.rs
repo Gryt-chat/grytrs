@@ -81,6 +81,7 @@ mod tests {
             role: "member".into(),
             roles: vec![],
             presence: "online".into(),
+            voice: None,
             level: 0.0,
             target: 0.0,
             avatar: None,

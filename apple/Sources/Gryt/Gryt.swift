@@ -622,6 +622,7 @@ public struct Member: Decodable, Sendable, Equatable {
     public var banner: String? = nil
     public var bannerVideo: String? = nil
     public var tag: String? = nil
+    public var voiceChannel: String? = nil
 }
 
 public struct CardFill: Decodable, Sendable, Equatable {

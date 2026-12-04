@@ -48,7 +48,6 @@ struct MemberCard: View {
     let member: Member
     let connection: ServerConnection
     let width: CGFloat
-    var channelName: String?
     var buttons: [(label: String, action: () -> Void)] = []
     @State private var cardHeight: CGFloat = 0
 
@@ -102,7 +101,7 @@ struct MemberCard: View {
                         (Text(verbatim: member.name) + Text(verbatim: member.tag.map { " \($0)" } ?? "").font(Theme.font(13, 600)).foregroundColor(muted))
                             .font(Theme.font(21, 800)).foregroundStyle(overInk ?? text).lineLimit(2)
                         (Text(statusLabel[member.presence] ?? "Online").foregroundColor(overInk ?? statusInk)
-                            + Text(verbatim: member.presence == "in_voice" ? channelName.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
+                            + Text(verbatim: member.presence == "in_voice" ? member.voiceChannel.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
                             .font(Theme.font(12.5))
                     }
                 }
