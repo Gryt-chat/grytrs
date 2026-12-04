@@ -417,11 +417,10 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
         .onChange(of: draft) { _, text in
-            guard threadId == nil else { return }
             if trimmed(text).isEmpty { return stopTyping() }
             if typedAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true {
                 typedAt = Date()
-                connection.ask(.typing(conversationId: channel.id, typing: true))
+                connection.ask(.typing(conversationId: channel.id, threadId: threadId, typing: true))
             }
         }
         .onChange(of: focused) { _, on in if !on { stopTyping() } }
@@ -517,7 +516,7 @@ struct Composer: View {
     private func stopTyping() {
         guard typedAt != nil else { return }
         typedAt = nil
-        connection.ask(.typing(conversationId: channel.id, typing: false))
+        connection.ask(.typing(conversationId: channel.id, threadId: threadId, typing: false))
     }
 
     private func send() {

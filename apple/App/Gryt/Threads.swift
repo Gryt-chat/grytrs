@@ -155,6 +155,7 @@ struct ThreadScreen: View {
             if open.gone == nil {
                 if let offered { offer(offered) }
                 if open.summary.takesReplies {
+                    TypingLine(label: connection.threadTyping?.threadId == open.summary.threadId ? connection.threadTyping?.label : nil)
                     Composer(server: server, connection: connection, channel: channel, threadId: open.summary.threadId)
                 } else {
                     Text("This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.")

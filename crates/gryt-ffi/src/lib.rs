@@ -414,7 +414,7 @@ impl GrytSession {
                     let before = st.open.replace(id.clone());
                     if before.as_deref() != Some(id.as_str()) {
                         st.typing.clear();
-                        st.typing_until.clear();
+                        st.typing_until.retain(|(thread, _), _| *thread);
                         push(&self.events, typing_json(&st));
                     }
                     forum::joined(&mut st, before.as_deref(), &id, &l.commands);
@@ -567,6 +567,7 @@ impl GrytSession {
                     let shown = before.is_none().then(|| {
                         let mut st = l.state.lock().expect("state");
                         st.show_thread(Some(thread_id.clone()));
+                        push(&self.events, typing_json(&st));
                         if let Some(seen) = st.seen_thread() {
                             let _ = l.commands.send(seen);
                         }
@@ -578,8 +579,9 @@ impl GrytSession {
                 _ => Some(json!({ "type": "error", "message": "thread_fetch needs a conversation_id and thread_id" })),
             },
             (Some("thread_close"), Some(l)) => {
-                l.state.lock().expect("state").show_thread(None);
-                None
+                let mut st = l.state.lock().expect("state");
+                st.show_thread(None);
+                Some(typing_json(&st))
             }
             (Some("thread_status"), Some(l)) => match (text("conversation_id"), text("thread_id"), text("status")) {
                 (Some(conversation_id), Some(thread_id), Some(status)) => {
@@ -852,9 +854,9 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(scope::view(st))
         }
         Event::Typing(who, typing) => {
-            let id = who.conversation_id.clone();
+            let shown = st.open.as_deref() == Some(who.conversation_id.as_str()) || (who.thread_id.is_some() && who.thread_id.as_deref() == st.thread_shown());
             st.apply_typing(who, typing, now_ms());
-            (st.open.as_deref() == Some(id.as_str())).then(|| typing_json(st))
+            shown.then(|| typing_json(st))
         }
         Event::Sidebar(items) => {
             st.apply_sidebar(items);
@@ -1199,16 +1201,15 @@ fn trouble(kind: &str, message: String, st: &ServerState) -> Value {
     json!({ "type": kind, "message": message, "failed": st.failed, "failure": st.failure })
 }
 
-// TS typingLabel, for the open conversation.
+// TS typingLabel, for the open conversation and the thread on screen.
 fn typing_json(st: &ServerState) -> Value {
-    let names: Vec<&str> = st.typing.iter().map(|(_, n)| n.as_str()).collect();
-    let label = match names.as_slice() {
+    let label = |typers: &[(String, String)]| match typers {
         [] => None,
-        [a] => Some(format!("{a} is typing…")),
-        [a, b] => Some(format!("{a} and {b} are typing…")),
-        [a, b, rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
+        [(_, a)] => Some(format!("{a} is typing…")),
+        [(_, a), (_, b)] => Some(format!("{a} and {b} are typing…")),
+        [(_, a), (_, b), rest @ ..] => Some(format!("{a}, {b} and {} more are typing…", rest.len())),
     };
-    json!({ "type": "typing", "conversation_id": st.open, "label": label })
+    json!({ "type": "typing", "conversation_id": st.open, "label": label(&st.typing), "thread_id": st.thread_shown(), "thread_label": label(&st.thread_typing) })
 }
 
 fn now_ms() -> i64 {
