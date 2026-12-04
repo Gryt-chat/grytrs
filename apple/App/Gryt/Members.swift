@@ -77,7 +77,7 @@ private struct MemberRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(size: 32).overlay(alignment: .bottomTrailing) {
+            Avatar(size: 32, picture: member.picture.flatMap(URL.init(string:))).overlay(alignment: .bottomTrailing) {
                 Circle().fill(dot).frame(width: 11, height: 11)
                     .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                     .offset(x: 1, y: 1)

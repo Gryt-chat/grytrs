@@ -80,6 +80,7 @@ final class ServerConnection {
     var me: String?
     var pictureSaving = false
     var mine: Member? { members.first { $0.id == me } }
+    func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
     var conversations: [Conversation] = []
     var dms: [String: [Message]] = [:]
     var dmLoaded: Set<String> = []

@@ -61,7 +61,7 @@ struct FriendsList: View {
 
     private func face(_ f: FriendEntry) -> some View {
         HStack(spacing: 12) {
-            Avatar(size: 40)
+            Avatar(size: 40, picture: f.connection.picture(of: f.person.id))
             VStack(alignment: .leading, spacing: 0) {
                 Text(f.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 5) {
@@ -84,7 +84,7 @@ struct FriendsList: View {
     private func friend(_ f: FriendEntry) -> some View {
         let presence = f.connection.members.first { $0.id == f.person.id }?.presence
         return HStack(spacing: 12) {
-            Avatar(size: 40)
+            Avatar(size: 40, picture: f.connection.picture(of: f.person.id))
             VStack(alignment: .leading, spacing: 0) {
                 Text(f.name).font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(presence.flatMap { statusLabel[$0] } ?? shell.serverName(f.host)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)

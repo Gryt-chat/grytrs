@@ -947,6 +947,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private val images = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
 
+    fun picture(conn: ServerConnection?, id: String?) = image(conn?.members?.firstOrNull { it.id == id }?.picture)
+
     fun image(url: String?): ImageBitmap? {
         val key = url?.substringBefore('?') ?: return null
         if (fetching.add(key)) you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))

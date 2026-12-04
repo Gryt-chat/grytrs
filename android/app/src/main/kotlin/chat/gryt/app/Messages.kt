@@ -190,7 +190,7 @@ private fun ConversationRow(shell: Shell, entry: DmEntry, serverName: String?) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Avatar(40.dp)
+        Avatar(40.dp, picture = shell.picture(entry.connection, conversation.other?.id))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -269,7 +269,7 @@ fun NewMessageSheet(shell: Shell) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(space(3)),
                         ) {
-                            Avatar(36.dp)
+                            Avatar(36.dp, picture = shell.image(pick.member.picture))
                             Column(Modifier.weight(1f)) {
                                 Txt(pick.member.name, c.text, 15.sp, weight = FontWeight.W600, oneLine = true)
                                 val quiet = mapOf("offline" to "Offline", "afk" to "AFK")[pick.member.presence]
@@ -345,7 +345,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                     .semantics { contentDescription = "Back" }.clickable(role = Role.Button) { shell.openDm = null },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
-            Avatar(32.dp)
+            Avatar(32.dp, picture = shell.picture(connection, conversation.other?.id))
             Column(Modifier.weight(1f)) {
                 Txt(conversation.title, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 Txt(shell.serverName(connection.server.host), c.muted, 12.sp, oneLine = true)
@@ -379,7 +379,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
                             val state = connection.dmStates[m.id]
                             Column(Modifier.alpha(if (state == DmState.Sending || state == DmState.Waiting) 0.5f else 1f)) {
-                                MessageRow(m.copy(name = name(m.sender)), showHeader = newestFirst.getOrNull(i + 1)?.sender != m.sender, pinned = false) {}
+                                MessageRow(m.copy(name = name(m.sender)), showHeader = newestFirst.getOrNull(i + 1)?.sender != m.sender, pinned = false, picture = shell.picture(connection, m.sender)) {}
                                 if (state is DmState.Failed) Txt(sendFailure(state.code), c.danger, 13.sp, Modifier.padding(start = space(4) + 40.dp + space(3)))
                             }
                         }

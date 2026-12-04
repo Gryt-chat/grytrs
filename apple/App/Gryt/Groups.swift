@@ -37,7 +37,7 @@ struct NewGroupForm: View {
                         let on = picked.contains(member.id)
                         Button { if on { picked.removeAll { $0 == member.id } } else { picked.append(member.id) } } label: {
                             HStack(spacing: 12) {
-                                Avatar(size: 24)
+                                Avatar(size: 24, picture: member.picture.flatMap(URL.init(string:)))
                                 Text(member.name).font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(1)
                                 Spacer(minLength: 0)
                                 Circle().strokeBorder(on ? Theme.accent : Theme.border, lineWidth: 2)
@@ -165,7 +165,7 @@ struct GroupSettingsSheet: View {
                             let inside = group.members.contains { $0.id == member.id }
                             Button { if !inside { connection.addToGroup(group.id, member.id) } } label: {
                                 HStack(spacing: 12) {
-                                    Avatar(size: 24)
+                                    Avatar(size: 24, picture: member.picture.flatMap(URL.init(string:)))
                                     Text(member.name).font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(1)
                                     Spacer(minLength: 0)
                                     if inside { Text("Already in").font(Theme.font(12)).foregroundStyle(Theme.muted) }

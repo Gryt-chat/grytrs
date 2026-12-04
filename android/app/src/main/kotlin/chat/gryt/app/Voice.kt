@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -63,17 +64,17 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean)
+data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null)
 
 fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
     val seats = voiceSeats[call.channelId].orEmpty()
     val myName = seats.firstOrNull { it.user == me }?.name ?: members.firstOrNull { it.id == me }?.name ?: "You"
-    val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted)
-    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking) }
+    val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted, this.mine?.picture)
+    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture) }
     val convo = conversations.firstOrNull { it.id == call.channelId }
     val people = listOfNotNull(convo?.other) + convo?.members.orEmpty()
     fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: members.firstOrNull { it.id == id }?.name ?: "Someone"
-    return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking) }
+    return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture) }
 }
 
 fun callClock(seconds: Long): String {
@@ -198,7 +199,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             Txt(text, if (problem) c.danger else c.muted, 14.sp, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W600, align = TextAlign.Center)
         }
         Box(Modifier.weight(1f)) {
-            CallTiles(connection.people(call))
+            CallTiles(connection.people(call), shell::image)
             routes?.let { list -> RoutePicker(list, audio.current()) { if (audio.select(it.id)) routes = null } }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
@@ -248,7 +249,7 @@ private fun CallHeader(serverName: String, call: VoiceCall, shrink: () -> Unit) 
 }
 
 @Composable
-private fun CallTiles(people: List<CallPerson>) {
+private fun CallTiles(people: List<CallPerson>, image: (String?) -> ImageBitmap?) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = space(2))) {
         val columns = if (people.size <= 2 && maxHeight > maxWidth) 1 else if (people.size <= 4) 2 else 3
         val rows = people.chunked(columns)
@@ -256,7 +257,7 @@ private fun CallTiles(people: List<CallPerson>) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { CallTile(it, Modifier.weight(1f).height(height)) }
+                    row.forEach { CallTile(it, image(it.picture), Modifier.weight(1f).height(height)) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -265,7 +266,7 @@ private fun CallTiles(people: List<CallPerson>) {
 }
 
 @Composable
-private fun CallTile(person: CallPerson, modifier: Modifier) {
+private fun CallTile(person: CallPerson, picture: ImageBitmap?, modifier: Modifier) {
     val c = colors
     val label = listOfNotNull(person.name, "speaking".takeIf { person.speaking }, if (person.deafened) "deafened" else if (person.muted) "muted" else null).joinToString(", ")
     BoxWithConstraints(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised).semantics { contentDescription = label }) {
@@ -273,7 +274,7 @@ private fun CallTile(person: CallPerson, modifier: Modifier) {
         Box(
             Modifier.align(Alignment.Center).size(avatar + 10.dp).border(3.dp, if (person.speaking) c.success else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Avatar(avatar) }
+        ) { Avatar(avatar, picture = picture) }
         Txt(person.name, c.text, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
         if (person.deafened || person.muted) {
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
@@ -403,7 +404,7 @@ fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
         verticalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
-            Avatar(40.dp)
+            Avatar(40.dp, picture = shell.picture(connection, ring.fromId))
             Column(Modifier.weight(1f)) {
                 Txt(connection.title(ring.conversationId, ring.fromName), c.text, 17.sp, weight = FontWeight.W600, oneLine = true)
                 Txt("${ring.fromName} is calling", c.muted, 13.sp, oneLine = true)
@@ -417,12 +418,12 @@ fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
 }
 
 @Composable
-fun VoiceSeats(seats: List<Seat>) {
+fun VoiceSeats(seats: List<Seat>, picture: (String) -> ImageBitmap? = { null }) {
     val c = colors
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         seats.forEach { seat ->
             Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(start = 60.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Avatar(22.dp)
+                Avatar(22.dp, picture = picture(seat.user))
                 Txt(seat.name, c.muted, 14.sp, Modifier.weight(1f), oneLine = true)
                 if (seat.deafened) IconView(Icon.EarSlashFill, 14.dp, c.danger) else if (seat.muted) IconView(Icon.MicrophoneSlashFill, 14.dp, c.danger)
             }

@@ -64,6 +64,7 @@ struct PinsDrawer: View {
 
 struct MessageActions: View {
     let message: Message
+    var picture: URL?
     let pinned: Bool
     let close: () -> Void
     let setPinned: (Bool) -> Void
@@ -76,10 +77,10 @@ struct MessageActions: View {
                     .accessibilityLabel("Close")
                 VStack(spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
-                        Avatar(size: 36)
+                        Avatar(size: 36, picture: picture)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(message.nickname ?? message.senderId ?? "").font(Theme.font(15, 700)).foregroundStyle(Theme.text)
-                            Text(verbatim: message.text).font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.text).lineLimit(4)
+                            Text(verbatim: message.text.withoutMentionMarkup).font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.text).lineLimit(4)
                         }
                         Spacer(minLength: 0)
                     }
