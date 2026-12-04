@@ -519,6 +519,9 @@ impl GrytSession {
                     let shown = before.is_none().then(|| {
                         let mut st = l.state.lock().expect("state");
                         st.show_thread(Some(thread_id.clone()));
+                        if let Some(seen) = st.seen_thread() {
+                            let _ = l.commands.send(seen);
+                        }
                         unread_json(&st)
                     });
                     let _ = l.commands.send(Command::FetchThread { conversation_id, thread_id, limit: 50, before });
@@ -943,11 +946,17 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(unread_json(st))
         }
         Event::MentionCounts(counts, rows) => {
+            st.apply_thread_mentions(&rows, false);
             send(st.apply_mention_counts(&counts, &rows, false));
+            send(st.seen_thread());
             Some(unread_json(st))
         }
-        Event::MentionNew(id, kind) => {
+        Event::MentionNew(id, kind, thread) => {
+            if let Some(thread) = &thread {
+                st.add_thread_mention(&id, thread, kind.as_deref(), false);
+            }
             send(st.apply_mention_new(&id, kind.as_deref(), false));
+            send(st.seen_thread());
             Some(unread_json(st))
         }
         Event::ServerSettings(settings) => {
@@ -1101,7 +1110,8 @@ fn unread_json(st: &ServerState) -> Value {
     let keep = |m: &HashMap<String, usize>| m.iter().filter(|(id, _)| loud(id)).map(|(id, n)| (id.clone(), *n)).collect::<HashMap<_, _>>();
     let threads: HashMap<&str, usize> = st.thread_unread.iter().filter(|(_, (c, _))| loud(c)).map(|(id, (_, n))| (id.as_str(), *n)).collect();
     let thread_unread: HashMap<&str, usize> = st.thread_unread_in().into_iter().filter(|(c, _)| loud(c)).collect();
-    json!({ "type": "unread", "unread": keep(&st.unread), "mentions": keep(&st.mentions), "threads": threads, "thread_unread": thread_unread })
+    let thread_mentions: HashMap<&str, usize> = st.thread_mentions.iter().filter(|(_, (c, _))| loud(c)).map(|(id, (_, n))| (id.as_str(), *n)).collect();
+    json!({ "type": "unread", "unread": keep(&st.unread), "mentions": keep(&st.mentions), "threads": threads, "thread_unread": thread_unread, "thread_mentions": thread_mentions })
 }
 
 fn reports_json(st: &ServerState, toast: Option<String>) -> Value {
