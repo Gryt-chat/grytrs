@@ -44,7 +44,7 @@ data class LanServer(val name: String, val host: String, val port: Int, val addr
 
 data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet())
 
-data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null)
+data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null)
 
 data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null)
 
@@ -118,6 +118,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun nameColor(id: String, dark: Boolean) = members.firstOrNull { it.id == id }?.let { if (dark) it.color else it.colorLight }?.let(::parseHex)
     var pictureSaving by mutableStateOf(false)
     val linkCards = mutableStateMapOf<String, LinkCard?>()
+    val cards = mutableStateMapOf<String, MemberCardArt>()
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
     val messages = mutableStateMapOf<String, List<ChatMessage>>()
@@ -508,6 +509,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
+            "member_card" -> cards[event.getString("member_id")] = memberCardArt(event)
             "pinned" -> fetchPins(event.getString("conversation_id"))
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
@@ -535,7 +537,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 channels = list
                 if (changed) onChannels()
             }
-            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture"), it.text("color"), it.text("color_light")) }
+            "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture"), it.text("color"), it.text("color_light"), it.text("banner"), it.text("tag")) }
             "dropped" -> {
                 online = false
                 if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
@@ -875,6 +877,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var held by mutableStateOf<Held?>(null)
     var pinsOpen by mutableStateOf(false)
     var dmInfoOpen by mutableStateOf(false)
+    var card by mutableStateOf<CardOpen?>(null)
     var jumpTo by mutableStateOf<String?>(null)
     var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
         private set

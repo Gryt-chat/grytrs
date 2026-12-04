@@ -120,18 +120,18 @@ private fun MembersList(shell: Shell, inline: Boolean) {
                 Txt(group.title.uppercase(), c.muted, 11.5.sp, weight = FontWeight.W700, letterSpacing = 0.6.sp)
                 Txt("${group.members.size}", c.muted, 11.5.sp)
             }
-            for (member in group.members) MemberRow(member, shell.image(member.picture), faded = group.key == "offline") { shell.openMember(member) }
+            for (member in group.members) MemberRow(member, shell.image(member.picture), faded = group.key == "offline", onTap = { shell.activeHost?.let { shell.card = CardOpen(it, member) { shell.openMember(member) } } }) { shell.openMember(member) }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemberRow(member: Member, picture: ImageBitmap?, faded: Boolean, onHold: () -> Unit) {
+private fun MemberRow(member: Member, picture: ImageBitmap?, faded: Boolean, onTap: () -> Unit, onHold: () -> Unit) {
     val c = colors
     Row(
         Modifier.alpha(if (faded) 0.55f else 1f).padding(horizontal = space(2), vertical = 3.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md)).combinedClickable(onLongClick = onHold, onLongClickLabel = "Actions") {}
+            .clip(RoundedCornerShape(Radius.md)).combinedClickable(onLongClick = onHold, onLongClickLabel = "Actions", onClick = onTap)
             .padding(horizontal = space(3), vertical = space(2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),

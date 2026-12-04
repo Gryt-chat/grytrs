@@ -43,6 +43,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
         val side = (maxWidth - 32.dp - 12.dp) / 3
+        val cardWidth = maxWidth - 32.dp
         Column(
             Modifier.padding(top = 150.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
                 .clickable(remember { MutableInteractionSource() }, null) {},
@@ -53,7 +54,9 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                 contentAlignment = Alignment.Center,
             ) { Box(Modifier.size(40.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(c.border)) }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val member = connection.members.firstOrNull { it.id == conversation.other?.id }.takeIf { !group }
+                if (member != null) MemberCard(shell, member, connection, cardWidth)
+                else Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Avatar(72.dp, picture = if (group) null else shell.picture(connection, conversation.other?.id))
                     Txt(conversation.title, c.text, 20.sp, weight = FontWeight.W700, align = TextAlign.Center)
                     if (group) {
