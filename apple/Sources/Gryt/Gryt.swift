@@ -24,6 +24,8 @@ public enum Command: Encodable, Sendable {
     case forumCreate(title: String, text: String, tagIds: [String])
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
+    case react(conversationId: String, messageId: String, src: String, record: Bool)
+    case quickReactions
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
     case edit(conversationId: String, messageId: String, text: String, original: String)
@@ -136,6 +138,7 @@ public enum Command: Encodable, Sendable {
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
         case appearance, kind, key, value, choices, question, options, multi, anonymous
         case endsInSeconds = "ends_in_seconds"
+        case src, record
         case allowedRoles = "allowed_roles"
         case deviceId = "device_id"
         case role, add, phrase, duration, on, everything
@@ -238,6 +241,14 @@ public enum Command: Encodable, Sendable {
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(messageId, forKey: .messageId)
             try c.encode(choices, forKey: .choices)
+        case let .react(conversationId, messageId, src, record):
+            try c.encode("react", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(messageId, forKey: .messageId)
+            try c.encode(src, forKey: .src)
+            try c.encode(record, forKey: .record)
+        case .quickReactions:
+            try c.encode("quick_reactions", forKey: .type)
         case let .poll(conversationId, question, options, multi, anonymous, endsInSeconds, allowedRoles):
             try c.encode("poll", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -739,6 +750,20 @@ public struct Channel: Decodable, Sendable, Equatable {
     public var tags: [ForumTag]? = nil
 }
 
+public struct ReactionView: Decodable, Sendable, Equatable, Identifiable {
+    public let src: String
+    public let count: Int
+    public let mine: Bool
+    public let people: [ReactionPerson]
+    public let label: String
+    public var id: String { src }
+}
+
+public struct ReactionPerson: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+}
+
 public struct PollRole: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -893,6 +918,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var importedFrom: String? = nil
     public var threadId: String? = nil
     public var poll: PollView? = nil
+    public var reactions: [ReactionView]? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files)
@@ -1197,6 +1223,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dropped(error: String, misses: Int, gaveUp: Bool)
     case ready(server: String, me: String?)
     case channels([Channel], may: [String], pollRoles: [PollRole]?)
+    case quickReactions([String])
     case members([Member])
     case message(Message)
     case history([Message])
@@ -1300,7 +1327,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
-        case threads, thread, root, hasMore, older, poll, polls, pollRoles
+        case threads, thread, root, hasMore, older, poll, polls, pollRoles, list
     }
 
     public init(from decoder: Decoder) throws {
@@ -1317,6 +1344,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 gaveUp: try c.decode(Bool.self, forKey: .gaveUp)
             )
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
+        case "quick_reactions": self = .quickReactions(try c.decode([String].self, forKey: .list))
         case "channels":
             let polls = try c.decodeIfPresent(Bool.self, forKey: .polls) ?? false
             self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil)

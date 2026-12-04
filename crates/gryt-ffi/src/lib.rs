@@ -35,6 +35,7 @@ mod scope;
 mod pairing;
 mod picture;
 mod poll;
+mod reactions;
 mod previews;
 mod theme;
 mod scan;
@@ -123,7 +124,7 @@ fn restored(state: &Mutex<ServerState>, original: Option<&str>, text: String) ->
 }
 
 // What the hold menu asks of a channel, or of the server in a DM.
-const HOLD_MENU: &[&str] = &["send_messages", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages", "manage_channels"];
+const HOLD_MENU: &[&str] = &["send_messages", "add_reactions", "edit_own_messages", "delete_own_messages", "report_messages", "manage_messages", "manage_channels"];
 
 fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
@@ -267,6 +268,7 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         out["draft"] = json!(markdown::draft(st, &m.body()));
     }
     out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
+    out["reactions"] = reactions::json(st, m);
     if let Some(p) = &m.poll {
         (out["poll"], out["text"], out["blocks"], out["links"]) = (poll::view(st, &m.conversation_id, p, now_ms()), json!(""), Value::Null, json!([]));
     }
@@ -400,7 +402,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "poll" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "poll_vote" | "poll" | "react" | "quick_reactions" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
@@ -501,6 +503,14 @@ impl GrytSession {
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": format!("{kind} needs a conversation_id and message_id") })),
+            },
+            (Some("quick_reactions"), Some(l)) => Some(reactions::quick(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host)),
+            (Some("react"), Some(l)) => match (text("conversation_id"), text("message_id"), text("src")) {
+                (Some(conversation_id), Some(message_id), Some(src)) => {
+                    let _ = l.commands.send(Command::React { conversation_id, message_id, src: src.clone() });
+                    command["record"].as_bool().unwrap_or(false).then(|| reactions::record(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &src))
+                }
+                _ => Some(json!({ "type": "error", "message": "react needs a conversation_id, message_id and src" })),
             },
             (Some("poll"), Some(l)) => match (text("conversation_id"), text("question")) {
                 (Some(conversation_id), Some(question)) => {
