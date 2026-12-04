@@ -195,7 +195,7 @@ type FileUrl<'a> = &'a dyn Fn(&str, bool) -> String;
 fn files_json(m: &Message, url: FileUrl) -> Value {
     let files = m.files().iter().map(|a| {
         let video = a.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
-        let state = if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else if video { "video" } else { "file" };
+        let state = if a.deleted { if a.is_image() { "image_deleted" } else { "deleted" } } else if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else if video { "video" } else { "file" };
         let image = state == "image";
         json!({ "id": a.file_id, "name": a.name(), "state": state, "size": a.human_size(), "width": a.width, "height": a.height,
                 "url": image.then(|| url(&a.file_id, a.has_thumbnail)), "full": (image || state == "video").then(|| url(&a.file_id, false)) })
@@ -1031,12 +1031,14 @@ mod tests {
             { "file_id": "b", "mime": "application/pdf", "original_name": "plan.pdf", "size": 2048 },
             { "file_id": "c", "mime": "image/png", "processing": true },
             { "file_id": "d", "mime": "video/mp4" },
+            { "file_id": "e", "mime": "image/png", "deleted": true, "has_thumbnail": true },
         ] })).unwrap();
         let files = files_json(&m, &|id, thumb| format!("{id}{}", if thumb { "?thumb" } else { "" }));
         assert_eq!((&files[0]["state"], &files[0]["url"], &files[0]["full"]), (&json!("image"), &json!("a?thumb"), &json!("a")));
         assert_eq!((&files[1]["state"], &files[1]["name"], &files[1]["url"]), (&json!("file"), &json!("plan.pdf"), &Value::Null));
         assert_eq!(files[2]["state"], "checking");
         assert_eq!((&files[3]["state"], &files[3]["url"], &files[3]["full"]), (&json!("video"), &Value::Null, &json!("d")));
+        assert_eq!((&files[4]["state"], &files[4]["url"]), (&json!("image_deleted"), &Value::Null));
     }
 
     fn poll(s: *mut GrytSession) -> Option<Value> {
