@@ -204,7 +204,7 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boo
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-            IconView(if (voice) Icon.SpeakerHighFill else Icon.HashBold, 17.dp, if (live) c.success else c.muted)
+            IconView(if (voice) Icon.SpeakerHighFill else if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 17.dp, if (live) c.success else c.muted)
         }
         Box(
             Modifier.weight(1f).heightIn(min = 52.dp).drawBehind {
