@@ -39,7 +39,7 @@ public struct TourScript: Decodable, Sendable {
     }
 }
 
-public enum OwlNumber: Decodable, Sendable {
+public enum OwlNumber: Decodable, Sendable, Equatable {
     case op(String)
     case n(Double)
     public init(from decoder: Decoder) throws {

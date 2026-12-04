@@ -19,6 +19,28 @@ fn hex(rgb: u32) -> String {
     format!("#{rgb:06x}")
 }
 
+// The provider's mark as absolute M/L/Q/C/Z segments in its 24-unit box; usvg turns the relative commands and arcs into curves.
+fn logo(id: &str) -> Option<Value> {
+    use resvg::usvg::{tiny_skia_path::PathSegment, Node, Options, Tree};
+    let d = gryt_core::link_logos::provider_logo(id)?;
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}"><path d="{d}"/></svg>"#, gryt_core::link_logos::VIEW_BOX);
+    let tree = Tree::from_str(&svg, &Options::default()).ok()?;
+    let Some(Node::Path(path)) = tree.root().children().first() else { return None };
+    let r = |v: f32| (f64::from(v) * 1000.0).round() / 1000.0;
+    let segments: Vec<Value> = path
+        .data()
+        .segments()
+        .map(|s| match s {
+            PathSegment::MoveTo(p) => json!(["M", r(p.x), r(p.y)]),
+            PathSegment::LineTo(p) => json!(["L", r(p.x), r(p.y)]),
+            PathSegment::QuadTo(a, p) => json!(["Q", r(a.x), r(a.y), r(p.x), r(p.y)]),
+            PathSegment::CubicTo(a, b, p) => json!(["C", r(a.x), r(a.y), r(b.x), r(b.y), r(p.x), r(p.y)]),
+            PathSegment::Close => json!(["Z"]),
+        })
+        .collect();
+    Some(Value::Array(segments))
+}
+
 // What the card draws, worked out here so both apps agree. None means draw nothing: the link is already in the text.
 pub fn card(url: &str, p: &Preview) -> Option<Value> {
     let layout = links::layout(p);
@@ -45,6 +67,7 @@ pub fn card(url: &str, p: &Preview) -> Option<Value> {
         "ratio": ratio,
         "thumbnail": layout == Layout::Thumbnail,
         "favicon": p.favicon,
+        "logo": provider.and_then(|p| logo(p.id)),
         "accent": provider.map(|p| hex(p.brand_dark.unwrap_or(p.brand))).or_else(|| links::accent(url, p.theme_color.as_deref()).map(hex)),
         "accent_light": provider.map(|p| hex(p.brand)).or_else(|| links::accent(url, p.theme_color.as_deref()).map(hex)),
         "host": gryt_core::embeds::authority(url),
@@ -151,5 +174,20 @@ mod tests {
     #[test]
     fn only_three_links_per_message() {
         assert_eq!(urls("https://a.com https://b.com https://c.com https://d.com").len(), 3);
+    }
+
+    #[test]
+    fn every_provider_logo_becomes_absolute_segments_in_its_box() {
+        for (id, _) in gryt_core::link_logos::LOGOS {
+            let segs = logo(id).unwrap_or_else(|| panic!("{id}"));
+            let segs = segs.as_array().unwrap();
+            assert_eq!(segs[0][0], "M", "{id}");
+            for s in segs {
+                assert!(["M", "L", "Q", "C", "Z"].contains(&s[0].as_str().unwrap()), "{id}");
+                assert!(s.as_array().unwrap()[1..].iter().all(|n| (-5.0..=29.0).contains(&n.as_f64().unwrap())), "{id}");
+            }
+        }
+        assert!(card("https://github.com/a/b", &Preview::default()).unwrap()["logo"].is_array());
+        assert!(card("https://example.com/x", &Preview { status: Some(404), ..Default::default() }).unwrap()["logo"].is_null());
     }
 }
