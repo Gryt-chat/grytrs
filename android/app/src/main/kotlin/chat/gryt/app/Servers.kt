@@ -133,6 +133,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
     val filesSent = mutableStateMapOf<String, FilesSent>()
+    val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     var call by mutableStateOf<VoiceCall?>(null)
     var pushToTalk = false
@@ -1313,7 +1314,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun shareTo(host: String, channelId: String) {
-        share?.text?.let { connections[host]?.returned?.set(channelId, it) }
+        share?.let { connections[host]?.shared?.set(channelId, it) }
         share = null
         select(host)
         this.channelId = channelId

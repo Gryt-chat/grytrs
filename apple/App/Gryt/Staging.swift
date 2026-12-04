@@ -23,6 +23,17 @@ private func copy(_ write: (URL) throws -> Void, name: String, mime: String) -> 
 
 @MainActor func stagedPhoto(_ item: PhotosPickerItem) async -> StagedFile? {
     guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+    return redrawn(data)
+}
+
+@MainActor func stagedShared(_ file: IncomingShare.File) -> StagedFile? {
+    guard UTType(filenameExtension: file.url.pathExtension)?.conforms(to: .image) == true, let data = try? Data(contentsOf: file.url) else {
+        return stagedFile(file.url, name: file.name)
+    }
+    return redrawn(data)
+}
+
+@MainActor private func redrawn(_ data: Data) -> StagedFile? {
     // Drawn again rather than passed through: drops the location a camera writes, and turns the pixels upright.
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
@@ -37,11 +48,11 @@ private func copy(_ write: (URL) throws -> Void, name: String, mime: String) -> 
     return copy({ try bytes.write(to: $0) }, name: "photo.\(ext)", mime: mime)
 }
 
-@MainActor func stagedFile(_ url: URL) -> StagedFile? {
+@MainActor func stagedFile(_ url: URL, name: String? = nil) -> StagedFile? {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-    return copy({ try FileManager.default.copyItem(at: url, to: $0) }, name: url.lastPathComponent, mime: mime)
+    return copy({ try FileManager.default.copyItem(at: url, to: $0) }, name: name ?? url.lastPathComponent, mime: mime)
 }
 
 struct StagedStrip: View {

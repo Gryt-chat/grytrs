@@ -95,6 +95,7 @@ final class ServerConnection {
     var incoming: [Person] = []
     var held: HeldSend?
     var returned: [String: String] = [:]
+    var shared: [String: IncomingShare] = [:]
     var voiceSeats: [String: [Seat]] = [:]
     var call: VoiceCall?
     var pushToTalk = false { didSet { talking = false } }
