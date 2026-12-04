@@ -379,6 +379,8 @@ pub struct Member {
     pub roles: Option<Vec<String>>,
     #[serde(default)]
     pub status: String,
+    #[serde(rename = "voiceChannelId", default)]
+    pub voice_channel_id: Option<String>,
     #[serde(rename = "avatarFileId", default)]
     pub avatar_file_id: Option<String>,
     #[serde(rename = "avatarWorn", alias = "avatar_worn", default)]
@@ -1134,8 +1136,10 @@ mod tests {
         assert_eq!(m.nickname, "Sivert");
         assert!(m.avatar_file_id.is_none());
         assert!(m.avatar_worn.is_none());
-        let worn: Member = serde_json::from_value(json!({"serverUserId":"u2","avatarWorn":"bn----bibk--abaa"})).unwrap();
+        assert!(m.voice_channel_id.is_none());
+        let worn: Member = serde_json::from_value(json!({"serverUserId":"u2","avatarWorn":"bn----bibk--abaa","voiceChannelId":"lounge"})).unwrap();
         assert_eq!(worn.avatar_worn.as_deref(), Some("bn----bibk--abaa"));
+        assert_eq!(worn.voice_channel_id.as_deref(), Some("lounge"));
     }
 }
 

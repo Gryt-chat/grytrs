@@ -679,12 +679,13 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Members(ms) => {
             st.apply_members(ms);
+            let voice = |m: &gryt_session::state::MemberRow| m.voice.as_ref().and_then(|v| st.channels.iter().find(|c| &c.id == v)).map(|c| c.name.clone());
             let picture = |m: &gryt_session::state::MemberRow| m.avatar.as_ref().map(|id| s.file_access().url(host, secure, id, m.avatar_video, now_ms()));
             Some(json!({ "type": "members", "members": st.members.iter().map(|m| {
                 let (color, color_light) = name_colors(st, &m.role);
                 let banner = m.banner.as_ref().map(|(id, video)| s.file_access().url(host, secure, id, *video, now_ms()));
                 let banner_video = m.banner.as_ref().filter(|(_, video)| *video).map(|(id, _)| s.file_access().url(host, secure, id, false, now_ms()));
-                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag })
+                json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture(m), "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag, "voice_channel": voice(m) })
             }).collect::<Vec<_>>() }))
         }
         Event::Message(m) => {
