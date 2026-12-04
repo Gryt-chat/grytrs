@@ -237,13 +237,16 @@ final class ServerConnection {
         try? session?.send(.pin(conversationId: message.conversationId, messageId: message.messageId, pinned: pinned))
     }
 
-    func acknowledged(_ id: String) -> Bool { !echoes.contains(id) }
+    func acknowledged(_ id: String) -> Bool { !echoes.contains(id) && dmStates[id] == nil }
 
+    // A 1:1 DM is MLS, with no server copy, so its changes go over MLS like the message did.
     func edit(_ message: Message, _ text: String) {
+        if dms[message.conversationId] != nil { return ask(.dmChange(conversationId: message.conversationId, kind: "edit", id: message.messageId, text: text)) }
         try? session?.send(.edit(conversationId: message.conversationId, messageId: message.messageId, text: text))
     }
 
     func delete(_ message: Message) {
+        if dms[message.conversationId] != nil { return ask(.dmChange(conversationId: message.conversationId, kind: "delete", id: message.messageId)) }
         try? session?.send(.delete(conversationId: message.conversationId, messageId: message.messageId))
     }
 
@@ -495,7 +498,7 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote).marked(edited: $0.edited) }
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
@@ -510,6 +513,16 @@ final class ServerConnection {
             dmStates[id] = nil
             if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote))
+            }
+        case let .dmChange(conversationId, senderId, kind, id, text, blocks, quote):
+            guard let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id && $0.senderId == (senderId ?? me) }) else { break }
+            if kind == "delete" {
+                dms[conversationId]?.remove(at: i)
+                if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
+                if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
+            } else if kind == "edit", let text, let old = dms[conversationId]?[i] {
+                dms[conversationId]?[i] = Message(conversationId: conversationId, messageId: id, senderId: old.senderId, nickname: nil, text: text, createdAt: old.createdAt, blocks: blocks, files: old.files)
+                    .replying(old.replyTo, quote).marked(edited: true)
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting

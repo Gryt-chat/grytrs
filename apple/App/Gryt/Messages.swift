@@ -326,8 +326,14 @@ struct DmScreen: View {
         .background(Theme.bg.ignoresSafeArea())
         .overlay {
             if let held {
+                let ours = held.canReply && connection.acknowledged(held.messageId)
+                let mine = held.senderId == connection.me
                 MessageActions(message: held, picture: connection.picture(of: held.senderId),
-                               reply: held.canReply && connection.dmStates[held.messageId] == nil ? { connection.replying[conversation.id] = held } : nil) {
+                               reply: held.canReply && connection.dmStates[held.messageId] == nil ? { connection.replying[conversation.id] = held } : nil,
+                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealed == nil
+                                   ? { (connection.replying[conversation.id], connection.editing[conversation.id]) = (nil, held) } : nil,
+                               report: ours && !mine && conversation.kind == "group" ? { connection.report(held) } : nil,
+                               delete: ours && mine ? { connection.delete(held) } : nil) {
                     self.held = nil
                 }
             }
@@ -387,7 +393,7 @@ struct DmScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, m in
                             let state = connection.dmStates[m.messageId]
-                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)).replying(m.replyTo, m.quote)
+                            let shown = Message(conversationId: m.conversationId, messageId: m.messageId, senderId: m.senderId, nickname: name(m.senderId), text: m.text, sealedNote: m.sealedNote, createdAt: m.createdAt, files: connection.opened(m.files)).replying(m.replyTo, m.quote).marked(edited: m.edited, sealed: m.sealed)
                             let parent = m.replyTo.flatMap { byId[$0] }.map { $0.named(name($0.senderId)) }
                             VStack(alignment: .leading, spacing: 2) {
                                 if let day = rows[index].day { DayDivider(label: day) }
@@ -499,9 +505,11 @@ private struct DmComposer: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let label = "Message \(conversation.title)"
+        let label = editing == nil ? "Message \(conversation.title)" : "Edit your message"
         VStack(spacing: 8) {
-            if let parent = connection.replying[conversation.id] {
+            if let editing {
+                ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
+            } else if let parent = connection.replying[conversation.id] {
                 ReplyBar(parent: parent) { connection.replying[conversation.id] = nil }
             }
             box(label)
@@ -514,6 +522,15 @@ private struct DmComposer: View {
         .onChange(of: connection.replying[conversation.id]?.messageId) { _, id in
             if id != nil { focused = true }
         }
+        .onChange(of: editing?.messageId, initial: true) { _, id in
+            if id != nil, let editing { (draft, focused) = (editing.text, true) }
+        }
+    }
+
+    private var editing: Message? { connection.editing[conversation.id] }
+
+    private func stopEditing() {
+        (connection.editing[conversation.id], draft) = (nil, "")
     }
 
     private func box(_ label: String) -> some View {
@@ -526,11 +543,14 @@ private struct DmComposer: View {
                 .accessibilityLabel(label)
             if !trimmed.isEmpty {
                 Button(action: send) {
-                    IconView(.arrowUpBold, size: 18, color: Theme.onAccent).frame(width: 32, height: 32).background(Theme.accent, in: Circle())
+                    Group {
+                        if editing != nil { IconView(.checkBold, size: 20, color: Theme.onAccent) } else { IconView(.arrowUpBold, size: 18, color: Theme.onAccent) }
+                    }
+                    .frame(width: 32, height: 32).background(Theme.accent, in: Circle())
                 }
                 .buttonStyle(PressScale())
                 .padding(.bottom, 2)
-                .accessibilityLabel("Send")
+                .accessibilityLabel(editing != nil ? "Save" : "Send")
             }
         }
         .padding(6)
@@ -541,6 +561,10 @@ private struct DmComposer: View {
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func send() {
+        if let editing {
+            connection.edit(editing, trimmed)
+            return stopEditing()
+        }
         if let notice = dmNotice(connection.dmModes[conversation.id], conversation) {
             return shell.show(notice, "Your message is still in the box.")
         }
