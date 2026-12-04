@@ -1,6 +1,10 @@
 package chat.gryt.app
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.derivedStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,7 +119,7 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
             when {
                 messages == null -> {}
                 messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
-                else -> MessageList(shell, connection, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
+                else -> MessageList(shell, connection, channel.id, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
             }
         }
         TypingLine(connection.typingLine?.takeIf { it.first == channel.id }?.second)
@@ -161,28 +165,74 @@ private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: C
 }
 
 @Composable
-private fun MessageList(shell: Shell, connection: ServerConnection, messages: List<ChatMessage>, pinned: Set<String>) {
+private fun MessageList(shell: Shell, connection: ServerConnection, conversation: String, messages: List<ChatMessage>, pinned: Set<String>) {
+    val c = colors
     val newestFirst = messages.asReversed()
     val list = rememberLazyListState()
-    LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
+    val scope = rememberCoroutineScope()
+    val detached = connection.detached[conversation] == true
+    val older = connection.hasOlder[conversation] == true
+    val nearPx = with(LocalDensity.current) { 120.dp.toPx() }
+    // TS NEAR_BOTTOM, FAR_SCREENS and the top trigger, counted in rows of the reversed list.
+    val near by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < nearPx } }
+    val far by remember { derivedStateOf { list.firstVisibleItemIndex > list.layoutInfo.visibleItemsInfo.size * 2 } }
+    val top by remember { derivedStateOf { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - it.visibleItemsInfo.size } } }
+    var lit by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(top, older) { if (top && older) connection.history(conversation, "older") }
+    LaunchedEffect(near, detached, connection.openedAt, shell.jumpTo) {
+        // A fresh window opens scrolled to its newest row; the jump has to land before that counts as near.
+        if (near && detached && connection.openedAt == null && shell.jumpTo == null) connection.history(conversation, "newer")
+        if (near && !detached) connection.newBelow.remove(conversation)
+    }
+    LaunchedEffect(newestFirst.firstOrNull()?.id) {
+        if (detached) return@LaunchedEffect
+        if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) else connection.newBelow[conversation] = (connection.newBelow[conversation] ?: 0) + 1
+    }
     LaunchedEffect(shell.jumpTo) {
-        val at = newestFirst.indexOfFirst { it.id == shell.jumpTo }
-        if (at >= 0) list.animateScrollToItem(at)
+        val id = shell.jumpTo ?: return@LaunchedEffect
+        val at = newestFirst.indexOfFirst { it.id == id }
+        if (at >= 0) list.animateScrollToItem(at).also { lit = id }
         shell.jumpTo = null
     }
+    LaunchedEffect(lit) { if (lit != null) delay(1500).also { lit = null } }
+    LaunchedEffect(connection.openedAt) {
+        val at = connection.openedAt ?: return@LaunchedEffect
+        connection.openedAt = null
+        when (at.optString("result")) {
+            "window" -> shell.jumpTo = at.getString("message_id")
+            "missing" -> shell.show("That message isn’t there any more")
+            else -> shell.show("That message is further back than what’s loaded")
+        }
+    }
     val byId = remember(messages) { messages.associateBy { it.id } }
-    LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
-        val places = messagePlaces(messages)
-        itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-            val place = places[messages.lastIndex - i]
-            Column {
-                place.day?.let { DayDivider(it) }
-                SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
-                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, reactions = { ReactionChips(shell, connection, message) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onVote = { connection.vote(message, it) }, onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
-                        shell.held = Held(message, it)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
+            val places = messagePlaces(messages)
+            itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
+                val place = places[messages.lastIndex - i]
+                Column(Modifier.background(if (lit == message.id) c.accent.copy(alpha = 0.15f) else Color.Transparent)) {
+                    place.day?.let { DayDivider(it) }
+                    SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
+                        MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id]) { connection.jumpTo(conversation, id) { shell.jumpTo = it } } } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, reactions = { ReactionChips(shell, connection, message) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onVote = { connection.vote(message, it) }, onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
+                            shell.held = Held(message, it)
+                        }
                     }
                 }
             }
+        }
+        if (top && older) Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) { Spinner(c.muted) }
+        val fresh = connection.newBelow[conversation] ?: 0
+        if (detached || far || fresh > 0) Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = space(2)).shadow(12.dp, CircleShape).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
+                .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) "$fresh new. Jump to latest" else "Jump to latest" }
+                .clickable(role = Role.Button) { connection.toPresent(conversation); scope.launch { list.scrollToItem(0) } }
+                .height(40.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconView(Icon.ArrowDownBold, 16.dp, c.text)
+            Txt("Jump to latest", c.text, 14.sp, weight = FontWeight.W600)
+            UnreadPill(fresh)
         }
     }
 }
