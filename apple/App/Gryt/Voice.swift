@@ -131,12 +131,15 @@ private struct ShareTile: View {
     let person: CallPerson
     let track: Int
     @State private var watching = false
+    @State private var full = false
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
             if watching {
                 VideoView(connection: connection, user: person.id, track: track).clipShape(RoundedRectangle(cornerRadius: 16))
+                    .onTapGesture { full = true }
+                    .accessibilityElement().accessibilityLabel(person.name).accessibilityHint("Opens it fullscreen").accessibilityAddTraits(.isButton)
                 Button { watching = false } label: {
                     IconView(.xBold, size: 14, color: .white).frame(width: 26, height: 26).background(Color.black.opacity(0.45), in: Circle())
                 }
@@ -146,10 +149,42 @@ private struct ShareTile: View {
             } else {
                 Button("Watch") { watching = true }.buttonStyle(.bordered).tint(Theme.text)
             }
-            Text(person.name).font(Theme.font(16, 500)).foregroundStyle(.white).lineLimit(1)
+            Text(person.name).font(Theme.font(16, 500)).foregroundStyle(watching ? .white : Theme.text).lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(.leading, 12).padding(.bottom, 9).padding(.trailing, 34)
+                .allowsHitTesting(false)
         }
+        .fullScreenCover(isPresented: $full) { FullscreenShare(connection: connection, user: person.id, track: track) }
+    }
+}
+
+// A watched share filling the screen, turned sideways when it's wider than a portrait phone.
+private struct FullscreenShare: View {
+    let connection: ServerConnection
+    let user: String
+    let track: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var video: CGSize?
+
+    var body: some View {
+        GeometryReader { geo in
+            let turn = geo.size.height > geo.size.width && (video.map { $0.width > $0.height } ?? false)
+            ZStack(alignment: .topTrailing) {
+                VideoView(connection: connection, user: user, track: track) { video = $0 }
+                Button { dismiss() } label: {
+                    IconView(.cornersInBold, size: 20, color: .white).frame(width: 40, height: 40).background(Color.black.opacity(0.5), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Exit fullscreen")
+                .padding(16)
+            }
+            .frame(width: turn ? geo.size.height : geo.size.width, height: turn ? geo.size.width : geo.size.height)
+            .rotationEffect(.degrees(turn ? 90 : 0))
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(.black)
+        .ignoresSafeArea()
+        .statusBarHidden()
     }
 }
 
