@@ -150,7 +150,7 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
             else ask(Sheet("Delete message?", "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption("Delete", destructive = true, run = delete))))
         }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
-    val react = (channel || !mls) && ours && may("add_reactions") && connection.quickReactions.isNotEmpty()
+    val react = ours && may("add_reactions") && connection.quickReactions.isNotEmpty()
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
         val stack = 120.dp + 50.dp * actions.size + 20.dp + if (react) 58.dp else 0.dp
