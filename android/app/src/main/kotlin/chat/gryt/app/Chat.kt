@@ -170,7 +170,7 @@ private fun MessageList(shell: Shell, connection: ServerConnection, messages: Li
             Column {
                 place.day?.let { DayDivider(it) }
                 SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
-                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onVote = { connection.vote(message, it) }, onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
+                    MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, reactions = { ReactionChips(shell, connection, message) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onVote = { connection.vote(message, it) }, onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
                         shell.held = Held(message, it)
                     }
                 }
@@ -193,6 +193,7 @@ fun MessageRow(
     cards: (@Composable () -> Unit)? = null,
     files: (@Composable () -> Unit)? = null,
     thread: (@Composable () -> Unit)? = null,
+    reactions: (@Composable () -> Unit)? = null,
     links: ChannelLinks? = null,
     nameColor: Color? = null,
     reply: (@Composable () -> Unit)? = null,
@@ -271,6 +272,7 @@ fun MessageRow(
             if (message.links.isNotEmpty()) cards?.invoke()
             thread?.invoke()
             if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp)
+            if (message.reactions.isNotEmpty()) reactions?.invoke()
         }
         if (face && right) avatar()
     }
