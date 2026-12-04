@@ -103,6 +103,12 @@ private fun YouHome(shell: Shell) {
         YouGroup("Privacy") {
             YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
         }
+        YouGroup("Messages") {
+            for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(label, hint, shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }
+        }
+        YouGroup("Your messages") {
+            for ((value, label, hint) in OWN_SIDES) ChoiceRow(label, hint, shell.ownSide == value, { MessageStylePreview(shell.messageLayout, value) }) { shell.pickOwnSide(value) }
+        }
         YouGroup("Notifications") {
             YouRow("Notifications", icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
         }
@@ -309,12 +315,14 @@ private fun PrivacyScreen(shell: Shell) {
 }
 
 @Composable
-fun ChoiceRow(label: String, hint: String?, chosen: Boolean, onClick: () -> Unit) {
+fun ChoiceRow(label: String, hint: String?, chosen: Boolean, preview: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().semantics { selected = chosen }.clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = space(4), vertical = space(3)),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
+        verticalAlignment = if (preview == null) Alignment.Top else Alignment.CenterVertically,
     ) {
+        preview?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(label, c.text, 16.sp, weight = FontWeight.W500)
             hint?.let { Txt(it, c.muted, 13.sp, lineHeight = 18.sp) }
