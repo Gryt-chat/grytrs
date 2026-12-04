@@ -313,6 +313,7 @@ struct DmScreen: View {
     let server: JoinedServer
     let connection: ServerConnection
     let conversation: Conversation
+    @State private var held: Message?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -323,6 +324,19 @@ struct DmScreen: View {
             DmComposer(server: server, connection: connection, conversation: conversation)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay {
+            if let held {
+                MessageActions(message: held, picture: connection.picture(of: held.senderId),
+                               reply: held.canReply && connection.dmStates[held.messageId] == nil ? { connection.replying[conversation.id] = held } : nil) {
+                    self.held = nil
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: held?.messageId)
+        .onChange(of: held != nil) { _, covered in
+            if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        }
+        .onChange(of: conversation.id) { held = nil }
         .alert("Send this without encryption?", isPresented: Binding(get: { connection.held?.conversationId == conversation.id }, set: { _ in }), presenting: connection.held) { _ in
             Button("Send unencrypted", role: .destructive) { connection.sendHeld(true) }
             Button("Cancel", role: .cancel) { connection.sendHeld(false) }
@@ -385,6 +399,9 @@ struct DmScreen: View {
                                     parent: parent
                                 ) { if let id = parent?.messageId { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
                                 .modifier(SwipeToReply(enabled: m.canReply && state == nil) { connection.replying[conversation.id] = shown })
+                                .contentShape(Rectangle())
+                                .onLongPressGesture { held = shown }
+                                .accessibilityAction(named: "Actions") { held = shown }
                                 .opacity(state == .sending || state == .waiting ? 0.5 : 1)
                                 if case let .failed(code) = state {
                                     Text(sendFailure(code)).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.leading, 16 + 52)
