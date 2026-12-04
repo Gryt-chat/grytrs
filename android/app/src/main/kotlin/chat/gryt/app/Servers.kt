@@ -35,7 +35,10 @@ data class GrytAccount(val email: String?)
 
 data class JoinedServer(val host: String, val name: String, val secure: Boolean)
 
-data class NotifyPrefs(val global: String, val servers: Map<String, String>, val dmText: Boolean)
+data class NotifyPrefs(
+    val global: String, val servers: Map<String, String>, val dmText: Boolean,
+    val messageSound: String, val ringtone: String, val messageSounds: List<Pair<String, String>>, val ringtones: List<Pair<String, String>>,
+)
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
@@ -639,6 +642,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     fun openNotify() = you.send(JSONObject(mapOf("type" to "notify_prefs")))
 
+    fun setSound(key: String, id: String?) = you.send(JSONObject(mapOf("type" to "notify_set", key to (id ?: JSONObject.NULL))))
+
     fun setNotify(change: Map<String, Any>) {
         you.send(JSONObject(mapOf("type" to "notify_set") + change))
         connections.values.filter { pushChoice(it.server.host) == true }.forEach(::pushReady)
@@ -771,6 +776,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         you.send(JSONObject(mapOf("type" to "account")))
         themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
         you.send(JSONObject(mapOf("type" to "theme_presets")))
+        openNotify()
     }
 
     private fun applyYou(e: JSONObject) {
@@ -827,7 +833,13 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
                 yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
             }
-            "notify_prefs" -> notify = NotifyPrefs(e.getString("global"), e.getJSONObject("servers").let { s -> s.keys().asSequence().associateWith { s.getString(it) } }, e.getBoolean("dm_text"))
+            "notify_prefs" -> {
+                val presets = { key: String -> e.getJSONArray(key).objects().map { it.getString("id") to it.getString("label") } }
+                notify = NotifyPrefs(
+                    e.getString("global"), e.getJSONObject("servers").let { s -> s.keys().asSequence().associateWith { s.getString(it) } }, e.getBoolean("dm_text"),
+                    e.getString("message_sound"), e.getString("ringtone"), presets("message_sounds"), presets("ringtones"),
+                )
+            }
             "theme_editor" -> themeEditor = themeEditorView(e)
             "theme_edited" -> {
                 val view = themeEditorView(e.getJSONObject("editor"))

@@ -221,12 +221,12 @@ fun answerFrom(intent: Intent) {
     if (intent.action == ANSWER) ringFor(intent)?.onAnswer()
 }
 
-class InAppRingtone(private val context: Context) {
+class InAppRingtone(private val context: Context, private val id: String?) {
     private var player: MediaPlayer? = null
 
     fun start() {
         if (player != null) return
-        player = MediaPlayer.create(context, R.raw.ring_classic, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build(), 0)?.apply {
+        player = MediaPlayer.create(context, soundRes(context, "ring", id ?: "classic"), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build(), 0)?.apply {
             isLooping = true
             start()
         }
@@ -237,3 +237,7 @@ class InAppRingtone(private val context: Context) {
         player = null
     }
 }
+
+@android.annotation.SuppressLint("DiscouragedApi")
+fun soundRes(context: Context, kind: String, id: String) =
+    context.resources.getIdentifier("${kind}_${id.replace('-', '_')}", "raw", context.packageName).takeIf { it != 0 } ?: R.raw.ring_classic

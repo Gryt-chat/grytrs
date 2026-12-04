@@ -1,10 +1,12 @@
 use gryt_core::notification_prefs::{parse_stored, stored_json, Level, Prefs, Scope};
 use gryt_core::push_rules::{loud_conversations, muted_conversations, push_level};
+use gryt_core::sound::{MESSAGE_SOUNDS, RINGTONES};
 use gryt_session::storage::Storage;
 use serde_json::{json, Map, Value};
 
 const KEY: &str = "notificationPrefs";
 const DM_TEXT: &str = "notify.dmText";
+const SOUNDS: [(&str, &str, &[(&str, &str)]); 2] = [("message_sound", "notify.messageSound", &MESSAGE_SOUNDS), ("ringtone", "notify.ringtone", &RINGTONES)];
 
 pub struct Push {
     pub off: bool,
@@ -21,15 +23,33 @@ fn dm_text(store: Option<&dyn Storage>) -> bool {
     store.and_then(|s| s.get(DM_TEXT).ok().flatten()).is_none_or(|b| b != b"0")
 }
 
+pub fn sound(store: Option<&dyn Storage>, which: &str) -> &'static str {
+    let (_, key, presets) = SOUNDS.iter().find(|(w, ..)| *w == which).unwrap_or(&SOUNDS[0]);
+    let id = store.and_then(|s| s.get(key).ok().flatten()).map(|b| String::from_utf8_lossy(&b).into_owned());
+    presets.iter().find(|(p, _)| Some(*p) == id.as_deref()).unwrap_or(&presets[0]).0
+}
+
 pub fn view(store: Option<&dyn Storage>) -> Value {
     let p = prefs(store);
     let servers: Map<String, Value> = p.servers.iter().filter_map(|(host, s)| Some((host.clone(), json!(s.server?.as_str())))).collect();
-    json!({ "type": "notify_prefs", "global": p.global.as_str(), "servers": servers, "dm_text": dm_text(store) })
+    let mut out = json!({ "type": "notify_prefs", "global": p.global.as_str(), "servers": servers, "dm_text": dm_text(store) });
+    for (which, _, presets) in SOUNDS {
+        out[which] = json!(sound(store, which));
+        out[format!("{which}s")] = presets.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect();
+    }
+    out
 }
 
 pub fn set(store: Option<&dyn Storage>, command: &Value) -> Value {
     let Some(s) = store else { return json!({ "type": "error", "message": "Nowhere to keep notification settings on this device." }) };
-    let saved = if let Some(on) = command["dm_text"].as_bool() {
+    let picked = SOUNDS.iter().find(|(which, ..)| command.get(which).is_some());
+    let saved = if let Some((which, key, presets)) = picked {
+        match command[which].as_str().filter(|id| *id != presets[0].0) {
+            Some(id) if presets.iter().any(|(p, _)| *p == id) => s.put(key, id.as_bytes()),
+            Some(_) => return json!({ "type": "error", "message": format!("No {which} by that name") }),
+            None => s.delete(key),
+        }
+    } else if let Some(on) = command["dm_text"].as_bool() {
         s.put(DM_TEXT, if on { b"1" } else { b"0" })
     } else {
         let level = command["level"].as_str().and_then(Level::parse);
@@ -74,5 +94,12 @@ mod tests {
         assert!(push(s, "h", &ids).off);
         assert_eq!(set(s, &json!({ "dm_text": false }))["dm_text"], false);
         assert!(!push(s, "h", &ids).dm_text);
+        assert_eq!(view(s)["ringtone"], "classic");
+        assert_eq!(set(s, &json!({ "ringtone": "warm" }))["ringtone"], "warm");
+        assert_eq!(set(s, &json!({ "ringtone": "classic" }))["ringtone"], "classic");
+        assert!(store.get("notify.ringtone").unwrap().is_none());
+        assert_eq!(set(s, &json!({ "message_sound": "boing" }))["message_sounds"][4]["id"], "boing");
+        assert_eq!(sound(s, "message_sound"), "boing");
+        assert_eq!(set(s, &json!({ "message_sound": "nope" }))["type"], "error");
     }
 }
