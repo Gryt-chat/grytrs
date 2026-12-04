@@ -56,6 +56,8 @@ extension ServerConnection {
             if kind == "created", pendingRoot == t.rootMessageId {
                 pendingRoot = nil
                 openThread(t)
+            } else if kind == "created", forum?.creating == true, t.createdBy == me {
+                openThread(t)
             }
         }
     }

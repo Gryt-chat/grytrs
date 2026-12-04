@@ -21,12 +21,29 @@ struct ChannelScreen: View {
         ZStack {
             if let open = connection.thread {
                 ThreadScreen(server: server, connection: connection, channel: channel, open: open).transition(.move(edge: .trailing))
+            } else if channel.forum == true {
+                forumView
             } else {
                 channelView
             }
         }
         .animation(.easeOut(duration: 0.2), value: connection.thread?.summary.threadId)
         .task(id: channel.id) { connection.open(channel.id) }
+    }
+
+    private var forumView: some View {
+        @Bindable var connection = connection
+        return VStack(spacing: 0) {
+            ChannelHeader(server: server, channel: channel, newTopic: may("send_messages") ? { connection.composingTopic = true } : nil) { pinsOpen = true }
+            ConnectionNotice(connection: connection)
+            ForumTopics(connection: connection, channel: channel)
+            if !may("send_messages") {
+                Text("You can read here, but not post.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(12)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { _ in } }
+        .sheet(isPresented: $connection.composingTopic) { NewTopicSheet(connection: connection, palette: channel.tags ?? []) }
     }
 
     private var channelView: some View {
@@ -118,6 +135,7 @@ private struct ChannelHeader: View {
     @Environment(\.twoPane) private var twoPane
     let server: JoinedServer
     let channel: Channel
+    var newTopic: (() -> Void)? = nil
     let openPins: () -> Void
 
     var body: some View {
@@ -133,7 +151,7 @@ private struct ChannelHeader: View {
                 .accessibilityLabel("Back")
             }
             HStack(spacing: 10) {
-                IconView(.hashBold, size: 16, color: Theme.muted)
+                IconView(channel.forum == true ? .chatsTeardropFill : .hashBold, size: 16, color: Theme.muted)
                     .frame(width: 32, height: 32)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 0) {
@@ -143,6 +161,7 @@ private struct ChannelHeader: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
+            if let newTopic { NewTopicButton(action: newTopic) }
             Button(action: openPins) {
                 PinnedMessagesIcon(color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())
             }
