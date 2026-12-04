@@ -11329,7 +11329,7 @@ impl Render for Client {
             .children(pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
-            .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, cx)))
+            .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, &self.overview_fields, cx)))
             .children(pop("user_replace_confirm", &view, |view| user_replace::confirm(&view, cx)))
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
@@ -12890,6 +12890,20 @@ fn main() {
                         f.height = Some(34.0);
                         f
                     }),
+                    replace: [
+                        cx.new(|cx| {
+                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::OLD_PLACEHOLDER);
+                            f.roomy = true;
+                            f.height = Some(34.0);
+                            f
+                        }),
+                        cx.new(|cx| {
+                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::NEW_PLACEHOLDER);
+                            f.roomy = true;
+                            f.height = Some(34.0);
+                            f
+                        }),
+                    ],
                     webhook_name: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
                         f.roomy = true;
@@ -12928,6 +12942,9 @@ fn main() {
                     }
                     this.typed_into(&f, |st| &mut st.invite_draft.custom_code, cx);
                 }));
+                for which in 0..2u8 {
+                    _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
+                }
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
