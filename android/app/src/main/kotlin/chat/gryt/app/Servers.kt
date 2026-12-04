@@ -145,6 +145,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var composingTopic by mutableStateOf(false)
     var polling by mutableStateOf(false)
     var quickReactions by mutableStateOf(listOf<String>())
+    var picking by mutableStateOf<ChatMessage?>(null)
+    var emojiPick by mutableStateOf<EmojiPick?>(null)
+    var emojiResults by mutableStateOf<Pair<String, List<EmojiItem>>?>(null)
     var pollRoles by mutableStateOf<List<PollRole>?>(null)
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
@@ -244,6 +247,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "set_picture", "path" to path, "mime" to mime))) ?: run { pictureSaving = false }
     }
 
+    fun pickEmoji(m: ChatMessage) { picking = m; ask(JSONObject(mapOf("type" to "emoji_picker"))) }
+    fun emojiSearch(query: String) = ask(JSONObject(mapOf("type" to "emoji_search", "query" to query)))
     fun react(m: ChatMessage, src: String, record: Boolean = false) = ask(JSONObject(mapOf("type" to "react", "conversation_id" to m.conversation, "message_id" to m.id, "src" to src, "record" to record)))
     fun vote(m: ChatMessage, choices: List<Int>) = ask(JSONObject(mapOf("type" to "poll_vote", "conversation_id" to m.conversation, "message_id" to m.id, "choices" to JSONArray(choices))))
 
@@ -601,6 +606,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
+            "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
+            "emoji_results" -> emojiResults = event.getString("query") to emojiItems(event.getJSONArray("items"))
             "quick_reactions" -> quickReactions = event.getJSONArray("list").let { a -> (0 until a.length()).map(a::getString) }
             "forum" -> {
                 if (event.optBoolean("created")) composingTopic = false
@@ -793,6 +800,8 @@ private fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), m.text("created_at"),
         blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"), reactions = reactions(m))
+
+private fun emojiItems(a: org.json.JSONArray) = a.objects().map { EmojiItem(it.getString("e"), it.getString("n")) }
 
 private fun reactions(m: JSONObject) = m.optJSONArray("reactions")?.objects()?.map { r ->
     ReactionView(r.getString("src"), r.optInt("count"), r.optBoolean("mine"), r.optJSONArray("people")?.objects()?.map { Person(it.getString("id"), it.text("name")) }.orEmpty(), r.optString("label"))

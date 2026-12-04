@@ -231,6 +231,7 @@ fun ShellView(shell: Shell) {
             if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { shell.jumpTo = it }
             if (connection.composingTopic) NewTopicSheet(connection, channel.tags)
             if (connection.polling) PollSheet(connection, channel.id)
+            connection.picking?.let { EmojiPicker(connection, it) }
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
