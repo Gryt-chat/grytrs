@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme
+    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor
 }
 
 struct YouScreen: View {
@@ -63,6 +63,7 @@ struct YouScreen: View {
                 case .linkThis: LinkScreen(role: .newDevice)
                 case .linkOther: LinkScreen(role: .approver)
                 case .theme: ThemeScreen()
+                case .themeEditor: ThemeEditorScreen()
                 }
             }
         }

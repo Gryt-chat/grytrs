@@ -554,6 +554,7 @@ final class Shell {
     var yourThemes: [ThemeCollection.Entry] = []
     var themeReading: ThemeReading?
     var importingTheme = false
+    var themeEditor: ThemeEditor?
     var themeName: String { (themePresets.flatMap(\.themes) + yourThemes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
 
     func loadThemePresets() {
@@ -567,6 +568,12 @@ final class Shell {
     func deleteTheme(_ id: String) {
         if themeId == id { themeId = nil }
         try? you?.send(.themeDelete(id: id))
+    }
+
+    func openThemeEditor(_ appearance: String) { try? you?.send(.themeEditor(id: themeId, appearance: appearance)) }
+
+    func editColour(_ row: ThemeEditor.Row, _ value: String, appearance: String) {
+        try? you?.send(.themeEdit(id: themeId, appearance: appearance, kind: row.kind, key: row.key, value: value))
     }
 
     func copyThemeLink(_ link: String) {
@@ -681,6 +688,11 @@ final class Shell {
             themePresets = list
             yourThemes = yours
         case let .themeRead(name, swatches, error): themeReading = ThemeReading(name: name, swatches: swatches, error: error)
+        case let .themeEditor(editor, edited):
+            themeEditor = editor
+            guard edited else { break }
+            if let id = editor.id, id != themeId { themeId = id } else { try? you?.send(.theme(id: themeId)) }
+            try? you?.send(.themePresets)
         case let .themeSaved(_, error?): show(error)
         case let .themeSaved(id?, nil):
             importingTheme = false

@@ -192,8 +192,9 @@ fun ShellView(shell: Shell) {
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
     BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
+    BackHandler(shell.youPage != null && shell.tab == Tab.You) { shell.youPage = if (shell.youPage == YouPage.ThemeEditor) YouPage.Theme else null }
+    BackHandler(shell.editingColour != null) { shell.editingColour = null }
     BackHandler(shell.importingTheme) { shell.importingTheme = false }
-    BackHandler(shell.youPage != null && shell.tab == Tab.You) { shell.youPage = null }
     BackHandler(shell.moderating != null) { shell.moderating = null }
     BackHandler(shell.settingsOpen) { if (shell.settingsPage != null) shell.settingsPage = null else shell.settingsOpen = false }
     BackHandler(shell.sheet != null) { shell.dismissSheet() }
@@ -225,6 +226,7 @@ fun ShellView(shell: Shell) {
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
         if (shell.importingTheme) ThemeImportSheet(shell)
+        shell.editingColour?.let { ColourSheet(shell, it) }
         if (shell.newMessageOpen) NewMessageSheet(shell)
         shell.share?.let { ShareSheet(shell, it) }
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
