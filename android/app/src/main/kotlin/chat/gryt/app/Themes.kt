@@ -1,6 +1,26 @@
 package chat.gryt.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,18 +63,35 @@ fun ThemeScreen(shell: Shell) {
     val active = shell.themeId ?: "preset:gryt"
     var open by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(shell.themePresets) {
-        if (open.isEmpty()) shell.themePresets.firstOrNull { g -> g.themes.any { it.id == active } }?.let { open = setOf(it.name) }
+        if (open.isEmpty()) (if (shell.yourThemes.any { it.id == active }) YOURS else shell.themePresets.firstOrNull { g -> g.themes.any { it.id == active } }?.name)?.let { open = setOf(it) }
     }
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(c.bg)) {
         YouHeader("Theme") { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
-            Txt("Every palette Gryt ships. Pick one to use it right away.", c.muted, 15.sp, lineHeight = 21.sp)
-            shell.themePresets.forEach { group ->
+            Txt("Every palette Gryt ships, plus anything imported from a link. Pick one to use it right away.", c.muted, 15.sp, lineHeight = 21.sp)
+            val groups = shell.themePresets + listOfNotNull(shell.yourThemes.takeIf { it.isNotEmpty() }?.let { ThemeCollection(YOURS, "Imported from a link.", it) })
+            groups.forEach { group ->
                 val shown = group.name in open
+                val yours = group.name == YOURS
                 Column(verticalArrangement = Arrangement.spacedBy(space(1))) {
                     CollectionLabel(group, shown) { open = if (shown) open - group.name else open + group.name }
-                    if (shown) group.themes.forEach { entry -> ThemeRow(entry, entry.id == active) { shell.pickTheme(entry.id) } }
+                    if (shown) group.themes.forEach { entry ->
+                        ThemeRow(
+                            entry, entry.id == active,
+                            copy = entry.link?.takeIf { yours }?.let { link -> { shell.copyThemeLink(link) } },
+                            delete = if (yours) { -> shell.sheet = Sheet("Delete ${entry.name}?", "It's only on this phone. Import it again from the link it came from, if you kept it.", listOf(SheetOption("Delete", destructive = true) { shell.deleteTheme(entry.id) })) } else null,
+                        ) { shell.pickTheme(entry.id) }
+                    }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(space(3)), verticalAlignment = Alignment.CenterVertically) {
+                GrytButton("Import a theme", size = ButtonSize.Small, icon = { IconView(Icon.UploadSimpleFill, 15.dp, c.onAccent) }) { shell.importingTheme = true }
+                BasicText(
+                    "Make one",
+                    Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GENERATOR))) },
+                    style = TextStyle(color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.W600, fontFamily = Atkinson, textDecoration = TextDecoration.Underline),
+                )
             }
             Spacer(Modifier.height(Bar.space()))
         }
@@ -83,12 +120,32 @@ private fun CollectionLabel(group: ThemeCollection, open: Boolean, onClick: () -
 }
 
 @Composable
-private fun ThemeRow(entry: ThemeEntry, active: Boolean, onClick: () -> Unit) {
+private fun ThemeRow(entry: ThemeEntry, active: Boolean, copy: (() -> Unit)? = null, delete: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(if (active) c.surfaceRaised else Color.Transparent).border(1.dp, if (active) c.accent else c.border, shape)
-            .semantics(mergeDescendants = true) { selected = active; contentDescription = "${entry.name}. ${entry.note}" }
+            .padding(end = if (copy == null && delete == null) 0.dp else space(2)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PickRow(entry, active, Modifier.weight(1f), onClick)
+        copy?.let { RowAction(Icon.LinkFill, "Copy a link to ${entry.name}", it) }
+        delete?.let { RowAction(Icon.TrashSimpleFill, "Delete ${entry.name}", it) }
+    }
+}
+
+@Composable
+private fun RowAction(icon: Icon, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(36.dp).clip(CircleShape).semantics { contentDescription = label }.clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        IconView(icon, 18.dp, colors.muted)
+    }
+}
+
+@Composable
+private fun PickRow(entry: ThemeEntry, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = colors
+    Row(
+        modifier.semantics(mergeDescendants = true) { selected = active; contentDescription = "${entry.name}. ${entry.note}" }
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = space(3), vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
         verticalAlignment = Alignment.CenterVertically,
@@ -105,4 +162,72 @@ private fun ThemeRow(entry: ThemeEntry, active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Dot(color: Color?, size: Int) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(color ?: Color.Gray).border(1.dp, colors.border, CircleShape))
+}
+
+private const val YOURS = "Yours"
+private const val GENERATOR = "https://ui.gryt.chat/theme/generator"
+
+@Composable
+fun ThemeImportSheet(shell: Shell) {
+    val c = colors
+    var input by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    val reading = shell.themeReading
+    LaunchedEffect(reading) { reading?.name?.let { name = it } }
+    DisposableEffect(Unit) { onDispose { shell.themeReading = null } }
+    val card = RoundedCornerShape(26.dp)
+    Column(
+        Modifier.fillMaxSize().background(Color(5, 6, 10, 158))
+            .clickable(remember { MutableInteractionSource() }, null) { shell.importingTheme = false }
+            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues())
+            .padding(start = space(3.5f), end = space(3.5f), top = space(3), bottom = space(3.5f)),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
+                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(space(5)),
+            verticalArrangement = Arrangement.spacedBy(space(3.5f)),
+        ) {
+            Txt("Import a theme", c.text, 21.sp, weight = FontWeight.W700)
+            Txt("Paste a link from the theme generator, or the JSON it exports.", c.muted, 14.sp)
+            ImportField(input, "https://ui.gryt.chat/theme/generator?accent=…", "Theme link or JSON", multiline = true) {
+                input = it
+                shell.themeReading = null
+            }
+            GrytButton("Read it", Tone.Neutral, size = ButtonSize.Small) { shell.readTheme(input) }
+            reading?.error?.let { Txt(it, c.danger, 13.sp) }
+            if (reading != null && reading.error == null) {
+                Row(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(Radius.md)), horizontalArrangement = Arrangement.spacedBy(space(1))) {
+                    reading.swatches.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(it ?: Color.Gray)) }
+                }
+                Txt("Name", c.muted, 13.sp, weight = FontWeight.W600)
+                ImportField(name, "Imported theme", "Name") { name = it }
+                GrytButton("Save and use it", modifier = Modifier.fillMaxWidth()) { shell.saveTheme(input, name) }
+            }
+            GrytButton("Cancel", Tone.Ghost, size = ButtonSize.Small) { shell.importingTheme = false }
+        }
+    }
+}
+
+@Composable
+private fun ImportField(value: String, placeholder: String, label: String, multiline: Boolean = false, onChange: (String) -> Unit) {
+    val c = colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Radius.md)
+    BasicTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth().heightIn(min = if (multiline) 84.dp else 40.dp).onFocusChanged { focused = it.isFocused }
+            .clip(shape).background(c.surface).border(1.dp, if (focused) c.accent else c.border, shape).semantics { contentDescription = label },
+        textStyle = TextStyle(color = c.text, fontSize = 14.sp, fontFamily = Atkinson),
+        singleLine = !multiline,
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (multiline) KeyboardType.Uri else KeyboardType.Text),
+        decorationBox = { inner ->
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                if (value.isEmpty()) Txt(placeholder, c.muted, 14.sp)
+                inner()
+            }
+        },
+    )
 }

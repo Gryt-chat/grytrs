@@ -192,6 +192,7 @@ fun ShellView(shell: Shell) {
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
     BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
+    BackHandler(shell.importingTheme) { shell.importingTheme = false }
     BackHandler(shell.youPage != null && shell.tab == Tab.You) { shell.youPage = null }
     BackHandler(shell.moderating != null) { shell.moderating = null }
     BackHandler(shell.settingsOpen) { if (shell.settingsPage != null) shell.settingsPage = null else shell.settingsOpen = false }
@@ -223,6 +224,7 @@ fun ShellView(shell: Shell) {
         }
         ServerSwitcher(shell)
         if (shell.addServerOpen) AddServerSheet(shell)
+        if (shell.importingTheme) ThemeImportSheet(shell)
         if (shell.newMessageOpen) NewMessageSheet(shell)
         shell.share?.let { ShareSheet(shell, it) }
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
