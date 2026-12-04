@@ -48,7 +48,13 @@ extension Shell {
     func answerPush(_ host: String, _ yes: Bool) {
         pushAsks.removeAll { $0 == host }
         pushChoices[host] = yes
-        if yes, let connection = connections[host] { pushReady(connection) }
+        guard let connection = connections[host] else { return }
+        if yes { pushReady(connection) } else { connection.unregisterPush() }
+    }
+
+    func setNotify(_ command: Command) {
+        try? you?.send(command)
+        for (host, connection) in connections where pushChoices[host] == true { pushReady(connection) }
     }
 
     private func askForPushToken() {

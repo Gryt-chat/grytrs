@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor
+    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications
 }
 
 struct YouScreen: View {
@@ -26,6 +26,9 @@ struct YouScreen: View {
                     }
                     YouGroup("Privacy") {
                         YouRow(.shieldCheckFill, "Who can reach me", detail: ContactChoice.label(.messages, shell.contact.messages)) { shell.youPath.append(.privacy) }
+                    }
+                    YouGroup("Notifications") {
+                        YouRow(.bellSimpleFill, "Notifications") { shell.youPath.append(.notifications) }
                     }
                     YouGroup("Appearance") {
                         ForEach(Appearance.options, id: \.value) { option in
@@ -64,6 +67,7 @@ struct YouScreen: View {
                 case .linkOther: LinkScreen(role: .approver)
                 case .theme: ThemeScreen()
                 case .themeEditor: ThemeEditorScreen()
+                case .notifications: NotificationsScreen()
                 }
             }
         }
@@ -308,7 +312,7 @@ private struct PrivacyScreen: View {
 
 struct ChoiceRow: View {
     let label: String
-    let hint: String
+    let hint: String?
     let chosen: Bool
     let action: () -> Void
 
@@ -317,7 +321,7 @@ struct ChoiceRow: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
-                    Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    if let hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 0)
                 Circle().strokeBorder(chosen ? Theme.accent : Theme.border, lineWidth: chosen ? 7 : 2).frame(width: 22, height: 22)
@@ -327,7 +331,7 @@ struct ChoiceRow: View {
         }
         .buttonStyle(RowPress())
         .accessibilityLabel(label)
-        .accessibilityHint(hint)
+        .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
 }
