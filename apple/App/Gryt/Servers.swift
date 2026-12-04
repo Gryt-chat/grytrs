@@ -79,6 +79,7 @@ final class ServerConnection {
     var pins: [String: [Message]] = [:]
     var me: String?
     var pictureSaving = false
+    var filesSent: [String: FilesSent] = [:]
     var linkCards: [String: LinkCard?] = [:]
     var mine: Member? { members.first { $0.id == me } }
     func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
@@ -215,8 +216,8 @@ final class ServerConnection {
         try? session?.send(.pin(conversationId: message.conversationId, messageId: message.messageId, pinned: pinned))
     }
 
-    func send(_ text: String, to channelId: String) {
-        try? session?.send(.send(conversationId: channelId, text: text))
+    func send(_ text: String, to channelId: String, files: [OutgoingFile] = []) {
+        try? session?.send(.send(conversationId: channelId, text: text, files: files))
     }
 
     func openDm(_ conversation: Conversation) {
@@ -535,6 +536,8 @@ final class ServerConnection {
             memberActions = (id, items, report)
         case let .moderationDone(message), let .reportUser(_, message):
             onChatError(message)
+        case let .filesSent(conversationId, error):
+            filesSent[conversationId] = FilesSent(error: error)
         case let .pictureSaved(error):
             pictureSaving = false
             if let error { onChatError(error) }
@@ -1249,5 +1252,10 @@ final class Shell {
 struct ThemeReading: Equatable {
     let name: String?
     let swatches: [String?]
+    let error: String?
+}
+
+struct FilesSent: Equatable {
+    let id = UUID()
     let error: String?
 }

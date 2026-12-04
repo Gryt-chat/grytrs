@@ -132,6 +132,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var incoming by mutableStateOf(emptyList<Person>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
+    val filesSent = mutableStateMapOf<String, FilesSent>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     var call by mutableStateOf<VoiceCall?>(null)
     var pushToTalk = false
@@ -241,8 +242,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "link_preview", "url" to url, "conversation_id" to conversation)))
     }
 
-    fun send(conversation: String, text: String) {
-        session?.send(JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text)))
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList()) {
+        val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
+        if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
+        session?.send(command)
     }
 
     fun openDm(c: Conversation) {
@@ -433,6 +436,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
             "pinned" -> fetchPins(event.getString("conversation_id"))
+            "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> rights = rightsTabs(event)
             "server_settings" -> overview = serverOverview(event)

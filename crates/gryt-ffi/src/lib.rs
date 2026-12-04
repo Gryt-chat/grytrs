@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 mod account;
 mod admin;
 mod art;
+mod attach;
 mod contacts;
 mod dm;
 mod identity;
@@ -431,6 +432,9 @@ impl GrytSession {
                 None => Some(json!({ "type": "error", "message": "search needs a query" })),
             },
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
+                (Some(conversation_id), Some(text)) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => {
+                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text, command["files"].as_array().expect("checked"))
+                }
                 (Some(conversation_id), Some(text)) => {
                     let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
                     None
