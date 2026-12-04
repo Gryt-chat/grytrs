@@ -24,6 +24,7 @@ struct ShellView: View {
         @Bindable var shell = shell
         let twoPane = window.width >= TwoPane.minWidth && !shell.servers.isEmpty
         content(tab: $shell.tab, twoPane: twoPane)
+            .preferredColorScheme(shell.appearance == "light" ? .light : shell.appearance == "dark" ? .dark : nil)
             .environment(\.twoPane, twoPane)
             .environment(\.membersColumn, twoPane && window.width >= TwoPane.membersMinWidth)
             .environment(\.sideways, window.width > window.height)

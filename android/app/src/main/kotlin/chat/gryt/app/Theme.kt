@@ -1,5 +1,9 @@
 package chat.gryt.app
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -75,8 +79,14 @@ val UNTRIMMED = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyl
 val LocalColors = staticCompositionLocalOf { DarkColors }
 
 @Composable
-fun GrytTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalColors provides if (isSystemInDarkTheme()) DarkColors else LightColors, content = content)
+fun GrytTheme(appearance: String, content: @Composable () -> Unit) {
+    val dark = when (appearance) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+    CompositionLocalProvider(LocalColors provides if (dark) DarkColors else LightColors, content = content)
 }
 
 val colors: GrytColors
