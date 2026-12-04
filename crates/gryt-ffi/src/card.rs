@@ -32,6 +32,8 @@ pub fn member_card(row: &MemberRow, command: &Value) -> Value {
     let height = if short { SHORT } else { TALL };
     let px = |v: f64| (v * scale).round() as u32;
     let banner = (!(look.full && look.pattern_on_card)).then(|| png_sized(&banner_xml(&look, width, height, !has_banner), px(width), px(height))).flatten();
+    let card_height = command.get("card_height").and_then(Value::as_f64).filter(|h| (1.0..=4000.0).contains(h));
+    let on_card = look.pattern.as_deref().filter(|_| look.full && look.pattern_on_card).zip(card_height).and_then(|(p, h)| png_sized(&banner_svg(p, width, h, 1.0, None), px(width), px(h)));
     let front = look.pattern.as_deref().filter(|_| has_banner && look.pattern_in_front).and_then(|p| png_sized(&banner_svg(p, width, height, 1.0, None), px(width), px(height)));
     json!({
         "type": "member_card",
@@ -41,6 +43,7 @@ pub fn member_card(row: &MemberRow, command: &Value) -> Value {
         "banner_height": height,
         "banner_png": banner,
         "pattern_png": front,
+        "card_pattern_png": on_card,
         "bio": row.profile.bio,
         "pronouns": row.profile.pronouns,
         "status_line": row.profile.status_line,
@@ -101,5 +104,15 @@ mod tests {
         let card = member_card(&row(style, Some(("file_1".into(), false))), &json!({ "width": 300, "scale": 2 }));
         assert_eq!(size(&card["pattern_png"]), (600, 328));
         assert!(member_card(&row(json!({}), None), &json!({}))["type"] == "error");
+    }
+
+    #[test]
+    fn a_pattern_on_a_card_coloured_whole_comes_at_the_cards_height() {
+        let style = json!({ "pattern": "dots", "cover": "card" });
+        let card = member_card(&row(style.clone(), None), &json!({ "width": 300, "card_height": 250, "scale": 2 }));
+        assert_eq!(card["look"]["pattern_on_card"], true);
+        assert!(card["banner_png"].is_null());
+        assert_eq!(size(&card["card_pattern_png"]), (600, 500));
+        assert!(member_card(&row(style, None), &json!({ "width": 300 }))["card_pattern_png"].is_null());
     }
 }

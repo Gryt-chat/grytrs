@@ -198,6 +198,7 @@ struct MessageRow: View {
                                     .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
                                     .tracking(compact ? 0.7 : 0)
                                     .foregroundStyle(nameColor ?? (bubbles ? Theme.muted : Theme.text)).lineLimit(1)
+                                    .onTapGesture(perform: openCard)
                             }
                             if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
                         }
@@ -225,11 +226,17 @@ struct MessageRow: View {
             .padding(.top, showHeader ? (compact ? 12 : 8) : 0)
             .padding(.bottom, 2)
             .accessibilityElement(children: .combine)
+            .accessibilityAction(named: "Show card", openCard)
         }
     }
 
     @ViewBuilder private var avatar: some View {
-        if showHeader { Avatar(size: 40, picture: picture) } else { Color.clear.frame(width: 40, height: 1) }
+        if showHeader { Avatar(size: 40, picture: picture).onTapGesture(perform: openCard) } else { Color.clear.frame(width: 40, height: 1) }
+    }
+
+    private func openCard() {
+        guard let connection, let member = connection.members.first(where: { $0.id == message.senderId }) else { return }
+        shell.card = CardOpen(host: connection.server.host, member: member)
     }
 
     private var name: String { message.nickname ?? message.senderId ?? "" }

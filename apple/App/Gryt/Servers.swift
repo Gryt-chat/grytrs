@@ -81,6 +81,7 @@ final class ServerConnection {
     var pictureSaving = false
     var filesSent: [String: FilesSent] = [:]
     var linkCards: [String: LinkCard?] = [:]
+    var cards: [String: MemberCardArt] = [:]
     var mine: Member? { members.first { $0.id == me } }
     func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
     var conversations: [Conversation] = []
@@ -428,6 +429,7 @@ final class ServerConnection {
         case .connecting:
             if status != .ready { status = .connecting }
         case let .linkPreview(url, card): linkCards[url] = .some(card)
+        case let .memberCard(art): cards[art.memberId] = art
         case let .fileOpened(id, path):
             if let path { opened[id] = URL(fileURLWithPath: path).absoluteString } else { opening.remove(id) }
         case let .sound(name): onSound(name)
@@ -729,6 +731,7 @@ final class Shell {
     var background = false { didSet { connections.values.forEach { $0.setBackground(background) } } }
     var friendsTab = false
     var groupSettings: DmTarget?
+    var card: CardOpen?
     var callOpen = false
     var foreground = true
     var nickname: String?
