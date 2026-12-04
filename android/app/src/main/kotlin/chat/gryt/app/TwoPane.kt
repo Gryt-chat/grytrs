@@ -71,7 +71,7 @@ fun ServerTab(shell: Shell) {
 }
 
 fun openChannel(shell: Shell, connection: ServerConnection): Channel? =
-    connection.channels.firstOrNull { it.id == shell.channelId } ?: connection.channels.firstOrNull { it.kind != "voice" }
+    connection.channels.firstOrNull { it.id == (shell.channelId ?: shell.lastChannel()) } ?: connection.channels.firstOrNull { it.kind != "voice" }
 
 @Composable
 private fun ChannelPane(shell: Shell) {

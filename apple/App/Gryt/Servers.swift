@@ -840,7 +840,8 @@ final class Shell {
     var moderating: Moderating?
     var menuFor: JoinedServer?
     var toast: Toast?
-    var openChannels: [String: String] = [:]
+    var openChannels: [String: String] = [:] { didSet { lastChannels.merge(openChannels) { $1 } } }
+    var lastChannels: [String: String] { didSet { UserDefaults.standard.set(lastChannels, forKey: "gryt.lastChannels") } }
     var openDm: DmTarget?
     var newMessageOpen = false
     var share: IncomingShare?
@@ -889,6 +890,7 @@ final class Shell {
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
+        lastChannels = defaults.dictionary(forKey: "gryt.lastChannels") as? [String: String] ?? [:]
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
         playSounds = defaults.object(forKey: "gryt.sounds") as? Bool ?? true
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
@@ -1268,6 +1270,7 @@ final class Shell {
     }
 
     var openChannel: String? { activeHost.flatMap { openChannels[$0] } }
+    var lastChannel: String? { activeHost.flatMap { lastChannels[$0] } }
 
     var inCall: ServerConnection? { connections.values.first { $0.call != nil } }
 
@@ -1374,6 +1377,7 @@ final class Shell {
     }
 
     func pick(_ server: JoinedServer) {
+        if server.host != activeHost { openChannels[server.host] = lastChannels[server.host] }
         activeHost = server.host
         tab = .server
         switcherOpen = false

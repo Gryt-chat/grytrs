@@ -67,7 +67,7 @@ private struct ChannelPane: View {
             Theme.bg.ignoresSafeArea()
             if let server = shell.server, let connection = shell.connection {
                 let text = connection.channels.filter { $0.kind == "text" }
-                if let channel = text.first(where: { $0.id == shell.openChannel }) ?? text.first {
+                if let channel = text.first(where: { $0.id == (shell.openChannel ?? shell.lastChannel) }) ?? text.first {
                     ChannelScreen(server: server, connection: connection, channel: channel).id("\(server.host) \(channel.id)")
                 } else if connection.status == .ready {
                     Text("No channels to read here yet.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
