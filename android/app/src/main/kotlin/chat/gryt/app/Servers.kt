@@ -75,7 +75,7 @@ data class Blocked(val memberId: String, val reason: String)
 
 data class HeldSend(val conversation: String, val id: String, val text: String, val blocked: List<Blocked>)
 
-data class Seat(val user: String, val name: String, val muted: Boolean, val deafened: Boolean)
+data class Seat(val user: String, val name: String, val muted: Boolean, val deafened: Boolean, val camera: Boolean = false, val shares: Int = 0)
 
 sealed interface CallPhase {
     data object Asking : CallPhase
@@ -222,6 +222,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun start() {
         val session = GrytSession(storage = storage)
         this.session = session
+        session.onVideo = VideoFeed::frame
         listener = scope.launch { session.events.collect(::apply) }
         val connect = JSONObject(mapOf("type" to "connect", "host" to server.host, "secure" to server.secure))
         dev.nickname?.let { connect.put("nickname", it) }
@@ -266,6 +267,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun ask(command: JSONObject) {
         session?.send(command)
     }
+
+    fun watch(user: String, track: Int, on: Boolean) = ask(JSONObject(mapOf("type" to "video_watch", "user" to user, "track" to track, "on" to on)))
 
     fun listDevices() {
         session?.send(JSONObject(mapOf("type" to "dm_devices")))
@@ -795,7 +798,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 incoming = people("incoming")
             }
             "sidebar" -> voiceSeats = event.getJSONArray("rows").objects().mapNotNull { it.optJSONObject("channel") }.associate { ch ->
-                ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened")) }
+                ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
             "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
             "voice_started" -> if (event.optBoolean("ok")) {

@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,13 +71,13 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null)
+data class CallPerson(val id: String, val name: String, val muted: Boolean, val deafened: Boolean, val speaking: Boolean, val picture: String? = null, val camera: Boolean = false, val shares: Int = 0)
 
 fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
     val seats = voiceSeats[call.channelId].orEmpty()
     val myName = seats.firstOrNull { it.user == me }?.name ?: members.firstOrNull { it.id == me }?.name ?: "You"
     val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted, this.mine?.picture)
-    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture) }
+    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture, it.camera, it.shares) }
     val convo = conversations.firstOrNull { it.id == call.channelId }
     val people = listOfNotNull(convo?.other) + convo?.members.orEmpty()
     fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: members.firstOrNull { it.id == id }?.name ?: "Someone"
@@ -203,7 +206,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             Txt(text, if (problem) c.danger else c.muted, 14.sp, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W600, align = TextAlign.Center)
         }
         Box(Modifier.weight(1f)) {
-            CallTiles(connection.people(call), shell::image)
+            CallTiles(connection, connection.people(call), shell::image)
             routes?.let { list -> RoutePicker(list, audio.current()) { if (audio.select(it.id)) routes = null } }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = space(3)), horizontalArrangement = Arrangement.spacedBy(space(3), Alignment.CenterHorizontally)) {
@@ -254,15 +257,20 @@ private fun CallHeader(serverName: String, call: VoiceCall, shrink: () -> Unit) 
 }
 
 @Composable
-private fun CallTiles(people: List<CallPerson>, image: (String?) -> ImageBitmap?) {
+private fun CallTiles(connection: ServerConnection, people: List<CallPerson>, image: (String?) -> ImageBitmap?) {
+    val shares = people.filter { it.id != connection.me }.flatMap { p -> (1..p.shares).map { p to it } }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = space(2))) {
-        val columns = if (people.size <= 2 && maxHeight > maxWidth) 1 else if (people.size <= 4) 2 else 3
+        // Shares sit full width above everyone, as in the phone app.
+        val shareHeight = if (shares.isEmpty()) 0.dp else min(maxWidth * 9 / 16, maxHeight / 2)
+        val left = maxHeight - (shareHeight + 8.dp) * shares.size
+        val columns = if (people.size <= 2 && left > maxWidth) 1 else if (people.size <= 4) 2 else 3
         val rows = people.chunked(columns)
-        val height = (maxHeight - 8.dp * (rows.size - 1)) / rows.size.coerceAtLeast(1)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val height = maxOf(80.dp, (left - 8.dp * (rows.size - 1)) / rows.size.coerceAtLeast(1))
+        Column(Modifier.verticalScroll(rememberScrollState(), enabled = left < 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shares.forEach { (p, track) -> key("${p.id}/$track") { ShareTile(connection, p, track, Modifier.fillMaxWidth().height(shareHeight)) } }
             rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { CallTile(it, image(it.picture), Modifier.weight(1f).height(height)) }
+                    row.forEach { CallTile(connection, it, image(it.picture), Modifier.weight(1f).height(height)) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -271,12 +279,34 @@ private fun CallTiles(people: List<CallPerson>, image: (String?) -> ImageBitmap?
 }
 
 @Composable
-private fun CallTile(person: CallPerson, picture: ImageBitmap?, modifier: Modifier) {
+private fun ShareTile(connection: ServerConnection, person: CallPerson, track: Int, modifier: Modifier) {
+    val c = colors
+    var watching by remember { mutableStateOf(false) }
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
+        if (watching) {
+            VideoView(connection, person.id, track, Modifier.fillMaxSize())
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(role = Role.Button) { watching = false }.semantics { contentDescription = "Stop watching ${person.name}" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.XBold, 14.dp, Color.White) }
+        } else {
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.muted, RoundedCornerShape(8.dp)).clickable(role = Role.Button) { watching = true }.padding(horizontal = 14.dp, vertical = 7.dp)) {
+                Txt("Watch", c.text, 15.sp, weight = FontWeight.W600)
+            }
+        }
+        Txt(person.name, Color.White, 16.sp, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 9.dp, end = 34.dp), weight = FontWeight.W500, oneLine = true)
+    }
+}
+
+@Composable
+private fun CallTile(connection: ServerConnection, person: CallPerson, picture: ImageBitmap?, modifier: Modifier) {
     val c = colors
     val label = listOfNotNull(person.name, "speaking".takeIf { person.speaking }, if (person.deafened) "deafened" else if (person.muted) "muted" else null).joinToString(", ")
     BoxWithConstraints(modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised).semantics { contentDescription = label }) {
         val avatar = min(maxWidth, maxHeight) * 0.38f
-        Box(
+        if (person.camera && person.id != connection.me) VideoView(connection, person.id, 0, Modifier.fillMaxSize(), fill = true)
+        else Box(
             Modifier.align(Alignment.Center).size(avatar + 10.dp).border(3.dp, if (person.speaking) c.success else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
         ) { Avatar(avatar, picture = picture) }
