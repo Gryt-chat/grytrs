@@ -20,6 +20,15 @@ pub fn owl(command: &Value) -> Value {
     out
 }
 
+pub fn owl_colour(nickname: &str, worn: Option<&str>) -> String {
+    match face(None::<()>, nickname, worn) {
+        Some(Face::Designed { seed, worn }) => owl::decode_worn(Some(&worn)).map(|o| owl::colour_with(&seed, &o)),
+        Some(Face::Named(seed)) => Some(owl::colour(&seed)),
+        _ => None,
+    }
+    .unwrap_or_else(|| "#7c5cff".into())
+}
+
 pub fn planet(command: &Value) -> Value {
     let Some(name) = command.get("name").and_then(Value::as_str) else { return json!({ "type": "error", "message": "planet needs a name" }) };
     let mut out = json!({ "type": "art", "kind": "planet", "key": name, "svg": planets::svg(name) });
@@ -41,10 +50,14 @@ fn add_png(out: &mut Value, command: &Value) {
 }
 
 fn png(svg: &str, px: u32) -> Option<String> {
+    png_sized(svg, px, px)
+}
+
+pub fn png_sized(svg: &str, w: u32, h: u32) -> Option<String> {
     let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
     let size = tree.size();
-    let scale = resvg::tiny_skia::Transform::from_scale(px as f32 / size.width(), px as f32 / size.height());
+    let scale = resvg::tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(&tree, scale, &mut pixmap.as_mut());
     Some(base64::engine::general_purpose::STANDARD.encode(pixmap.encode_png().ok()?))
 }
