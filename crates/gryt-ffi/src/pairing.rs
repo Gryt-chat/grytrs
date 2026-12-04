@@ -287,7 +287,7 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
         }
     }
     let keys = identity_backup::parse(&identity_backup::export(None, &imported_keys(store, &seed)?, 0))?.identities;
-    Ok(Envelope { seed, keys, account: None, servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
+    Ok(Envelope { seed, keys, account: gryt_session::account::for_link(store), servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
 }
 
 pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Storage>>, command: &Value) -> Option<Value> {
@@ -408,7 +408,16 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                 Err(message) => return error(&message),
             };
             let Some(tx) = runs.approving.as_mut().and_then(|a| a.approve.take()) else { return error("nothing is waiting for approval") };
-            let access_token = text(command, "access_token").map(|t| Box::new(move || Box::pin(async move { Some(t) }) as pa::BoxFuture<Option<String>>) as _);
+            let access_token: Option<Box<dyn FnOnce() -> pa::BoxFuture<Option<String>> + Send>> = match (text(command, "access_token"), storage.clone()) {
+                (Some(t), _) => Some(Box::new(move || Box::pin(async move { Some(t) }))),
+                (None, Some(store)) if envelope.account.is_some() => Some(Box::new(move || {
+                    Box::pin(async move {
+                        let seed = seed_or_create(&*store).ok()?.bytes;
+                        Some(gryt_session::account::fresh(&*store, &seed).await?.tokens.access_token)
+                    })
+                })),
+                _ => None,
+            };
             let _ = tx.send(Approval { envelope, access_token });
             None
         }

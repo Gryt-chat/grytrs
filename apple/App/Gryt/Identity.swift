@@ -247,8 +247,11 @@ struct LinkScreen: View {
             }
         case (.approver, "claiming"), (.approver, "waiting"):
             line("Waiting for the new device…")
-        case (.approver, "signing_in"), (.approver, "browser"):
-            line("\(device) wants to sign in to your Gryt account, and this app can't do account sign-in yet.")
+        case (.approver, "signing_in"):
+            line("Signing in \(device)…")
+        case (.approver, "browser"):
+            line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
+            line("Waiting for \(device) to sign in…")
         case (.approver, "waiting_ready"), (.approver, "adding"), (.approver, "sending"):
             line("Adding \(device) to your conversations…")
         case (.newDevice, "signing_in"):

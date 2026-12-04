@@ -548,7 +548,7 @@ data class OwnDevice(val id: String, val name: String?, val thisDevice: Boolean)
 
 enum class LinkRole { NewDevice, Approver }
 
-data class PairingState(val phase: String, val code: String?, val emoji: List<Pair<String, String>>, val from: String?, val device: String?, val text: String?, val near: String?)
+data class PairingState(val phase: String, val code: String?, val emoji: List<Pair<String, String>>, val from: String?, val device: String?, val text: String?, val near: String?, val url: String? = null)
 
 data class ContactPrefs(val messages: String = "friends", val calls: String = "friends") {
     val sentCalls get() = if (messages == "nobody") "nobody" else calls
@@ -882,8 +882,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         when (e.optString("type")) {
             "link", "approve" -> {
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
-                val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"))
+                val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"), e.text("url"))
                 link = state
+                if (state.phase == "browser") state.url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 if (state.phase == "showing") e.text("qr")?.let { pairing?.send(JSONObject(mapOf("type" to "qr", "text" to it, "px" to 512))) }
                 if (state.phase == "joining") {
                     sendReady(false)
