@@ -1969,7 +1969,6 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked on the dev server: both dropdowns with real members and join
       dates, Kari picked as the target, Jonas picked in the second field,
       and the confirmation. See `findings/user-replace.md`.
-      One gap. The fields draw their text rather than taking the caret.
 - [x] `ServerPermissionTemplatesTab` as `templates.rs` in Core and in the
       client. The matrix is `ChannelPermissionMatrix`, already ported in
       `scope_picker.rs`, which now takes a `Target` so a cell click reaches

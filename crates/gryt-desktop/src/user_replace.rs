@@ -1,8 +1,10 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb, rgba};
 
 use gryt_core::user_replace as ur;
 
+use crate::composer::Composer;
+use crate::server_overview::Fields;
 use crate::{images, theme as t, ui, Client, Shared};
 
 pub fn members(view: &Shared) -> Vec<ur::Member> {
@@ -13,7 +15,7 @@ pub fn members(view: &Shared) -> Vec<ur::Member> {
         .collect()
 }
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let list = members(view);
     let submitting = ur::still_submitting(view.replace_since, crate::now_ms());
     let ready = ur::can_submit(submitting, &view.replace_target, &view.replace_new);
@@ -55,13 +57,13 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         div()
                             .w_full()
                             .child(heading(ur::OLD_USER))
-                            .child(combobox(view, &list, 0, &view.replace_target, ur::OLD_PLACEHOLDER, cx)),
+                            .child(combobox(view, &list, 0, &fields.replace[0], &view.replace_target, cx)),
                     )
                     .child(
                         div()
                             .w_full()
                             .child(heading(ur::NEW_ID))
-                            .child(combobox(view, &list, 1, &view.replace_new, ur::NEW_PLACEHOLDER, cx))
+                            .child(combobox(view, &list, 1, &fields.replace[1], &view.replace_new, cx))
                             .child(
                                 div()
                                     .mt_1()
@@ -90,13 +92,14 @@ fn combobox(
     view: &Shared,
     list: &[ur::Member],
     which: u8,
+    field: &Entity<Composer>,
     value: &str,
-    placeholder: &str,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let picked = view.members.iter().find(|m| m.id == value);
     let shown = ur::display_value(value, list).to_string();
-    let empty = shown.is_empty();
+    Composer::sync(field, &shown, cx);
+    let focus = field.read(cx).focus_handle.clone();
     let open = view.replace_open == Some(which);
 
     let mut wrap = div()
@@ -126,13 +129,15 @@ fn combobox(
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
                         .cursor_text()
-                        .child(if empty { placeholder.to_string() } else { shown })
+                        .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 this.focus_replace_field(which);
+                                cx.stop_propagation();
+                                let focus = focus.clone();
+                                window.defer(cx, move |w, cx| w.focus(&focus, cx));
                                 cx.notify();
                             }),
                         ),
@@ -311,7 +316,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> Option<AnyElement> {
     let name = view.replace_dialog.clone()?;
     let me = cx.entity().downgrade();
     crate::confirm_dialog::on_escape(move |_, app| {
@@ -320,11 +325,23 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             cx.notify();
         });
     });
-    let popup = crate::confirm_dialog::popup(576.0, ur::dialog_title(&name).into()).occlude().child(tab(view, cx));
+    let popup = crate::confirm_dialog::popup(576.0, ur::dialog_title(&name).into()).occlude().child(tab(view, fields, cx));
     Some(crate::confirm_dialog::backdrop("user-replace-dialog", popup))
 }
 
 impl Client {
+    pub fn replace_typed(&mut self, which: u8, cx: &mut Context<Client>) {
+        let text = self.overview_fields.replace[which as usize].read(cx).text().to_string();
+        let mut st = self.shared.lock().expect("ui state");
+        let list = members(&st);
+        let slot = if which == 0 { &mut st.replace_target } else { &mut st.replace_new };
+        if text != ur::display_value(slot.as_str(), &list) {
+            *slot = text;
+            drop(st);
+            cx.notify();
+        }
+    }
+
     pub fn open_replace_dialog(&self, id: &str, name: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.roles_menu = None;
