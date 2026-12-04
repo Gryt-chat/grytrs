@@ -40,6 +40,7 @@ pub(crate) struct Call {
     asking: bool,
     online: bool,
     stream: Option<String>,
+    video: crate::video::Video,
 }
 
 // As @gryt/voice's useSFU: five tries, 1.5 s doubling to at most 10 s, none spent while signalling is down.
@@ -50,6 +51,10 @@ fn backoff(attempt: u32) -> std::time::Duration {
 }
 
 pub(crate) type Calls = Arc<Mutex<Call>>;
+
+pub(crate) fn with_video(video: crate::video::Video) -> Calls {
+    Arc::new(Mutex::new(Call { video, ..Default::default() }))
+}
 
 fn error(message: &str) -> Option<Value> {
     Some(json!({ "type": "error", "message": message }))
@@ -135,7 +140,7 @@ pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<
     if let Some(old) = c.sfu.take() {
         old.abort();
     }
-    let (calls, events, commands) = (call.clone(), events.clone(), commands.clone());
+    let (calls, events, commands, video) = (call.clone(), events.clone(), commands.clone(), c.video.clone());
     c.sfu = Some(
         tokio::spawn(async move {
             match gryt_core::sfu::join(&grant).await {
@@ -151,7 +156,15 @@ pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<
                     for line in after {
                         engine.command(&line);
                     }
-                    link.keep_alive_with(|s| *senders.lock().expect("senders") = s).await;
+                    let (offer, seen) = (link.video.clone(), video.clone());
+                    let receive = async move {
+                        if let Some(offer) = offer {
+                            crate::video::run(offer, video, engine).await;
+                        }
+                        std::future::pending::<()>().await
+                    };
+                    let alive = link.keep_alive_with_video(|s| *senders.lock().expect("senders") = s, |s| crate::video::set_senders(&seen, s));
+                    tokio::select! { _ = alive => {}, _ = receive => {} }
                     calls.lock().expect("call").stream = None;
                     lost(&calls, &events, &commands, "the SFU closed the connection".into()).await;
                 }

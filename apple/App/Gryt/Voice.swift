@@ -9,6 +9,8 @@ struct CallPerson: Identifiable, Equatable {
     var deafened: Bool
     var speaking: Bool
     var picture: URL?
+    var camera = false
+    var shares = 0
 }
 
 extension ServerConnection {
@@ -18,7 +20,7 @@ extension ServerConnection {
         let mine = CallPerson(id: me ?? "me", name: myName, muted: call.muted || serverMuted, deafened: call.deafened || serverDeafened, speaking: call.micSpeaking && !call.muted, picture: self.mine?.picture.flatMap(URL.init(string:)))
         guard call.conversation else {
             return [mine] + seats.filter { $0.user != me }.map {
-                CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user), picture: picture(of: $0.user))
+                CallPerson(id: $0.user, name: $0.name, muted: $0.muted, deafened: $0.deafened, speaking: call.speaking.contains($0.user), picture: picture(of: $0.user), camera: $0.camera, shares: $0.shares)
             }
         }
         let convo = conversations.first { $0.id == call.channelId }
@@ -47,7 +49,7 @@ struct CallSheet: View {
                 Text(line.text).font(Theme.font(14, 600)).foregroundStyle(line.problem ? Theme.danger : Theme.muted)
                     .multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 8)
             }
-            CallTiles(people: connection.people(in: call))
+            CallTiles(connection: connection, people: connection.people(in: call))
             CallControls(connection: connection, call: call, onMute: { connection.setVoice(muted: !call.muted, deafened: call.deafened) },
                          onDeafen: { connection.setVoice(muted: call.muted, deafened: !call.deafened) },
                          onLeave: shell.leaveCall)
@@ -98,22 +100,61 @@ private struct CallHeader: View {
 }
 
 private struct CallTiles: View {
+    let connection: ServerConnection
     let people: [CallPerson]
 
     var body: some View {
+        let shares = people.filter { $0.id != connection.me }.flatMap { p in (0..<p.shares).map { (key: "\(p.id)/\($0)", person: p, track: $0 + 1) } }
         GeometryReader { geo in
-            let columns = people.count <= 2 && geo.size.height > geo.size.width ? 1 : people.count <= 4 ? 2 : 3
+            // Shares sit full width above everyone, as in the phone app.
+            let shareHeight = shares.isEmpty ? 0 : min(geo.size.width * 9 / 16, geo.size.height / 2)
+            let left = geo.size.height - CGFloat(shares.count) * (shareHeight + 8)
+            let columns = people.count <= 2 && left > geo.size.width ? 1 : people.count <= 4 ? 2 : 3
             let rows = (people.count + columns - 1) / columns
-            let height = (geo.size.height - CGFloat(rows - 1) * 8) / CGFloat(max(rows, 1))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
-                ForEach(people) { CallTile(person: $0).frame(height: height) }
+            let height = max(80, (left - CGFloat(rows - 1) * 8) / CGFloat(max(rows, 1)))
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(shares, id: \.key) { ShareTile(connection: connection, person: $0.person, track: $0.track).frame(height: shareHeight) }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                        ForEach(people) { CallTile(connection: connection, person: $0).frame(height: height) }
+                    }
+                }
             }
+            .scrollDisabled(left > 0)
         }
         .padding(.horizontal, 8)
     }
 }
 
+private struct ShareTile: View {
+    let connection: ServerConnection
+    let person: CallPerson
+    let track: Int
+    @State private var watching = false
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
+            if watching {
+                VideoView(connection: connection, user: person.id, track: track).clipShape(RoundedRectangle(cornerRadius: 16))
+                Button { watching = false } label: {
+                    IconView(.xBold, size: 14, color: .white).frame(width: 26, height: 26).background(Color.black.opacity(0.45), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop watching \(person.name)")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(8)
+            } else {
+                Button("Watch") { watching = true }.buttonStyle(.bordered).tint(Theme.text)
+            }
+            Text(person.name).font(Theme.font(16, 500)).foregroundStyle(.white).lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.leading, 12).padding(.bottom, 9).padding(.trailing, 34)
+        }
+    }
+}
+
 private struct CallTile: View {
+    let connection: ServerConnection
     let person: CallPerson
 
     var body: some View {
@@ -121,9 +162,13 @@ private struct CallTile: View {
             let avatar = min(geo.size.width, geo.size.height) * 0.38
             ZStack {
                 RoundedRectangle(cornerRadius: 16).fill(Theme.surfaceRaised)
-                Avatar(size: avatar, picture: person.picture)
-                    .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3).padding(-5).opacity(person.speaking ? 1 : 0))
-                    .animation(.easeOut(duration: 0.15), value: person.speaking)
+                if person.camera && person.id != connection.me {
+                    VideoView(connection: connection, user: person.id, track: 0, fill: true).clipShape(RoundedRectangle(cornerRadius: 16))
+                } else {
+                    Avatar(size: avatar, picture: person.picture)
+                        .overlay(Circle().strokeBorder(Theme.success, lineWidth: 3).padding(-5).opacity(person.speaking ? 1 : 0))
+                        .animation(.easeOut(duration: 0.15), value: person.speaking)
+                }
                 Text(person.name).font(Theme.font(16, 500)).foregroundStyle(Theme.text).lineLimit(1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(.leading, 12).padding(.bottom, 9).padding(.trailing, 34)

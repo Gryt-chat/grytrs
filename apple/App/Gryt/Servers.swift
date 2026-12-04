@@ -183,6 +183,7 @@ final class ServerConnection {
             return
         }
         self.session = session
+        session.onVideo { VideoFeed.shared.frame(user: $0, track: $1, codec: $2, data: $3) }
         let env = ProcessInfo.processInfo.environment
         try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
         setContactPrefs(contact)
@@ -209,6 +210,10 @@ final class ServerConnection {
 
     func setBackground(_ background: Bool) {
         try? session?.send(.pushPresence(background: background))
+    }
+
+    func watch(user: String, track: Int, on: Bool) {
+        try? session?.send(.videoWatch(user: user, track: track, on: on))
     }
 
     func open(_ channelId: String) {

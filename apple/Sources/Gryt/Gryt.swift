@@ -56,6 +56,7 @@ public enum Command: Encodable, Sendable {
     case voiceJoin(channelId: String, mic: String? = nil, session: String? = nil)
     case voiceLeave
     case voiceMute(muted: Bool, deafened: Bool)
+    case videoWatch(user: String, track: Int, on: Bool)
     case callRing(conversationId: String)
     case callDecline(conversationId: String)
     case callCancel(conversationId: String)
@@ -152,6 +153,7 @@ public enum Command: Encodable, Sendable {
         case identityService = "identity_service"
         case deleteContent = "delete_content"
         case level
+        case user, track
         case dmText = "dm_text"
         case messageSound = "message_sound"
         case ringtone
@@ -391,6 +393,11 @@ public enum Command: Encodable, Sendable {
             try c.encode("voice_mute", forKey: .type)
             try c.encode(muted, forKey: .muted)
             try c.encode(deafened, forKey: .deafened)
+        case let .videoWatch(user, track, on):
+            try c.encode("video_watch", forKey: .type)
+            try c.encode(user, forKey: .user)
+            try c.encode(track, forKey: .track)
+            try c.encode(on, forKey: .on)
         case let .callRing(conversationId):
             try c.encode("call_ring", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -1187,6 +1194,8 @@ public struct Seat: Decodable, Sendable, Equatable {
     public let name: String
     public let muted: Bool
     public let deafened: Bool
+    public let camera: Bool
+    public let shares: Int
 }
 
 private struct SidebarRow: Decodable {
@@ -1643,6 +1652,7 @@ public final class GrytSession: @unchecked Sendable {
     private let lock = NSLock()
     private var handle: OpaquePointer?
     private let sink: Unmanaged<EventSink>
+    private var video: Unmanaged<VideoSink>?
     private let storage: DeviceStorage?
 
     public init(config: [String: String] = [:], storage: DeviceStorage? = nil) throws {
@@ -1665,6 +1675,22 @@ public final class GrytSession: @unchecked Sendable {
     deinit {
         stop()
         sink.release()
+        video?.release()
+    }
+
+    public typealias VideoHandler = @Sendable (_ user: String, _ track: UInt8, _ codec: UInt8, _ data: UnsafeBufferPointer<UInt8>) -> Void
+
+    // Called off the main thread with frames of what was asked for with videoWatch; data lives for the call.
+    public func onVideo(_ handler: @escaping VideoHandler) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle else { return }
+        let box = Unmanaged.passRetained(VideoSink(handler))
+        gryt_session_set_video_callback(handle, { data, user, track, codec, _, bytes, len in
+            Unmanaged<VideoSink>.fromOpaque(data!).takeUnretainedValue().handler(String(cString: user!), track, codec, UnsafeBufferPointer(start: bytes, count: len))
+        }, box.toOpaque())
+        video?.release()
+        video = box
     }
 
     public func send(_ command: Command) throws {
@@ -1693,6 +1719,11 @@ public final class GrytSession: @unchecked Sendable {
         if let handle { gryt_session_free(handle) }
         continuation.finish()
     }
+}
+
+private final class VideoSink {
+    let handler: GrytSession.VideoHandler
+    init(_ handler: @escaping GrytSession.VideoHandler) { self.handler = handler }
 }
 
 private final class EventSink: @unchecked Sendable {

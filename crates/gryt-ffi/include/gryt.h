@@ -42,6 +42,13 @@ typedef void (*GrytEventCallback)(void *user_data, const char *event_json);
 /* Threads: called one at a time on the session's thread (or the caller's, inside gryt_session_send_json and this call), never after gryt_session_free returns; event_json lives for the call, and the callback must not call into this library. */
 void gryt_session_set_event_callback(GrytSession *session, GrytEventCallback callback, void *user_data);
 
+typedef void (*GrytVideoCallback)(void *user_data, const char *user, uint8_t track, uint8_t codec, int keyframe, const uint8_t *data, size_t len);
+
+/* Whole frames of the video you watch, asked for with {"type":"video_watch","user":...,"track":n,"on":true}. Track 0 is a
+   camera, 1 and up a shared window. codec 1 is H.264 in Annex B, and each stream starts on a keyframe. */
+/* Threads: called one at a time from the call's thread, never after gryt_session_free returns; user and data live for the call. */
+void gryt_session_set_video_callback(GrytSession *session, GrytVideoCallback callback, void *user_data);
+
 void gryt_string_free(char *s);
 void gryt_session_free(GrytSession *session);
 
