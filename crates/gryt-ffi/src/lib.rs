@@ -66,6 +66,7 @@ pub struct GrytSession {
     storage: Option<Arc<HostStorage>>,
     scan: Mutex<Option<gryt_session::lan_scan::LanScan>>,
     pairing: Mutex<pairing::Runs>,
+    mic_test: Mutex<Option<gryt_voice_engine::Engine>>,
 }
 
 #[repr(C)]
@@ -254,6 +255,7 @@ impl GrytSession {
             (Some("owl"), _) => Some(art::owl(&command)),
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("planet"), _) => Some(art::planet(&command)),
+            (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_presets"), _) => Some(theme::presets(self.storage.as_deref().map(|s| s as &dyn Storage))),
@@ -894,7 +896,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default() })),
         _ => std::ptr::null_mut(),
     }
 }
