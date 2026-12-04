@@ -27,8 +27,9 @@ fn run_json(st: &ServerState, roles: &[String], run: Run) -> Value {
                     }
                     o
                 }
-                // shortcut: a channel on another server reads as private; the TS app names it from that server's connection.
-                Target::Channel { id, host } => match st.channels.iter().find(|c| c.id == id && host.is_none()) {
+                // Another server's channel is named by the app, which holds that server's connection.
+                Target::Channel { id, host: Some(host) } => json!({ "text": PRIVATE_CHANNEL, "style": "private", "channel": id, "host": host }),
+                Target::Channel { id, host: None } => match st.channels.iter().find(|c| c.id == id) {
                     Some(c) => json!({ "text": format!("#{}", c.name), "style": "channel", "channel": id }),
                     None => json!({ "text": PRIVATE_CHANNEL, "style": "private" }),
                 },
@@ -131,6 +132,12 @@ mod tests {
         let st = ServerState { roles: vec![role], ..Default::default() };
         let got = blocks(&st, "hi [@role](role:r1)").unwrap();
         assert_eq!(got[0]["runs"][1], json!({ "text": "@Mods", "style": "token", "color": "#22c55e" }));
+    }
+
+    #[test]
+    fn another_servers_channel_keeps_its_host_for_the_app() {
+        let got = blocks(&ServerState::default(), "[#channel](channel:other.host/c1)").unwrap();
+        assert_eq!(got[0]["runs"][0], json!({ "text": PRIVATE_CHANNEL, "style": "private", "channel": "c1", "host": "other.host" }));
     }
 
     #[test]

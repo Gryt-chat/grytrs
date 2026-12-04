@@ -34,20 +34,20 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun MessageText(message: ChatMessage, size: TextUnit, lineHeight: TextUnit, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start, onChannel: (String) -> Unit = {}) {
+fun MessageText(message: ChatMessage, size: TextUnit, lineHeight: TextUnit, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start, links: ChannelLinks? = null) {
     val c = colors
     val blocks = message.blocks
     when {
         message.sealedNote != null -> Txt(AnnotatedString(message.sealedNote, SpanStyle(fontStyle = FontStyle.Italic)), c.muted, size, modifier, lineHeight = lineHeight, align = align)
         blocks == null -> Txt(message.text, c.text, size, modifier, lineHeight = lineHeight, align = align)
         else -> Column(modifier) {
-            for (block in blocks) Box(Modifier.padding(top = (block.top * size.value).dp)) { MdRow(block, size, lineHeight, onChannel) }
+            for (block in blocks) Box(Modifier.padding(top = (block.top * size.value).dp)) { MdRow(block, size, lineHeight, links) }
         }
     }
 }
 
 @Composable
-private fun MdRow(block: MdBlock, size: TextUnit, lineHeight: TextUnit, onChannel: (String) -> Unit) {
+private fun MdRow(block: MdBlock, size: TextUnit, lineHeight: TextUnit, links: ChannelLinks?) {
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     when (block.kind) {
@@ -59,23 +59,31 @@ private fun MdRow(block: MdBlock, size: TextUnit, lineHeight: TextUnit, onChanne
         )
         "quote" -> Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(c.muted, RoundedCornerShape(2.dp)))
-            Txt(styled(block.runs, c, onChannel), c.muted, size, lineHeight = lineHeight)
+            Txt(styled(block.runs, c, links), c.muted, size, lineHeight = lineHeight)
         }
         "bullet" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt("•", c.text, size, lineHeight = lineHeight)
-            Txt(styled(block.runs, c, onChannel), c.text, size, lineHeight = lineHeight)
+            Txt(styled(block.runs, c, links), c.text, size, lineHeight = lineHeight)
         }
         "h1", "h2", "h3" -> {
             val scale = when (block.kind) { "h1" -> 1.35f; "h2" -> 1.2f; else -> 1.08f }
-            Txt(styled(block.runs, c, onChannel), c.text, size * scale, weight = FontWeight.W700, lineHeight = 1.3.em)
+            Txt(styled(block.runs, c, links), c.text, size * scale, weight = FontWeight.W700, lineHeight = 1.3.em)
         }
-        else -> Txt(styled(block.runs, c, onChannel), c.text, size, lineHeight = lineHeight)
+        else -> Txt(styled(block.runs, c, links), c.text, size, lineHeight = lineHeight)
     }
 }
 
+// The message's own server, and how to name and open a channel on any joined server.
+class ChannelLinks(val host: String, val name: (String, String) -> String?, val open: (String, String) -> Unit)
+
+fun Shell.channelLinks(host: String) = ChannelLinks(host, { h, id -> connections[h]?.channels?.firstOrNull { it.id == id }?.name }, ::goToChannel)
+
 // A mention of you gets a tint behind it, like the phone app; an unknown channel reads as private.
-fun styled(runs: List<Span>, c: GrytColors, onChannel: (String) -> Unit = {}) = buildAnnotatedString {
+fun styled(runs: List<Span>, c: GrytColors, links: ChannelLinks? = null) = buildAnnotatedString {
     for (s in runs) {
+        val named = s.host?.let { h -> s.channel?.let { links?.name?.invoke(h, it) } }
+        val text = named?.let { "#$it" } ?: s.text
+        val style = if (named != null) "channel" else s.style
         val marks = SpanStyle(
             fontWeight = if (s.bold) FontWeight.W700 else null,
             fontStyle = if (s.italic) FontStyle.Italic else null,
@@ -84,7 +92,7 @@ fun styled(runs: List<Span>, c: GrytColors, onChannel: (String) -> Unit = {}) = 
             background = if (s.code) c.surfaceHover else Color.Unspecified,
         )
         val tint = s.color?.let(::parseHex) ?: c.accent
-        val token = when (s.style) {
+        val token = when (style) {
             "hit" -> SpanStyle(color = tint, fontWeight = FontWeight.W800, background = c.surfaceHover)
             "token", "channel" -> SpanStyle(color = tint, fontWeight = FontWeight.W600)
             "private" -> SpanStyle(color = c.muted, fontWeight = FontWeight.W600)
@@ -92,11 +100,12 @@ fun styled(runs: List<Span>, c: GrytColors, onChannel: (String) -> Unit = {}) = 
         }
         withStyle(marks) {
             val href = s.href
-            if (s.style == "link" && href != null) {
-                withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = c.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
-            } else if (s.style == "channel" && s.channel != null) {
-                withLink(LinkAnnotation.Clickable("channel", TextLinkStyles(token)) { onChannel(s.channel) }) { append(s.text) }
-            } else if (token != null) withStyle(token) { append(s.text) } else append(s.text)
+            val channel = s.channel
+            if (style == "link" && href != null) {
+                withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = c.accent, textDecoration = TextDecoration.Underline)))) { append(text) }
+            } else if (style == "channel" && channel != null && links != null) {
+                withLink(LinkAnnotation.Clickable("channel", TextLinkStyles(token)) { links.open(s.host ?: links.host, channel) }) { append(text) }
+            } else if (token != null) withStyle(token) { append(text) } else append(text)
         }
     }
 }

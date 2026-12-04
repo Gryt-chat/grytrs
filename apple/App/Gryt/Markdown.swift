@@ -4,6 +4,7 @@ import SwiftUI
 struct MessageText: View {
     @Environment(Shell.self) private var shell
     let message: Message
+    let host: String?
     let size: CGFloat
     let lineSpacing: CGFloat
 
@@ -17,8 +18,9 @@ struct MessageText: View {
                 }
             }
             .environment(\.openURL, OpenURLAction { url in
-                guard url.scheme == channelScheme, let host = shell.activeHost else { return .systemAction }
-                shell.openChannels[host] = url.absoluteString.dropFirst(channelScheme.count + 1).removingPercentEncoding
+                guard url.scheme == channelScheme else { return .systemAction }
+                let parts = url.absoluteString.dropFirst(channelScheme.count + 1).split(separator: "/").compactMap { $0.removingPercentEncoding }
+                if parts.count == 2 { shell.goToChannel(host: parts[0], id: parts[1]) }
                 return .handled
             })
         } else {
@@ -56,25 +58,27 @@ struct MessageText: View {
     }
 
     private func line(_ runs: [Span], size: CGFloat, weight: Int = 400, color: Color = Theme.text) -> some View {
-        Text(styled(runs, size: size, weight: weight)).lineSpacing(lineSpacing).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        Text(styled(runs, size: size, weight: weight, host: host) { h, id in shell.connections[h]?.channels.first { $0.id == id }?.name }).lineSpacing(lineSpacing).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private let channelScheme = "gryt-channel"
 
 // A mention of you gets a tint behind it, like the phone app; an unknown channel reads as private.
-@MainActor func styled(_ runs: [Span], size: CGFloat, weight: Int = 400) -> AttributedString {
+@MainActor func styled(_ runs: [Span], size: CGFloat, weight: Int = 400, host: String? = nil, channelName: (String, String) -> String? = { _, _ in nil }) -> AttributedString {
     runs.reduce(into: AttributedString()) { out, span in
-        var run = AttributedString(span.text)
+        let named = span.host.flatMap { h in span.channel.flatMap { channelName(h, $0) } }
+        var run = AttributedString(named.map { "#\($0)" } ?? span.text)
         run.font = Theme.font(size, span.bold == true ? 700 : weight, italic: span.italic == true)
         if span.strike == true { run.strikethroughStyle = .single }
         if span.code == true { (run.font, run.backgroundColor) = (.system(size: size - 2, design: .monospaced), Theme.surfaceHover) }
-        switch span.style {
+        switch named == nil ? span.style : "channel" {
         case "hit": (run.foregroundColor, run.font, run.backgroundColor) = (Theme.accent, Theme.font(size, 800), Theme.surfaceHover)
         case "token": (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
         case "channel":
             (run.foregroundColor, run.font) = (Theme.accent, Theme.font(size, 600))
-            run.link = span.channel?.addingPercentEncoding(withAllowedCharacters: .alphanumerics).flatMap { URL(string: "\(channelScheme):\($0)") }
+            let parts = [span.host ?? host, span.channel].compactMap { $0?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) }
+            run.link = parts.count == 2 ? URL(string: "\(channelScheme):\(parts.joined(separator: "/"))") : nil
         case "private": (run.foregroundColor, run.font) = (Theme.muted, Theme.font(size, 600))
         case "link":
             run.link = span.href.flatMap(URL.init(string:))
