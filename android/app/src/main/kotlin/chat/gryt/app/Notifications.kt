@@ -110,7 +110,7 @@ private fun Group(title: String, hint: String, content: @Composable ColumnScope.
 private fun Empty(text: String) = Txt(text, colors.muted, 13.sp, Modifier.padding(space(4)))
 
 @Composable
-private fun SwitchRow(label: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().semantics { toggleableState = ToggleableState(on) }.clickable(role = Role.Switch) { onChange(!on) }
@@ -120,7 +120,7 @@ private fun SwitchRow(label: String, detail: String?, on: Boolean, onChange: (Bo
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(label, c.text, 16.sp, weight = FontWeight.W500, maxLines = 1)
-            detail?.let { Txt(it, c.muted, 13.sp, maxLines = 1) }
+            detail?.let { Txt(it, c.muted, 13.sp) }
         }
         Box(
             Modifier.width(44.dp).height(26.dp).clip(CircleShape).background(if (on) c.accent else c.surfaceRaised).border(1.dp, c.border, CircleShape).padding(3.dp),

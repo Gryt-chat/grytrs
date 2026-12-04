@@ -111,7 +111,7 @@ private struct Empty: View {
     }
 }
 
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let label: String
     let detail: String?
     let on: Bool
@@ -121,7 +121,7 @@ private struct SwitchRow: View {
         Toggle(isOn: Binding(get: { on }, set: set)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).font(Theme.font(16, 500)).foregroundStyle(Theme.text).lineLimit(1)
-                if let detail { Text(detail).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1) }
+                if let detail { Text(detail).font(Theme.font(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
             }
         }
         .tint(Theme.accent)

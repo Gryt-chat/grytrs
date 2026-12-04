@@ -95,6 +95,8 @@ final class ServerConnection {
     var returned: [String: String] = [:]
     var voiceSeats: [String: [Seat]] = [:]
     var call: VoiceCall?
+    var pushToTalk = false { didSet { talking = false } }
+    var talking = false { didSet { if talking != oldValue { sendMute() } } }
     var serverMuted = false
     var serverDeafened = false
     var ringing: Ring?
@@ -281,10 +283,16 @@ final class ServerConnection {
         guard let call else { return }
         guard status == .ready, online else { return audioWhenReady = system }
         try? session?.send(.voiceJoin(channelId: call.channelId, mic: ProcessInfo.processInfo.environment["GRYT_DEV_MIC"], session: system ? "system" : nil))
-        try? session?.send(.voiceMute(muted: call.muted, deafened: call.deafened))
+        sendMute()
+    }
+
+    private func sendMute() {
+        guard let call else { return }
+        try? session?.send(.voiceMute(muted: call.muted || (pushToTalk && !talking), deafened: call.deafened))
     }
 
     func leaveVoice() {
+        talking = false
         if let id = call?.channelId, calling?.conversationId == id { cancel(id) }
         call = nil
         audioWhenReady = nil
@@ -295,7 +303,7 @@ final class ServerConnection {
         guard let was = call else { return }
         call?.muted = muted
         call?.deafened = deafened
-        try? session?.send(.voiceMute(muted: muted, deafened: deafened))
+        sendMute()
         if was.conversation, was.muted != muted { onMuted(was.channelId, muted) }
     }
 
@@ -551,6 +559,12 @@ final class Shell {
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
+    var pushToTalk: Bool {
+        didSet {
+            UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
+            connections.values.forEach { $0.pushToTalk = pushToTalk }
+        }
+    }
     var themeId: String? {
         didSet {
             UserDefaults.standard.set(themeId, forKey: "gryt.theme")
@@ -652,6 +666,7 @@ final class Shell {
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
+        pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
         themeId = defaults.string(forKey: "gryt.theme")
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
@@ -1121,6 +1136,7 @@ final class Shell {
 
     private func connect(_ server: JoinedServer) {
         let connection = ServerConnection(server: server)
+        connection.pushToTalk = pushToTalk
         connection.onName = { [weak self] name in
             guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].name != name else { return }
             servers[i].name = name

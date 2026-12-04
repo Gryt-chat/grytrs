@@ -105,6 +105,9 @@ private fun YouHome(shell: Shell) {
         YouGroup("Notifications") {
             YouRow("Notifications", icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
         }
+        YouGroup("Voice & video") {
+            SwitchRow("Push to talk", "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", shell.pushToTalk) { shell.pickPushToTalk(it) }
+        }
         YouGroup("Appearance") {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
         }
