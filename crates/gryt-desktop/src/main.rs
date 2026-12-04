@@ -2369,20 +2369,18 @@ impl Client {
                 R::Role(rest) if matches!(rest.split_whitespace().next(), Some("new" | "name" | "discard")) => {
                     match rest.trim().split_once(' ').unwrap_or((rest.trim(), "")) {
                         ("new", _) => self.new_role(cx),
-                        ("discard", _) => self.discard_new_role(),
+                        ("discard", _) => self.discard_new_role(cx),
                         (_, name) => {
                             let f = self.overview_fields.role_name.clone();
                             f.update(cx, |f, cx| f.set_text_quietly(name.to_string(), cx));
-                            self.commit_new_role(cx);
+                            self.commit_role_name(cx);
                         }
                     }
                 }
-                R::Role(rest) => {
-                    let which = rest.trim();
-                    let mut st = self.shared.lock().expect("ui state");
-                    st.role_editing =
-                        (which != "none" && !which.is_empty()).then(|| which.to_string());
-                }
+                R::Role(rest) => match rest.trim() {
+                    "none" | "" => self.shared.lock().expect("ui state").role_editing = None,
+                    which => self.edit_role(which, cx),
+                },
                 R::Overview(rest) if rest.trim().starts_with("clearicon") => match rest.trim() {
                     "clearicon yes" => self.clear_icon(),
                     _ => self.shared.lock().expect("ui state").overview.confirm_clear_icon = true,
@@ -2430,7 +2428,7 @@ impl Client {
                     }
                 }
                 R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
-                    ["close"] => self.close_server_settings(),
+                    ["close"] => self.close_server_settings(cx),
                     ["scroll", y] => {
                         let y: f32 = y.parse().unwrap_or(0.0);
                         self.settings_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));
@@ -5118,7 +5116,8 @@ impl Client {
         }
     }
 
-    pub fn close_server_settings(&self) {
+    pub fn close_server_settings(&self, cx: &mut Context<Self>) {
+        self.commit_role_name(cx);
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = false;
         st.settings_drawer_open = false;
@@ -5128,6 +5127,7 @@ impl Client {
         st.replace_dialog = None;
         st.cloud_usage = None;
         st.webhook_editing = None;
+        st.role_editing = None;
     }
 
     pub fn set_server_settings_tab(&mut self, tab: &str, page: &str, cx: &mut Context<Self>) {
@@ -6727,9 +6727,10 @@ impl Client {
         st.roles_query = query.to_string();
     }
 
-    pub fn edit_role(&self, id: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.role_editing = Some(id.to_string());
+    pub fn edit_role(&self, id: &str, cx: &mut Context<Self>) {
+        self.commit_role_name(cx);
+        self.shared.lock().expect("ui state").role_editing = Some(id.to_string());
+        self.show_role_name(cx);
     }
 
     pub fn toggle_filtered(&self) {
@@ -12835,7 +12836,11 @@ fn main() {
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
-                    role_name: overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx),
+                    role_name: {
+                        let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx);
+                        f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
+                        f
+                    },
                     roles_query: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), "");
                         f.roomy = true;
@@ -12870,7 +12875,7 @@ fn main() {
                     seen: Default::default(),
                 };
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
-                let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_new_role(cx));
+                let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_role_name(cx));
                 let mut _overview_blur: Vec<gpui::Subscription> = ["name", "description", "avatar", "upload", "emoji"]
                     .into_iter()
                     .map(|which| {
