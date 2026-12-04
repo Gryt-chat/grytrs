@@ -122,6 +122,7 @@ final class ServerConnection {
     var onMlsReady: () -> Void = {}
     var onChannels: () -> Void = {}
     var onNotice: (Notice) -> Void = { _ in }
+    var onSound: (String) -> Void = { _ in }
     var rights: Rights?
     var overview: ServerOverview?
     var inviteList: InviteList?
@@ -377,6 +378,7 @@ final class ServerConnection {
         case .connecting:
             if status != .ready { status = .connecting }
         case let .linkPreview(url, card): linkCards[url] = .some(card)
+        case let .sound(name): onSound(name)
         case let .ready(name, me):
             status = .ready
             online = true
@@ -1188,9 +1190,13 @@ final class Shell {
             self?.pushReady(connection)
         }
         connection.onChannels = { [weak self] in self?.pushReady(connection) }
+        connection.onSound = { [weak self] name in
+            // The leave and failure sounds wait until the call has let go of the audio.
+            if self?.playSounds == true { Sounds.play(name, after: ["disconnect", "voice-failed"].contains(name) ? 0.4 : 0) }
+        }
         connection.onNotice = { [weak self] notice in
             guard let self, foreground, activeHost != server.host else { return }
-            if playSounds { MessageSound.play(notice.sound) }
+            if playSounds { Sounds.play("message-\(notice.sound)") }
             show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, "\(notice.sender): \(notice.text)")
         }
         connection.onReady = { [weak self] in

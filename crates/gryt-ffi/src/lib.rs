@@ -320,7 +320,10 @@ impl GrytSession {
             (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
             (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
-            (Some("voice_leave"), Some(l)) => voice::leave(&l.call, &l.state, &l.commands),
+            (Some("voice_leave"), Some(l)) => {
+                voice::sound(&self.events, "disconnect");
+                voice::leave(&l.call, &l.state, &l.commands)
+            }
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
             (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some(kind @ ("call_ring" | "call_decline" | "call_cancel")), Some(l)) => match text("conversation_id") {
@@ -514,7 +517,10 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             match &event {
                 Event::VoiceGranted(g) => voice::granted(&in_call, &events, &tx, g.clone()),
-                Event::VoiceDropped { .. } => voice::dropped(&in_call),
+                Event::VoiceDropped { .. } => {
+                    voice::dropped(&in_call);
+                    voice::sound(&events, "disconnect");
+                }
                 Event::Ready => voice::reconnected(&in_call, &events, &st, &tx),
                 Event::Refused(_, r) if r.voice_room => voice::refused(&in_call),
                 _ => {}
@@ -522,10 +528,14 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let redraw = sidebar::changes(&event);
             let rights = matches!(event, Event::Ready | Event::InfoUpdated);
             let mut state = st.lock().expect("state");
+            let before = matches!(event, Event::Roster(_) | Event::CallMembers { .. }).then(|| state.call_members.clone());
             let notice = if let Event::Message(m) = &event { notify::notice(storage.as_deref().map(|s| s as &dyn Storage), &state, &host, m) } else { None };
             let mut out = apply(&mut state, &host, secure, s, event, at, &tx);
             if let (Some(n), Some(o)) = (notice, out.as_mut()) {
                 o["notice"] = n;
+            }
+            if let Some(peer) = before.and_then(|b| voice::peer_sound(&state, &b)) {
+                voice::sound(&events, peer);
             }
             let side = redraw.then(|| sidebar::json(&state));
             let rights = rights.then(|| admin::rights(&state));

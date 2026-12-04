@@ -87,9 +87,12 @@ fun NotificationsScreen(shell: Shell) {
 }
 
 // USAGE_NOTIFICATION follows the ringer, so a phone on silent stays silent.
-fun playMessageSound(context: android.content.Context, id: String) {
+fun playSound(context: android.content.Context, name: String, delayMs: Long = 0) {
+    val res = context.resources.getIdentifier(name.replace('-', '_'), "raw", context.packageName).takeIf { it != 0 } ?: return
     val attrs = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build()
-    MediaPlayer.create(context, soundRes(context, "message", id), attrs, 0)?.apply { setOnCompletionListener { it.release() }; start() }
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        MediaPlayer.create(context, res, attrs, 0)?.apply { setOnCompletionListener { it.release() }; start() }
+    }, delayMs)
 }
 
 @Composable
