@@ -137,6 +137,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var threadUnread by mutableStateOf(emptyMap<String, Int>())
     var threadUnreadIn by mutableStateOf(emptyMap<String, Int>())
     var threadMentions by mutableStateOf(emptyMap<String, Int>())
+    var notifyMenu by mutableStateOf<JSONObject?>(null)
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
     var composingTopic by mutableStateOf(false)
@@ -609,6 +610,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 pictureSaving = false
                 event.text("error")?.let(onToast)
             }
+            "notify_menu" -> notifyMenu = event
             "unread" -> {
                 unread = event.optJSONObject("unread").counts()
                 mentions = event.optJSONObject("mentions").counts()

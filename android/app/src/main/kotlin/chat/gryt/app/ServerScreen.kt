@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 
 
 @Composable
@@ -170,6 +172,18 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
         return
     }
     val offline = !connection.online
+    connection.notifyMenu?.let { menu ->
+        LaunchedEffect(menu) {
+            connection.notifyMenu = null
+            val host = menu.getString("host")
+            val id = menu.getString("conversation_id")
+            val choices = menu.getJSONArray("choices").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            shell.sheet = Sheet("Notifications", menu.getString("message"), choices.map { ch ->
+                val level = ch.optString("level").takeIf { !ch.isNull("level") }
+                SheetOption(ch.getString("label")) { shell.setNotify(mapOf("host" to host, "conversation_id" to id) + (level?.let { mapOf("level" to it) } ?: emptyMap())) }
+            })
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = space(2), bottom = space(2) + Bar.space())) {
         val card = RoundedCornerShape(Radius.lg)
         Column(
@@ -182,7 +196,11 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
                 ChannelRow(
                     channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id,
                     unread = (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0), mentions = connection.mentions[channel.id] ?: 0,
-                    onHold = { shell.sheet = Sheet(channel.name, null, listOf(SheetOption("Mark as read") { connection.markRead(channel.id) })) },
+                    onHold = {
+                        val read = SheetOption("Mark as read") { connection.markRead(channel.id) }.takeIf { (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0) + (connection.mentions[channel.id] ?: 0) > 0 }
+                        val notify = SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) }
+                        shell.sheet = Sheet(channel.name, null, listOfNotNull(read, notify))
+                    },
                 ) {
                     if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
                 }
@@ -206,7 +224,7 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boo
     val voice = channel.kind == "voice"
     Row(
         Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent)
-            .combinedClickable(onLongClick = if (loud) onHold else null, onClick = onClick).padding(start = space(3.5f)),
+            .combinedClickable(onLongClick = onHold, onClick = onClick).padding(start = space(3.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
