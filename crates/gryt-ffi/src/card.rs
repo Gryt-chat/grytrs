@@ -1,4 +1,5 @@
 use crate::art::{owl_colour, png_sized};
+use gryt_core::activity::{band_party_text, button_link, card_heading, game_icon_url};
 use gryt_core::card_look::{banner_xml, card_look};
 use gryt_core::card_marks::pattern_assets;
 use gryt_core::card_pattern::{banner_svg, seed_from_id};
@@ -35,6 +36,19 @@ pub fn member_card(row: &MemberRow, command: &Value) -> Value {
     let card_height = command.get("card_height").and_then(Value::as_f64).filter(|h| (1.0..=4000.0).contains(h));
     let on_card = look.pattern.as_deref().filter(|_| look.full && look.pattern_on_card).zip(card_height).and_then(|(p, h)| png_sized(&banner_svg(p, width, h, 1.0, None), px(width), px(h)));
     let front = look.pattern.as_deref().filter(|_| has_banner && look.pattern_in_front).and_then(|p| png_sized(&banner_svg(p, width, height, 1.0, None), px(width), px(height)));
+    let game = row.game.as_ref().filter(|_| row.presence != "offline").map(|g| {
+        let links: Vec<Value> = g.buttons.iter().flatten().filter_map(|b| button_link(&b.url).map(|(href, host)| json!({ "label": b.label, "href": href, "host": host }))).collect();
+        json!({
+            "heading": card_heading(&g.kind),
+            "name": g.name,
+            "details": g.details,
+            "state": g.state,
+            "started_at": g.started_at,
+            "icon": game_icon_url(g.app_id.as_deref()),
+            "party": g.party.as_ref().map(|p| json!({ "size": p.size, "max": p.max, "text": band_party_text(p) })),
+            "links": links,
+        })
+    });
     json!({
         "type": "member_card",
         "member_id": row.id,
@@ -47,6 +61,7 @@ pub fn member_card(row: &MemberRow, command: &Value) -> Value {
         "bio": row.profile.bio,
         "pronouns": row.profile.pronouns,
         "status_line": row.profile.status_line,
+        "game": game,
     })
 }
 
@@ -104,6 +119,23 @@ mod tests {
         let card = member_card(&row(style, Some(("file_1".into(), false))), &json!({ "width": 300, "scale": 2 }));
         assert_eq!(size(&card["pattern_png"]), (600, 328));
         assert!(member_card(&row(json!({}), None), &json!({}))["type"] == "error");
+    }
+
+    #[test]
+    fn a_game_shows_unless_offline_and_drops_links_that_are_not_web() {
+        let mut playing = row(json!({}), None);
+        playing.game = Some(serde_json::from_value(json!({
+            "type": "listening", "name": "Radio", "startedAt": 5, "appId": "123",
+            "party": { "size": 2, "max": 4 },
+            "buttons": [{ "label": "Join", "url": "https://www.example.com/x" }, { "label": "Bad", "url": "javascript:alert(1)" }],
+        })).unwrap());
+        let game = &member_card(&playing, &json!({ "width": 300 }))["game"];
+        assert_eq!(game["heading"], "Listening to");
+        assert_eq!(game["party"]["text"], "2 of 4 in party");
+        assert_eq!(game["links"], json!([{ "label": "Join", "href": "https://www.example.com/x", "host": "example.com" }]));
+        assert!(game["icon"].as_str().unwrap().ends_with("/123.avif"));
+        playing.presence = "offline".into();
+        assert!(member_card(&playing, &json!({ "width": 300 }))["game"].is_null());
     }
 
     #[test]
