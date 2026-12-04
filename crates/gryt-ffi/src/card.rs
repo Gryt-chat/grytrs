@@ -1,0 +1,105 @@
+use crate::art::{owl_colour, png_sized};
+use gryt_core::card_look::{banner_xml, card_look};
+use gryt_core::card_marks::pattern_assets;
+use gryt_core::card_pattern::{banner_svg, seed_from_id};
+use gryt_core::card_vars::{Appearance, VarsOptions};
+use gryt_session::state::MemberRow;
+use serde_json::{json, Value};
+
+const SHORT: f64 = 96.0;
+const TALL: f64 = 164.0;
+
+fn hex(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+// The look and the banner as pictures, so both apps draw the card the desktop and the TS phone app do.
+pub fn member_card(row: &MemberRow, command: &Value) -> Value {
+    let Some(width) = command.get("width").and_then(Value::as_f64).filter(|w| (1.0..=1000.0).contains(w)) else {
+        return json!({ "type": "error", "message": "member_card needs a width" });
+    };
+    let scale = command.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 4.0);
+    let light = command.get("light").and_then(Value::as_bool).unwrap_or(false);
+    let surface = command.get("surface").and_then(Value::as_str).filter(|s| hex(s)).unwrap_or("#1c1b22");
+    let style = &row.profile.card_style;
+    let owl = owl_colour(&row.name, row.worn.as_deref());
+    let (tile, mark) = pattern_assets(style, &row.name, row.worn.as_deref());
+    let appearance = if light { Appearance::Light } else { Appearance::Dark };
+    let look = card_look(style, &owl, &VarsOptions { appearance, seed: seed_from_id(&row.id), tile, mark: mark.as_ref() }, surface);
+    let has_banner = row.banner.is_some();
+    let has_pattern = !style.pattern.is_empty() && style.pattern != "none";
+    let short = style.banner_short || (!has_banner && !has_pattern);
+    let height = if short { SHORT } else { TALL };
+    let px = |v: f64| (v * scale).round() as u32;
+    let banner = (!(look.full && look.pattern_on_card)).then(|| png_sized(&banner_xml(&look, width, height, !has_banner), px(width), px(height))).flatten();
+    let front = look.pattern.as_deref().filter(|_| has_banner && look.pattern_in_front).and_then(|p| png_sized(&banner_svg(p, width, height, 1.0, None), px(width), px(height)));
+    json!({
+        "type": "member_card",
+        "member_id": row.id,
+        "look": look,
+        "owl": owl,
+        "banner_height": height,
+        "banner_png": banner,
+        "pattern_png": front,
+        "bio": row.profile.bio,
+        "pronouns": row.profile.pronouns,
+        "status_line": row.profile.status_line,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+    use gryt_core::card_style::normalize;
+
+    fn row(style: Value, banner: Option<(String, bool)>) -> MemberRow {
+        let mut profile = gryt_core::card_style::CardProfile { card_style: normalize(&style), ..Default::default() };
+        profile.bio = Some("Hei".into());
+        MemberRow {
+            id: "user_1".into(),
+            name: "Kari".into(),
+            tag: None,
+            role: "member".into(),
+            roles: vec![],
+            presence: "online".into(),
+            level: 0.0,
+            target: 0.0,
+            avatar: None,
+            worn: None,
+            banner,
+            avatar_video: false,
+            activity: None,
+            game: None,
+            tier: "account".into(),
+            joined_ms: None,
+            renames: (None, None),
+            fingerprint: None,
+            profile,
+        }
+    }
+
+    fn size(b64: &Value) -> (u32, u32) {
+        let png = base64::engine::general_purpose::STANDARD.decode(b64.as_str().unwrap()).unwrap();
+        (u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap()))
+    }
+
+    #[test]
+    fn a_plain_card_gets_a_short_banner_drawn_at_the_scale_asked_for() {
+        let card = member_card(&row(json!({ "pattern": "none" }), None), &json!({ "width": 320, "scale": 3 }));
+        assert_eq!(card["banner_height"], 96.0);
+        assert_eq!(size(&card["banner_png"]), (960, 288));
+        assert_eq!(card["look"]["full"], true);
+        assert_eq!(card["bio"], "Hei");
+        assert!(card["pattern_png"].is_null());
+    }
+
+    #[test]
+    fn a_pattern_makes_it_tall_and_a_front_pattern_over_a_picture_comes_separately() {
+        let style = json!({ "pattern": "dots", "pLayer": "front" });
+        assert_eq!(member_card(&row(style.clone(), None), &json!({ "width": 300 }))["banner_height"], 164.0);
+        let card = member_card(&row(style, Some(("file_1".into(), false))), &json!({ "width": 300, "scale": 2 }));
+        assert_eq!(size(&card["pattern_png"]), (600, 328));
+        assert!(member_card(&row(json!({}), None), &json!({}))["type"] == "error");
+    }
+}
