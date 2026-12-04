@@ -1,4 +1,4 @@
-use gryt_core::notification_prefs::{parse_stored, stored_json, Level, Placement, Prefs, Scope};
+use gryt_core::notification_prefs::{level_words, menu_choices, parse_stored, stored_json, Level, Placement, Prefs, Scope};
 use gryt_core::protocol::Message;
 use gryt_core::push_rules::{loud_conversations, muted_conversations, push_level};
 use gryt_core::sound::{MESSAGE_SOUNDS, RINGTONES};
@@ -76,6 +76,19 @@ pub fn push(store: Option<&dyn Storage>, host: &str, channel_ids: &[String]) -> 
     Push { off: push_level(&p, host) == Level::None, muted: muted_conversations(&p, host, &channels), loud: loud_conversations(&p, host, &channels), dm_text: dm_text(store) }
 }
 
+// A channel's level picker, as TS pickNotificationLevel: the choices, then Default naming what it falls back to.
+pub fn menu(store: Option<&dyn Storage>, host: &str, st: &ServerState, id: &str) -> Value {
+    let p = prefs(store);
+    let channel = st.channels.iter().find(|c| c.id == id);
+    let placement = Placement { channel_id: id.into(), parent: None, default_level: channel.and_then(|c| c.level.as_deref()).and_then(Level::parse) };
+    let choices = menu_choices(p.inherited(host, Some(&placement)));
+    let own = p.own_level(host, &Scope::Channel(id.into()));
+    let now = own.map_or_else(|| choices[3].0.clone(), |l| level_words(l).to_string());
+    let name = channel.map_or(id, |c| c.name.as_str());
+    let choices: Vec<Value> = choices.into_iter().map(|(label, level)| json!({ "label": label, "level": level.map(Level::as_str) })).collect();
+    json!({ "type": "notify_menu", "host": host, "conversation_id": id, "message": format!("{name}\n\nNow: {now}"), "choices": choices })
+}
+
 pub fn muted(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> std::collections::HashSet<String> {
     let channels: Vec<(&str, Option<Level>)> = st.channels.iter().map(|c| (c.id.as_str(), c.level.as_deref().and_then(Level::parse))).collect();
     muted_conversations(&prefs(store), host, &channels).into_iter().collect()
@@ -133,6 +146,23 @@ mod tests {
         assert_eq!(set(s, &json!({ "message_sound": "boing" }))["message_sounds"][4]["id"], "boing");
         assert_eq!(sound(s, "message_sound"), "boing");
         assert_eq!(set(s, &json!({ "message_sound": "nope" }))["type"], "error");
+    }
+
+    #[test]
+    fn the_channel_menu_names_the_default_and_the_current_level() {
+        let store = crate::test_store::Memory::default();
+        let s: Option<&dyn Storage> = Some(&store);
+        let mut st = ServerState::default();
+        st.channels = vec![gryt_session::state::ChannelRow {
+            id: "c".into(), name: "General".into(), kind: "text".into(), description: String::new(), layout: None, automated: false, level: Some("mentions".into()),
+            require_ptt: false, disable_rnnoise: false, esports: false, text_in_voice: false, max_bitrate: None, forum_tags: vec![], answers: Default::default(),
+        }];
+        let m = menu(s, "h", &st, "c");
+        assert_eq!((m["choices"][3]["label"].as_str(), m["choices"][3]["level"].is_null()), (Some("Default (only mentions)"), true));
+        assert_eq!(m["message"], "General\n\nNow: Default (only mentions)");
+        set(s, &json!({ "host": "h", "conversation_id": "c", "level": "none" }));
+        assert_eq!(menu(s, "h", &st, "c")["message"], "General\n\nNow: nothing");
+        assert_eq!(menu(s, "h", &st, "c")["choices"][0], json!({ "label": "Everything", "level": "all" }));
     }
 
     #[test]

@@ -230,6 +230,11 @@ private struct ChannelList: View {
                         .padding(.horizontal, 26).padding(.top, 14)
                 }
             }
+            .confirmationDialog("Notifications", isPresented: Binding(get: { connection.notifyMenu != nil }, set: { if !$0 { connection.notifyMenu = nil } }), titleVisibility: .visible, presenting: connection.notifyMenu) { menu in
+                ForEach(menu.choices, id: \.label) { choice in
+                    Button(choice.label) { shell.setNotify(.notifyConversation(host: menu.host, id: menu.conversationId, level: choice.level)) }
+                }
+            } message: { Text($0.message) }
         }
     }
 }
@@ -268,6 +273,7 @@ private struct ChannelRow: View {
             if loud {
                 Button("Mark as read") { shell.connection?.markRead(channel.id) }
             }
+            Button("Notifications") { shell.connection?.ask(.notifyMenu(conversationId: channel.id)) }
         }
         .accessibilityLabel(channel.name)
     }
