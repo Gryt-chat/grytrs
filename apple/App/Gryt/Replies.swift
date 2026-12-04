@@ -7,6 +7,14 @@ private let maxPull: CGFloat = 96
 extension Message {
     var canReply: Bool { senderId != "system" }
     var author: String { senderId == "system" ? "System" : nickname ?? senderId ?? "Someone" }
+    func replying(_ to: String?, _ quote: String?) -> Message {
+        var m = self
+        (m.replyTo, m.quote) = (to, quote)
+        return m
+    }
+    func named(_ name: String?) -> Message {
+        Message(conversationId: conversationId, messageId: messageId, senderId: senderId, nickname: name, text: text, createdAt: createdAt).replying(replyTo, quote)
+    }
 }
 
 // Drag a message right to reply, the quick version of hold, then Reply.

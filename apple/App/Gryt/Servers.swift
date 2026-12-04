@@ -251,26 +251,33 @@ final class ServerConnection {
         try? session?.send(.dmOpen(serverUserId: serverUserId))
     }
 
-    func sendDm(_ text: String, to conversationId: String) {
+    func sendDm(_ text: String, to conversationId: String, replyTo: String? = nil) {
         let id = UUID().uuidString.lowercased()
-        dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601)))
+        dms[conversationId, default: []].append(echo(id, conversationId, text, replyTo))
         dmStates[id] = .sending
-        try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text))
+        try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text, replyTo: replyTo))
     }
 
-    func sendGroup(_ text: String, to conversationId: String) {
+    func sendGroup(_ text: String, to conversationId: String, replyTo: String? = nil) {
         let id = UUID().uuidString.lowercased()
-        messages[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601)))
+        messages[conversationId, default: []].append(echo(id, conversationId, text, replyTo))
         dmStates[id] = .sending
         echoes.insert(id)
-        try? session?.send(.groupSend(conversationId: conversationId, id: id, text: text, plaintextOk: false))
+        try? session?.send(.groupSend(conversationId: conversationId, id: id, text: text, plaintextOk: false, replyTo: replyTo))
+    }
+
+    private func echo(_ id: String, _ conversationId: String, _ text: String, _ replyTo: String?) -> Message {
+        var m = Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: Date.now.formatted(.iso8601))
+        (m.replyTo, m.quote) = (replyTo, text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+        return m
     }
 
     func sendHeld(_ unencrypted: Bool) {
         guard let h = held else { return }
         held = nil
         if unencrypted {
-            try? session?.send(.groupSend(conversationId: h.conversationId, id: h.id, text: h.text, plaintextOk: true))
+            let replyTo = messages[h.conversationId]?.first { $0.messageId == h.id }?.replyTo
+            try? session?.send(.groupSend(conversationId: h.conversationId, id: h.id, text: h.text, plaintextOk: true, replyTo: replyTo))
         } else {
             messages[h.conversationId]?.removeAll { $0.messageId == h.id }
             (dmStates[h.id], returned[h.conversationId]) = (nil, h.text)
@@ -463,21 +470,21 @@ final class ServerConnection {
                 onOpenDm(match.id)
             }
         case let .dmHistory(conversationId, list, pending):
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files) }
-                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks) }
+            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files).replying($0.replyTo, $0.quote) }
+                + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dmLoaded.insert(conversationId)
         case let .dmMessage(conversationId, message):
             if dms[conversationId]?.contains(where: { $0.messageId == message.id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote))
             }
             if let notice = message.notice, message.senderId != me {
                 onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
             }
-        case let .dmSent(conversationId, id, text, createdAt, blocks):
+        case let .dmSent(conversationId, id, text, createdAt, blocks, replyTo, quote):
             dmStates[id] = nil
             if let text, dms[conversationId]?.contains(where: { $0.messageId == id }) != true {
-                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks))
+                dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: id, senderId: me, nickname: nil, text: text, createdAt: createdAt, blocks: blocks).replying(replyTo, quote))
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting
