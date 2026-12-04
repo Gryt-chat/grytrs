@@ -30,6 +30,9 @@ struct YouScreen: View {
                     YouGroup("Notifications") {
                         YouRow(.bellSimpleFill, "Notifications") { shell.youPath.append(.notifications) }
                     }
+                    YouGroup("Voice & video") {
+                        SwitchRow(label: "Push to talk", detail: "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", on: shell.pushToTalk) { shell.pushToTalk = $0 }
+                    }
                     YouGroup("Appearance") {
                         ForEach(Appearance.options, id: \.value) { option in
                             ChoiceRow(label: option.label, hint: option.hint, chosen: shell.appearance == option.value) { shell.appearance = option.value }

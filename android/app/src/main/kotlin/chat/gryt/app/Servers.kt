@@ -126,6 +126,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     val returned = mutableStateMapOf<String, String>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     var call by mutableStateOf<VoiceCall?>(null)
+    var pushToTalk = false
+        set(value) { field = value; talking = false }
+    var talking by mutableStateOf(false)
+        private set
     var serverMuted by mutableStateOf(false)
     var serverDeafened by mutableStateOf(false)
     var ringing by mutableStateOf<Ring?>(null)
@@ -299,7 +303,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         sendMute(muted, deafened)
     }
 
+    fun talk(on: Boolean) {
+        if (talking == on) return
+        talking = on
+        call?.let { sendMute(it.muted, it.deafened) }
+    }
+
     fun leaveVoice() {
+        talking = false
         call?.channelId?.takeIf { it == calling?.conversationId }?.let(::cancel)
         call = null
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
@@ -311,7 +322,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     private fun sendMute(muted: Boolean, deafened: Boolean) {
-        session?.send(JSONObject(mapOf("type" to "voice_mute", "muted" to muted, "deafened" to deafened)))
+        session?.send(JSONObject(mapOf("type" to "voice_mute", "muted" to (muted || (pushToTalk && !talking)), "deafened" to deafened)))
     }
 
     private fun callFailed(message: String) {
@@ -611,6 +622,15 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var appearance by mutableStateOf(prefs.getString("gryt.appearance", null) ?: "system")
         private set
+
+    var pushToTalk by mutableStateOf(prefs.getBoolean("gryt.pushToTalk", false))
+        private set
+
+    fun pickPushToTalk(on: Boolean) {
+        pushToTalk = on
+        prefs.edit().putBoolean("gryt.pushToTalk", on).apply()
+        connections.values.forEach { it.pushToTalk = on }
+    }
 
     fun pickAppearance(value: String) {
         appearance = value
@@ -1308,6 +1328,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun connect(server: JoinedServer) {
         val connection = ServerConnection(server, scope, dev, storage)
+        connection.pushToTalk = pushToTalk
         connection.onToast = { show(it) }
         connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null && activeHost == server.host }?.let { sheet = memberSheet(this, it) } }
         connection.onMlsReady = {
