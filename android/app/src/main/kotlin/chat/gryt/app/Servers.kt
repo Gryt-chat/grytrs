@@ -874,6 +874,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var channelId by mutableStateOf<String?>(null)
     var held by mutableStateOf<Held?>(null)
     var pinsOpen by mutableStateOf(false)
+    var dmInfoOpen by mutableStateOf(false)
     var jumpTo by mutableStateOf<String?>(null)
     var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
         private set

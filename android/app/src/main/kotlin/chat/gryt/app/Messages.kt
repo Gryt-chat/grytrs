@@ -314,7 +314,7 @@ fun sendFailure(code: String?): String = when (code) {
 fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversation) {
     val c = colors
     val group = conversation.kind == "group"
-    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.pinsOpen = false } }
+    DisposableEffect(conversation.id) { onDispose { shell.held = null; shell.dmInfoOpen = false } }
     LaunchedEffect(connection.status, connection.mlsReady, conversation.id) {
         if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
     }
@@ -353,7 +353,7 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
             Row(
-                Modifier.weight(1f).then(if (group) Modifier.semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) { shell.pinsOpen = true } else Modifier),
+                Modifier.weight(1f).semantics { contentDescription = "Conversation info" }.clickable(role = Role.Button) { shell.dmInfoOpen = true },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(space(2)),
             ) {
