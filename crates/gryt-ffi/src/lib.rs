@@ -522,7 +522,11 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let redraw = sidebar::changes(&event);
             let rights = matches!(event, Event::Ready | Event::InfoUpdated);
             let mut state = st.lock().expect("state");
-            let out = apply(&mut state, &host, secure, s, event, at, &tx);
+            let notice = if let Event::Message(m) = &event { notify::notice(storage.as_deref().map(|s| s as &dyn Storage), &state, &host, m) } else { None };
+            let mut out = apply(&mut state, &host, secure, s, event, at, &tx);
+            if let (Some(n), Some(o)) = (notice, out.as_mut()) {
+                o["notice"] = n;
+            }
             let side = redraw.then(|| sidebar::json(&state));
             let rights = rights.then(|| admin::rights(&state));
             drop(state);

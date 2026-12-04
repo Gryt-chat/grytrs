@@ -1,6 +1,8 @@
-use gryt_core::notification_prefs::{parse_stored, stored_json, Level, Prefs, Scope};
+use gryt_core::notification_prefs::{parse_stored, stored_json, Level, Placement, Prefs, Scope};
+use gryt_core::protocol::Message;
 use gryt_core::push_rules::{loud_conversations, muted_conversations, push_level};
 use gryt_core::sound::{MESSAGE_SOUNDS, RINGTONES};
+use gryt_session::state::ServerState;
 use gryt_session::storage::Storage;
 use serde_json::{json, Map, Value};
 
@@ -73,6 +75,17 @@ pub fn push(store: Option<&dyn Storage>, host: &str, channel_ids: &[String]) -> 
     Push { off: push_level(&p, host) == Level::None, muted: muted_conversations(&p, host, &channels), loud: loud_conversations(&p, host, &channels), dm_text: dm_text(store) }
 }
 
+// The banner and sound for a message on a server that isn't on screen; the app checks which one is.
+pub fn notice(store: Option<&dyn Storage>, st: &ServerState, host: &str, m: &Message) -> Option<Value> {
+    if m.is_system || m.sender_id.as_deref() == Some("system") {
+        return None;
+    }
+    let channel = st.channels.iter().find(|c| c.id == m.conversation_id);
+    let placement = Placement { channel_id: m.conversation_id.clone(), parent: None, default_level: channel.and_then(|c| c.level.as_deref()).and_then(Level::parse) };
+    let n = st.message_notice(m, prefs(store).announce_level(host, Some(&placement)), false, false, true)?;
+    Some(json!({ "channel": channel.map(|c| &c.name), "sender": n.title, "text": n.body, "sound": sound(store, "message_sound") }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +114,19 @@ mod tests {
         assert_eq!(set(s, &json!({ "message_sound": "boing" }))["message_sounds"][4]["id"], "boing");
         assert_eq!(sound(s, "message_sound"), "boing");
         assert_eq!(set(s, &json!({ "message_sound": "nope" }))["type"], "error");
+    }
+
+    #[test]
+    fn a_notice_follows_the_level_and_skips_my_own_and_the_servers() {
+        let store = crate::test_store::Memory::default();
+        let s: Option<&dyn Storage> = Some(&store);
+        let st = ServerState { me: "me".into(), ..Default::default() };
+        let msg = |sender: &str, text: &str| serde_json::from_value::<Message>(json!({ "conversation_id": "c", "sender_server_user_id": sender, "sender_nickname": "Sindre", "text": text })).unwrap();
+        assert_eq!(notice(s, &st, "h", &msg("u", "hi")).unwrap()["text"], "hi");
+        assert!(notice(s, &st, "h", &msg("me", "hi")).is_none());
+        assert!(notice(s, &st, "h", &msg("system", "joined")).is_none());
+        set(s, &json!({ "host": "h", "level": "mentions" }));
+        assert!(notice(s, &st, "h", &msg("u", "hi")).is_none());
+        assert!(notice(s, &st, "h", &msg("u", "[@me](mention:me) hi")).is_some());
     }
 }
