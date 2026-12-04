@@ -641,6 +641,17 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var ownSide by mutableStateOf(prefs.getString("gryt.ownSide", null) ?: "right")
         private set
+    var authIssuer by mutableStateOf(prefs.getString("gryt.authIssuer", null) ?: "")
+        private set
+    var authIdentity by mutableStateOf(prefs.getString("gryt.authIdentity", null) ?: "")
+        private set
+
+    fun setAuthServer(issuer: String, identity: String) {
+        authIssuer = issuer
+        authIdentity = identity
+        prefs.edit().putString("gryt.authIssuer", issuer).putString("gryt.authIdentity", identity).apply()
+        if (account != null) signOut()
+    }
 
     fun pickMessageLayout(value: String) {
         messageLayout = value
@@ -906,7 +917,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun signIn(register: Boolean = false) {
-        you.send(JSONObject(mapOf("type" to "account_sign_in", "device" to Build.MODEL, "platform" to "android", "register" to register, "issuer" to dev.issuer, "identity_service" to dev.identityService)))
+        you.send(JSONObject(mapOf("type" to "account_sign_in", "device" to Build.MODEL, "platform" to "android", "register" to register, "issuer" to (dev.issuer ?: authIssuer), "identity_service" to (dev.identityService ?: authIdentity))))
     }
 
     fun signOut() {

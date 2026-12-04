@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 enum YouPage: Hashable {
-    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest
+    case privacy, identity, devices, linkThis, linkOther, theme, themeEditor, notifications, micTest, authServer
 }
 
 struct YouScreen: View {
@@ -52,6 +52,9 @@ struct YouScreen: View {
                     YouGroup("Theme") {
                         YouRow(.paletteFill, "Theme", detail: shell.themeName) { shell.youPath.append(.theme) }
                     }
+                    YouGroup("Advanced") {
+                        YouRow(.shieldCheckFill, "Auth server", detail: shell.authIssuer.isEmpty ? "Gryt" : shell.authIssuer) { shell.youPath.append(.authServer) }
+                    }
                     YouGroup("About") {
                         BuildRow()
                         LinkRow(icon: .globeFill, label: "Gryt.chat", hint: "The site", url: "https://gryt.chat")
@@ -83,6 +86,7 @@ struct YouScreen: View {
                 case .themeEditor: ThemeEditorScreen()
                 case .notifications: NotificationsScreen()
                 case .micTest: MicTestScreen()
+                case .authServer: AuthServerScreen()
                 }
             }
         }
