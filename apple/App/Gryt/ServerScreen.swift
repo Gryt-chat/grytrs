@@ -128,7 +128,7 @@ private struct Status: View {
             Text(title).font(Theme.font(18, 600)).foregroundStyle(isRefused ? Theme.danger : Theme.text).multilineTextAlignment(.center)
             Text(detail).font(Theme.font(15)).lineSpacing(3).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             if case .error = status {
-                GrytButton(title: "Sign in to join", size: .large) { shell.show("Signing in isn’t in this build yet") }
+                GrytButton(title: "Sign in to join", size: .large) { shell.signIn() }
             }
         }
         .padding(32)

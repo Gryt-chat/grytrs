@@ -1,8 +1,21 @@
+import AuthenticationServices
 import AVFAudio
 import Foundation
 import Gryt
 import Observation
 import UIKit
+
+struct GrytAccount: Equatable {
+    var email: String?
+}
+
+final class SignInAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    @MainActor static let shared = SignInAnchor()
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor() }
+    }
+}
 
 struct JoinedServer: Codable, Equatable, Identifiable {
     var host: String
@@ -550,6 +563,9 @@ final class Shell {
     var owl: UIImage?
     var contact: ContactPrefs { didSet { save(contact, "gryt.contactPrefs"); connections.values.forEach { $0.setContactPrefs(contact) } } }
     private var you: GrytSession?
+    var account: GrytAccount?
+    private var accountKnown = false
+    private var webSignIn: ASWebAuthenticationSession?
     private var youListener: Task<Void, Never>?
     var youPath: [YouPage] = []
     var words: [String]?
@@ -599,11 +615,19 @@ final class Shell {
             for await event in session.events { self?.applyYou(event) }
         }
         if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] { named(dev) } else { try? session.send(.profile) }
+        try? session.send(.account)
     }
 
     private func applyYou(_ event: Event) {
         switch event {
         case let .profile(name): named(name)
+        case let .account(signedIn, email, error):
+            let changed = accountKnown && signedIn != (account != nil)
+            account = signedIn ? GrytAccount(email: email) : nil
+            accountKnown = true
+            if let error { show(error) }
+            if changed { connections.values.forEach { $0.reconnect() } }
+        case let .accountSignIn(url): openSignIn(url)
         case let .art("owl", key, png?) where key == nickname: owl = UIImage(data: png)
         case let .seedWords(list) where revealing:
             revealing = false
@@ -625,6 +649,27 @@ final class Shell {
         case let .error(message): show(message)
         default: break
         }
+    }
+
+    func signIn(register: Bool = false) {
+        let env = ProcessInfo.processInfo.environment
+        try? you?.send(.accountSignIn(device: UIDevice.current.name, platform: "ios", register: register, issuer: env["GRYT_DEV_ISSUER"], identityService: env["GRYT_DEV_IDENTITY_SERVICE"]))
+    }
+
+    func signOut() {
+        try? you?.send(.accountSignOut)
+    }
+
+    private func openSignIn(_ url: URL) {
+        let web = ASWebAuthenticationSession(url: url, callbackURLScheme: "gryt") { [weak self] callback, _ in
+            Task { @MainActor in
+                self?.webSignIn = nil
+                if let callback { try? self?.you?.send(.accountCallback(url: callback.absoluteString)) }
+            }
+        }
+        web.presentationContextProvider = SignInAnchor.shared
+        webSignIn = web
+        web.start()
     }
 
     func revealWords() {
@@ -764,6 +809,7 @@ final class Shell {
         case let .linkCommit(linked):
             linkCommitted = true
             linkHosts = linked.map(\.host)
+            try? you?.send(.account)
             connections.values.forEach { $0.reconnect() }
             for s in linked where !servers.contains(where: { $0.host == s.host }) {
                 let server = JoinedServer(host: s.host, name: s.name, secure: s.scheme != "http")

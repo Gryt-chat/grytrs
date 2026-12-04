@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class GrytAccount(val email: String?)
+
 data class JoinedServer(val host: String, val name: String, val secure: Boolean)
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
@@ -558,7 +560,7 @@ class SheetOption(val label: String, val destructive: Boolean = false, val run: 
 
 class Sheet(val title: String, val message: String?, val options: List<SheetOption>, val onCancel: () -> Unit = {})
 
-class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?)
+class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?)
 
 class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
@@ -572,6 +574,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         intent.getStringExtra("GRYT_DEV_RELAY"),
         if (debuggable) intent.dev("GRYT_DEV_PUSH_TOKEN") else null,
         if (debuggable) intent.dev("GRYT_DEV_PUSH_RELAY") else null,
+        if (debuggable) intent.dev("GRYT_DEV_ISSUER") else null,
+        if (debuggable) intent.dev("GRYT_DEV_IDENTITY_SERVICE") else null,
     )
     val servers = mutableStateListOf<JoinedServer>()
     var activeHost by mutableStateOf<String?>(null)
@@ -628,6 +632,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     val audio = CallAudio(context)
     val connections = mutableStateMapOf<String, ServerConnection>()
     var nickname by mutableStateOf(dev.nickname)
+    var account by mutableStateOf<GrytAccount?>(null)
+    private var accountKnown = false
         private set
     var owl by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -684,11 +690,21 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
         scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
+        you.send(JSONObject(mapOf("type" to "account")))
     }
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
             "profile" -> named(e.getString("nickname"))
+            "account" -> {
+                val signedIn = e.optBoolean("signed_in")
+                val changed = accountKnown && signedIn != (account != null)
+                account = if (signedIn) GrytAccount(e.text("email")) else null
+                accountKnown = true
+                e.text("error")?.let { show(it) }
+                if (changed) connections.values.forEach { it.reconnect() }
+            }
+            "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == nickname) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
             }
@@ -722,6 +738,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             }
             "error" -> show(e.getString("message"))
         }
+    }
+
+    fun signIn(register: Boolean = false) {
+        you.send(JSONObject(mapOf("type" to "account_sign_in", "device" to Build.MODEL, "platform" to "android", "register" to register, "issuer" to dev.issuer, "identity_service" to dev.identityService)))
+    }
+
+    fun signOut() {
+        you.send(JSONObject(mapOf("type" to "account_sign_out")))
+    }
+
+    fun signedInAt(url: String) {
+        you.send(JSONObject(mapOf("type" to "account_callback", "url" to url)))
     }
 
     fun revealWords() {
@@ -871,6 +899,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 linkCommitted = true
                 val linked = e.optJSONArray("servers")?.objects().orEmpty()
                 linkHosts = linked.map { it.getString("host") }
+                you.send(JSONObject(mapOf("type" to "account")))
                 connections.values.forEach { it.reconnect() }
                 linked.filter { s -> servers.none { it.host == s.getString("host") } }.forEach {
                     val server = JoinedServer(it.getString("host"), it.optString("name"), it.text("scheme") != "http")
