@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,6 +100,9 @@ data class MemberCardArt(
     val buttonBg: String?,
     val buttonFg: String?,
     val game: CardGame?,
+    val pictureLink: String? = null,
+    val bannerLink: String? = null,
+    val videoLink: String? = null,
 )
 
 data class CardGame(
@@ -139,6 +143,7 @@ fun memberCardArt(e: JSONObject): MemberCardArt {
         e.text("bio"), e.text("pronouns"), e.text("status_line"),
         look.optJSONObject("band")?.text("colour"), look.optJSONObject("band")?.text("ink"), look.text("pip"),
         look.optJSONObject("button")?.text("bg"), look.optJSONObject("button")?.text("fg"), cardGame(e.optJSONObject("game")),
+        e.text("picture"), e.text("banner"), e.text("banner_video"),
     )
 }
 
@@ -182,7 +187,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     val statusInk = if (full) text else if (member.presence == "offline") muted else ring
     val heading = art?.accent?.let { cardColor(it) }?.let { blend(text, it, 0.75f) } ?: text
     val bannerHeight = (art?.bannerHeight ?: 96f).dp
-    val banner = shell.image(member.banner)
+    val banner = shell.image(art?.bannerLink ?: member.banner)
     val surface = c.surface
     val game = art?.game?.takeIf { member.presence != "offline" }
     val under = game?.let { cardColor(art.band) } ?: c.surface
@@ -207,7 +212,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (drawn != null) Image(drawn, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             else if (art == null) Box(Modifier.matchParentSize().background(c.surfaceRaised))
             banner?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-            member.bannerVideo?.let { BannerVideo(it, Modifier.matchParentSize()) }
+            member.bannerVideo?.let { (art?.videoLink ?: it).let { url -> key(url) { BannerVideo(url, Modifier.matchParentSize()) } } }
             val card = art?.card
             if (member.banner != null && full && card != null && art.fade != "none") {
                 val under = blend(cardColor(card.from) ?: c.surface, cardColor(card.to) ?: c.surface, if (cardHeight > 0) (bannerHeight.value / cardHeight).coerceAtMost(1f) else 0.4f)
@@ -217,7 +222,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (!full) Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to under.copy(alpha = 0f), 0.55f to under.copy(alpha = 0.82f), 1f to under)))
             Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.clip(CircleShape).background(ring).padding(3.dp)) {
-                    Avatar(54.dp, Modifier.border(2.dp, c.surface, CircleShape), picture = shell.image(member.picture))
+                    Avatar(54.dp, Modifier.border(2.dp, c.surface, CircleShape), picture = shell.image(art?.pictureLink ?: member.picture))
                 }
                 Column {
                     Txt(

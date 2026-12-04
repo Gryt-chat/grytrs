@@ -687,6 +687,9 @@ public struct MemberCardArt: Decodable, Sendable, Equatable {
     public let pronouns: String?
     public let statusLine: String?
     public let game: CardGame?
+    public var picture: String? = nil
+    public var banner: String? = nil
+    public var bannerVideo: String? = nil
 }
 
 public struct Message: Decodable, Sendable, Equatable {
