@@ -65,7 +65,22 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                         GrytButton("Edit group", Tone.Neutral, size = ButtonSize.Small, onClick = editGroup)
                     }
                 }
+                if (!group) Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); shell.discordOpen = true }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    IconView(Icon.ArchiveFill, 18.dp, c.muted)
+                    Txt("Import from Discord", c.text, 15.sp)
+                }
                 Notifications(shell, connection.server.host, conversation.id, group)
+                val importers = connection.dms[conversation.id].orEmpty().filter { it.importedFrom != null }.map { it.sender }.toSet()
+                if (!group && connection.me !in importers && importers.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Txt("${conversation.other?.nickname ?: "They"} is bringing your Discord chat over", c.text, 15.5.sp, weight = FontWeight.W700)
+                        Txt("Your half is in your own Discord data. Add your messages from here. Your files need the desktop app.", c.muted, 14.sp, lineHeight = 20.sp)
+                        GrytButton("Add my side", size = ButtonSize.Small) { onClose(); shell.discordOpen = true }
+                    }
+                }
                 if (group) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Section("Members", "${conversation.members.size + 1} with you")

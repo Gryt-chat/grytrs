@@ -1,0 +1,202 @@
+package chat.gryt.app
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+data class DiscordDm(val channelId: String, val name: String, val avatarUrl: String?, val messages: Int, val files: Int)
+
+data class DiscordImport(
+    val busy: Boolean = false,
+    val error: String? = null,
+    val dms: List<DiscordDm> = emptyList(),
+    val picked: DiscordDm? = null,
+    val plan: Pair<Int, Int>? = null,
+    val started: Boolean = false,
+    val progress: JSONObject? = null,
+    val done: JSONObject? = null,
+)
+
+private fun fmt(n: Int) = "%,d".format(Locale.US, n)
+
+// Pick the package, pick the chat, import from here.
+@Composable
+fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation, onClose: () -> Unit) {
+    val c = colors
+    val d = connection.discord
+    val peer = conversation.other?.nickname ?: "They"
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var everything by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        connection.discord = DiscordImport(busy = true)
+        scope.launch {
+            val dest = File(context.cacheDir, "discord-package.zip")
+            val copied = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { i.copyTo(it) } } }.isSuccess }
+            if (copied) connection.discordOpen(dest.path) else connection.discord = DiscordImport(error = "That file couldn’t be read.")
+        }
+    }
+    BackHandler(onBack = onClose)
+    Box(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
+        Column(
+            Modifier.padding(top = 60.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
+                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Txt("Import from Discord", c.text, 20.sp, weight = FontWeight.W700)
+            val done = d.done
+            val plan = d.plan
+            val picked = d.picked
+            when {
+                done != null -> {
+                    Hint("${fmt(done.optInt("messages"))} messages are in.")
+                    val tooLarge = done.optInt("too_large")
+                    val leftOut = done.optJSONArray("left_out")?.objects().orEmpty()
+                    if (tooLarge > 0) {
+                        val mb = Math.ceil((leftOut.maxOfOrNull { it.optDouble("size", 0.0) } ?: 0.0) / (1024 * 1024)).toInt()
+                        Hint("${fmt(tooLarge)} files were too big for this server, and their messages say so. Ask whoever runs it to raise the upload limit to at least ${fmt(mb)} MB, then import the same package again.")
+                    }
+                    leftOut.forEach { Txt(it.optString("name"), c.muted, 13.sp, oneLine = true) }
+                    done.optInt("missing").takeIf { it > 0 }?.let { Hint("${fmt(it)} files couldn’t be downloaded, and their messages say so. A newer package from Discord gets them: import it the same way.") }
+                    val withFiles = plan?.second ?: 0
+                    if (!everything && withFiles > 0) Hint("The ${fmt(withFiles)} messages with files are left for your computer. Open Gryt there, go to this chat, and import the same package.")
+                    GrytButton("Done", onClick = onClose)
+                }
+                d.started -> {
+                    Hint("Keep Gryt open until it’s done.")
+                    val p = d.progress
+                    p?.optDouble("finishes_at")?.takeIf { !it.isNaN() }?.let { at ->
+                        Hint("Finishes around ${DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochMilli(at.toLong()).atZone(ZoneId.systemDefault()))}.")
+                    }
+                    if (p != null) {
+                        Bar("Messages", p.optJSONObject("messages"))
+                        p.optJSONObject("downloaded")?.takeIf { it.optInt("total") > 0 }?.let { Bar("Downloaded", it) }
+                        p.optJSONObject("sent")?.takeIf { it.optInt("total") > 0 }?.let { Bar("Sent to server", it) }
+                    }
+                    GrytButton("Stop", Tone.Neutral, onClick = onClose)
+                }
+                picked != null && plan != null -> {
+                    Hint("Found ${picked.name} in your package: ${fmt(picked.messages)} messages and ${fmt(picked.files)} files.")
+                    Option("Messages now, files on desktop", "${fmt(plan.first - plan.second)} messages import here in a few minutes. The ${fmt(plan.second)} with files come over when you import the same package in Gryt on your computer.", !everything) { everything = false }
+                    Option("Everything on this phone", "All ${fmt(picked.messages)} messages and ${fmt(picked.files)} files. Files download to this phone first, so it needs the space. Wi-Fi is best, and Gryt has to stay open.", everything) { everything = true }
+                    Hint("Only your side is in your package. $peer sees yours come in, tagged Discord, and can add theirs from their own package.")
+                    d.error?.let { Hint(it, danger = true) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        GrytButton("Cancel", Tone.Neutral, onClick = onClose)
+                        GrytButton("Start") { connection.discordStart(conversation.id, everything, context.cacheDir.path) }
+                    }
+                }
+                d.dms.isNotEmpty() -> {
+                    Hint("Your package has ${fmt(d.dms.size)} DMs. The one you talk most in is first. Tap the one to import.")
+                    d.dms.forEach { dm ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceRaised).clickable(role = Role.Button) { if (!d.busy) connection.discordPlan(dm) }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // shortcut: initials only, no Discord avatar download; add one if the phone app's avatars are missed.
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(c.surfaceHover), contentAlignment = Alignment.Center) {
+                                Txt(dm.name.take(1).uppercase(), c.muted, 15.sp, weight = FontWeight.W800)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Txt(dm.name, c.text, 15.sp, weight = FontWeight.W700)
+                                Txt("${fmt(dm.messages)} messages from you · ${fmt(dm.files)} ${if (dm.files == 1) "file" else "files"}", c.muted, 12.5.sp)
+                            }
+                        }
+                    }
+                    d.error?.let { Hint(it, danger = true) }
+                }
+                else -> {
+                    Hint("Bring your Discord chat with $peer over. Gryt doesn’t log in to Discord: you ask Discord for a copy of your data, and this phone reads it.")
+                    Hint("1. In Discord, open Settings → Data & Privacy → Request all of my data.")
+                    Hint("2. Tick Account, Messages and Servers. Discord emails you a .zip, usually within a few days.")
+                    Hint("3. Choose the .zip here the day the email comes.")
+                    d.error?.let { Hint(it, danger = true) }
+                    GrytButton(if (d.busy) "Reading the package…" else "Choose the .zip") { if (!d.busy) pick.launch(arrayOf("application/zip")) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String, danger: Boolean = false) = Txt(text, if (danger) colors.danger else colors.muted, 14.sp, lineHeight = 20.sp)
+
+@Composable
+private fun Bar(label: String, count: JSONObject?) {
+    val c = colors
+    val done = count?.optInt("done") ?: 0
+    val total = count?.optInt("total") ?: 0
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Txt(label, c.muted, 13.sp)
+            Spacer(Modifier.weight(1f))
+            Txt("${fmt(done)} of ${fmt(total)}", c.muted, 13.sp)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceRaised)) {
+            Box(Modifier.fillMaxWidth(if (total > 0) done.toFloat() / total else 1f).fillMaxHeight().clip(CircleShape).background(c.accent))
+        }
+    }
+}
+
+@Composable
+private fun Option(title: String, sub: String, on: Boolean, pick: () -> Unit) {
+    val c = colors
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceRaised)
+            .border(1.5.dp, if (on) c.accent else c.surfaceRaised, RoundedCornerShape(16.dp))
+            .semantics { selected = on }.clickable(role = Role.RadioButton, onClick = pick).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(20.dp).border(if (on) 6.dp else 2.dp, if (on) c.accent else c.border, CircleShape))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Txt(title, c.text, 15.5.sp, weight = FontWeight.W700)
+            Hint(sub)
+        }
+    }
+}
