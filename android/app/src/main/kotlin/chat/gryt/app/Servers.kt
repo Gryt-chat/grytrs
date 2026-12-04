@@ -151,6 +151,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
     var emojiResults by mutableStateOf<Pair<String, List<EmojiItem>>?>(null)
     var typingLine by mutableStateOf<Pair<String, String>?>(null)
+    var threadTypingLine by mutableStateOf<Pair<String, String>?>(null)
     var pollRoles by mutableStateOf<List<PollRole>?>(null)
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
@@ -251,7 +252,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun pickEmoji(m: ChatMessage) { picking = m; ask(JSONObject(mapOf("type" to "emoji_picker"))) }
-    fun sendTyping(conversation: String, on: Boolean) = ask(JSONObject(mapOf("type" to "typing", "conversation_id" to conversation, "typing" to on)))
+    fun sendTyping(conversation: String, thread: String?, on: Boolean) = ask(JSONObject(mapOf("type" to "typing", "conversation_id" to conversation, "thread_id" to thread, "typing" to on)))
     fun emojiSearch(query: String) = ask(JSONObject(mapOf("type" to "emoji_search", "query" to query)))
     fun react(m: ChatMessage, src: String, record: Boolean = false) = ask(JSONObject(mapOf("type" to "react", "conversation_id" to m.conversation, "message_id" to m.id, "src" to src, "record" to record)))
     fun vote(m: ChatMessage, choices: List<Int>) = ask(JSONObject(mapOf("type" to "poll_vote", "conversation_id" to m.conversation, "message_id" to m.id, "choices" to JSONArray(choices))))
@@ -708,7 +709,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "discord_progress" -> discord = discord.copy(progress = event)
             "discord_done" -> discord = event.text("error")?.let { discord.copy(error = it, started = false, progress = null) } ?: discord.copy(done = event)
             "dm_imported" -> session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to event.getString("conversation_id"))))
-            "typing" -> typingLine = event.text("conversation_id")?.let { c -> event.text("label")?.let { c to it } }
+            "typing" -> {
+                typingLine = event.text("conversation_id")?.let { c -> event.text("label")?.let { c to it } }
+                threadTypingLine = event.text("thread_id")?.let { t -> event.text("thread_label")?.let { t to it } }
+            }
             "dm_reactions" -> {
                 val id = event.getString("conversation_id")
                 val mid = event.getString("id")
