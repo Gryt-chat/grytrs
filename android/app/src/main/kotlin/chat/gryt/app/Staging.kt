@@ -47,6 +47,11 @@ class StagedFile(val name: String, val json: JSONObject, val preview: ImageBitma
     val id: String = UUID.randomUUID().toString()
 }
 
+// Where the camera app writes a photo; it's handed over through the FileProvider in the manifest.
+fun newShot(context: Context): File = File(File(context.cacheDir, "camera").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+
+fun Context.shareable(file: File): Uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
+
 // Copies go in their own folder, so the name the server sees is the one picked.
 fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = runCatching {
     val resolver = context.contentResolver

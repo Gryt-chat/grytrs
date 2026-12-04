@@ -272,18 +272,27 @@ private fun Composer(shell: Shell, connection: ServerConnection, channel: Channe
             if (null in picked) problem = if (photo) "Couldn’t read that picture." else "Couldn’t read that file."
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
-        Unit
     }
     LaunchedEffect(connection.shared[channel.id]) {
         val incoming = connection.shared.remove(channel.id) ?: return@LaunchedEffect
         if (text.isBlank()) incoming.text?.let { text = it }
         take(incoming.files.map { it.uri }, true)
     }
+    var shot by remember { mutableStateOf<java.io.File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = shot ?: return@rememberLauncherForActivityResult
+        if (ok) take(listOf(context.shareable(file)), true).invokeOnCompletion { file.delete() } else file.delete()
+    }
+    val allowCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) camera.launch(context.shareable(newShot(context).also { shot = it }))
+        else problem = "Camera access is off for Gryt. Turn it on in Settings."
+    }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { take(it, true) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
     val add = {
         if (room <= 0 || uploading) shell.show(if (uploading) "Still sending the last files" else "You can send up to $MAX_ATTACHMENTS files at once")
         else shell.sheet = Sheet("Add a picture or a file", null, listOf(
+            SheetOption("Camera") { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
             SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
         ))
