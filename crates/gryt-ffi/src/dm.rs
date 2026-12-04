@@ -27,9 +27,11 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let (inputs, inputs_rx) = unbounded_channel();
     let (pushes, pushes_rx) = unbounded_channel();
     let prefs = store.clone();
+    let bundles = inputs.clone();
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         match &e {
             DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
+            DmEvent::Message { conversation_id, sender, at, content: Content::ImportBundle { id, attachments }, .. } => crate::discord::open_bundle(&files, &bundles, conversation_id, sender, id, attachments, *at),
             DmEvent::History { conversation_id, messages, .. } => {
                 for m in messages {
                     crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(m.attachments.as_ref()));
@@ -216,10 +218,11 @@ fn event_json(e: DmEvent) -> Value {
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
         DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some() })).collect();
+            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from })).collect();
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at), "reply_to": o.reply_to })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
+        DmEvent::Message { conversation_id, content: Content::Import { .. }, .. } | DmEvent::Imported { conversation_id } => json!({ "type": "dm_imported", "conversation_id": conversation_id }),
         DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
             let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
