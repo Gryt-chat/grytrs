@@ -119,6 +119,7 @@ fun MessageActions(connection: ServerConnection, channel: Channel, held: Held, p
     val context = LocalContext.current
     val pinned = connection.pins[channel.id].orEmpty().any { it.id == held.message.id }
     val actions = listOfNotNull(
+        Triple("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[channel.id] = held.message }.takeIf { canReplyTo(held.message) },
         Triple("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", held.message.text))
         }.takeIf { held.message.text.isNotEmpty() },

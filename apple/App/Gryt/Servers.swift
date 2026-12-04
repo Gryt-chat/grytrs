@@ -97,6 +97,7 @@ final class ServerConnection {
     var incoming: [Person] = []
     var held: HeldSend?
     var returned: [String: String] = [:]
+    var replying: [String: Message] = [:]
     var shared: [String: IncomingShare] = [:]
     var voiceSeats: [String: [Seat]] = [:]
     var call: VoiceCall?
@@ -235,8 +236,8 @@ final class ServerConnection {
         try? session?.send(.pin(conversationId: message.conversationId, messageId: message.messageId, pinned: pinned))
     }
 
-    func send(_ text: String, to channelId: String, files: [OutgoingFile] = []) {
-        try? session?.send(.send(conversationId: channelId, text: text, files: files))
+    func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil) {
+        try? session?.send(.send(conversationId: channelId, text: text, files: files, replyTo: replyTo))
     }
 
     func openDm(_ conversation: Conversation) {

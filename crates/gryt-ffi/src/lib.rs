@@ -211,7 +211,7 @@ fn file_json(a: &gryt_core::protocol::Attachment, url: FileUrl) -> Value {
 }
 
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
-    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url) });
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
@@ -222,6 +222,7 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         }
         out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
     }
+    out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
     out
 }
 
@@ -264,6 +265,7 @@ impl GrytSession {
 
     fn handle(&self, command: Value) {
         let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+        let reply_to = || text("reply_to");
         let mut link = self.link.lock().expect("link");
         let event = match (command.get("type").and_then(Value::as_str), link.as_ref()) {
             (Some("ping"), _) => Some(json!({ "type": "pong", "id": command.get("id") })),
@@ -443,10 +445,10 @@ impl GrytSession {
             },
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(text)) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => {
-                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text, command["files"].as_array().expect("checked"))
+                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text, reply_to(), command["files"].as_array().expect("checked"))
                 }
                 (Some(conversation_id), Some(text)) => {
-                    let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: None, attachments: vec![] });
+                    let _ = l.commands.send(Command::Send { thread_id: None, conversation_id, text, reply_to: reply_to(), attachments: vec![] });
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": "send needs a conversation_id and text" })),
