@@ -78,6 +78,7 @@ private struct ServerHeader: View {
             .buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture().onEnded { _ in shell.menuFor = server })
             .accessibilityLabel("\(server.name). Switch server, or hold for more")
+            .tourTarget("server-switcher")
 
             if !membersColumn {
                 Button { shell.membersOpen = true } label: {

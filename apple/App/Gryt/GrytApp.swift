@@ -37,6 +37,10 @@ struct ShellView: View {
                 shell.background = phase == .background
                 if phase == .active { shell.takeShare() }
             }
+            .onChange(of: shell.servers.isEmpty) { was, now in if was && !now && !shell.tourSeen { shell.touring = .first } }
+            .onChange(of: shell.connection?.rights?.owner == true && shell.touring == nil && !shell.ownerTourSeen, initial: true) { _, due in
+                if due { shell.touring = .owner }
+            }
             .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
                 Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
                 Button("Turn on") { shell.answerPush(server.host, true) }
@@ -79,6 +83,7 @@ struct ShellView: View {
             }
         }
         .overlay { if !shell.welcomeSeen { Welcome() } }
+        .overlay { if let kind = shell.touring { TourOverlay(kind: kind).id(kind) } }
         .overlay { if let m = shell.moderating, let c = shell.connection { ModerationSheet(connection: c, target: m) } }
         .overlay {
             if shell.callOpen, let c = shell.inCall, let call = c.call {
@@ -145,6 +150,7 @@ struct TabBar: View {
         } label: {
             content().frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
+        .tourTarget(tab == .you ? "you-tab" : nil)
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(shell.tab == tab ? [.isSelected, .isButton] : .isButton)
