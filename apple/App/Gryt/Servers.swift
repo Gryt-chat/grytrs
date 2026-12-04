@@ -118,6 +118,10 @@ final class ServerConnection {
     var typing: (conversationId: String, label: String)?
     var threadTyping: (threadId: String, label: String)?
     var searchAnswer: SearchTab?
+    var hasOlder: Set<String> = []
+    var detached: Set<String> = []
+    var newBelow: [String: Int] = [:]
+    var openedAt: OpenAt?
     var notifyFromChannel = false
     var dmModes: [String: DmMode] = [:]
     var reachable: Set<String>?
@@ -282,6 +286,17 @@ final class ServerConnection {
         scope = nil
         scopeChannel = channel
         ask(.scopeOpen(channelId: channel.id))
+    }
+
+    // TS jumpTo: a loaded message scrolls into view, anything else opens history at it.
+    func jumpTo(_ channelId: String, _ messageId: String, scroll: (String) -> Void) {
+        if messages[channelId]?.contains(where: { $0.messageId == messageId }) == true { return scroll(messageId) }
+        ask(.history(.around, conversationId: channelId, messageId: messageId))
+    }
+
+    func toPresent(_ channelId: String) {
+        newBelow[channelId] = nil
+        if detached.contains(channelId) { ask(.history(.present, conversationId: channelId)) }
     }
 
     func fetchPins(_ channelId: String) {
@@ -549,6 +564,9 @@ final class ServerConnection {
         case let .message(message) where message.threadId?.isEmpty == false:
             if thread?.summary.threadId == message.threadId, thread?.replies.contains(where: { $0.messageId == message.messageId }) == false { thread?.replies.append(message) }
             if let notice = message.notice { onNotice(notice) }
+        case let .message(message) where message.below == true:
+            newBelow[message.conversationId, default: 0] += 1
+            if let notice = message.notice { onNotice(notice) }
         case let .message(message):
             if let i = messages[message.conversationId]?.firstIndex(where: { $0.messageId == message.messageId }) {
                 messages[message.conversationId]![i] = message
@@ -561,10 +579,14 @@ final class ServerConnection {
                 messages[message.conversationId, default: []].append(message)
             }
             if let notice = message.notice { onNotice(notice) }
-        case let .history(list):
-            guard let openChannel else { break }
-            messages[openChannel] = list
-            loaded.insert(openChannel)
+        case let .history(channelId, list, older, apart, at):
+            messages[channelId] = list
+            loaded.insert(channelId)
+            if older { hasOlder.insert(channelId) } else { hasOlder.remove(channelId) }
+            if apart { detached.insert(channelId) } else { detached.remove(channelId); newBelow[channelId] = nil }
+            if let at { openedAt = at }
+        case let .openAt(at):
+            openedAt = at
         case let .pins(channelId, list):
             pins[channelId] = list
         case let .pinned(channelId, _, _):

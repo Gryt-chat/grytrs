@@ -32,6 +32,7 @@ public enum Command: Encodable, Sendable {
     case search(query: String, conversationId: String)
     case poll(conversationId: String, question: String, options: [String], multi: Bool, anonymous: Bool, endsInSeconds: Int?, allowedRoles: [String]?)
     case pins(conversationId: String)
+    case history(_ kind: HistoryPage, conversationId: String, messageId: String? = nil)
     case edit(conversationId: String, messageId: String, text: String, original: String)
     case delete(conversationId: String, messageId: String)
     case reportMessage(conversationId: String, messageId: String)
@@ -284,6 +285,10 @@ public enum Command: Encodable, Sendable {
         case let .pins(conversationId):
             try c.encode("pins", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .history(kind, conversationId, messageId):
+            try c.encode("history_\(kind.rawValue)", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encodeIfPresent(messageId, forKey: .messageId)
         case let .edit(conversationId, messageId, text, original):
             try c.encode("edit", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -779,6 +784,14 @@ public struct SearchHit: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { messageId }
 }
 
+public enum HistoryPage: String, Sendable { case older, newer, around, present }
+
+// Where a jump to a message that isn't loaded ended up: "window", "missing" or "unsupported".
+public struct OpenAt: Decodable, Sendable, Equatable {
+    public let messageId: String
+    public let result: String
+}
+
 public struct SearchTab: Decodable, Sendable, Equatable {
     public let hits: [SearchHit]
     public let total: Int
@@ -971,6 +984,7 @@ public struct Message: Decodable, Sendable, Equatable {
     public var threadId: String? = nil
     public var poll: PollView? = nil
     public var reactions: [ReactionView]? = nil
+    public var below: Bool? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil, reactions: [ReactionView]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files, self.reactions) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files, reactions)
@@ -1282,7 +1296,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case emojiResults(query: String, items: [EmojiItem])
     case members([Member])
     case message(Message)
-    case history([Message])
+    case history(conversationId: String, messages: [Message], hasOlder: Bool, detached: Bool, openAt: OpenAt?)
+    case openAt(OpenAt)
     case pins(conversationId: String, messages: [Message])
     case pinned(conversationId: String, messageId: String, pinned: Bool)
     case poll(conversationId: String, messageId: String, poll: PollView)
@@ -1386,6 +1401,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles
+        case hasOlder, detached, openAt
         case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label, threadId, threadLabel
     }
 
@@ -1412,7 +1428,8 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil)
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
-        case "history": self = .history(try c.decode([Message].self, forKey: .messages))
+        case "history": self = .history(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages), hasOlder: try c.decode(Bool.self, forKey: .hasOlder), detached: try c.decode(Bool.self, forKey: .detached), openAt: try c.decodeIfPresent(OpenAt.self, forKey: .openAt))
+        case "open_at": self = .openAt(try OpenAt(from: decoder))
         case "message_edited": self = .messageEdited(try Message(from: decoder))
         case "message_deleted": self = .messageDeleted(conversationId: try c.decode(String.self, forKey: .conversationId), messageId: try c.decode(String.self, forKey: .messageId))
         case "message_reported": self = .messageReported(try c.decode(String.self, forKey: .message))
