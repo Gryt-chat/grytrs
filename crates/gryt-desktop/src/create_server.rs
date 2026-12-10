@@ -23,12 +23,13 @@ pub struct Draft {
     pub port_text: String,
     pub touched: bool,
     pub creating: bool,
+    pub since: Option<std::time::Instant>,
     pub error: String,
 }
 
 impl Default for Draft {
     fn default() -> Self {
-        Draft { lan: true, port: PortState::Loading, port_text: String::new(), touched: false, creating: false, error: String::new() }
+        Draft { lan: true, port: PortState::Loading, port_text: String::new(), touched: false, creating: false, since: None, error: String::new() }
     }
 }
 
@@ -155,6 +156,7 @@ pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
         return;
     }
     d.creating = true;
+    d.since = Some(std::time::Instant::now());
     d.error.clear();
     let lan = d.lan;
     std::thread::spawn(move || {
@@ -412,6 +414,9 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                     ),
                 ),
         );
+    }
+    if cfg!(windows) && d.creating && d.since.is_some_and(|s| s.elapsed() >= Duration::from_secs(5)) {
+        body = body.child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(h::WINDOWS_NETWORK));
     }
     let label = if d.creating { progress.unwrap_or(h::CREATING) } else { h::CREATE };
     body.child(

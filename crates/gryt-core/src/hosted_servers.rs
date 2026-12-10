@@ -51,6 +51,7 @@ pub const CREATE_FAILED: &str = "Could not create the server. The startup log ha
 pub const DISMISS: &str = "Dismiss";
 pub const CREATE: &str = "Create";
 pub const CREATING: &str = "Creating\u{2026}";
+pub const WINDOWS_NETWORK: &str = "If Windows asks whether Gryt can use the network, allow it. Otherwise nobody else can join.";
 
 pub fn port_field(typed: &str) -> String {
     typed.chars().filter(char::is_ascii_digit).take(5).collect()
