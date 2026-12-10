@@ -36,6 +36,10 @@ pub fn is_open(key: &str) -> bool {
     PICK.lock().expect("colour picker").as_ref().is_some_and(|p| p.key == key)
 }
 
+pub fn close() {
+    *PICK.lock().expect("colour picker") = None;
+}
+
 pub fn toggle(key: &'static str, value: &str, on_pick: OnPick) {
     let mut held = PICK.lock().expect("colour picker");
     if held.as_ref().is_some_and(|p| p.key == key) {
