@@ -344,6 +344,7 @@ pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, server
             close: true,
             second: None,
             place: None,
+            icon: None,
         },
     );
 }

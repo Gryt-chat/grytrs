@@ -666,7 +666,6 @@ pub struct Shared {
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
     pub service_banner: Option<gryt_core::service_status::Banner>,
-    pub service_dismissed: Option<String>,
     pub update_toast: Option<gryt_core::update_toast::Shown>,
     pub invite: Option<invite_accept::Invite>,
     pub leave_server: Option<(String, bool)>,
@@ -3574,6 +3573,7 @@ impl Client {
                         let mut toast = toasts::line(ms::TOAST_ID, ms::TOAST_TEXT, toasts::Tone::Plain, now_ms());
                         toast.until = now_ms() + ms::TOAST_MS;
                         toast.stacked = true;
+                        toast.icon = Some(icons::MICROPHONE_SLASH_FILL);
                         toast.action = Some((ms::OPEN_SETTINGS.into(), toasts::Action::SoundSettings));
                         toast.second = Some((ms::DONT_SHOW_AGAIN.into(), toasts::Action::SilenceMicWarning));
                         toasts::push(&mut st, toast);
@@ -4725,11 +4725,9 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             toasts::push(
                 &mut st,
-                toasts::line(
-                    "server-muted",
-                    blocked_reason(Which::Mic),
-                    toasts::Tone::Plain,
-                    now_ms(),
+                toasts::with_icon(
+                    toasts::line("server-muted", blocked_reason(Which::Mic), toasts::Tone::Plain, now_ms()),
+                    icons::MICROPHONE_SLASH_FILL,
                 ),
             );
             return;
@@ -4748,11 +4746,9 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             toasts::push(
                 &mut st,
-                toasts::line(
-                    "server-deafened",
-                    blocked_reason(Which::Headset),
-                    toasts::Tone::Plain,
-                    now_ms(),
+                toasts::with_icon(
+                    toasts::line("server-deafened", blocked_reason(Which::Headset), toasts::Tone::Plain, now_ms()),
+                    icons::SPEAKER_SLASH_FILL,
                 ),
             );
             return;
@@ -5186,6 +5182,7 @@ impl Client {
                 close: false,
                 second: None,
                 place: None,
+                icon: None,
             },
         );
     }
@@ -7251,6 +7248,7 @@ impl Client {
                 close: false,
                 second: None,
                 place: None,
+                icon: None,
             },
         );
     }
@@ -12391,11 +12389,13 @@ fn spawn_session(
                             redraw_at(st.text_mutes.next_lift(now_ms() as f64));
                             let at = until.map(|u| mute_lifts_at(u as i64, now_ms()));
                             let text = gryt_core::text_mute::muted_toast(muted, reason.as_deref(), at.as_deref());
-                            toasts::push(&mut st, toasts::line("server-muted", text, toasts::Tone::Plain, now_ms()));
+                            let icon = if muted { icons::MICROPHONE_SLASH_FILL } else { icons::MICROPHONE_FILL };
+                            toasts::push(&mut st, toasts::with_icon(toasts::line("server-muted", text, toasts::Tone::Plain, now_ms()), icon));
                         }
                         Event::ServerDeafened(deafened) => {
                             let text = st.state.apply_server_deafened(deafened);
-                            toasts::push(&mut st, toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()));
+                            let icon = if deafened { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL };
+                            toasts::push(&mut st, toasts::with_icon(toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()), icon));
                         }
                         Event::ChatError(error, nonce) => {
                             let now = now_ms();
@@ -12501,7 +12501,10 @@ fn spawn_session(
                             } else {
                                 ("You\u{2019}ve already reported this message", toasts::Tone::Plain)
                             };
-                            let line = toasts::line("report-message", text, tone, now_ms());
+                            let mut line = toasts::line("report-message", text, tone, now_ms());
+                            if !new {
+                                line.icon = Some(icons::INFO_FILL);
+                            }
                             toasts::push(&mut st, line);
                         }
                         Event::UserReportResolved { reported, action } => {
@@ -12589,6 +12592,7 @@ fn spawn_session(
                                         close: false,
                                         second: None,
                                         place: None,
+                                        icon: None,
                                     },
                                 );
                             }
@@ -12614,6 +12618,7 @@ fn spawn_session(
                             st.state.apply_session_replaced();
                             let mut toast = toasts::line("session-replaced", &text, toasts::Tone::Plain, now_ms());
                             toast.until = now_ms() + 8_000;
+                            toast.icon = Some(icons::ARROWS_CLOCKWISE_FILL);
                             toasts::push(&mut st, toast);
                             hang_up(&mut st, "session_replaced");
                         }
