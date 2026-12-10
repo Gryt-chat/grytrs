@@ -22,6 +22,7 @@ use crate::duplex::{Claimed, Duplex, Out};
 use crate::slots::{Held, Platform};
 
 const ERROR_PIPE_CONNECTED: u32 = 535;
+const ERROR_NO_DATA: u32 = 232;
 const SLOT_BUFFER: u32 = 64 * 1024;
 const PIPE_PREFIX: &str = r"\\.\pipe\";
 
@@ -171,9 +172,8 @@ impl Duplex for PipeStream {
         Ok(Box::new(PipeOut(self.0.try_clone()?)))
     }
 
-    fn shutdown(&mut self) {
-        unsafe { DisconnectNamedPipe(self.0.as_raw_handle() as HANDLE) };
-    }
+    // DisconnectNamedPipe throws away what the peer hasn't read yet, like a Close frame; dropping the handle doesn't.
+    fn shutdown(&mut self) {}
 }
 
 struct Pipe {
@@ -194,18 +194,22 @@ impl Pipe {
 
 impl Claimed for Pipe {
     fn accept(&self) -> io::Result<Option<Box<dyn Duplex>>> {
-        let Some(handle) = self.pending.lock().expect("pipe").take() else { return Ok(None) };
-        let connected = unsafe { ConnectNamedPipe(handle.0, null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
-        if self.closed.load(Ordering::Relaxed) {
-            return Ok(None);
+        loop {
+            let Some(handle) = self.pending.lock().expect("pipe").take() else { return Ok(None) };
+            let error = if unsafe { ConnectNamedPipe(handle.0, null_mut()) } != 0 { 0 } else { unsafe { GetLastError() } };
+            if self.closed.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            *self.pending.lock().expect("pipe") = Some(create_instance(&self.name, false, self.security.as_ref(), self.buffer)?);
+            match error {
+                0 | ERROR_PIPE_CONNECTED => {}
+                ERROR_NO_DATA => continue,
+                _ => return Err(io::Error::from_raw_os_error(error as i32)),
+            }
+            let file = unsafe { File::from_raw_handle(handle.0 as RawHandle) };
+            std::mem::forget(handle);
+            return Ok(Some(Box::new(PipeStream(file))));
         }
-        *self.pending.lock().expect("pipe") = Some(create_instance(&self.name, false, self.security.as_ref(), self.buffer)?);
-        if !connected {
-            return Err(io::Error::last_os_error());
-        }
-        let file = unsafe { File::from_raw_handle(handle.0 as RawHandle) };
-        std::mem::forget(handle);
-        Ok(Some(Box::new(PipeStream(file))))
     }
 
     fn still_ours(&self) -> bool {

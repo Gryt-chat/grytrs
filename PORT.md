@@ -3412,8 +3412,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Still open: game icons. On Windows the socket is the pipe
       `\\.\pipe\discord-ipc-0` (first instance exclusive, so nothing is
       ever joined), and who holds it is the first Discord-family process in a
-      Toolhelp snapshot, as `tasklist` does in TS. Written on the Mac and
-      type-checked only (needs Windows test, GRYT-2497).
+      Toolhelp snapshot, as `tasklist` does in TS. Checked on Windows
+      (GRYT-2497): the same 8 test conversations against Gryt's own
+      `createRpcHost` on one pipe and the port on another come back as the
+      same bytes and end the same way, including the Close frames for a bad
+      version, id, opcode or size. Those used to be lost, since
+      `DisconnectNamedPipe` drops what the game hasn't read yet. The card
+      reaches the server and shows on the member card, the pipe goes on
+      consent off, and the app yields while something else holds the pipe and
+      takes it within 3 seconds of it going. Not checked with a real game or
+      Discord running.
 - [x] `presenceHelper`. `gryt-helper` is its own binary (`crates/gryt-helper`,
       built beside the desktop one). It holds `discord-ipc-0`, or the next free
       slot and moves down once that frees, answers games with Core's
