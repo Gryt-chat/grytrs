@@ -5,7 +5,6 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
 use gryt_core::theme::create::Appearance;
 use gryt_core::theme::document::{gryt_theme, is_hex_color, normalize_hex_color, GrytTheme};
 use gryt_core::theme::editor as ed;
-use gryt_core::theme::picker::{at_square, at_strip, hex_to_hsv, hsv_to_hex, Hsv, STRIP_STOPS};
 
 use crate::theme::{self as t, rgb};
 use crate::{icons, ui, Client};
@@ -37,23 +36,6 @@ struct Editor {
 
 static GRAPH: Mutex<Option<gpui::Bounds<gpui::Pixels>>> = Mutex::new(None);
 
-struct Pick {
-    key: &'static str,
-    hsv: Hsv,
-    drag: Option<Part>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Part {
-    Square,
-    Strip,
-}
-
-static PICK: Mutex<Option<Pick>> = Mutex::new(None);
-static PICK_AREAS: Mutex<[Option<gpui::Bounds<gpui::Pixels>>; 2]> = Mutex::new([None, None]);
-const SQUARE_W: f32 = 224.0;
-const STRIP_W: f32 = SQUARE_W - 36.0;
-const SQUARE_H: f32 = 160.0;
 const GRAPH_H: f32 = 132.0;
 const PAD: f64 = 0.45;
 
@@ -166,17 +148,7 @@ fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
 
 fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let a = appearance();
-    if let Some(hex) = crate::eyedropper::take() {
-        let key = with_pick(|p| {
-            if let Some(hsv) = hex_to_hsv(&hex) {
-                p.hsv = hsv;
-            }
-            p.key
-        });
-        if let Some(key) = key {
-            commit(move |d| set_value(d, a, key, hex));
-        }
-    }
+    crate::colour_picker::take_eyedropper(cx);
     if let Some(families) = with(|e| std::mem::take(&mut e.fresh).then(|| e.families.clone())).flatten() {
         for (i, key) in FIELDS.iter().enumerate().skip(DRAFT_FIELDS) {
             let text = key.strip_prefix("font:").and_then(|r| families.get(r)).cloned().unwrap_or_default();
@@ -520,167 +492,12 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
         .into_any_element()
 }
 
-fn open_pick(key: &'static str, value: &str) {
-    let mut held = PICK.lock().expect("colour picker");
-    if held.as_ref().is_some_and(|p| p.key == key) {
-        *held = None;
-        return;
-    }
-    let hsv = hex_to_hsv(value).unwrap_or(Hsv { h: 0.0, s: 0.0, v: 0.0 });
-    *held = Some(Pick { key, hsv, drag: None });
-}
-
-fn pick_at(part: Part, x: f64, y: f64) {
-    let hex = {
-        let mut held = PICK.lock().expect("colour picker");
-        let Some(p) = held.as_mut() else { return };
-        p.hsv = match part {
-            Part::Square => at_square(p.hsv.h, x, y),
-            Part::Strip => Hsv { h: at_strip(x), ..p.hsv },
-        };
-        (p.key, hsv_to_hex(p.hsv))
-    };
+fn picked(_: &mut Client, key: &'static str, hex: String, _: &mut Context<Client>) {
     let a = appearance();
-    commit(move |d| set_value(d, a, hex.0, hex.1));
+    commit(move |d| set_value(d, a, key, hex));
 }
 
-fn pick_from(part: Part, at: gpui::Point<gpui::Pixels>) {
-    let Some(b) = PICK_AREAS.lock().expect("picker areas")[part as usize] else { return };
-    let x = f32::from(at.x - b.origin.x) / f32::from(b.size.width);
-    let y = f32::from(at.y - b.origin.y) / f32::from(b.size.height);
-    pick_at(part, x as f64, y as f64);
-}
-
-fn area(part: Part) -> gpui::Canvas<()> {
-    gpui::canvas(move |b, _, _| PICK_AREAS.lock().expect("picker areas")[part as usize] = Some(b), |_, _, _, _| {})
-}
-
-fn colour_of(hex: &str) -> gpui::Rgba {
-    crate::member_card::css_colour(hex).unwrap_or_else(|| gpui::rgb(0x000000))
-}
-
-fn picker_popup(value: &str) -> Option<AnyElement> {
-    let mut held = PICK.lock().expect("colour picker");
-    let p = held.as_mut()?;
-    if hsv_to_hex(p.hsv) != value {
-        if let Some(mut next) = hex_to_hsv(value) {
-            if next.s == 0.0 || next.v == 0.0 {
-                next.h = p.hsv.h;
-            }
-            p.hsv = next;
-        }
-    }
-    let Hsv { h, s, v } = p.hsv;
-    drop(held);
-    let white = gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-    let black = gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-    let clear = |c: gpui::Rgba| gpui::Rgba { a: 0.0, ..c };
-    let ring = |d: gpui::Div| d.rounded_full().border_2().border_color(gpui::white()).shadow_sm();
-    let square = div()
-        .id("theme-pick-square")
-        .relative()
-        .w(px(SQUARE_W))
-        .h(px(SQUARE_H))
-        .rounded(px(t::radius_sm()))
-        .overflow_hidden()
-        .cursor_crosshair()
-        .bg(colour_of(&hsv_to_hex(Hsv { h, s: 1.0, v: 1.0 })))
-        .child(area(Part::Square).absolute().inset_0())
-        .child(div().absolute().inset_0().bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(white, 0.0), gpui::linear_color_stop(clear(white), 1.0))))
-        .child(div().absolute().inset_0().bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(clear(black), 0.0), gpui::linear_color_stop(black, 1.0))))
-        .child(ring(div().absolute().size(px(12.0))).left(px(s as f32 * SQUARE_W - 6.0)).top(px((1.0 - v as f32) * SQUARE_H - 6.0)))
-        .on_mouse_down(MouseButton::Left, |e: &gpui::MouseDownEvent, window, _| {
-            with_pick(|p| p.drag = Some(Part::Square));
-            pick_from(Part::Square, e.position);
-            window.refresh();
-        });
-    let pieces = STRIP_STOPS.windows(2).map(|w| {
-        div().flex_1().h_full().bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(colour_of(w[0]), 0.0), gpui::linear_color_stop(colour_of(w[1]), 1.0)))
-    });
-    let strip = div()
-        .id("theme-pick-strip")
-        .relative()
-        .w(px(STRIP_W))
-        .h(px(12.0))
-        .cursor_pointer()
-        .child(div().flex().size_full().rounded_full().overflow_hidden().children(pieces))
-        .child(area(Part::Strip).absolute().inset_0())
-        .child(ring(div().absolute().top(px(-2.0)).size(px(16.0))).left(px(h as f32 / 360.0 * STRIP_W - 8.0)).bg(colour_of(&hsv_to_hex(Hsv { h, s: 1.0, v: 1.0 }))))
-        .on_mouse_down(MouseButton::Left, |e: &gpui::MouseDownEvent, window, _| {
-            with_pick(|p| p.drag = Some(Part::Strip));
-            pick_from(Part::Strip, e.position);
-            window.refresh();
-        });
-    Some(
-        gpui::deferred(
-            gpui::anchored().snap_to_window_with_margin(px(8.0)).child(
-                div()
-                    .id("theme-pick")
-                    .mt_1()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
-                    .shadow_lg()
-                    .occlude()
-                    .child(square)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("theme-pick-eyedropper")
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(28.0))
-                                    .rounded(px(t::radius_sm()))
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                                    .tooltip(ui::tip(ed::EYEDROPPER))
-                                    .child(icons::icon(icons::EYEDROPPER_BOLD, 16.0, t::TEXT))
-                                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                        cx.stop_propagation();
-                                        crate::eyedropper::start(window.scale_factor(), cx);
-                                    }),
-                            )
-                            .child(strip),
-                    )
-                    .on_mouse_move(|e: &gpui::MouseMoveEvent, window, _| {
-                        let Some(part) = with_pick(|p| p.drag).flatten() else { return };
-                        if e.pressed_button != Some(MouseButton::Left) {
-                            with_pick(|p| p.drag = None);
-                            return;
-                        }
-                        pick_from(part, e.position);
-                        window.refresh();
-                    })
-                    .on_mouse_up(MouseButton::Left, |_, _, _| {
-                        with_pick(|p| p.drag = None);
-                    })
-                    .on_mouse_down_out(|_, window, _| {
-                        *PICK.lock().expect("colour picker") = None;
-                        window.refresh();
-                    }),
-            ),
-        )
-        .with_priority(2)
-        .into_any_element(),
-    )
-}
-
-fn with_pick<R>(f: impl FnOnce(&mut Pick) -> R) -> Option<R> {
-    PICK.lock().expect("colour picker").as_mut().map(f)
-}
-
-fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning: Option<&String>, disabled: bool) -> AnyElement {
+fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning: Option<&String>, disabled: bool, cx: &mut Context<Client>) -> AnyElement {
     let field = FIELDS.iter().position(|k| *k == key).map(|i| c.theme_fields[i].clone());
     div()
         .min_w(px(0.0))
@@ -705,7 +522,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                 .when(disabled, |d| d.opacity(0.6))
                 .child({
                     let shown = value.to_string();
-                    let open = PICK.lock().expect("colour picker").as_ref().is_some_and(|p| p.key == key);
+                    let open = crate::colour_picker::is_open(key);
                     div()
                         .flex_none()
                         .child(
@@ -719,12 +536,12 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                                 .when(!disabled, |d| {
                                     d.cursor_pointer().on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                         cx.stop_propagation();
-                                        open_pick(key, &shown);
+                                        crate::colour_picker::toggle(key, &shown, picked);
                                         window.refresh();
                                     })
                                 }),
                         )
-                        .children(open.then(|| picker_popup(value)).flatten())
+                        .children(open.then(|| crate::colour_picker::popup(value, cx)).flatten())
                 })
                 .child(div().flex_1().min_w(px(0.0)).font_family(t::font_mono()).children(field)),
         )
@@ -782,8 +599,8 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     let half = if light { "light" } else { "dark" };
     let slot = ed::hue_slot(draft, a);
     let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| *l) };
-    let neutral_field = |key: &'static str| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{half}.{key}")), false);
-    let hue_field = |key: &'static str| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{slot}.{key}")), auto_labels && ed::AUTO_LABEL_KEYS.contains(&key));
+    let neutral_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{half}.{key}")), false, cx);
+    let hue_field = |key: &'static str, cx: &mut Context<Client>| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{slot}.{key}")), auto_labels && ed::AUTO_LABEL_KEYS.contains(&key), cx);
 
     let presets = gryt_core::theme::presets::presets();
     let active = presets.iter().find(|p| p.theme.hue == draft.hue && p.theme.light_hue == draft.light_hue && p.theme.dark == draft.dark && p.theme.light == draft.light && p.theme.radius == draft.radius);
@@ -848,11 +665,11 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     ));
     let strip = |family: &str| scale_strip(family, ed::scale_from(&theme, family));
     let mut groups = vec![
-        group("Surfaces", ed::SURFACE_KEYS.iter().map(|k| neutral_field(k)).chain([strip("neutral")]).collect()),
-        group("Text", ed::TEXT_KEYS.iter().map(|k| neutral_field(k)).collect()),
+        group("Surfaces", ed::SURFACE_KEYS.iter().map(|k| neutral_field(k, cx)).chain([strip("neutral")]).collect()),
+        group("Text", ed::TEXT_KEYS.iter().map(|k| neutral_field(k, cx)).collect()),
     ];
     for (title, keys, strips) in ed::HUE_GROUPS {
-        groups.push(group(title, keys.iter().map(|k| hue_field(k)).chain(strips.iter().map(|f| strip(f))).collect()));
+        groups.push(group(title, keys.iter().map(|k| hue_field(k, cx)).chain(strips.iter().map(|f| strip(f))).collect()));
     }
     let radius = ed::RADIUS_LABELS
         .iter()
@@ -1079,11 +896,11 @@ pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Cl
         (Some("pick"), Some(key), None) => {
             if let Some(key) = FIELDS.iter().find(|k| **k == key) {
                 let value = with(|e| value_of(&e.draft, appearance(), key)).unwrap_or_default();
-                open_pick(key, &value);
+                crate::colour_picker::toggle(key, &value, picked);
             }
         }
-        (Some("pick-square"), Some(x), Some(y)) => pick_at(Part::Square, x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0)),
-        (Some("pick-strip"), Some(x), None) => pick_at(Part::Strip, x.parse().unwrap_or(0.0), 0.0),
+        (Some("pick-square"), Some(x), Some(y)) => crate::colour_picker::pick_at(c, crate::colour_picker::Part::Square, x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0), cx),
+        (Some("pick-strip"), Some(x), None) => crate::colour_picker::pick_at(c, crate::colour_picker::Part::Strip, x.parse().unwrap_or(0.0), 0.0, cx),
         (Some("eyedropper"), None, None) => {
             crate::eyedropper::start(window.scale_factor(), cx);
         }
