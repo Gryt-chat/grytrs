@@ -5085,3 +5085,7 @@ git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:LOCALAPPDATA\vc
 A plain `cargo build` needs the four `SYSTEM_DEPS_DAV1D_*` variables the script
 sets. On macOS it's `brew install dav1d`, on Linux `libdav1d-dev`, and
 pkg-config finds it.
+- [x] An addon's card without Rich Presence consent (GRYT-2660). Addon cards
+      go to their own board when Rich Presence is off, so `running()` stays
+      false and game detection does not start. Turning consent on moves them
+      to the main board, turning it off moves them back.
