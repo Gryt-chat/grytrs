@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::new_message::{self as nm, Candidate, Mode};
 
@@ -101,14 +101,11 @@ pub fn dialog(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
     }
 
     Some(
-        div()
-            .id("new-message-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("new-message-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(card)
             .into_any_element(),
     )

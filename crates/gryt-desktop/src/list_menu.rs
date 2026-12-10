@@ -33,10 +33,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         cx.notify();
     };
     Some(
-        div()
-            .id("list-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("list-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
@@ -46,6 +43,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         div()
                             .id("list-menu")
+                            .child(crate::ui::popup_mark())
                             .flex()
                             .flex_col()
                             .min_w(px(176.0))

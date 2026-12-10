@@ -295,12 +295,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         );
     }
     popup = moderation(view, &open, is_self, popup, cx);
-    let popup = gpui::anchored().position(gpui::point(open.at.x + px(2.0), open.at.y + px(2.0))).child(popup);
+    let popup = gpui::anchored().position(gpui::point(open.at.x + px(2.0), open.at.y + px(2.0))).child(popup.child(crate::ui::popup_mark()));
     Some(
-        div()
-            .id("user-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("user-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| { this.close_row_menu(); cx.notify(); }))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| { this.close_row_menu(); cx.notify(); }))
             .child(popup)

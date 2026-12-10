@@ -1044,14 +1044,11 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .child(go_button)),
         );
     Some(
-        div()
-            .id("share-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("share-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(crate::theme::rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 close_picker();
                 cx.notify();
@@ -1222,14 +1219,11 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
             }),
         )));
     Some(
-        div()
-            .id("share-audio-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("share-audio-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(crate::theme::rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 close_audio();
                 cx.notify();
