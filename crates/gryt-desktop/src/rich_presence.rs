@@ -102,7 +102,26 @@ pub fn live_app_ids() -> std::collections::HashSet<String> {
     BOARD.lock().expect("presence").as_ref().map(Board::live_app_ids).unwrap_or_default()
 }
 
+static GAMES: Mutex<Vec<rp::DetectedApp>> = Mutex::new(Vec::new());
+static ADDON_CARDS: Mutex<Vec<(String, rp::DetectedApp)>> = Mutex::new(Vec::new());
+
 pub fn set_detected(apps: Vec<rp::DetectedApp>) {
+    *GAMES.lock().expect("presence") = apps;
+    push_detected();
+}
+
+// shortcut: addon cards ride the Rich Presence board, so they need Rich Presence on; Gryt shows them without it.
+pub fn set_addon_card(addon: &str, card: Option<rp::DetectedApp>) {
+    let mut cards = ADDON_CARDS.lock().expect("presence");
+    cards.retain(|(id, _)| id != addon);
+    cards.extend(card.map(|c| (addon.to_string(), c)));
+    drop(cards);
+    push_detected();
+}
+
+fn push_detected() {
+    let mut apps = GAMES.lock().expect("presence").clone();
+    apps.extend(ADDON_CARDS.lock().expect("presence").iter().map(|(_, c)| c.clone()));
     with_board(|b| b.set_detected(apps, now_ms()));
 }
 
@@ -189,6 +208,7 @@ pub fn start() {
         return;
     }
     *BOARD.lock().expect("presence") = Some(new_board());
+    push_detected();
     crate::game_list::refresh();
     crate::game_detect::start();
     let stop = Arc::new(AtomicBool::new(false));
