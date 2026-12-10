@@ -1935,9 +1935,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Give a role and a chip's remove send `server:roles:add` and
       `server:roles:remove`, and every later `server:details` refreshes this
       client's own role and permissions (GRYT-2337).
-      Two gaps. Kick and Ban live behind a `Menu` and a confirm, and this port has
-      neither. And the invite column needs `server:members:invites`, which
-      is `ServerInvitesTab`'s row.
+      Kick and Ban sit behind the row's actions menu and a confirm, and the
+      invite column is the "Joined with" line, described in the Members tab
+      row further down.
 - [x] `ServerRoleEditorTab`, with `roleOrder.ts` and `roleColorPresets.ts`
       as `role_order.rs` in Core. The roles down the left, the one you
       picked on the right.
@@ -4976,7 +4976,10 @@ Still open from that pass:
   them, and last Plugins, Remove from sidebar and Leave server. It opens 8px
   under the name, centred on it, and lands within 1px of Gryt's. The menu
   is 1px wider, from its longest label. Manage server isn't here, since the
-  port hosts no server. Server settings has no update or report chip yet.
+  port hosts no server. Server settings carries Gryt's two chips: a warning
+  "!" when the server, SFU or media worker has an update, and a danger count
+  of waiting reports plus bots waiting or asking for more. Opening the menu
+  asks for the version, reports and bots the viewer may read.
   Copy invite link reads the join policy, which only reaches the port
   through `gq overview join`, the same as the invites page.
   `gq servermenu [notify|off]` opens it. Gryt's opens from ArrowDown on the

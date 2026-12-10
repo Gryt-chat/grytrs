@@ -62,6 +62,10 @@ pub struct Bot {
     pub more: Vec<String>,
 }
 
+pub fn is_waiting(status: Status, more: &[String]) -> bool {
+    status == Status::Pending || (status == Status::Approved && !more.is_empty())
+}
+
 pub fn places(status: Status, more: &[String]) -> Vec<Where> {
     let mut out = Vec::new();
     if status == Status::Pending {
@@ -204,6 +208,14 @@ mod tests {
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn a_bot_is_waiting_when_pending_or_asking_for_more() {
+        assert!(is_waiting(Status::Pending, &[]));
+        assert!(is_waiting(Status::Approved, &strings(&["x"])));
+        assert!(!is_waiting(Status::Approved, &[]));
+        assert!(!is_waiting(Status::Denied, &strings(&["x"])));
     }
 
     #[test]

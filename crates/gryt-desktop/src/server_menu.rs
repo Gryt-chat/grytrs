@@ -2,7 +2,8 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
-use crate::sidebar_menu::{item_in, level_menu, rule};
+use crate::sidebar_menu::{item_in, item_with_chips, level_menu, rule};
+use crate::server_settings::{danger_chip, warning_chip};
 use crate::{icons, theme as t, Client, Shared};
 
 pub const TRIGGER: &str = "server-menu-trigger";
@@ -44,7 +45,11 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(item_in("server-menu-folder", Some((icons::FOLDER_FILL, 16.0, 8.0)), "Create folder".into(), t::TEXT, true, close, |this, window, cx| this.open_new_folder(window, cx), cx));
     }
     if can_manage {
-        items.push(item_in("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
+        let update = view.version_status.as_ref().is_some_and(|v| v.server.update_available || v.sfu.as_ref().is_some_and(|c| c.update_available) || v.worker.as_ref().is_some_and(|c| c.update_available));
+        let waiting_bots = view.bots.iter().flatten().filter(|b| gryt_core::bots::is_waiting(gryt_core::bots::Status::parse(&b.status), &b.more)).count();
+        let waiting = view.reports.len() + view.user_reports.len() + waiting_bots;
+        let chips = update.then(|| warning_chip("!".into()).into_any_element()).into_iter().chain((waiting > 0).then(|| danger_chip(waiting.to_string()).into_any_element())).collect();
+        items.push(item_with_chips("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), chips, t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
     }
 
     items.push(rule());

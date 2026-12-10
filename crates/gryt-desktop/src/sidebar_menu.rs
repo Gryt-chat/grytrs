@@ -57,6 +57,21 @@ pub fn item_in(
     on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    item_with_chips(id, icon, label, Vec::new(), colour, enabled, close, on, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn item_with_chips(
+    id: &'static str,
+    icon: Option<(&'static str, f32, f32)>,
+    label: String,
+    chips: Vec<AnyElement>,
+    colour: u32,
+    enabled: bool,
+    close: fn(&Client),
+    on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let row = div()
         .flex()
         .items_center()
@@ -73,7 +88,8 @@ pub fn item_in(
                 .items_center()
                 .gap(px(icon.map_or(0.0, |i| i.2)))
                 .children(icon.map(|(path, size, _)| icons::icon(path, size, colour)))
-                .child(crate::ui::lift(label)),
+                .child(crate::ui::lift(label))
+                .children(chips),
         );
     if !enabled {
         return row.opacity(0.5).into_any_element();
