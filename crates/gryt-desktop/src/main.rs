@@ -215,6 +215,7 @@ mod group_face;
 mod forum_tags;
 mod identity_prompts;
 mod pairing;
+mod passkeys;
 mod picture_crop;
 mod pairing_run;
 mod linking;
@@ -11528,6 +11529,7 @@ impl Render for Client {
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
             .children(user_settings::linked_device_confirm(self, cx))
+            .children(passkeys::confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
             .children({
                 #[cfg(target_os = "macos")]
