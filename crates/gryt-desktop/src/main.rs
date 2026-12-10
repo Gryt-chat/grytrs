@@ -3036,17 +3036,17 @@ impl Client {
                         "foldergo" => self.create_folder(window, cx),
                         "edit" => self.open_sidebar_edit(rest.trim(), window, cx),
                         "switch" => self.toggle_edit_switch(rest.trim()),
-                        "level" => self.pick_edit_option(
-                            sidebar_edit::Menu::Level,
-                            Some(rest.trim().to_string()),
-                        ),
+                        "level" => {
+                            if let Some((_, l)) = gryt_core::channel_kind::LEVELS.iter().find(|(_, l)| l.wire() == rest.trim()) {
+                                self.shared.lock().expect("ui state").edit_level = *l;
+                            }
+                        }
                         "bitrate" => self.pick_edit_option(
                             sidebar_edit::Menu::Bitrate,
                             (rest.trim() != "default").then(|| rest.trim().to_string()),
                         ),
                         "menu" => {
                             let which = match rest.trim() {
-                                "level" => Some(sidebar_edit::Menu::Level),
                                 "bitrate" => Some(sidebar_edit::Menu::Bitrate),
                                 _ => None,
                             };
@@ -8169,7 +8169,6 @@ impl Client {
     }
 
     pub fn pick_edit_option(&mut self, which: sidebar_edit::Menu, value: Option<String>) {
-        use gryt_core::channel_kind::Level;
         if matches!(which, sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill) {
             channel_look::pick(self, which, value);
             self.shared.lock().expect("ui state").edit_menu = None;
@@ -8177,13 +8176,6 @@ impl Client {
         }
         let mut st = self.shared.lock().expect("ui state");
         match which {
-            sidebar_edit::Menu::Level => {
-                st.edit_level = match value.as_deref() {
-                    Some("mentions") => Level::Mentions,
-                    Some("none") => Level::None,
-                    _ => Level::All,
-                }
-            }
             sidebar_edit::Menu::Bitrate => {
                 st.edit_bitrate = value.and_then(|v| v.parse().ok())
             }

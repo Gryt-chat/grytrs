@@ -248,6 +248,7 @@ fn snapshot(st: &Shared) -> Value {
         "hovering": st.hovering,
         "lightbox": st.lightbox,
         "editing": st.editing,
+        "editLevel": st.edit_item.as_ref().map(|_| st.edit_level.wire()),
         "replyingTo": st.replying_to.as_ref().map(|m| m.message_id.clone()),
         "exhausted": st.exhausted,
         "window": st.present.is_some(),
@@ -255,7 +256,7 @@ fn snapshot(st: &Shared) -> Value {
         "loadingOlder": st.loading_older,
         "revision": st.revision,
         "channels": st.channels.iter().map(|c| json!({
-            "id": c.id, "name": c.name, "kind": c.kind,
+            "id": c.id, "name": c.name, "kind": c.kind, "level": c.level,
             "unread": st.unread.get(&c.id).copied().unwrap_or(0),
         })).collect::<Vec<_>>(),
         "members": st.members.iter().map(|m| json!({

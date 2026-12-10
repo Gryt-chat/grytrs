@@ -12,7 +12,6 @@ const FOLDER_NOTE: &str = "Channels in this folder follow these permissions unle
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    Level,
     Bitrate,
     Poster,
     Fill,
@@ -442,22 +441,44 @@ fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             "Default notifications",
             false,
         ))
-        .child(crate::create_channel::menu(
-            "edit-level",
-            kinds::LEVELS
-                .iter()
-                .find(|(_, l)| *l == level)
-                .map(|(text, _)| (*text).to_string())
-                .unwrap_or_default(),
-            kinds::LEVELS
-                .iter()
-                .map(|(text, l)| ((*text).to_string(), Some(l.wire().to_string())))
-                .collect(),
-            view.edit_menu == Some(Menu::Level),
-            std::rc::Rc::new(|this, open| this.open_edit_menu(Menu::Level, open)),
-            std::rc::Rc::new(|this, value| this.pick_edit_option(Menu::Level, value)),
-            cx,
-        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .max_w(px(448.0))
+                .children(kinds::LEVELS.iter().enumerate().map(|(i, (label, l))| {
+                    let pick = *l;
+                    let on = *l == level;
+                    div()
+                        .id(("edit-level", i as u64))
+                        .flex()
+                        .items_center()
+                        .min_h(px(52.0))
+                        .px(px(14.0))
+                        .rounded(px(t::radius_md()))
+                        .cursor_pointer()
+                        .map(|d| {
+                            if on {
+                                d.border_2().border_color(rgb(t::ACCENT_9)).bg(rgb(t::NEUTRAL_4))
+                            } else {
+                                d.border_1().border_color(rgb(t::NEUTRAL_6)).bg(rgb(t::NEUTRAL_3))
+                            }
+                        })
+                        .text_size(px(t::TEXT_SM))
+                        .font_family(t::font_body_bold())
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::NEUTRAL_12))
+                        .child(*label)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.shared.lock().expect("ui state").edit_level = pick;
+                                cx.notify();
+                            }),
+                        )
+                })),
+        )
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
