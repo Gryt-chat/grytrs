@@ -786,6 +786,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                         stacked: true,
                                         close: false,
                                         second: Some(("Send my copy".into(), crate::toasts::Action::SendHistory { host, conversation_id, to: from, name })),
+                                        place: None,
                                     });
                                     crate::wake();
                                 }
