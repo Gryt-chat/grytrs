@@ -5268,6 +5268,29 @@ impl Client {
             "invites" => {
                 send(self, Command::ListRoleDefinitions);
                 send(self, Command::ListInvites);
+                static TICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !TICKING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    cx.spawn(async move |this, cx| {
+                        loop {
+                            cx.background_executor().timer(std::time::Duration::from_secs(60)).await;
+                            let on_tab = this.update(cx, |this, cx| {
+                                let on_tab = {
+                                    let st = this.shared.lock().expect("ui state");
+                                    st.server_settings_open && server_settings::shown(&st) == Some("invites")
+                                };
+                                if on_tab {
+                                    cx.notify();
+                                }
+                                on_tab
+                            });
+                            if !on_tab.unwrap_or(false) {
+                                break;
+                            }
+                        }
+                        TICKING.store(false, std::sync::atomic::Ordering::Relaxed);
+                    })
+                    .detach();
+                }
             }
             "webhooks" => self.refresh_webhooks(cx),
             "home" => self.ask_home(),
@@ -6554,6 +6577,10 @@ impl Client {
         if self.invite_guard() {
             let _ = self.commands.send(Command::RevokeInvite(code.to_string()));
         }
+    }
+
+    pub fn pick_invite_role(&self, role: String) {
+        self.shared.lock().expect("ui state").invite_draft.grants_role = role;
     }
 
     pub fn toggle_infinite_uses(&self) {
@@ -11016,6 +11043,7 @@ impl Render for Client {
         }
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
+        webhooks::drain(self, cx);
         let returned = {
             let mut st = self.shared.lock().expect("ui state");
             let in_dm = st.panel == Panel::Messages && st.dm_open.is_some();

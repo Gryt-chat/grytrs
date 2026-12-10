@@ -11,6 +11,11 @@ static OPEN: Mutex<Option<&'static str>> = Mutex::new(None);
 
 pub type Pick = Rc<dyn Fn(&mut Client)>;
 
+pub fn key(id: String) -> &'static str {
+    thread_local!(static KEYS: std::cell::RefCell<std::collections::HashMap<String, &'static str>> = Default::default());
+    KEYS.with(|k| *k.borrow_mut().entry(id.clone()).or_insert_with(|| Box::leak(id.into_boxed_str())))
+}
+
 pub fn open(id: &'static str) {
     *OPEN.lock().expect("select") = Some(id);
 }
