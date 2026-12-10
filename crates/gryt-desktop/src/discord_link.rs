@@ -15,6 +15,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.discord_link_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").discord_link_open = false);
     let field = CODE.with(|c| c.borrow().clone());
     let close = |id: &'static str, cx: &mut Context<Client>| {
         ui::icon_button(id, ui::Tone::Neutral, ui::Size::XSmall).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_mouse_down(

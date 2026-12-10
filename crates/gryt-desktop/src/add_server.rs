@@ -501,6 +501,11 @@ pub fn official() -> Option<Option<gryt_core::invite_dialog::Info>> {
 
 pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let s = view.add_server.as_ref().filter(|s| !s.inline)?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| {
+        if !c.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining || s.draft.creating) {
+            close(c);
+        }
+    });
     let official = OFFICIAL.lock().expect("official").clone();
     let show_official = official.is_some() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed) && !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST);
     let (title, description, body) = match s.step {
