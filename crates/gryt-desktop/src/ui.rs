@@ -412,7 +412,11 @@ impl gpui::Element for Unsettle {
 
 // CSS's `scale` about the element's centre. Only what is drawn: layout and the mouse see it unscaled.
 pub fn scaled(scale: f32, child: impl IntoElement) -> Scaled {
-    Scaled { scale: settled(scale), child: child.into_any_element() }
+    Scaled { scale: settled(scale), origin: (0.5, 0.5), child: child.into_any_element() }
+}
+
+pub fn scaled_from(scale: f32, origin: (f32, f32), child: impl IntoElement) -> Scaled {
+    Scaled { scale: settled(scale), origin, child: child.into_any_element() }
 }
 
 // A spring that has come to rest a hair off 1 would leave the element scaled for good.
@@ -422,6 +426,7 @@ fn settled(scale: f32) -> f32 {
 
 pub struct Scaled {
     scale: f32,
+    origin: (f32, f32),
     child: gpui::AnyElement,
 }
 
@@ -453,7 +458,8 @@ impl gpui::Element for Scaled {
     }
 
     fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
-        window.with_element_scale(self.scale, bounds.center(), |window| self.child.paint(window, cx));
+        let origin = bounds.origin + gpui::point(bounds.size.width * self.origin.0, bounds.size.height * self.origin.1);
+        window.with_element_scale(self.scale, origin, |window| self.child.paint(window, cx));
     }
 }
 

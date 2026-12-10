@@ -549,8 +549,8 @@ here, ahead of everything else, against the TSX.
       and the eleven buttons. The real one toggles formats on a Lexical node
       tree; this composer holds the Markdown itself, so the markers go in
       directly. Two gaps: there is no link field, so `link` puts `https://`
-      in with the caret on it; and it rises and fades in on Gryt's spring
-      without the 0.94 scale, which GPUI can't do to a div.
+      in with the caret on it; and the link row that opens over the bar
+      when the selection is in a link isn't here either.
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
