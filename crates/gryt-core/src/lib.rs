@@ -158,6 +158,7 @@ pub mod pairing_envelope;
 pub mod pairing_history;
 pub mod pairing_new_device;
 pub mod pairing_relay;
+pub mod passkeys;
 pub mod random_name;
 pub mod server_scheme;
 pub mod narrow_layout;

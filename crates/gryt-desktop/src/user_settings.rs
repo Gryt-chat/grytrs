@@ -1218,6 +1218,7 @@ fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let on = !view.dm_key_warnings_off;
     container()
         .child(heading(us::SECURITY_TITLE))
+        .children(crate::passkeys::section(c, cx))
         .child(crate::recovery_key::section(c, cx))
         .child(group(us::KEY_WARNINGS.0, us::KEY_WARNINGS.1).child(
             div()
