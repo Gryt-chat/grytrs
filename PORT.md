@@ -662,6 +662,15 @@ here, ahead of everything else, against the TSX.
       turns the first two on and locks the third, as it does there. A spacer
       gets Height, clamped 0 to 500; a separator and a folder share one field
       and differ in the empty case.
+      Default notifications is Gryt's radio cards now, not a dropdown:
+      Everything, Only mentions and Nothing, 52px tall in a 448px column. The
+      picked one has a 2px accent-9 border on neutral-4, the rest 1px
+      neutral-6 on neutral-3, and none of them has a hover, as in Gryt. A
+      click sets the level and it's written when the dialog closes, as the
+      dropdown's was. Checked on a local server on a text and a voice
+      channel: each card moves `editLevel` in `state`. As an admin, picking
+      Everything and closing the dialog wrote `all` to the channel's
+      `default_notification`, and it reopened on the saved level.
       Saving is real and was checked on the dev server: the voice channel
       came back with `esports_mode`, `require_push_to_talk`,
       `disable_rnnoise`, `max_bitrate` 128000 and `text_in_voice` all set,
