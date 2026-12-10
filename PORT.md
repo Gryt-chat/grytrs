@@ -2770,8 +2770,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       1.25, the way `.emoji-only` does. `is_emoji_only` has 1 test.
       `node scripts/gq.mjs display <font> <emoji>` sets both. Checked the
       page and the chat at 20px.
-      Not done: UI scale, since the port draws in fixed pixels rather than
-      rems. The slider stops following a drag once the pointer leaves it.
+      UI scale is the window's zoom, further down. A slider drag keeps
+      following the pointer past the track's ends, as a pointer capture does.
       `is_emoji_only` asks the port's emoji catalogue. Gryt tests
       `\p{Extended_Pictographic}` instead. A glyph the catalogue lacks
       doesn't count here. Both sizes are stored between runs, in

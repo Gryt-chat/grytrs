@@ -156,7 +156,7 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                         _ => crate::updater::download_now(),
                     }
                     #[cfg(not(target_os = "macos"))]
-                    let _ = (phase, _this.say_not_ported("The updater"));
+                    let _ = phase;
                     cx.notify();
                 }))
         }));
