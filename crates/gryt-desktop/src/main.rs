@@ -273,6 +273,7 @@ mod owls;
 mod panels;
 mod theme;
 mod transition;
+mod welcome;
 mod thread_panel;
 mod toasts;
 mod audio_devices;
@@ -3214,7 +3215,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -10244,33 +10245,6 @@ fn grouped(value: &str) -> String {
     out
 }
 
-fn nothing_here(cx: &mut Context<Client>) -> gpui::AnyElement {
-    div()
-        .flex()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_3()
-                .max_w(px(384.0))
-                .text_center()
-                .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child("Nothing here yet"))
-                .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::lift("Gryt is empty until you join a server. Add a friend\u{2019}s with an invite, or start one of your own.")))
-                .child(ui::button("nothing-here-add", ui::Tone::Primary, ui::Size::Medium).child("Add a server").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        add_server::open(this, window, cx);
-                        cx.notify();
-                    }),
-                )),
-        )
-        .into_any_element()
-}
-
 fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> impl IntoElement {
     let roles: Vec<gryt_core::member_groups::RoleInfo> = view
         .roles
@@ -11022,6 +10996,9 @@ impl Render for Client {
                 st.drag_handle = Arc::downgrade(&self.shared);
             }
         }
+        if self.servers.is_empty() && self.shared.lock().expect("ui state").add_server.is_none() {
+            add_server::open_inline(self, window, cx);
+        }
         add_server::sync(self, cx);
         let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
         crash::ask(window, cx);
@@ -11305,7 +11282,7 @@ impl Render for Client {
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx).or(keyring_banner))
             .when(!view.tiny(), |d| d.child(rail))
-            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![nothing_here(cx)] } else { match states::pane(&view, cx) {
+            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![welcome::page(&view, self, cx)] } else { match states::pane(&view, cx) {
                 Some(state) => vec![state],
                 None => (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
@@ -12845,7 +12822,11 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
-                let add_address = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::add_server::EXAMPLES[0]));
+                let add_address = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::EXAMPLES[0]);
+                    f.keys_pass = true;
+                    f
+                });
                 let add_note = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::NOTE_PLACEHOLDER);
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);

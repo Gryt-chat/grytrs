@@ -11,7 +11,7 @@ pub struct State {
     pub welcome: bool,
 }
 
-fn logo() -> Arc<gpui::Image> {
+pub fn logo() -> Arc<gpui::Image> {
     static LOGO: OnceLock<Arc<gpui::Image>> = OnceLock::new();
     LOGO.get_or_init(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, include_bytes!("../assets/logo.svg").to_vec())))
         .clone()

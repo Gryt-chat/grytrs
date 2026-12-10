@@ -22,6 +22,7 @@ pub struct AddServer {
     pub typed_code: String,
     pub step: Step,
     pub draft: crate::create_server::Draft,
+    pub inline: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +58,16 @@ fn probe_official() {
 }
 
 pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
+    open_as(c, false, window, cx);
+    window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
+}
+
+// The empty Gryt's Welcome page runs the join step in the page, with no dialog over it.
+pub fn open_inline(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
+    open_as(c, true, window, cx);
+}
+
+fn open_as(c: &mut Client, inline: bool, window: &mut Window, cx: &mut Context<Client>) {
     for f in [&c.add_address, &c.add_note, &c.invite_code] {
         f.update(cx, |f, cx| f.clear(window, cx));
     }
@@ -72,10 +83,10 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
         join_error: String::new(),
         awaiting: false,
         typed_code: String::new(),
-        step: if crate::embedded_server::available() { Step::Choose } else { Step::Join },
+        step: if inline || !crate::embedded_server::available() { Step::Join } else { Step::Choose },
         draft: Default::default(),
+        inline,
     });
-    window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
     probe_official();
     let shared = c.shared.clone();
     std::thread::spawn(move || loop {
@@ -484,8 +495,12 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     }
 }
 
+pub fn official() -> Option<Option<gryt_core::invite_dialog::Info>> {
+    OFFICIAL.lock().expect("official").clone()
+}
+
 pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let s = view.add_server.as_ref()?;
+    let s = view.add_server.as_ref().filter(|s| !s.inline)?;
     let official = OFFICIAL.lock().expect("official").clone();
     let show_official = official.is_some() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed) && !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST);
     let (title, description, body) = match s.step {
@@ -548,26 +563,38 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
 
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let already_member = joined(c, &s.host);
-    let (action, _) = action(s, c, cx);
-    let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
-
     let mut body = div().flex().flex_col().gap_4().child(div().relative().child(c.add_address.clone()).child(crate::tour::anchor("join-address")));
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
         body = body.child(div().relative().child(official_offer(info, cx)).child(crate::tour::anchor("official-server")));
     }
-    let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal_default(&format!("add-{key}"), open, 16.0, content);
-    body = body
-        .children(shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)))
-        .children(shown("code", s.invite_required, &mut || labelled(a::CODE_LABEL, &c.invite_code, 8.0).into_any_element()))
-        .children(shown("note", asks && !s.awaiting, &mut || labelled(a::NOTE_LABEL, &c.add_note, 4.0).into_any_element()))
-        .children(shown("asked", s.awaiting, &mut || crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED).into_any_element()))
-        .children(shown("error", !s.join_error.is_empty(), &mut || {
+    body = body.children(details(s, already_member, "add", 16.0, c));
+    body.child(div().flex().flex_wrap().justify_end().child(join_button(s, c, cx))).into_any_element()
+}
+
+// Gryt's `JoinDetails`, which the dialog's join step and the Welcome page share.
+pub fn details(s: &AddServer, already_member: bool, key: &str, gap: f32, c: &Client) -> Vec<AnyElement> {
+    let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
+    let shown = |name: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal_default(&format!("{key}-{name}"), open, gap, content);
+    [
+        shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)),
+        shown("code", s.invite_required, &mut || labelled(a::CODE_LABEL, &c.invite_code, 8.0).into_any_element()),
+        shown("note", asks && !s.awaiting, &mut || labelled(a::NOTE_LABEL, &c.add_note, 4.0).into_any_element()),
+        shown("asked", s.awaiting, &mut || crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED).into_any_element()),
+        shown("error", !s.join_error.is_empty(), &mut || {
             crate::pairing::alert(
                 crate::pairing::Severity::Error,
                 div().flex().items_center().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(s.join_error.clone()),
             )
             .into_any_element()
-        }));
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+pub fn join_button(s: &AddServer, c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    let (action, _) = action(s, c, cx);
     let tone = if action == Join::AlreadyJoined { ui::Tone::Neutral } else { ui::Tone::Primary };
     let disabled = s.joining || s.awaiting || matches!(action, Join::AlreadyJoined | Join::Join { disabled: true, .. });
     let label: AnyElement = if s.joining {
@@ -575,19 +602,14 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     } else {
         a::join_label(action).into_any_element()
     };
-    body = body.child(
-        div().flex().flex_wrap().justify_end().child(
-            ui::button("add-server-join", tone, ui::Size::Medium)
-                .child(crate::ui::lift(label))
-                .when(disabled, |b| b.opacity(0.5))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    press_join(this, cx);
-                    cx.notify();
-                })),
-        ),
-    );
-
-    body.into_any_element()
+    ui::button("add-server-join", tone, ui::Size::Medium)
+        .child(crate::ui::lift(label))
+        .when(disabled, |b| b.opacity(0.5))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            press_join(this, cx);
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 pub fn require_code(shared: &Arc<Mutex<Shared>>) {
