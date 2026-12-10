@@ -11531,6 +11531,37 @@ fn configure_engine(engine: &voice::Engine) {
     engine.send(&format!("speaker {speaker}"));
 }
 
+// Holds a peer the server dropped while the SFU still carries their audio, as the web client does.
+fn rehold_roster(st: &mut Shared) {
+    let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
+    let senders: std::collections::HashSet<String> = st.voice_senders.values().cloned().collect();
+    let live = |c: &serde_json::Value| match c.get("serverUserId").and_then(serde_json::Value::as_str) {
+        Some(u) if u == me => in_voice,
+        Some(u) => senders.contains(u),
+        None => false,
+    };
+    st.state.rehold(&live);
+    voice_view::watch_call_cameras(st);
+}
+
+// A rejoin finds the server with none of this, as the web client re-sends on voice:room:granted.
+fn announce_seat(server: &UnboundedSender<Command>, shared: &Arc<Mutex<Shared>>, stream: &str, joined: Command) {
+    let _ = server.send(Command::VoiceStream(stream.to_string()));
+    let _ = server.send(joined);
+    let (muted, deafened) = {
+        let st = shared.lock().expect("ui state");
+        (st.muted, st.deafened)
+    };
+    let _ = server.send(Command::VoiceState { muted, deafened, afk: VOICE_AFK.load(std::sync::atomic::Ordering::Relaxed) });
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    if camera::running() {
+        let _ = server.send(Command::CameraState(true));
+    }
+    if let Some(shares) = share_ui::screen_state() {
+        let _ = server.send(shares);
+    }
+}
+
 fn spawn_voice_joiner(
     mut grants: tokio::sync::mpsc::UnboundedReceiver<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>,
     shared: Arc<Mutex<Shared>>,
@@ -11565,18 +11596,8 @@ fn spawn_voice_joiner(
                         shared.lock().expect("ui state").status =
                             format!("voice on {}", udp.addrs.join(", "));
                         voice::command(line);
-                        let _ = server.send(Command::VoiceStream(format!("gryt-voice:{}", udp.session)));
-                        let _ = server.send(joined);
-                        // A rejoin finds the server with none of this, as the web client re-sends on voice:room:granted.
-                        let (muted, deafened) = { let st = shared.lock().expect("ui state"); (st.muted, st.deafened) };
-                        let _ = server.send(Command::VoiceState { muted, deafened, afk: VOICE_AFK.load(std::sync::atomic::Ordering::Relaxed) });
-                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-                        if camera::running() {
-                            let _ = server.send(Command::CameraState(true));
-                        }
-                        if let Some(shares) = share_ui::screen_state() {
-                            let _ = server.send(shares);
-                        }
+                        let stream = format!("gryt-voice:{}", udp.session);
+                        announce_seat(&server, &shared, &stream, joined);
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
@@ -11585,21 +11606,36 @@ fn spawn_voice_joiner(
                                 let mut st = shared.lock().expect("ui state");
                                 st.voice_senders = senders;
                                 st.senders_seen += 1;
+                                rehold_roster(&mut st);
                             },
                             video_receive::set_senders,
                             &mut still_here,
                         );
-                        let replaced = tokio::select! {
-                            _ = held => {
-                                shared.lock().expect("ui state").status = "voice signalling closed".into();
-                                SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
-                                wake();
-                                false
-                            }
-                            _ = leaves.recv() => false,
-                            g = grants.recv() => {
-                                next = g;
-                                true
+                        tokio::pin!(held);
+                        let replaced = loop {
+                            tokio::select! {
+                                _ = &mut held => {
+                                    shared.lock().expect("ui state").status = "voice signalling closed".into();
+                                    SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    wake();
+                                    break false;
+                                }
+                                _ = leaves.recv() => break false,
+                                g = grants.recv() => match g {
+                                    // A server socket blip re-grants the same room while the media never dropped.
+                                    Some((again, server, joined)) if again.room_id == grant.room_id => {
+                                        println!("engine   kept session {} through a rejoin", udp.session);
+                                        let mut st = shared.lock().expect("ui state");
+                                        st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+                                        st.status = format!("voice on {}", udp.addrs.join(", "));
+                                        drop(st);
+                                        announce_seat(&server, &shared, &stream, joined);
+                                    }
+                                    g => {
+                                        next = g;
+                                        break true;
+                                    }
+                                },
                             }
                         };
                         if let Some(v) = video {
@@ -11608,6 +11644,7 @@ fn spawn_voice_joiner(
                         let mut st = shared.lock().expect("ui state");
                         st.voice_senders.clear();
                         st.senders_seen += 1;
+                        rehold_roster(&mut st);
                         drop(st);
                         if !replaced {
                             next = grants.recv().await;
@@ -12041,14 +12078,10 @@ fn spawn_session(
                             }
                         }
                         Event::MemberRoles(list) => st.state.apply_member_roles(&list),
-                        Event::Clients(clients) => {
-                            st.clients = clients;
-                            voice_view::watch_call_cameras(&st);
-                        }
+                        Event::Clients(_) => {}
                         Event::Roster(roster) => {
-                            let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
-                            let live = |c: &serde_json::Value| in_voice && c.get("serverUserId").and_then(serde_json::Value::as_str) == Some(me.as_str());
-                            st.state.apply_roster(&roster, &live);
+                            st.state.raw_roster = roster;
+                            rehold_roster(&mut st);
                         }
                         Event::CallMembers { .. } | Event::CallIncoming(_) | Event::CallRinging(_) | Event::CallWithdrawn(_) | Event::CallError { .. } => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),

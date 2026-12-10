@@ -19,6 +19,7 @@ pub struct ServerState {
     pub clients: Vec<PublicClient>,
     pub roster: Roster,
     pub held_voice: HeldPresence,
+    pub raw_roster: Roster,
     pub framing: HashMap<String, (f64, f64)>,
     pub member_roles: HashMap<String, Vec<String>>,
     pub channels: Vec<ChannelRow>,
@@ -477,7 +478,14 @@ impl ServerState {
     }
 
     pub fn apply_roster(&mut self, roster: &Roster, live: &dyn Fn(&serde_json::Value) -> bool) {
-        let (shown, held) = gryt_core::held_presence::hold_voice_presence(roster, &self.held_voice, live);
+        self.raw_roster = roster.clone();
+        self.rehold(live);
+    }
+
+    // Again when media liveness changes, so a peer held through a blip is let go once their media goes too.
+    pub fn rehold(&mut self, live: &dyn Fn(&serde_json::Value) -> bool) {
+        let (shown, held) = gryt_core::held_presence::hold_voice_presence(&self.raw_roster, &self.held_voice, live);
+        self.clients = shown.iter().filter_map(|(_, c)| serde_json::from_value(c.clone()).ok()).collect();
         self.roster = shown;
         self.held_voice = held;
     }
@@ -1944,5 +1952,16 @@ mod tests {
         assert!(st.message_notice(&m, Level::Mentions, false, false, false).is_none());
         st.role_ids = Some(vec!["member".into(), "dj".into()]);
         assert!(st.message_notice(&m, Level::Mentions, false, false, false).is_some());
+    }
+
+    #[test]
+    fn a_peer_the_server_dropped_stays_while_their_media_does() {
+        let joined = |sock: &str, on: bool| (sock.to_string(), serde_json::json!({ "serverUserId": "kari", "hasJoinedChannel": on, "voiceChannelId": if on { "voice" } else { "" }, "cameraEnabled": on }));
+        let mut st = ServerState::default();
+        st.apply_roster(&vec![joined("s1", true)], &|_| true);
+        st.apply_roster(&vec![joined("s2", false)], &|_| true);
+        assert!(st.clients.iter().any(|c| c.server_user_id == "kari" && c.has_joined_channel && c.camera_enabled));
+        st.rehold(&|_| false);
+        assert!(!st.clients.iter().any(|c| c.has_joined_channel));
     }
 }
