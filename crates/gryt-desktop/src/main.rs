@@ -194,6 +194,7 @@ mod discord_import;
 mod discord_job;
 mod discord_members;
 mod hidden_dms;
+mod encrypted_since;
 mod dm_info;
 mod dm_list;
 mod drag_list;
@@ -10078,6 +10079,7 @@ pub fn shown(mut s: Shared) -> Shared {
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         if let Some(c) = group_dm::group(&s.host, &id) {
             (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));
+            encrypted_since::seen(&s.host, &id, s.dm_seal);
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
         } else {
             s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();

@@ -2555,28 +2555,40 @@ pub fn row_of(
     let divider = (day.is_some() && day != prev_day)
         .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
         .flatten();
-    let discord_ends = ix.checked_sub(1).and_then(|p| messages.get(p)).is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
-    let ends = discord_ends.then(|| {
-        let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::NEUTRAL_5));
-        div()
-            .flex()
-            .w_full()
-            .items_center()
-            .gap_3()
-            .py_2()
-            .pr(px(14.0))
-            .text_size(px(t::TEXT_XS))
-            .text_color(rgb(t::NEUTRAL_10))
-            .child(rule())
-            .child(div().flex().items_center().gap(px(6.0)).child(icons::icon(icons::ARCHIVE_FILL, 11.0, t::NEUTRAL_10)).child(gryt_core::chat_view::DISCORD_ENDS))
-            .child(rule())
-            .into_any_element()
-    });
+    let prev = ix.checked_sub(1).and_then(|p| messages.get(p));
+    let sealed_from = match (view.panel, view.dm_open.as_deref()) {
+        (Panel::Messages, Some(id)) => crate::encrypted_since::since(&view.host, id),
+        _ => None,
+    };
+    let encrypted_here = match (sealed_from, prev.filter(|p| p.sealed.is_none()).and_then(|p| p.created_at_ms()), m.created_at_ms()) {
+        (Some(at), Some(before), Some(this)) => before < at && this >= at,
+        _ => false,
+    };
+    let encrypted = encrypted_here.then(|| note_divider(icons::SHIELD_CHECK_FILL, gryt_core::chat_view::ENCRYPTED_FROM));
+    let discord_ends = prev.is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
+    let ends = discord_ends.then(|| note_divider(icons::ARCHIVE_FILL, gryt_core::chat_view::DISCORD_ENDS));
     let row = row_inner(messages, ix, m, view, actions, cx);
-    match (divider, ends) {
-        (None, None) => row,
-        (d, e) => div().flex().flex_col().w_full().children(d).children(e).child(row).into_any_element(),
+    match (divider, encrypted, ends) {
+        (None, None, None) => row,
+        (d, s, e) => div().flex().flex_col().w_full().children(d).children(s).children(e).child(row).into_any_element(),
     }
+}
+
+fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
+    let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::NEUTRAL_5));
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .pr(px(14.0))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::NEUTRAL_10))
+        .child(rule())
+        .child(div().flex().items_center().gap(px(6.0)).child(icons::icon(icon, 11.0, t::NEUTRAL_10)).child(text))
+        .child(rule())
+        .into_any_element()
 }
 
 fn date_separator(label: &str) -> AnyElement {
