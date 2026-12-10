@@ -1,6 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 use gryt_core::discord_import as di;
 
 #[derive(Debug, Clone, Default)]
@@ -120,15 +120,7 @@ fn popup(id: &'static str) -> gpui::Stateful<gpui::Div> {
 }
 
 fn backdrop(id: &'static str, inner: impl IntoElement) -> AnyElement {
-    div()
-        .id(id)
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000099))
-        .backdrop_blur(px(t::BACKDROP_BLUR))
+    crate::ui::scrim(id)
         .child(inner)
         .into_any_element()
 }

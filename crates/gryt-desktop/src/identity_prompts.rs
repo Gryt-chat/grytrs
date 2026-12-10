@@ -1,19 +1,11 @@
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 use gryt_core::guest_claims::Decision;
 use gryt_core::identity_prompts as ip;
 
 pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {
-    div()
-        .id(id)
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000099))
-        .backdrop_blur(px(t::BACKDROP_BLUR))
+    crate::ui::scrim(id)
         .child(popup)
         .into_any_element()
 }

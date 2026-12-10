@@ -1,5 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::forum::{self, Filter, Topic};
 use gryt_core::forum_tags::Tag;
@@ -418,15 +418,7 @@ pub fn composer(
     );
 
     Some(
-        div()
-            .id("forum-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
+        crate::ui::scrim("forum-backdrop")
             .child(card)
             .into_any_element(),
     )
