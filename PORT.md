@@ -853,9 +853,22 @@ here, ahead of everything else, against the TSX.
       straight away rather than after Gryt's 400ms. Checked on a local
       server: Amber, Quiet, Teal, Classic, Gradient and Dots each reached the
       database, and the pattern survived the trip through Quiet.
-- [ ] The "Any other colour" swatch at the end of each row. Gryt's is
-      `<input type="color">`. The port's picker lives in `theme_editor.rs`
-      and needs pulling out before it can sit here.
+- [x] The "Any other colour" swatch at the end of each row, Gryt's
+      `<input type="color">`. It's 22px and shows the current colour, or
+      #888888 when there's none, the way Chromium draws that input: an
+      18 by 14 box with a 1px #777 border. There's no ring on it, since
+      Gryt gives the input none. Those sizes come from Chromium's default
+      styles, not from a measurement of Gryt. A click opens the theme
+      editor's picker, which now lives in `colour_picker.rs`. A pick shows
+      on the page at once and writes `server:channels:look` once the drag
+      has been still for 400ms, and a preset click in between cancels the
+      pending write. Checked on a local server where the client was owner:
+      a square drag of about 90 moves and a hue drag each made one write,
+      one `channel_look` row each in the audit log, and Channel colour and
+      First colour both reached the database. Second colour and the
+      eyedropper weren't tried. With a poster up, a First colour drag draws
+      at about 10 frames a second, because the poster and every pattern
+      swatch redraw for each colour.
 
 ## Client — voice and video
 
