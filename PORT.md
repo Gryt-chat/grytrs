@@ -1232,8 +1232,10 @@ here, ahead of everything else, against the TSX.
       either. With no server left the window shows an empty state, since
       Gryt's screen for that isn't ported. A replaced session drops both
       tokens and shows the server's message, or "You signed in from another
-      device or tab.", for eight seconds. Gryt's toast has an arrows icon,
-      and the port's toasts can't carry one. Run on the dev servers. The
+      device or tab.", for eight seconds, with Gryt's arrows icon. Toasts
+      carry an icon now, as react-hot-toast's `icon` option does: the server
+      mute and deafen toasts, the blocked mic and headset presses and
+      "already reported" have theirs too. Run on the dev servers. The
       owner disconnecting the port from voice drops the call, stops the
       engine and opens General, with Gryt's toast. Kicking it from Bokhylla
       does the same, and Bokhylla leaves the rail. Its session stops after
@@ -2485,8 +2487,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       account or after a bad launch check, and the port has neither, so the
       strip comes from the debug socket. On macOS the updater raises the
       toast itself, and its action downloads or restarts (see `updater.rs`
-      below). A dismissed strip
-      comes back on the next run, where Gryt keeps it in `localStorage`.
+      below). A dismissed strip stays dismissed across runs, keyed on its
+      text and kept as `serviceStatusDismissed` in the user store, where
+      Gryt keeps it in `localStorage`.
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
       `inviteDialogView`: which line to say, when the code field and the note
@@ -3176,7 +3179,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       show again. It listens before the effects and the mute. The Audio page's switch turns it back on,
       stored as `micSilentWarningDismissed`. Checked on Steam's silent mic:
       the toast came 8 seconds into the call. Not here: the spectrum box,
-      which needs the engine to hand over a spectrum, the toast's icon, and
+      which needs the engine to hand over a spectrum, and
       pushing the key itself. Noise
       reduction is a setting only, since the native helper has no
       noise reduction. Push to talk works now. The key is a fourth binding

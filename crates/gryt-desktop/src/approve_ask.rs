@@ -66,6 +66,7 @@ pub fn asked(shared: Arc<Mutex<Shared>>, ask_id: String, ticket: String) {
                 close: false,
                 second: Some((at::APPROVE.into(), toasts::Action::ApproveDevice)),
                 place: None,
+                icon: None,
             },
         );
         drop(st);
