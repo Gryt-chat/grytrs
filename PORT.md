@@ -2056,8 +2056,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       600 ms after the last key, as Gryt's does. Leaving the field saves
       at once, but in GPUI a click on something that takes no focus
       doesn't leave it. `hook list` prints each name as the server last
-      sent it. Two gaps. The channel picker draws its current option,
-      with the menu its own row. The avatar upload isn't ported.
+      sent it. The channel picker is the shared `select` menu, and a pick
+      sends a `PATCH`. One gap: the avatar upload isn't ported.
 - [x] `ServerEmojisTab` in the dialog. The tab was already ported and hung
       off the side panel, because the settings dialog didn't exist yet. Now
       `emoji_upload::tab` draws the upload box, the queue, the importers
@@ -2089,9 +2089,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       27 tests. Checked on the dev server: a real create came back as
       `bandnight` at the front, Copy refused on the loopback host, and Revoke
       set only the flag. See `findings/invites.md`.
-      Two gaps. The role picker draws its current option with the menu its
-      own row, and the expiry text is worked out when the tab draws rather
-      than on its own minute clock.
+      The role picker is the shared `select` menu, and the expiry text
+      redraws every minute while the tab is open.
 - [x] `ServerUserReplaceTab` as `user_replace.rs` in Core and in the
       client. It hands an existing membership to a different account, and
       needs `replace_identity`.

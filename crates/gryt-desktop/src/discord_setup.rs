@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use gryt_core::discord_bridge::{self as db, Bridge, Channels, Person, Preview};
 
-use crate::select::Pick;
+use crate::select::{key, Pick};
 use crate::theme::rgb;
 use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
@@ -63,11 +63,6 @@ fn radio_row(id: String, on: bool, label: &str, hint: Option<&str>, pick: impl F
             cx.notify();
         }))
         .into_any_element()
-}
-
-fn key(id: String) -> &'static str {
-    thread_local!(static KEYS: std::cell::RefCell<std::collections::HashMap<String, &'static str>> = Default::default());
-    KEYS.with(|k| *k.borrow_mut().entry(id.clone()).or_insert_with(|| Box::leak(id.into_boxed_str())))
 }
 
 fn members(view: &Shared) -> Vec<(String, String)> {
