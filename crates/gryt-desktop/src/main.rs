@@ -822,6 +822,11 @@ impl Shared {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
 
+    // Mini mode: a narrow window with a mouse, which keeps only the open channel.
+    pub fn tiny(&self) -> bool {
+        gryt_core::narrow_layout::is_tiny_window(self.window_width(), true)
+    }
+
     pub fn channel_icons(&self) -> bool {
         gryt_core::narrow_layout::channel_icons(self.window_width(), true)
     }
@@ -11191,31 +11196,28 @@ impl Render for Client {
             .flex_1()
             .min_h(px(0.0))
             .w_full()
-            .gap_4()
-            .p_4()
-            .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(16.0 + service_banner::HEIGHT)))
+            .when(!view.tiny(), |d| d.gap_4().p_4())
+            .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .font(t::font())
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx).or(keyring_banner))
-            .child(rail)
+            .when(!view.tiny(), |d| d.child(rail))
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![nothing_here(cx)] } else { match states::pane(&view, cx) {
                 Some(state) => vec![state],
-                None => vec![
-                    {
+                None => (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
                         };
                         side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx)
-                    },
-                ]
+                    })
                 .into_iter()
-                .chain(voice_panel)
-                .chain(grip)
+                .chain(voice_panel.filter(|_| !view.tiny()))
+                .chain(grip.filter(|_| !view.tiny()))
                 .chain([
                     div()
                         .relative()
@@ -11271,8 +11273,8 @@ impl Render for Client {
                             cx,
                         ))
                         .into_any_element(),
-                    members_pane_or_panel(&view, panel, &self.members_scroll, cx),
                 ])
+                .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, cx)))
                 .collect(),
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))

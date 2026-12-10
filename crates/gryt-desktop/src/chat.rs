@@ -289,6 +289,34 @@ fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, 
     gpui::combine_highlights(line.highlights.clone(), marks).collect()
 }
 
+// Compact's time and name in mini mode, at the start of the first line so the text wraps back under them, as the web's float does.
+fn led(line: &markdown::Line, time: &str, name: &str, colour: u32) -> markdown::Line {
+    let lead = format!("{time} {name} ");
+    let n = lead.len();
+    let name_at = time.len() + 1..time.len() + 1 + name.len();
+    let shift = |r: &std::ops::Range<usize>| r.start + n..r.end + n;
+    let style = |size: f32, colour: u32, gap: f32| gpui::HighlightStyle {
+        font_size: Some(px(size)),
+        color: Some(rgb(colour).into()),
+        letter_spacing: (gap > 0.0).then(|| px(gap)),
+        ..Default::default()
+    };
+    let mut out = markdown::Line { text: lead + &line.text, ..Default::default() };
+    out.highlights = vec![
+        (0..time.len(), style(11.0, t::NEUTRAL_9, 0.0)),
+        (time.len()..name_at.start, style(11.0, t::NEUTRAL_9, 3.0)),
+        (name_at.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..style(t::TEXT_SM, colour, 0.0) }),
+        (name_at.end..n, style(t::TEXT_SM, colour, 4.0)),
+    ];
+    out.highlights.extend(line.highlights.iter().map(|(r, h)| (shift(r), *h)));
+    out.links = line.links.iter().map(|(r, l)| (shift(r), l.clone())).collect();
+    out.faces = std::iter::once((name_at.clone(), t::font_body_bold())).chain(line.faces.iter().map(|(r, f)| (shift(r), *f))).collect();
+    out.weights = std::iter::once((name_at, true, false)).chain(line.weights.iter().map(|(r, b, i)| (shift(r), *b, *i))).collect();
+    out.pills = line.pills.iter().map(|(r, c)| (shift(r), *c)).collect();
+    out.emoji = line.emoji.iter().map(|(r, e)| (shift(r), e.clone())).collect();
+    out
+}
+
 fn line_element(
     id: u64,
     line: &markdown::Line,
@@ -2593,6 +2621,10 @@ fn row_inner(
         members: &view.members,
     };
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
+    let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
+    let mini = compact && !system && view.tiny();
+    let lead_time = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
+    let mut lead_inline = false;
     let sealed_note = m.sealed.as_ref().and_then(|_| gryt_core::sealed_message::placeholder(m.sealed_state.unwrap_or(gryt_core::sealed_message::SealedState::Opening)));
     let lines: Vec<AnyElement> = if let Some(note) = sealed_note {
         vec![div().text_size(px(crate::display::chat_font())).line_height(gpui::relative(1.5)).italic().text_color(rgb(t::NEUTRAL_8)).child(note).into_any_element()]
@@ -2608,20 +2640,30 @@ fn row_inner(
         }
         .into_any_element()]
     } else if markdown::is_plain(&marked) {
+        lead_inline = mini && !m.sender_is_bot;
         marked
             .lines()
-            .map(|line| {
-                div()
+            .enumerate()
+            .map(|(i, line)| {
+                let row = div()
                     .text_size(px(crate::display::chat_font()))
                     .line_height(gpui::relative(1.5))
-                    .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
-                    .child(crate::ui::lift(line.to_string()))
-                    .into_any_element()
+                    .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }));
+                if i == 0 && lead_inline {
+                    let first = led(&markdown::Line { text: line.to_string(), ..Default::default() }, &lead_time, m.who(), name_colour);
+                    row.child(line_element_at(ix as u64, &first, None, &m.message_id, actions, 1.0)).into_any_element()
+                } else {
+                    row.child(crate::ui::lift(line.to_string())).into_any_element()
+                }
             })
             .collect()
     } else {
         let mut blocks = markdown::parse_with(&marked, &ctx);
         blocks.retain(|b| b.kind != markdown::Kind::Image || images::cache().get(&b.line.text).is_some());
+        if let Some(first) = blocks.first_mut().filter(|b| mini && !m.sender_is_bot && b.kind == markdown::Kind::Body) {
+            first.line = led(&first.line, &lead_time, m.who(), name_colour);
+            lead_inline = true;
+        }
         let em = crate::display::chat_font();
         blocks
             .iter()
@@ -2961,7 +3003,6 @@ fn row_inner(
                 .child(inner),
         );
 
-    let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let has_text = !m.body().trim().is_empty();
     let mut content = Some(content);
     let column = div()
@@ -2974,7 +3015,28 @@ fn row_inner(
         .children(name_line.filter(|_| !compact))
         .children(if compact { None } else { content.take() });
 
-    let compact_row = compact.then(|| {
+    let lead_row = || {
+        div()
+            .flex()
+            .items_baseline()
+            .gap(px(6.0))
+            .when(align_right, |d| d.flex_row_reverse())
+            .child(div().text_size(px(11.0)).text_color(rgb(t::NEUTRAL_9)).child(lead_time.clone()))
+            .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(name_colour)).child(m.who().to_string()))
+            .children(m.sender_is_bot.then(bot_tag))
+    };
+    let mini_row = (compact && mini).then(|| {
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .mt(px(if first_in_group { 6.0 } else { 0.0 }))
+            .when(align_right, |d| d.items_end())
+            .when(!align_right, |d| d.items_start())
+            .when(!lead_inline, |d| d.child(lead_row()))
+            .children(content.take())
+    });
+    let compact_row = (compact && !mini).then(|| {
         div()
             .flex()
             .w_full()
@@ -3017,7 +3079,7 @@ fn row_inner(
         }
     });
 
-    let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row);
+    let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
     let hover_id = m.message_id.clone();
@@ -3974,7 +4036,7 @@ fn typing_line(view: &Shared) -> Option<AnyElement> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card() -> gpui::Stateful<gpui::Div> {
+fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
         .role(gpui::Role::Main)
@@ -3986,7 +4048,7 @@ fn card() -> gpui::Stateful<gpui::Div> {
         .min_w(px(0.0))
         .h_full()
         .p_3()
-        .rounded(px(t::radius_lg()))
+        .when(!flush, |d| d.rounded(px(t::radius_lg())))
         .bg(rgb(t::NEUTRAL_3))
 }
 
@@ -4201,7 +4263,7 @@ pub fn pane(
     let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
     if forum {
         let may_post = view.may_here("send_messages");
-        return card()
+        return card(view.tiny())
             .children(crate::notices::banner(view, cx))
             .children(crate::plan_mode::banner(view, cx))
             .child(header(view, cx))
@@ -4211,7 +4273,7 @@ pub fn pane(
             .into_any_element();
     }
     set_placeholder(view, channel, composer, cx);
-    card()
+    card(view.tiny())
         .children(crate::notices::banner(view, cx))
         .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
