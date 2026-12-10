@@ -520,6 +520,15 @@ fn begin_grace(state: &State, sid: &str, now: i64, duration: i64) {
     g.insert(sid.into(), until);
 }
 
+// A restarted SFU syncs back empty, which would take everyone out before their apps rejoin.
+pub(crate) fn on_sfu_lost(state: &State) {
+    let now = crate::time::now_ms();
+    let joined: Vec<String> = state.clients.lock().unwrap().values().filter(|c| c.voice.has_joined_channel).filter_map(|c| c.server_user_id.clone()).collect();
+    for sid in joined {
+        begin_grace(state, &sid, now, VOICE_RECOVERY_GRACE_MS);
+    }
+}
+
 fn clear_grace(state: &State, sid: &str) {
     state.grace.lock().unwrap().remove(sid);
 }
