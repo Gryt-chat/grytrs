@@ -48,6 +48,7 @@ pub enum Effect {
     ClearPanel,
     Send { topic: String, data: Value, host: Option<String> },
     Card(Option<Value>),
+    Media(bool),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -353,6 +354,7 @@ fn run(rx: Receiver<Command>, world: Arc<Mutex<World>>, grants: Grants, effects:
             let _ = effects.send((id.to_string(), e));
         }
     };
+    let mut media_on = false;
     let stopped = |id: &str| {
         let _ = effects.send((id.to_string(), Effect::ClearPanel));
         let _ = effects.send((id.to_string(), Effect::Card(None)));
@@ -447,6 +449,11 @@ fn run(rx: Receiver<Command>, world: Arc<Mutex<World>>, grants: Grants, effects:
                     stopped(&id);
                 }
             }
+        }
+        let want = addons.values().any(|a| a.store.data().subs.contains(&Sub::Media));
+        if want != media_on {
+            media_on = want;
+            let _ = effects.send((String::new(), Effect::Media(want)));
         }
         wake();
     }
