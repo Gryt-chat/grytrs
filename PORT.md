@@ -1321,6 +1321,20 @@ here, ahead of everything else, against the TSX.
       `voice-failed.wav` on the disconnect sound's setting, as
       `useVoiceSounds` does. Any server's call is reported, not only the one
       on screen. The toast is still plain text, not `ServerErrorToast`.
+      A seat the server turns down with a bare string or a `retryAfterMs`,
+      which is what it says while its SFU is down, now counts as one of those
+      five tries, as `roomCoordinator` hands it to the same recovery. So does
+      a grant that hasn't connected 20 s later, as in `sfuConnectFlow`, and
+      the timeout drops the half-open SFU link before the next try. Before,
+      a refusal had its own 2 s loop that ended on the server's raw words,
+      and a frozen SFU left the call on Connecting for good. Leaving also
+      sets the state back to Disconnected. It used to stay Connected, which
+      resets the try count on every tick of the next call's retries
+      (GRYT-2608). Checked on a private server and SFU pair. With the SFU
+      stopped, a join gave up 31 s later with the "Could not reach" line,
+      and a call that was up gave up with "The call dropped". With it
+      frozen, each try timed out at 20 s and the fifth gave up at 151 s.
+      Starting it again during the retries connected on the third try.
 
 ## Client — direct messages
 
