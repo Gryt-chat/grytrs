@@ -104,13 +104,14 @@ pub fn live_app_ids() -> std::collections::HashSet<String> {
 
 static GAMES: Mutex<Vec<rp::DetectedApp>> = Mutex::new(Vec::new());
 static ADDON_CARDS: Mutex<Vec<(String, rp::DetectedApp)>> = Mutex::new(Vec::new());
+static ADDON_BOARD: Mutex<Option<Board>> = Mutex::new(None);
+static ADDON_TICKS: std::sync::Once = std::sync::Once::new();
 
 pub fn set_detected(apps: Vec<rp::DetectedApp>) {
     *GAMES.lock().expect("presence") = apps;
     push_detected();
 }
 
-// shortcut: addon cards ride the Rich Presence board, so they need Rich Presence on; Gryt shows them without it.
 pub fn set_addon_card(addon: &str, card: Option<rp::DetectedApp>) {
     let mut cards = ADDON_CARDS.lock().expect("presence");
     cards.retain(|(id, _)| id != addon);
@@ -122,7 +123,19 @@ pub fn set_addon_card(addon: &str, card: Option<rp::DetectedApp>) {
 fn push_detected() {
     let mut apps = GAMES.lock().expect("presence").clone();
     apps.extend(ADDON_CARDS.lock().expect("presence").iter().map(|(_, c)| c.clone()));
-    with_board(|b| b.set_detected(apps, now_ms()));
+    if running() {
+        with_board(|b| b.set_detected(apps, now_ms()));
+        return;
+    }
+    let change = ADDON_BOARD.lock().expect("presence").get_or_insert_with(new_board).set_detected(apps, now_ms());
+    apply(change);
+    ADDON_TICKS.call_once(|| {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let change = ADDON_BOARD.lock().expect("presence").as_mut().and_then(|b| b.tick(now_ms()));
+            apply(change);
+        });
+    });
 }
 
 fn new_board() -> Board {
@@ -207,6 +220,7 @@ pub fn start() {
     if consent().is_none() || STOP.lock().expect("presence").is_some() {
         return;
     }
+    *ADDON_BOARD.lock().expect("presence") = None;
     *BOARD.lock().expect("presence") = Some(new_board());
     push_detected();
     crate::game_list::refresh();
@@ -234,6 +248,7 @@ pub fn stop() {
     with_board(|b| b.reset(now_ms()));
     *BOARD.lock().expect("presence") = None;
     set_status(HostState::Off, None);
+    push_detected();
 }
 
 fn loop_ticks(stop: &AtomicBool) {
