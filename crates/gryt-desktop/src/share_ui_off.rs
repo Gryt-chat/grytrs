@@ -31,6 +31,10 @@ pub fn unwatch_all() {
     }
 }
 
+pub fn screen_state() -> Option<gryt_core::session::Command> {
+    None
+}
+
 pub fn debug(_: &mut Client, _: &str) {}
 
 pub fn stop(_: &mut Client) {}

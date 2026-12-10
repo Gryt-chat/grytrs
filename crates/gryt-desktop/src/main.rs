@@ -8975,6 +8975,7 @@ impl Client {
             (st.muted, st.deafened)
         };
         let afk = self.voice_afk.is_some_and(|w| w.afk());
+        VOICE_AFK.store(afk, std::sync::atomic::Ordering::Relaxed);
         let _ = commands.send(Command::VoiceState { muted, deafened, afk });
     }
 
@@ -11506,6 +11507,7 @@ fn parse() -> Result<Args, String> {
 
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static VOICE_AFK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_STILL_HERE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_ALONE_SECONDS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 
@@ -11565,6 +11567,16 @@ fn spawn_voice_joiner(
                         voice::command(line);
                         let _ = server.send(Command::VoiceStream(format!("gryt-voice:{}", udp.session)));
                         let _ = server.send(joined);
+                        // A rejoin finds the server with none of this, as the web client re-sends on voice:room:granted.
+                        let (muted, deafened) = { let st = shared.lock().expect("ui state"); (st.muted, st.deafened) };
+                        let _ = server.send(Command::VoiceState { muted, deafened, afk: VOICE_AFK.load(std::sync::atomic::Ordering::Relaxed) });
+                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                        if camera::running() {
+                            let _ = server.send(Command::CameraState(true));
+                        }
+                        if let Some(shares) = share_ui::screen_state() {
+                            let _ = server.send(shares);
+                        }
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
