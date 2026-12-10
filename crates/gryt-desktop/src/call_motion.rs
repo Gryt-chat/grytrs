@@ -13,6 +13,7 @@ pub const SHEET_BUTTON: Preset = Preset { stiffness: 400.0, damping: 24.0, mass:
 thread_local! {
     static MOUNTED: RefCell<HashMap<String, (i64, i64)>> = RefCell::new(HashMap::new());
     static FADES: RefCell<HashMap<String, (bool, f32, i64)>> = RefCell::new(HashMap::new());
+    static GLIDES: RefCell<HashMap<String, (f32, f32, i64, i64)>> = RefCell::new(HashMap::new());
 }
 
 fn keep_drawing(now: i64) {
@@ -84,6 +85,23 @@ pub fn fade(name: &str, on: bool, ms: f32, now: i64, ease: impl Fn(f32) -> f32) 
     })
 }
 
+// A CSS transition on one value: a new target starts from what's shown, and a first sight doesn't move.
+pub fn glide(name: &str, to: f32, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
+    GLIDES.with(|g| {
+        let mut g = g.borrow_mut();
+        g.retain(|_, e| now - e.3 < 200);
+        let (from, target, since, _) = *g.get(name).unwrap_or(&(to, to, 0, now));
+        let at = |t: i64| from + (target - from) * ease(((t - since) as f32 / ms).clamp(0.0, 1.0));
+        let (from, since) = if target == to { (from, since) } else { (at(now), now) };
+        g.insert(name.to_string(), (from, to, since, now));
+        let p = ((now - since) as f32 / ms).clamp(0.0, 1.0);
+        if p < 1.0 {
+            keep_drawing(now);
+        }
+        from + (to - from) * ease(p)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +115,18 @@ mod tests {
         assert_eq!(fade("t", true, 100.0, 1050, linear), 0.5, "turns at half");
         assert_eq!(fade("t", true, 100.0, 1100, linear), 0.75);
         assert_eq!(fade("t", true, 100.0, 1200, linear), 1.0);
+    }
+
+    #[test]
+    fn a_glide_starts_where_it_shows_and_not_on_first_sight() {
+        let linear = |p: f32| p;
+        assert_eq!(glide("g", 40.0, 300.0, 1000, linear), 40.0);
+        assert_eq!(glide("g", 100.0, 300.0, 1100, linear), 40.0);
+        assert_eq!(glide("g", 100.0, 300.0, 1250, linear), 70.0);
+        assert_eq!(glide("g", 0.0, 300.0, 1250, linear), 70.0, "turns from where it is");
+        assert_eq!(glide("g", 0.0, 300.0, 1400, linear), 35.0);
+        assert_eq!(glide("g", 0.0, 300.0, 1550, linear), 0.0);
+        assert_eq!(glide("g", 50.0, 300.0, 9000, linear), 50.0, "unseen for a while counts as a first sight");
     }
 
     #[test]

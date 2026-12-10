@@ -1412,7 +1412,9 @@ fn poll_card(
                             .top_0()
                             .bottom_0()
                             .left_0()
-                            .w(gpui::relative(pct as f32 / 100.0))
+                            .w(gpui::relative(
+                                crate::call_motion::glide(&format!("poll-{}-{i}", m.message_id), pct as f32, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p)) / 100.0,
+                            ))
                             .bg(rgb(if picked || winner { t::ACCENT_5 } else { t::NEUTRAL_5 })),
                     );
                 }
@@ -3477,6 +3479,12 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+// As the web rows' `background 0.1s ease` when the picked row moves.
+fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
+    let a = crate::call_motion::glide(key, if on { 1.0 } else { 0.0 }, 100.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p));
+    gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
+}
+
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
@@ -3538,7 +3546,7 @@ fn mention_suggestions(
                     .py(px(6.0))
                     .rounded(px(t::radius_md()))
                     .cursor_pointer()
-                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .bg(picked_bg(&format!("mention-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
                     .child(
                         div()
@@ -3636,7 +3644,7 @@ fn emoji_suggestions(
                     .py(px(6.0))
                     .rounded(px(t::radius_md()))
                     .cursor_pointer()
-                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .bg(picked_bg(&format!("custom-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
                     .child(
                         div()
@@ -3692,7 +3700,7 @@ fn emoji_suggestions(
                     .py(px(6.0))
                     .rounded(px(t::radius_md()))
                     .cursor_pointer()
-                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .bg(picked_bg(&format!("emoji-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
                     .child(
                         div()
