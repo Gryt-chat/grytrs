@@ -38,25 +38,24 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
-                gpui::anchored()
-                    .position(at + gpui::point(px(2.0), px(2.0)))
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(
-                        div()
-                            .id("list-menu")
-                            .child(crate::ui::popup_mark())
-                            .flex()
-                            .flex_col()
-                            .min_w(px(176.0))
-                            .p_2()
-                            .rounded(px(t::radius_popup()))
-                            .bg(rgb(t::SURFACE))
-                            .border_1()
-                            .border_color(rgb(t::BORDER))
-                            .text_color(rgb(t::TEXT))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .children(items),
-                    ),
+                crate::ui::edge_padded(
+                    at + gpui::point(px(2.0), px(2.0)),
+                    gpui::Anchor::TopLeft,
+                    div()
+                        .id("list-menu")
+                        .child(crate::ui::popup_mark())
+                        .flex()
+                        .flex_col()
+                        .min_w(px(176.0))
+                        .p_2()
+                        .rounded(px(t::radius_popup()))
+                        .bg(rgb(t::SURFACE))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .text_color(rgb(t::TEXT))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(items),
+                ),
             )
             .into_any_element(),
     )

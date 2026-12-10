@@ -47,26 +47,24 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
-                gpui::anchored()
-                    .position(gpui::point(centre - px(88.0), anchor.origin.y - px(8.0)))
-                    .anchor(gpui::Anchor::BottomLeft)
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(
-                        div()
-                            .id("account-menu")
-                            .child(crate::ui::popup_mark())
-                            .flex()
-                            .flex_col()
-                            .min_w(px(176.0))
-                            .p_2()
-                            .rounded(px(t::radius_popup()))
-                            .bg(rgb(t::SURFACE))
-                            .border_1()
-                            .border_color(rgb(t::BORDER))
-                            .text_color(rgb(t::TEXT))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .children(items),
-                    ),
+                crate::ui::edge_padded(
+                    gpui::point(centre - px(88.0), anchor.origin.y - px(8.0)),
+                    gpui::Anchor::BottomLeft,
+                    div()
+                        .id("account-menu")
+                        .child(crate::ui::popup_mark())
+                        .flex()
+                        .flex_col()
+                        .min_w(px(176.0))
+                        .p_2()
+                        .rounded(px(t::radius_popup()))
+                        .bg(rgb(t::SURFACE))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .text_color(rgb(t::TEXT))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(items),
+                ),
             )
             .into_any_element(),
     )
