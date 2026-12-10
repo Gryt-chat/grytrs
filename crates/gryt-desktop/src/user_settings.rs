@@ -90,8 +90,10 @@ fn nav(id: String, label: &'static str, icon: Option<&'static str>, active: bool
         .when(active || open, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(active, |d| d.bg(rgba(ACCENT_A3)))
         .when(!active, |d| d.hover(|h| h.bg(rgba(NEUTRAL_A3))))
+        .relative()
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))
         .child(label)
+        .when(tab == "account", |d| d.child(crate::tour::anchor("settings-account")))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             go(this, tab.clone());
             cx.notify();
@@ -548,11 +550,8 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 ))
                 .child(neutral("about-tour", icons::SIGNPOST_REGULAR, us::SHOW_ME_AROUND).on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        let size = window.viewport_size();
-                        let mut st = this.shared.lock().expect("ui state");
-                        st.user_settings = None;
-                        crate::tour::start(&mut st, (f32::from(size.width), f32::from(size.height)));
+                    cx.listener(|this, _, _, cx| {
+                        crate::tour::start(&mut this.shared.lock().expect("ui state"));
                         cx.notify();
                     }),
                 )),
@@ -1183,6 +1182,8 @@ fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     );
     let sign_in = ui::button("account-sign-in", ui::Tone::Primary, ui::Size::Small)
         .self_start()
+        .relative()
+        .child(crate::tour::anchor("account-signin"))
         .child(ui::lift(if crate::account::busy() { "Waiting for sign in\u{2026}" } else if custom { "Sign in with your own auth" } else { us::SIGN_IN }))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             crate::account::sign_in(this.shared.clone(), false, cx);
@@ -1315,6 +1316,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .top_2()
         .right_2()
         .child(icons::icon(icons::X_REGULAR, 16.0, t::TEXT))
+        .child(crate::tour::anchor("settings-close"))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
             {
                 let mut st = this.shared.lock().expect("ui state");

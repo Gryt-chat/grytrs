@@ -1,25 +1,50 @@
+use crate::owl::{self, Line, Props};
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels};
+use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
 use crate::theme::{rgb, rgba};
-use gryt_core::tour::{self as tr, Rect};
+use gryt_core::guide_owl::Mood;
+use gryt_core::tour::{self as tr, Enter, Rect};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
-pub struct State {
-    pub index: usize,
-    pub started: i64,
-    pub found: Option<i64>,
-    pub from: (f32, f32),
-    pub to: (f32, f32),
+enum Phase {
+    Hello(i64),
+    Fade(i64),
+    Hops(Vec<&'static str>, i64),
+    Settle(i64),
+    Seek(i64),
+    Fly(i64),
+    Shown,
 }
 
-static ANCHORS: Mutex<Option<HashMap<&'static str, (Bounds<Pixels>, i64)>>> = Mutex::new(None);
+#[derive(Debug, Clone)]
+pub struct State {
+    pub index: usize,
+    phase: Phase,
+    greeted: bool,
+    waving: bool,
+    focusing: bool,
+    focus_shown: bool,
+    shown: usize,
+    rect: Option<Rect>,
+    hop: Option<Rect>,
+    bye_at: Option<i64>,
+    gone: bool,
+    entered_at: i64,
+    acted: bool,
+    walking: bool,
+    pub press: Option<(f32, f32)>,
+}
+
+static ANCHORS: Mutex<Option<HashMap<&'static str, (Bounds<Pixels>, u64)>>> = Mutex::new(None);
+// Counted in frames, not ms: a window macOS isn't showing gets no frames, so every anchor would look stale.
+static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn anchor(name: &'static str) -> AnyElement {
     gpui::canvas(
         move |bounds, _, _| {
-            ANCHORS.lock().expect("tour anchors").get_or_insert_with(HashMap::new).insert(name, (bounds, crate::now_ms()));
+            ANCHORS.lock().expect("tour anchors").get_or_insert_with(HashMap::new).insert(name, (bounds, FRAME.load(std::sync::atomic::Ordering::Relaxed)));
         },
         |_, _, _, _| {},
     )
@@ -28,51 +53,174 @@ pub fn anchor(name: &'static str) -> AnyElement {
     .into_any_element()
 }
 
-fn rect(name: &str, now: i64) -> Option<Rect> {
+fn drawn(name: &str) -> Option<Bounds<Pixels>> {
     let held = ANCHORS.lock().expect("tour anchors");
     let (b, at) = held.as_ref()?.get(name)?;
-    (now - at < 100).then(|| Rect { left: f32::from(b.origin.x), top: f32::from(b.origin.y) - crate::titlebar::height(), width: f32::from(b.size.width), height: f32::from(b.size.height) })
+    (FRAME.load(std::sync::atomic::Ordering::Relaxed) - at <= 1 && b.size.width + b.size.height > px(0.0)).then_some(*b)
 }
 
-pub fn start(st: &mut Shared, window: (f32, f32)) {
-    let centre = (window.0 / 2.0, window.1 / 2.0);
-    st.tour = Some(State { index: 0, started: crate::now_ms(), found: None, from: centre, to: centre });
+fn rect(name: &str) -> Option<Rect> {
+    drawn(name).map(|b| Rect { left: f32::from(b.origin.x), top: f32::from(b.origin.y) - crate::titlebar::height(), width: f32::from(b.size.width), height: f32::from(b.size.height) })
 }
 
-fn go_to(tour: &mut State, index: usize) {
-    let at = cursor(tour, crate::now_ms());
-    *tour = State { index, started: crate::now_ms(), found: None, from: at, to: at };
+fn pause(ms: i64) -> i64 {
+    if gryt_core::spring::reduced() { 0 } else { ms }
 }
 
-fn cursor(tour: &State, now: i64) -> (f32, f32) {
-    let f = tr::frame(now - tour.started, tour.found.map(|f| f - tour.started));
-    let e = 1.0 - (1.0 - f.travel).powi(3);
-    (tour.from.0 + (tour.to.0 - tour.from.0) * e, tour.from.1 + (tour.to.1 - tour.from.1) * e)
+pub fn start(st: &mut Shared) {
+    owl::reset();
+    st.user_settings = None;
+    st.add_server = None;
+    let now = crate::now_ms();
+    st.tour = Some(State {
+        index: 0,
+        phase: Phase::Hello(now + pause(tr::HELLO_MS)),
+        greeted: false,
+        waving: true,
+        focusing: false,
+        focus_shown: false,
+        shown: 0,
+        rect: None,
+        hop: None,
+        bye_at: None,
+        gone: false,
+        entered_at: now,
+        acted: false,
+        walking: true,
+        press: None,
+    });
 }
 
-fn advance(st: &mut Shared) {
-    let Some(tour) = st.tour.as_mut() else { return };
+pub fn go_to(tour: &mut State, index: usize) {
+    let now = crate::now_ms();
+    tour.index = index.min(tr::STEPS.len() - 1);
+    tour.entered_at = now;
+    tour.acted = false;
+    tour.walking = true;
+    tour.focusing = false;
+    tour.phase = if tour.greeted { begin(tour, now) } else { Phase::Hello(now + pause(tr::HELLO_MS)) };
+}
+
+fn begin(tour: &mut State, now: i64) -> Phase {
+    tour.waving = false;
+    tour.focus_shown = false;
+    Phase::Fade(now + pause(tr::FADE_MS))
+}
+
+fn goodbye(tour: &mut State) {
+    tour.bye_at.get_or_insert(crate::now_ms());
+}
+
+fn forward(tour: &mut State) {
     if tour.index + 1 >= tr::STEPS.len() {
-        st.tour = None;
+        goodbye(tour);
     } else {
         let next = tour.index + 1;
         go_to(tour, next);
     }
 }
 
-pub fn tick(st: &mut Shared) {
-    let now = crate::now_ms();
+pub fn escape(st: &mut Shared) {
     let Some(tour) = st.tour.as_mut() else { return };
-    let elapsed = now - tour.started;
-    if tour.found.is_none() && elapsed >= tr::LOOK_AT_MS {
-        if let Some(r) = rect(tr::STEPS[tour.index].target, now) {
-            tour.from = cursor(tour, now);
-            tour.to = r.centre();
-            tour.found = Some(now);
-        } else if tr::frame(elapsed, None).give_up {
-            advance(st);
+    // A second Escape doesn't wait for the goodbye.
+    if tour.bye_at.is_some() {
+        st.tour = None;
+    } else {
+        goodbye(tour);
+    }
+}
+
+fn enter(st: &mut Shared, what: Enter) {
+    match what {
+        Enter::Reset => {
+            st.user_settings = None;
+            st.add_server = None;
+        }
+        Enter::Settings(tab) => st.user_settings = Some(tab.to_string()),
+        Enter::CloseAddServer => st.add_server = None,
+    }
+}
+
+pub fn tick(st: &mut Shared) {
+    FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = crate::now_ms();
+    let Some(mut tour) = st.tour.take() else { return };
+    if let Some(at) = tour.bye_at {
+        let wait = if gryt_core::spring::reduced() { 1500 } else { tr::BYE_MS };
+        tour.gone = now >= at + wait;
+        if now >= at + wait + 450 {
+            return;
         }
     }
+    let step = tr::STEPS[tour.index];
+    loop {
+        let next = match tour.phase.clone() {
+            Phase::Hello(until) if now >= until => {
+                tour.greeted = true;
+                Some(begin(&mut tour, now))
+            }
+            Phase::Fade(until) if now >= until => {
+                tour.rect = None;
+                tour.shown = tour.index;
+                let route = if step.via_if_hidden && rect(step.target).is_some() { vec![] } else { step.via.to_vec() };
+                // What opens without a click, Gryt opens with the force, as in the film.
+                let force = !step.via.is_empty() || step.enter.is_some();
+                tour.focusing |= force;
+                Some(Phase::Hops(route, if force { now + pause(tr::FORCE_MS) } else { now }))
+            }
+            Phase::Hops(mut route, at) if now >= at => {
+                if route.is_empty() {
+                    tour.walking = false;
+                    if let Some(e) = step.enter {
+                        enter(st, e);
+                    }
+                    tour.entered_at = now;
+                    tour.acted = true;
+                    Some(Phase::Settle(now + pause(tr::SETTLE_MS)))
+                } else {
+                    let anchor = route.remove(0);
+                    match drawn(anchor) {
+                        Some(b) => {
+                            tour.press = Some((f32::from(b.origin.x + b.size.width / 2.0), f32::from(b.origin.y + b.size.height / 2.0)));
+                            Some(Phase::Hops(route, now + pause(tr::HOP_MS)))
+                        }
+                        None => Some(Phase::Hops(route, at)),
+                    }
+                }
+            }
+            Phase::Settle(until) if now >= until => {
+                tour.focusing = false;
+                Some(Phase::Seek(now + tr::TARGET_WAIT_MS))
+            }
+            Phase::Seek(deadline) => match rect(step.target) {
+                Some(r) => {
+                    tour.hop = Some(r);
+                    Some(Phase::Fly(now + pause(tr::FLY_MS)))
+                }
+                None if now >= deadline => Some(Phase::Fly(now)),
+                None => None,
+            },
+            Phase::Fly(until) if now >= until => {
+                tour.hop = None;
+                tour.focus_shown = true;
+                Some(Phase::Shown)
+            }
+            _ => None,
+        };
+        match next {
+            Some(p) => tour.phase = p,
+            None => break,
+        }
+    }
+    // An absent or zero-sized target is waited for and then skipped.
+    if !tour.walking {
+        match rect(step.target) {
+            Some(r) => tour.rect = Some(r),
+            None if tour.acted && now - tour.entered_at >= tr::TARGET_WAIT_MS => forward(&mut tour),
+            None => {}
+        }
+    }
+    st.tour = Some(tour);
 }
 
 thread_local! {
@@ -98,112 +246,134 @@ fn shade() -> gpui::Div {
     div().absolute().bg(rgba(0x00000080))
 }
 
-pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> Option<AnyElement> {
+fn act(cx: &mut Context<Client>, f: fn(&mut State)) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+    cx.listener(move |this, _, _, cx| {
+        if let Some(tour) = this.shared.lock().expect("ui state").tour.as_mut() {
+            f(tour);
+        }
+        cx.notify();
+    })
+}
+
+fn pill(index: usize, cx: &mut Context<Client>) -> AnyElement {
+    let last = index + 1 == tr::STEPS.len();
+    div()
+        .id("tour-controls")
+        .occlude()
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded_full()
+        .bg(rgb(t::SURFACE))
+        .py_1()
+        .pr_1()
+        .pl_3()
+        .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.35), offset: gpui::point(px(0.0), px(10.0)), blur_radius: px(30.0), spread_radius: px(0.0), inset: false }])
+        .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index)))
+        .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
+        .when(index > 0, |d| {
+            d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr::BACK).on_mouse_down(
+                MouseButton::Left,
+                act(cx, |tour| {
+                    let back = tour.index.saturating_sub(1);
+                    go_to(tour, back);
+                }),
+            ))
+        })
+        .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr::DONE } else { tr::NEXT }).on_mouse_down(MouseButton::Left, act(cx, forward)))
+        .into_any_element()
+}
+
+// The bubble springs from 0.6 to full size; GPUI can't scale an element, so its measures scale instead.
+fn bubble(line: &Line, pop: f32, above: bool) -> gpui::Stateful<gpui::Div> {
+    let k = 0.6 + 0.4 * pop;
+    div()
+        .id("tour-bubble")
+        .absolute()
+        .max_w(px(280.0 * k))
+        .px(px(13.0 * k))
+        .py(px(9.0 * k))
+        .rounded(px(16.0 * k))
+        .bg(rgb(t::NEUTRAL_12))
+        .text_color(rgb(t::NEUTRAL_1))
+        .opacity((pop * 1.5).min(1.0))
+        .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.4), offset: gpui::point(px(0.0), px(18.0 * k)), blur_radius: px(50.0 * k), spread_radius: px(0.0), inset: false }])
+        .child(crate::probe::probe(if above { "tour-bubble-above" } else { "tour-bubble-below" }))
+        .child(
+            div()
+                .text_size(px(17.0 * k))
+                .line_height(px(17.0 * 1.3 * k))
+                .font_family(t::font_body_bold())
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(line.title.clone()),
+        )
+        .children(line.body.clone().map(|b| div().mt(px(4.0 * k)).text_size(px(14.0 * k)).line_height(px(20.0 * k)).opacity(0.8).child(b)))
+}
+
+pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Context<Client>) -> Option<AnyElement> {
     let tour = view.tour.as_ref()?;
     let now = crate::now_ms();
-    let step = tr::STEPS[tour.index];
-    let f = tr::frame(now - tour.started, tour.found.map(|x| x - tour.started));
-    let (w, h) = window;
+    let (w, h) = size;
+    let bye = tour.bye_at.is_some();
+    let reduced = gryt_core::spring::reduced();
+    let shown = tr::STEPS[tour.shown];
+    let lit = if tour.focus_shown && !bye { tour.rect } else { None };
+    let line = |id: &str, title: &str, body: Option<&str>| Line { id: id.into(), title: title.into(), body: body.map(str::to_string) };
+    let said = if bye {
+        Some(line("bye", tr::BYE, None))
+    } else if tour.waving {
+        Some(line("hello", tr::HELLO, None))
+    } else {
+        lit.map(|_| line(shown.id, shown.title, Some(shown.body)))
+    };
+    let props = Props {
+        target: tour.hop.or(lit),
+        line: said,
+        mood: if tour.waving || bye { Mood::Happy } else { shown.mood },
+        waving: (tour.waving || bye) && !reduced,
+        point: shown.point,
+        focusing: tour.focusing && !bye,
+        gone: tour.gone,
+    };
+    let mouse = window.mouse_position();
+    let cursor = (f32::from(mouse.x), f32::from(mouse.y) - crate::titlebar::height());
+    let f = owl::frame(&props, size, cursor, now);
+
     let mut layer = div().absolute().inset_0();
-    if let Some(target) = tour.found.and_then(|_| rect(step.target, now)) {
-        let (card_left, card_top) = tr::card_at(tr::cut(target), step.side, w, h);
-        let c = gliding(tr::cut(target), now);
-        let scrim = div()
-            .absolute()
-            .inset_0()
-            .opacity(f.focus)
+    if let Some(target) = lit {
+        let c = if reduced { tr::cut(target) } else { gliding(tr::cut(target), now) };
+        layer = layer
             .child(shade().left_0().top_0().w(px(w)).h(px(c.top.max(0.0))))
             .child(shade().left_0().top(px(c.top + c.height)).w(px(w)).bottom_0())
             .child(shade().left_0().top(px(c.top)).w(px(c.left.max(0.0))).h(px(c.height)))
             .child(shade().left(px(c.left + c.width)).top(px(c.top)).right_0().h(px(c.height)))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(c.left))
-                    .top(px(c.top))
-                    .w(px(c.width))
-                    .h(px(c.height))
-                    .rounded(px(t::radius_lg()))
-                    .border_2()
-                    .border_color(rgb(t::ACCENT)),
-            );
-        let last = tour.index + 1 == tr::STEPS.len();
-        let card = div()
-            .id("tour-card")
-            .absolute()
-            .left(px(card_left))
-            .top(px(card_top))
-            .w(px(tr::CARD_WIDTH))
-            .p_4()
-            .rounded(px(t::radius_xl()))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .bg(rgb(t::SURFACE))
-            .opacity(f.focus)
-            .when(f.focus > 0.0, |d| d.occlude())
-            .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT)).child(tr::step_label(tour.index)))
-            .child(
-                div()
-                    .mt_2()
-                    .mb_1()
-                    .text_size(px(t::TEXT_BASE))
-                    .font_family(t::font_body_semibold())
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(t::TEXT))
-                    .child(step.title),
-            )
-            .child(div().text_size(px(t::TEXT_SM)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(step.body))
-            .child(
-                div()
-                    .mt_4()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.shared.lock().expect("ui state").tour = None;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr::DONE } else { tr::NEXT }).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            advance(&mut this.shared.lock().expect("ui state"));
-                            cx.notify();
-                        }),
-                    )),
-            );
-        layer = layer.child(scrim).child(card);
+            .child(div().absolute().left(px(c.left)).top(px(c.top)).w(px(c.width)).h(px(c.height)).rounded(px(t::radius_lg())).border_2().border_color(rgb(t::ACCENT)));
     }
-    let (x, y) = cursor(tour, now);
-    let lean = if f.travel > 0.0 && (now - tour.found.unwrap_or(now)) < 390 {
-        let (dx, dy) = (tour.to.0 - tour.from.0, tour.to.1 - tour.from.1);
-        let d = (dx * dx + dy * dy).sqrt();
-        if d >= 24.0 { (dx / d * 6.0, dy / d * 6.0) } else { (0.0, 0.0) }
-    } else {
-        (0.0, 0.0)
-    };
-    let cursor_el = div()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .opacity(if f.cursor_shown { 1.0 } else { 0.0 })
-        .child(div().absolute().left(px(-19.0)).top(px(-19.0)).size(px(38.0)).rounded_full().bg(rgba(0xff4d4f61)).border_1().border_color(rgba(0x00000040)))
-        .child(
-            div()
-                .absolute()
-                .left(px(-7.0 + lean.0))
-                .top(px(-7.0 + lean.1))
-                .size(px(14.0))
-                .rounded_full()
-                .bg(rgb(0xff4d4f))
-                .border_1()
-                .border_color(rgba(0xffffffbf))
-                .shadow_md(),
-        );
-    Some(layer.child(cursor_el).into_any_element())
+    layer = layer.child(gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| owl::paint(&props, bounds, now, window)).absolute().inset_0());
+
+    // Laid out from where it's going, not where it is mid-flight, so nothing flips sides on the way.
+    let half = tr::OWL_SIZE / 2.0;
+    let home = f.home;
+    let controls_below = home.y + half + tr::OWL_GAP + 40.0 < h;
+    let row = if lit.is_some() { 48.0 } else { 0.0 };
+    let k = 0.6 + 0.4 * f.pop;
+    let measured = ["tour-bubble-above", "tour-bubble-below"].iter().filter_map(|n| crate::probe::drawn_since(n, now - 100)).map(|b| f32::from(b.size.height) / k).next();
+    let bubble_h = measured.unwrap_or(120.0);
+    let above = home.y - half - tr::OWL_GAP - bubble_h - if controls_below { 0.0 } else { row } >= tr::OWL_EDGE;
+    let left = (home.x - half).max(tr::OWL_EDGE).min(w - 280.0 - tr::OWL_EDGE) - home.x + f.pos.0;
+    if let (Some(said), true) = (&f.said, f.pop > 0.01) {
+        let b = bubble(said, f.pop, above).left(px(left));
+        layer = layer.child(if above {
+            b.bottom(px(h - (f.pos.1 - half - tr::OWL_GAP - if controls_below { 0.0 } else { row })))
+        } else {
+            b.top(px(f.pos.1 + half + tr::OWL_GAP + if controls_below { row } else { 0.0 }))
+        });
+    }
+    if lit.is_some() {
+        let p = div().absolute().left(px(left)).child(pill(tour.index, cx));
+        layer = layer.child(if controls_below { p.top(px(f.pos.1 + half + tr::OWL_GAP)) } else { p.bottom(px(h - (f.pos.1 - half - tr::OWL_GAP))) });
+    }
+    Some(layer.into_any_element())
 }
 
 #[cfg(test)]
@@ -221,5 +391,18 @@ mod tests {
         let mid = gliding(r(0.0), ms + ms / 4).left;
         assert!(mid > 100.0, "a retarget carries on from {mid}, not from the start");
         assert_eq!(gliding(r(0.0), 3 * ms).left, 0.0);
+    }
+
+    #[test]
+    fn a_new_step_fades_the_old_line_and_clamps_to_the_last() {
+        let mut st = Shared::default();
+        start(&mut st);
+        let tour = st.tour.as_mut().expect("started");
+        tour.greeted = true;
+        tour.waving = true;
+        go_to(tour, 1);
+        assert!(matches!(tour.phase, Phase::Fade(_)) && !tour.waving && tour.walking);
+        go_to(tour, 99);
+        assert_eq!(tour.index, tr::STEPS.len() - 1);
     }
 }

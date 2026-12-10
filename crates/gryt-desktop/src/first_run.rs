@@ -136,10 +136,9 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_2()
                 .child(icons::icon(icons::SIGNPOST_REGULAR, 18.0, t::ON_ACCENT))
                 .child(crate::ui::lift(fr::SHOW_ME))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     close(this);
-                    let size = window.viewport_size();
-                    crate::tour::start(&mut this.shared.lock().expect("ui state"), (f32::from(size.width), f32::from(size.height)));
+                    crate::tour::start(&mut this.shared.lock().expect("ui state"));
                     cx.notify();
                 })),
         )
