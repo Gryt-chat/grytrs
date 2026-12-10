@@ -806,8 +806,11 @@ here, ahead of everything else, against the TSX.
       The colour tints the channel's icon in the list while it isn't open,
       and the glyph in the chat header. Checked on a local server with one
       channel of each layout.
-- [ ] The header strip and its scroll-driven wipe, `.chat-strip-*` in
-      Gryt's `style.css`.
+- [x] The header strip and its scroll-driven wipe, `.chat-strip-*` in
+      Gryt's `style.css`. The list's offset into the poster stands in for
+      the view timeline, so the strip wipes in as the poster leaves and the
+      poster's words lift away. Checked by scrolling Random on a local
+      server: hidden at the top, half in at 45%, whole at the bottom.
 - [ ] `ChannelLookField`, the poster and colour editor in channel settings.
 
 ## Client — voice and video

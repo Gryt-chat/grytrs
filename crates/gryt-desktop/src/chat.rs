@@ -3389,15 +3389,11 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         channel.is_some_and(|c| c.kind == "voice"),
     );
     let description = channel.map(|c| c.description.clone()).unwrap_or_default();
-    div()
+    let lead = div()
         .flex()
         .min_w(px(0.0))
         .items_center()
         .gap_2()
-        .mb_4()
-        .pb_3()
-        .border_b_1()
-        .border_color(rgb(t::NEUTRAL_6))
         .children(tiny_dm.then(|| {
             crate::ui::icon_button("tiny-back", crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
                 .aria_label("Back to messages")
@@ -3462,73 +3458,85 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .into_any_element(),
         })
         .children(tiny_dm.then(|| tiny_dm_detail(view)).flatten())
-        .children(crate::create_channel::beside_the_name(&description))
-        .child(div().flex_1().min_w(px(0.0)))
+        .children(crate::create_channel::beside_the_name(&description));
+    let buttons = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .children((!view.tiny()).then(|| action(
+            "search-panel",
+            "Search",
+            icons::MAGNIFYING_GLASS_BOLD,
+            if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else { t::NEUTRAL_11 },
+            |this, _, _| {
+                if this.shared.lock().expect("ui state").panel == Panel::Messages {
+                    crate::search_panel::toggle_dm(this);
+                } else {
+                    this.open_panel(Panel::Search);
+                }
+            },
+            cx,
+        )))
+        .children(dm_open.then(|| {
+            let on = !view.dm_info_shut && !view.dm_search;
+            action(
+                "dm-info-toggle",
+                "Conversation info",
+                icons::SIDEBAR_SIMPLE_FILL_MIRRORED,
+                if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                |this, _, _| crate::dm_info::toggle(&mut this.shared.lock().expect("ui state")),
+                cx,
+            )
+        }))
         .child(
             div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1()
-                .children((!view.tiny()).then(|| action(
-                    "search-panel",
-                    "Search",
-                    icons::MAGNIFYING_GLASS_BOLD,
-                    if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                .relative()
+                .child(action(
+                    "pins-panel",
+                    "Pinned messages",
+                    icons::PINNED_MESSAGES,
+                    t::NEUTRAL_11,
+                    |this, _, _| crate::panels::toggle_pins(this),
+                    cx,
+                ))
+                .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1))),
+        )
+        .child(
+            div()
+                .relative()
+                .child(action(
+                    "chat-more",
+                    "More",
+                    icons::DOTS_THREE_BOLD,
+                    t::NEUTRAL_11,
                     |this, _, _| {
-                        if this.shared.lock().expect("ui state").panel == Panel::Messages {
-                            crate::search_panel::toggle_dm(this);
-                        } else {
-                            this.open_panel(Panel::Search);
+                        if crate::now_ms() - MORE_CLOSED.load(std::sync::atomic::Ordering::Relaxed) < 100 {
+                            return;
                         }
+                        let mut st = this.shared.lock().expect("ui state");
+                        st.more_menu = !st.more_menu;
                     },
                     cx,
-                )))
-                .children(dm_open.then(|| {
-                    let on = !view.dm_info_shut && !view.dm_search;
-                    action(
-                        "dm-info-toggle",
-                        "Conversation info",
-                        icons::SIDEBAR_SIMPLE_FILL_MIRRORED,
-                        if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                        |this, _, _| crate::dm_info::toggle(&mut this.shared.lock().expect("ui state")),
-                        cx,
-                    )
-                }))
-                .child(
-                    div()
-                        .relative()
-                        .child(action(
-                            "pins-panel",
-                            "Pinned messages",
-                            icons::PINNED_MESSAGES,
-                            t::NEUTRAL_11,
-                            |this, _, _| crate::panels::toggle_pins(this),
-                            cx,
-                        ))
-                        .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1))),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .child(action(
-                            "chat-more",
-                            "More",
-                            icons::DOTS_THREE_BOLD,
-                            t::NEUTRAL_11,
-                            |this, _, _| {
-                                if crate::now_ms() - MORE_CLOSED.load(std::sync::atomic::Ordering::Relaxed) < 100 {
-                                    return;
-                                }
-                                let mut st = this.shared.lock().expect("ui state");
-                                st.more_menu = !st.more_menu;
-                            },
-                            cx,
-                        ))
-                        .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1))),
-                ),
-        )
-        .into_any_element()
+                ))
+                .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1))),
+        );
+    match channel.filter(|c| crate::poster::has_strip(c)) {
+        Some(c) => crate::poster::strip(c, lead.into_any_element(), buttons.into_any_element()),
+        None => div()
+            .flex()
+            .min_w(px(0.0))
+            .items_center()
+            .gap_2()
+            .mb_4()
+            .pb_3()
+            .border_b_1()
+            .border_color(rgb(t::NEUTRAL_6))
+            .child(lead)
+            .child(div().flex_1().min_w(px(0.0)))
+            .child(buttons)
+            .into_any_element(),
+    }
 }
 
 static MORE_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
@@ -4301,6 +4309,7 @@ pub fn pane(
     let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
     if forum {
         let may_post = view.may_here("send_messages");
+        crate::poster::track(view, None, empty);
         return card(view.tiny())
             .children(crate::notices::banner(view, cx))
             .children(crate::plan_mode::banner(view, cx))
@@ -4311,6 +4320,7 @@ pub fn pane(
             .into_any_element();
     }
     set_placeholder(view, channel, composer, cx);
+    crate::poster::track(view, Some(&list), empty);
     card(view.tiny())
         .children(crate::notices::banner(view, cx))
         .children(crate::plan_mode::banner(view, cx))

@@ -1,13 +1,19 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
 use gpui::{div, prelude::*, px, AnyElement, App, Rgba};
 use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
 use gryt_core::channel_poster::{Layout, Poster, OWL_FALLBACK};
 
-use crate::theme::{self as t, rgb};
+use crate::theme::{self as t, rgb, rgba};
 use crate::{ChannelRow, Shared};
 
 const MIN_H: f32 = 220.0;
-// `.chat-poster-pat` sits at `-top-16`: the pattern runs 64px above the poster.
+// `.chat-poster-pat` sits at `-top-16`, `.chat-strip-pat` at `-bottom-6`.
 const PAT_OVER: f32 = 64.0;
+const STRIP_OVER: f32 = 24.0;
+
+static PROGRESS: AtomicU32 = AtomicU32::new(0);
 
 pub fn here(view: &Shared) -> Option<&ChannelRow> {
     if crate::chat::open_dm_title(view).is_some() {
@@ -18,6 +24,39 @@ pub fn here(view: &Shared) -> Option<&ChannelRow> {
 
 pub fn tint(c: &ChannelRow) -> Option<u32> {
     c.colour.as_deref().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok())
+}
+
+pub fn has_strip(c: &ChannelRow) -> bool {
+    c.poster.as_ref().is_some_and(|p| p.layout != Layout::Quiet)
+}
+
+// Gryt's `exit` range of the poster's view timeline: 0 with its top at the top of history, 1 once its bottom has gone past.
+pub fn track(view: &Shared, list: Option<&gpui::ListState>, empty: bool) {
+    let p = match (here(view), list) {
+        (Some(_), Some(_)) if empty => 0.0,
+        (Some(c), Some(list)) if view.exhausted => {
+            let h = crate::probe::bounds(&format!("poster:{}", c.id)).map_or(MIN_H, |b| f32::from(b.size.height)).max(1.0);
+            let top = list.logical_scroll_top();
+            let scrolled = if top.item_ix == 0 {
+                f32::from(top.offset_in_item)
+            } else if top.item_ix < list.item_count() {
+                h
+            } else {
+                f32::from(list.max_offset_for_scrollbar().y)
+            };
+            (scrolled / h).clamp(0.0, 1.0)
+        }
+        _ => 1.0,
+    };
+    PROGRESS.store(p.to_bits(), Ordering::Relaxed);
+}
+
+fn progress() -> f32 {
+    f32::from_bits(PROGRESS.load(Ordering::Relaxed))
+}
+
+fn span(p: f32, from: f32, to: f32) -> f32 {
+    ((p - from) / (to - from)).clamp(0.0, 1.0)
 }
 
 fn radius() -> f32 {
@@ -32,7 +71,7 @@ struct Look {
 
 fn look(p: &Poster, seed: &str) -> Look {
     type Key = (Poster, String, bool);
-    static LAST: std::sync::Mutex<Option<(Key, (String, Option<String>, Option<String>))>> = std::sync::Mutex::new(None);
+    static LAST: Mutex<Option<(Key, (String, Option<String>, Option<String>))>> = Mutex::new(None);
     let key = (p.clone(), seed.to_string(), t::is_light());
     let mut last = LAST.lock().unwrap();
     let held = match last.as_ref().filter(|(k, _)| *k == key) {
@@ -52,27 +91,57 @@ fn look(p: &Poster, seed: &str) -> Look {
     Look { fill: held.0, pattern: held.1, ink }
 }
 
-// `background-size: cover` on a pattern svg with no size of its own: it fills the box, 64px taller.
-fn pattern(url: &str, w: f32, h: f32, over: f32) -> Option<AnyElement> {
-    use std::sync::{Arc, Mutex};
-    static LAST: Mutex<Option<(String, Arc<gpui::Image>)>> = Mutex::new(None);
-    let key = format!("{w}x{h}+{over}:{url}");
-    let mut last = LAST.lock().ok()?;
-    let image = match last.as_ref().filter(|(k, _)| *k == key) {
-        Some((_, image)) => image.clone(),
-        None => {
-            let inner = gryt_core::card_pattern::svg_from_url(url)?;
-            let svg = format!(
-                "<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'><svg y='{}' width='{w}' height='{}'>{inner}</svg></svg>",
-                -over,
-                h + over
-            );
-            let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-            *last = Some((key, image.clone()));
-            image
-        }
+// `background-size: cover` on a pattern svg with no size of its own: it fills the box it's given.
+fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
+    static HELD: Mutex<Vec<(String, Arc<gpui::Image>)>> = Mutex::new(Vec::new());
+    let key = format!("{w}x{h}:{url}");
+    let mut held = HELD.lock().ok()?;
+    if let Some((_, image)) = held.iter().find(|(k, _)| *k == key) {
+        return Some(image.clone());
+    }
+    let inner = gryt_core::card_pattern::svg_from_url(url)?;
+    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'>{inner}</svg>");
+    let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
+    if held.len() >= 4 {
+        held.remove(0);
+    }
+    held.push((key, image.clone()));
+    Some(image)
+}
+
+// GPUI clips to rectangles only, so the pattern is drawn in 1px rows that follow the rounded corners.
+fn pattern_layer(url: &str, w: f32, h: f32, y: f32, ph: f32, from: f32) -> Option<AnyElement> {
+    let image = pattern_image(url, w, ph)?;
+    let r = radius().min(h / 2.0);
+    let rows = r.ceil() as usize;
+    let inset = |i: usize| {
+        let d = r - (i as f32 + 0.5);
+        r - (r * r - d * d).max(0.0).sqrt()
     };
-    Some(gpui::img(image).absolute().inset_0().size_full().rounded(px(radius())).into_any_element())
+    let bands = (0..rows)
+        .map(|i| (i as f32, 1.0, inset(i)))
+        .chain(std::iter::once((r, h - 2.0 * r, 0.0)))
+        .chain((0..rows).rev().map(|i| (h - i as f32 - 1.0, 1.0, inset(i))));
+    let slices = bands.filter_map(|(top, tall, x)| {
+        let start = top.max(from);
+        let tall = top + tall - start;
+        (tall > 0.0).then(|| {
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(start))
+                .w(px(w - 2.0 * x))
+                .h(px(tall))
+                .overflow_hidden()
+                .child(gpui::img(image.clone()).absolute().left(px(-x)).top(px(y - start)).w(px(w)).h(px(ph)))
+        })
+    });
+    Some(div().absolute().inset_0().children(slices).into_any_element())
+}
+
+// The size comes from the last frame's probe, so with none yet, draw once more.
+fn until_sized<T>(size: Option<T>) -> Option<AnyElement> {
+    size.is_none().then(|| gpui::canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).into_any_element())
 }
 
 fn ch(cx: &App) -> f32 {
@@ -90,10 +159,14 @@ pub fn draw(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
     }
     let centred = p.layout == Layout::Centred;
     let look = look(p, &c.name);
+    let gone = if gryt_core::spring::reduced() { 0.0 } else { progress() };
+    let lift = span(gone, 0.0, 0.7);
     let size = crate::probe::bounds(&format!("poster:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
     let title = (view.window_width() as f32 * 0.06).clamp(36.0, 64.0);
     let words = div()
         .relative()
+        .top(px(-40.0 * lift))
+        .opacity(1.0 - lift)
         .flex()
         .flex_col()
         .gap_3()
@@ -134,9 +207,75 @@ pub fn draw(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
             .rounded(px(radius()))
             .overflow_hidden()
             .child(crate::probe::probe(format!("poster:{}", c.id)))
+            .children(until_sized(size))
             .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(radius()))))
-            .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern(url, w, h, PAT_OVER)))
+            .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern_layer(url, w, h, PAT_OVER * (gone - 1.0), h + PAT_OVER, 0.0)))
             .child(words)
+            .into_any_element(),
+    )
+}
+
+// The header over the poster's colours: it wipes in from the bottom as the poster scrolls away.
+pub fn strip(c: &ChannelRow, lead: AnyElement, buttons: AnyElement) -> AnyElement {
+    let Some(p) = c.poster.as_ref() else { return lead };
+    let look = look(p, &c.name);
+    let gone = progress();
+    let shown = span(gone, 0.1, 0.9);
+    let size = crate::probe::bounds(&format!("strip:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+    let pill = |child: AnyElement| {
+        div()
+            .relative()
+            .flex()
+            .min_w(px(0.0))
+            .items_center()
+            .px(px(14.0))
+            .py(px(6.0))
+            .rounded(px(t::radius_xl() - 20.0))
+            .bg(rgba((t::NEUTRAL_3 << 8) | (0.82 * shown * 255.0).round() as u32))
+            .when(shown > 0.0, |d| d.backdrop_blur(px(8.0 * shown)))
+            .child(child)
+    };
+    div()
+        .relative()
+        .flex()
+        .min_w(px(0.0))
+        .items_center()
+        .gap_2()
+        .mb_4()
+        .p_2()
+        .rounded(px(radius()))
+        .child(crate::probe::probe(format!("strip:{}", c.id)))
+        .children(until_sized(size))
+        .children(size.and_then(|(w, h)| strip_back(&look, w, h, gone)))
+        .child(pill(lead))
+        .child(pill(buttons).flex_none().ml_auto())
+        .into_any_element()
+}
+
+fn strip_back(look: &Look, w: f32, h: f32, gone: f32) -> Option<AnyElement> {
+    let (from, alpha, drift) = if gryt_core::spring::reduced() {
+        (0.0, span(gone, 0.3, 0.7), 0.0)
+    } else {
+        ((1.0 - span(gone, 0.1, 0.9)) * h, 1.0, STRIP_OVER * (1.0 - gone))
+    };
+    if from >= h || alpha <= 0.0 {
+        return None;
+    }
+    let fill = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .top(px(from))
+        .overflow_hidden()
+        .child(div().absolute().left_0().right_0().bottom_0().h(px(h)).children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(radius())))));
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .opacity(alpha)
+            .child(fill)
+            .children(look.pattern.as_deref().and_then(|url| pattern_layer(url, w, h, drift, h + STRIP_OVER, from)))
             .into_any_element(),
     )
 }
