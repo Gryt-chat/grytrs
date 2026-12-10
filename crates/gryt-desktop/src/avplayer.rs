@@ -108,6 +108,10 @@ impl Player {
         Self::open_as(source, Some(FORMAT_BGRA))
     }
 
+    pub fn duration_of(_: &str) -> Option<f64> {
+        None
+    }
+
     fn open_as(source: &str, format: Option<u32>) -> Option<Player> {
         // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
         unsafe {
