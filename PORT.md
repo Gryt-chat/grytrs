@@ -2269,25 +2269,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       socket. Show me around says the tour isn't ported. The splash line
       swaps where Gryt crossfades it, and it doesn't fade out. The Norway
       flag shows as the letters NO, since Windows has no flag emoji.
-- [x] `OnboardingTour`, `TourCursor` and the tour's `steps.ts` as `tour.rs`
-      in Core and in the desktop crate. Core has the six steps, the clock
-      (260ms fade, 650ms settle, 675ms trip, 2.5 seconds to wait for a
-      control) and where the card goes. A control the tour points at carries
-      an `anchor` that records where it was drawn, the way `data-tour` lets
-      Gryt find it. Only the profile avatar and the add-server button have
-      one. The other four controls live in settings and the add-server
-      dialog, which aren't ported, so those steps wait 2.5 seconds and skip
-      themselves the way Gryt's do. The spotlight is 8px round the control
-      with a 2px accent ring. The 320px card fades in over 500ms, and the red
-      cursor travels from the middle of the window. Show me around in the
-      welcome starts it. 3 tests. `node scripts/gq.mjs tour [n|off]`.
-      Checked the cursor's trip, steps 1 and 4, and the tour ending by itself
-      after steps 5 and 6.
-      Blocked in part. The route isn't walked, so the cursor doesn't press
-      the avatar or open settings on the way. The scrim is four panes, so its
-      corners are square where Gryt's shadow follows the ring's radius. The
-      cursor glides on an ease-out where Gryt's springs, and it doesn't
-      bounce on a press. Escape doesn't end the tour yet.
+- [x] `OnboardingTour`, `GuideOwl` and the tour's `steps.ts` as `tour.rs`
+      in Core and the desktop crate, with `owl.rs` drawing the owl from
+      Core's `guide_owl`. Gryt's tour has been the owl since GRYT-2041, with
+      no card or cursor. Core has the six steps in Gryt's current words, with
+      mood, point, enter and viaIfHidden, the clock (3.6s hello, 260ms fade,
+      500ms force, 420ms hops, 650ms settle, 1.3s flight, 2.5s to wait for a
+      control, 2.6s goodbye) and where the owl sits. Every control the tour
+      names carries an `anchor`, the way `data-tour` does. The hops really
+      click them, so the avatar opens its menu, Settings opens, the X closes
+      it and the add-server dialog opens on Join. The bubble, the n/6 pill
+      with Skip, Back and Next, the 8px cut with its accent ring, Escape and a
+      second Escape all work as Gryt's do. 9 tests.
+      `node scripts/gq.mjs tour [n|off|escape]`. Checked on Windows: all six
+      steps land, then the goodbye closes it.
+      Blocked in part. The scrim is four panes, so its corners are square.
+      The owl doesn't duck for a focused password field, and the paws have no
+      inner shadow. A target below the fold isn't scrolled to. The owner tour
+      (`ownerTourSteps`) isn't ported.
 - [x] `termsPrompt` as `terms.rs` in Core and in the desktop crate, with
       `@gryt/core`'s `termsAgreement` from the published 0.32.0. Sending
       from the composer waits on it, the way `ChatEditor` does: the draft

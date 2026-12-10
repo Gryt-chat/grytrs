@@ -130,7 +130,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
 | Skeleton pulse | `animate-pulse` | 2s | yes, off the clock so every bar pulses together (`skeletons.rs`) |
 | Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | yes, retargets from where it's drawn (`tour.rs`) |
-| Guide owl | `GuideOwl` | its own tweens | no |
+| Guide owl | `GuideOwl` | its own tweens | yes: `owl.rs` paints Core's `guide_owl::scene` and runs the same tweens, flight spring, lean, gaze, wander, blink and beak. The bubble's 0.6 scale-in scales its measures, since GPUI can't scale an element |
 | Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | part: the hop and the burst (`cheer.rs`); no wing swing, no spin |
 | Discord import shine | `.discord-import-bar` | 1.6s | yes: a white 45% band sweeps each filled bar on ease-in-out while it runs, none when paused, full or under reduced motion (`discord_import.rs`) |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |

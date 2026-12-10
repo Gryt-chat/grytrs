@@ -1,7 +1,11 @@
+use crate::guide_owl::Mood;
+
+// What a step does to the app as it becomes current: half of what a first-run person needs is behind a modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Right,
-    Top,
+pub enum Enter {
+    Reset,
+    Settings(&'static str),
+    CloseAddServer,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -10,77 +14,78 @@ pub struct Step {
     pub target: &'static str,
     pub title: &'static str,
     pub body: &'static str,
-    pub side: Side,
+    pub mood: Mood,
+    pub point: bool,
+    pub enter: Option<Enter>,
     pub via: &'static [&'static str],
+    pub via_if_hidden: bool,
+}
+
+const fn step(id: &'static str, target: &'static str, title: &'static str, body: &'static str) -> Step {
+    Step { id, target, title, body, mood: Mood::Open, point: true, enter: None, via: &[], via_if_hidden: false }
 }
 
 pub const STEPS: [Step; 6] = [
     Step {
-        id: "menu",
-        target: "profile",
-        title: "Everything about you is here",
-        body: "Your profile, your settings, and signing in when you want to. Bottom left, always.",
-        side: Side::Right,
-        via: &[],
+        enter: Some(Enter::Reset),
+        ..step("menu", "profile", "Everything about you is here", "Your profile, your settings, and signing in when you want to, all from this menu.")
     },
     Step {
-        id: "profile",
-        target: "profile-editor",
-        title: "Pick a name and a face",
-        body: "A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever.",
-        side: Side::Right,
+        mood: Mood::Wink,
         via: &["profile", "menu-settings"],
+        enter: Some(Enter::Settings("profile")),
+        ..step("profile", "profile-editor", "Pick a name and a face", "A nickname, and a picture if you want one. Neither is permanent, and you can change them whenever.")
     },
     Step {
-        id: "account",
-        target: "account-signin",
-        title: "An account, if you ever want one",
-        body: "You do not need one. It carries your servers and settings between machines, and that is the only thing it is for.",
-        side: Side::Right,
         via: &["settings-account"],
+        enter: Some(Enter::Settings("account")),
+        ..step(
+            "account",
+            "account-signin",
+            "An account, if you want one",
+            "Gryt works without one. An account gives you a way back in if you lose this device, and makes you the same person on every server. Some servers only let in people who have one.",
+        )
     },
     Step {
-        id: "server",
-        target: "add-server",
-        title: "Gryt is empty until you join a server",
-        body: "This is where you add one, whether it is a friend's or your own.",
-        side: Side::Right,
         via: &["settings-close"],
+        enter: Some(Enter::CloseAddServer),
+        ..step("server", "add-server", "Your servers live here", "Every server you join shows up in this rail, and the + adds another, a friend's or your own.")
     },
     Step {
-        id: "join",
-        target: "join-address",
-        title: "Paste an invite to join",
-        body: "A friend's invite link goes straight in here, and a plain address works too. No account needed, and you can leave again whenever you like.",
-        side: Side::Top,
         via: &["add-server", "choose-join"],
+        via_if_hidden: true,
+        ..step(
+            "join",
+            "join-address",
+            "Paste an invite to join",
+            "A friend's invite link goes in here, and a plain address works too. Before you join, you'll see the server and whether it needs an account.",
+        )
     },
     Step {
-        id: "community",
-        target: "official-server",
-        title: "Or join our official server \u{1f44b}",
-        body: "Gryt Chat is the server we host. Come say hi, ask anything, or tell us what's broken.",
-        side: Side::Top,
-        via: &[],
+        mood: Mood::Happy,
+        ..step("community", "official-server", "Or join our official server \u{1f44b}", "Gryt Chat is the server we host. Come say hi, ask anything, or tell us what's broken.")
     },
 ];
 
+pub const HELLO: &str = "Hi! Let me show you around.";
+pub const BYE: &str = "Goodbye! Enjoy Gryt!";
 pub const HALO: f32 = 8.0;
-pub const OFFSET: f32 = 16.0;
-pub const CARD_WIDTH: f32 = 320.0;
 pub const TARGET_WAIT_MS: i64 = 2500;
 pub const FADE_MS: i64 = 260;
-pub const TRAVEL_MS: i64 = 675;
+pub const BYE_MS: i64 = 2600;
+pub const HELLO_MS: i64 = 3600;
+pub const FLY_MS: i64 = 1300;
+pub const HOP_MS: i64 = 420;
 pub const SETTLE_MS: i64 = 650;
-pub const SPRING_MS: i64 = 500;
-pub const WITHDRAW_MS: i64 = 200;
+pub const FORCE_MS: i64 = 500;
 
 pub const SKIP: &str = "Skip";
+pub const BACK: &str = "Back";
 pub const NEXT: &str = "Next";
 pub const DONE: &str = "Done";
 
 pub fn step_label(index: usize) -> String {
-    format!("Step {} of {}", index + 1, STEPS.len())
+    format!("{}/{}", index + 1, STEPS.len())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,51 +106,44 @@ pub fn cut(target: Rect) -> Rect {
     Rect { left: target.left - HALO, top: target.top - HALO, width: target.width + HALO * 2.0, height: target.height + HALO * 2.0 }
 }
 
-pub fn card_at(cut: Rect, side: Side, window_w: f32, window_h: f32) -> (f32, f32) {
-    match side {
-        Side::Right => {
-            let right = cut.left + cut.width + OFFSET;
-            let top = (cut.top + cut.height / 2.0 - 90.0).max(16.0).min(window_h - 220.0);
-            let left = if right + CARD_WIDTH + 16.0 <= window_w { right } else { (cut.left - CARD_WIDTH - OFFSET).max(16.0) };
-            (left, top)
-        }
-        Side::Top => {
-            let top = (cut.top - 200.0).max(16.0);
-            let left = (cut.left + cut.width / 2.0 - CARD_WIDTH / 2.0).max(16.0).min(window_w - CARD_WIDTH - 16.0);
-            (left, top)
-        }
-    }
-}
-
-pub const LOOK_AT_MS: i64 = FADE_MS + SETTLE_MS;
+pub const OWL_SIZE: f32 = 96.0;
+pub const OWL_K: f32 = OWL_SIZE / 130.0;
+pub const OWL_GAP: f32 = 14.0;
+pub const OWL_EDGE: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frame {
-    pub focus: f32,
-    pub cursor_shown: bool,
-    pub travel: f32,
-    pub give_up: bool,
+pub struct Home {
+    pub x: f32,
+    pub y: f32,
+    pub mirrored: bool,
 }
 
-pub fn frame(elapsed: i64, found_at: Option<i64>) -> Frame {
-    match found_at {
-        None => Frame {
-            focus: 0.0,
-            cursor_shown: elapsed >= FADE_MS,
-            travel: 0.0,
-            give_up: elapsed >= LOOK_AT_MS + TARGET_WAIT_MS,
-        },
-        Some(found) => {
-            let since = elapsed - found;
-            let focus_since = since - TRAVEL_MS;
-            Frame {
-                focus: (focus_since as f32 / SPRING_MS as f32).clamp(0.0, 1.0),
-                cursor_shown: focus_since < WITHDRAW_MS,
-                travel: (since as f32 / TRAVEL_MS as f32).clamp(0.0, 1.0),
-                give_up: false,
-            }
-        }
+// Left of the target and level with it, as in the video. Right of it only when the left would cover it.
+pub fn home_for(target: Option<Rect>, vw: f32, vh: f32) -> Home {
+    let Some(t) = target else { return Home { x: vw / 2.0, y: vh / 2.0, mirrored: false } };
+    let y = (t.top + t.height / 2.0).max(OWL_SIZE / 2.0 + OWL_EDGE).min(vh - OWL_SIZE / 2.0 - OWL_EDGE);
+    let left = (t.left - 140.0 * OWL_K).min(vw / 2.0).max(110.0 * OWL_K);
+    if left + OWL_SIZE / 2.0 + OWL_GAP <= t.left {
+        return Home { x: left, y, mirrored: false };
     }
+    Home { x: (t.left + t.width + OWL_GAP + OWL_SIZE / 2.0).min(vw - OWL_SIZE / 2.0 - OWL_EDGE), y, mirrored: true }
+}
+
+// How far away something has to be before the eyes turn all the way to it.
+const REACH: f32 = 360.0;
+
+pub fn gaze(dx: f32, dy: f32) -> (f32, f32) {
+    let d = dx.hypot(dy);
+    if d == 0.0 {
+        return (0.0, 0.0);
+    }
+    let m = (d / REACH).min(1.0);
+    (dx / d * m, dy / d * m)
+}
+
+// The film's read-aloud pace: 260ms a word.
+pub fn talking_ms(title: &str, body: Option<&str>) -> i64 {
+    format!("{title} {}", body.unwrap_or("")).split_whitespace().count() as i64 * 260
 }
 
 #[cfg(test)]
@@ -153,27 +151,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_step_waits_then_gives_up() {
-        assert!(!frame(100, None).cursor_shown);
-        assert!(frame(300, None).cursor_shown);
-        assert!(!frame(LOOK_AT_MS + TARGET_WAIT_MS - 1, None).give_up);
-        assert!(frame(LOOK_AT_MS + TARGET_WAIT_MS, None).give_up);
+    fn the_owl_sits_left_of_its_target_and_flips_when_that_would_cover_it() {
+        let rail = Rect { left: 12.0, top: 300.0, width: 40.0, height: 40.0 };
+        let h = home_for(Some(rail), 1280.0, 800.0);
+        assert!(h.mirrored && (h.x - (52.0 + OWL_GAP + OWL_SIZE / 2.0)).abs() < 0.01 && h.y == 320.0);
+        let field = Rect { left: 600.0, top: 790.0, width: 300.0, height: 36.0 };
+        let h = home_for(Some(field), 1280.0, 800.0);
+        assert!(!h.mirrored && (h.x - (600.0 - 140.0 * OWL_K)).abs() < 0.01 && h.y == 800.0 - OWL_SIZE / 2.0 - OWL_EDGE);
+        assert_eq!(home_for(None, 1280.0, 800.0), Home { x: 640.0, y: 400.0, mirrored: false });
     }
 
     #[test]
-    fn found_travels_then_focuses_then_withdraws() {
-        let f = frame(1000 + TRAVEL_MS / 2, Some(1000));
-        assert!((f.travel - 0.5).abs() < 0.01 && f.focus == 0.0 && f.cursor_shown);
-        let f = frame(1000 + TRAVEL_MS + SPRING_MS, Some(1000));
-        assert_eq!((f.travel, f.focus, f.cursor_shown), (1.0, 1.0, false));
+    fn its_eyes_turn_further_the_further_away_it_is() {
+        assert_eq!(gaze(0.0, 0.0), (0.0, 0.0));
+        assert_eq!(gaze(180.0, 0.0), (0.5, 0.0));
+        assert_eq!(gaze(0.0, -900.0), (0.0, -1.0));
     }
 
     #[test]
-    fn the_card_flips_when_the_right_is_full() {
-        let c = cut(Rect { left: 20.0, top: 700.0, width: 40.0, height: 40.0 });
-        assert_eq!(card_at(c, Side::Right, 1280.0, 800.0), (84.0, 580.0));
-        let c = cut(Rect { left: 1100.0, top: 100.0, width: 40.0, height: 40.0 });
-        assert_eq!(card_at(c, Side::Right, 1280.0, 800.0).0, 1092.0 - CARD_WIDTH - OFFSET);
-        assert_eq!(card_at(c, Side::Top, 1280.0, 800.0), (1280.0 - CARD_WIDTH - 16.0, 16.0));
+    fn a_line_takes_260ms_a_word() {
+        assert_eq!(talking_ms("Hi! Let me show you around.", None), 6 * 260);
+        assert_eq!(talking_ms("Two words", Some("and three more")), 5 * 260);
     }
 }

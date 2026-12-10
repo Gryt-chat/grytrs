@@ -189,6 +189,8 @@ fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'sta
                 .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(hint)),
         )
         .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::NEUTRAL_11)))
+        .relative()
+        .when(to == Step::Join, |d| d.child(crate::tour::anchor("choose-join")))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             go(this, to, cx);
             cx.notify();
