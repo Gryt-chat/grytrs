@@ -35,7 +35,7 @@ fn with(f: impl FnOnce(&mut AwayWatch, i64) -> Option<bool>) -> Option<bool> {
 }
 
 #[cfg(target_os = "macos")]
-fn idle_ms() -> Option<i64> {
+pub fn idle_ms() -> Option<i64> {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
@@ -45,9 +45,26 @@ fn idle_ms() -> Option<i64> {
     seconds.is_finite().then(|| (seconds * 1000.0) as i64)
 }
 
-// shortcut: Windows (GetLastInputInfo) and Linux fall back to input in this window; port them per platform.
-#[cfg(not(target_os = "macos"))]
-fn idle_ms() -> Option<i64> {
+#[cfg(windows)]
+pub fn idle_ms() -> Option<i64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: GetLastInputInfo writes only into the LASTINPUTINFO we sized; GetTickCount takes nothing.
+    let read = unsafe { GetLastInputInfo(&mut info) }.as_bool();
+    // SAFETY: as above.
+    read.then(|| ticks_since(unsafe { GetTickCount() }, info.dwTime))
+}
+
+// Both are 32-bit tick counts that wrap after 49.7 days, so the difference has to wrap too.
+#[cfg(any(windows, test))]
+fn ticks_since(now: u32, then: u32) -> i64 {
+    i64::from(now.wrapping_sub(then))
+}
+
+// shortcut: Linux falls back to input in this window; it needs a per-desktop idle source.
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn idle_ms() -> Option<i64> {
     None
 }
 
@@ -62,4 +79,16 @@ pub fn input() -> Option<bool> {
 
 pub fn tick() -> Option<bool> {
     with(|w, now| w.tick(now))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_time_survives_the_tick_count_wrapping() {
+        assert_eq!(ticks_since(5_000, 2_000), 3_000);
+        assert_eq!(ticks_since(5, u32::MAX - 10), 16);
+        assert_eq!(ticks_since(7, 7), 0);
+    }
 }
