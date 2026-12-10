@@ -74,6 +74,35 @@ pub fn voice_bitrate_kbps(audio: &Map<String, Value>) -> u32 {
     audio.get("voiceBitrateKbps").and_then(Value::as_f64).map_or(510, |v| v.max(0.0).round() as u32)
 }
 
+pub const USER_VOLUMES: &str = "userVolumes";
+pub const USER_VOLUME_DEFAULT: u32 = 100;
+pub const USER_VOLUME_MAX: u32 = 200;
+
+pub fn user_volumes(store: &UserStore) -> std::collections::BTreeMap<String, u32> {
+    let Some(Value::Object(all)) = store.0.get(USER_VOLUMES) else { return Default::default() };
+    all.iter().filter_map(|(id, v)| Some((id.clone(), v.as_f64()?.clamp(0.0, f64::from(USER_VOLUME_MAX)).round() as u32))).collect()
+}
+
+pub fn set_user_volume(store: &mut UserStore, server_user_id: &str, percent: Option<u32>) {
+    let mut all = match store.0.remove(USER_VOLUMES) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    match percent {
+        Some(p) => {
+            all.insert(server_user_id.to_string(), json!(p.min(USER_VOLUME_MAX)));
+        }
+        None => {
+            all.remove(server_user_id);
+        }
+    }
+    store.set(USER_VOLUMES, Value::Object(all));
+}
+
+pub fn user_volume_gain(volumes: &std::collections::BTreeMap<String, u32>, server_user_id: &str) -> f32 {
+    volumes.get(server_user_id).copied().unwrap_or(USER_VOLUME_DEFAULT) as f32 / 100.0
+}
+
 pub fn save_audio_effects(store: &mut UserStore, a: &crate::voice_effects::Audio) {
     store.set("micVolume", json!(a.volume));
     store.set("noiseGate", json!(a.noise_gate));
@@ -97,6 +126,29 @@ mod tests {
         assert_eq!(audio_effects(&load_audio(&back)), a);
         assert_eq!(audio_effects(&load_audio(&UserStore::default())), crate::voice_effects::DEFAULTS);
         assert_eq!(UserStore::from_json("not json"), UserStore::default());
+    }
+
+    #[test]
+    fn per_person_volumes_are_one_map_keyed_by_server_user_id() {
+        let mut store = UserStore::default();
+        assert!(user_volumes(&store).is_empty());
+        assert_eq!(user_volume_gain(&user_volumes(&store), "user_a"), 1.0);
+        set_user_volume(&mut store, "user_a", Some(150));
+        set_user_volume(&mut store, "user_b", Some(100));
+        set_user_volume(&mut store, "user_c", Some(900));
+        let back = UserStore::from_json(&store.to_json());
+        assert_eq!(back.get(USER_VOLUMES, Value::Null), json!({ "user_a": 150, "user_b": 100, "user_c": 200 }));
+        let v = user_volumes(&back);
+        assert_eq!(user_volume_gain(&v, "user_a"), 1.5);
+        assert_eq!(user_volume_gain(&v, "user_b"), 1.0);
+        assert_eq!(user_volume_gain(&v, "user_c"), 2.0);
+        set_user_volume(&mut store, "user_a", None);
+        assert_eq!(store.get(USER_VOLUMES, Value::Null), json!({ "user_b": 100, "user_c": 200 }));
+        store.set(USER_VOLUMES, json!({ "user_d": -5, "user_e": "loud", "user_f": 49.6 }));
+        assert_eq!(user_volumes(&store).into_iter().collect::<Vec<_>>(), vec![("user_d".to_string(), 0), ("user_f".to_string(), 50)]);
+        store.set(USER_VOLUMES, json!("broken"));
+        set_user_volume(&mut store, "user_g", Some(0));
+        assert_eq!(store.get(USER_VOLUMES, Value::Null), json!({ "user_g": 0 }));
     }
 
     #[test]

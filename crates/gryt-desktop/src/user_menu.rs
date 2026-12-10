@@ -233,7 +233,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         popup = popup.child(row(ix, item, &open, &host, cx));
     }
     if !is_self {
-        let volume = view.user_volumes.get(&open.server_user_id).copied().unwrap_or(100);
+        let volume = crate::prefs::user_volume(&open.server_user_id);
         let who = open.server_user_id.clone();
         popup = popup.child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER))).child(
             div()
@@ -250,7 +250,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(um::VOLUME))
                         .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(format!("{volume}%"))),
                 )
-                .child(crate::display::slider("user-volume", volume, 0, 200, 1, move |this, v| this.set_user_volume(&who, v), cx)),
+                .child(crate::display::slider("user-volume", volume, 0, 200, 1, move |this, v| this.set_user_volume(&who, Some(v)), cx)),
         );
         if volume != 100 {
             let who = open.server_user_id.clone();
@@ -267,7 +267,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            this.set_user_volume(&who, 100);
+                            this.set_user_volume(&who, None);
                             cx.notify();
                         }),
                     ),
