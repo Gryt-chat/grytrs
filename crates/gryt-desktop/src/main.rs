@@ -9443,7 +9443,15 @@ fn sidebar_row(
                         if text_in_voice && !selected {
                             this.open_channel(&id);
                         }
-                        this.join_voice(&id);
+                        let here = {
+                            let st = this.shared.lock().expect("ui state");
+                            st.in_voice.as_deref() == Some(id.as_str())
+                                && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
+                                    || gryt_core::voice_lifecycle::opening(st.voice_state))
+                        };
+                        if !here {
+                            this.join_voice(&id);
+                        }
                     } else {
                         this.open_channel(&id);
                     }
