@@ -163,6 +163,7 @@ pub mod events {
     pub const FOLDER_SCOPE_SET: &str = "server:folders:scope:set";
     pub const FOLDER_SCOPE: &str = "server:folders:scope";
     pub const CHANNEL_UPSERT: &str = "server:channels:upsert";
+    pub const CHANNEL_LOOK: &str = "server:channels:look";
     pub const SIDEBAR_ITEM_UPSERT: &str = "server:sidebar:item:upsert";
     pub const READ_SET: &str = "read:set";
     pub const MENTIONS_SEEN: &str = "mentions:seen";

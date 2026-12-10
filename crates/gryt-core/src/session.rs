@@ -336,6 +336,11 @@ pub enum Command {
         label: Option<String>,
         spacer_height: Option<i64>,
     },
+    SaveChannelLook {
+        channel_id: String,
+        poster: Option<Value>,
+        color: Option<String>,
+    },
     SaveChannel {
         channel_id: String,
         name: String,
@@ -1175,6 +1180,10 @@ impl Session {
                     "label": label,
                     "spacerHeight": spacer_height,
                 }),
+            ),
+            Command::SaveChannelLook { channel_id, poster, color } => self.emit(
+                events::CHANNEL_LOOK,
+                json!({ "channelId": channel_id, "poster": poster, "color": color }),
             ),
             Command::SaveChannel {
                 channel_id,

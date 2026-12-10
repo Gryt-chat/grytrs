@@ -14,6 +14,8 @@ const FOLDER_NOTE: &str = "Channels in this folder follow these permissions unle
 pub enum Menu {
     Level,
     Bitrate,
+    Poster,
+    Fill,
 }
 
 pub const BITRATES: [(&str, Option<i64>); 7] = [
@@ -257,6 +259,9 @@ pub fn edit(
                     ));
                 }
             }
+            if page == Page::Look {
+                body.push(crate::channel_look::page(view, cx));
+            }
             if page == Page::Notifications {
                 body.push(levels(view, cx));
             }
@@ -396,6 +401,7 @@ pub enum Page {
     #[default]
     Overview,
     Voice,
+    Look,
     Notifications,
     Permissions,
 }
@@ -404,6 +410,8 @@ pub fn pages(kind: kinds::Kind) -> Vec<(Page, &'static str)> {
     let mut all = vec![(Page::Overview, "Overview")];
     if kind == kinds::Kind::Voice {
         all.push((Page::Voice, "Voice"));
+    } else {
+        all.push((Page::Look, "Look"));
     }
     all.push((Page::Notifications, "Notifications"));
     all.push((Page::Permissions, "Permissions"));
@@ -624,6 +632,8 @@ mod tests {
         let voice: Vec<Page> = pages(kinds::Kind::Voice).into_iter().map(|(p, _)| p).collect();
         assert_eq!(voice, [Page::Overview, Page::Voice, Page::Notifications, Page::Permissions]);
         assert!(pages(kinds::Kind::Chat).iter().all(|(p, _)| *p != Page::Voice));
+        assert_eq!(pages(kinds::Kind::Forum)[1].0, Page::Look);
+        assert_eq!(shown(Page::Look, kinds::Kind::Voice), Page::Overview);
         assert_eq!(shown(Page::Voice, kinds::Kind::Chat), Page::Overview);
         assert_eq!(shown(Page::Permissions, kinds::Kind::Forum), Page::Permissions);
     }
