@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use gryt_core::stream_quality::{self as sq, Capabilities, Mode};
 use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
 use gryt_core::video_wire::{Codec, Header};
+use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::{GUID, Interface, PWSTR};
@@ -16,6 +17,7 @@ pub const CAMERA_TRACK: u8 = 0;
 const FAILED: &str = "Failed to start camera. Please try again.";
 const NONE: &str = "No camera detected. Make sure one is connected.";
 const BUSY: &str = "Failed to start camera — is it in use by another application?";
+const DENIED: &str = "Camera access was denied. Check your permissions.";
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -176,13 +178,13 @@ fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Devic
     let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     // SAFETY: Media Foundation source reader set-up on objects made here.
     unsafe {
-        let source = Device(activate.ActivateObject().map_err(|_| BUSY)?, activate.clone());
+        let source = Device(activate.ActivateObject().map_err(|e| taken(&e))?, activate.clone());
         let mut attrs = None;
         MFCreateAttributes(&mut attrs, 2).map_err(|_| FAILED)?;
         let attrs = attrs.ok_or(FAILED)?;
         attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(|_| FAILED)?;
         attrs.SetUINT32(&MF_LOW_LATENCY, 1).map_err(|_| FAILED)?;
-        let reader = MFCreateSourceReaderFromMediaSource(&source.0, &attrs).map_err(|_| BUSY)?;
+        let reader = MFCreateSourceReaderFromMediaSource(&source.0, &attrs).map_err(|e| taken(&e))?;
         let mut natives = Vec::new();
         while let Ok(t) = reader.GetNativeMediaType(stream, natives.len() as u32) {
             natives.push(t);
@@ -353,8 +355,14 @@ fn lost(e: &windows::core::Error) -> &'static str {
     match e.code() {
         MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED => NONE,
         MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED => BUSY,
+        E_ACCESSDENIED => DENIED,
         _ => FAILED,
     }
+}
+
+// Windows' camera privacy switch fails the open with E_ACCESSDENIED; Chromium reports that as NotAllowedError.
+fn taken(e: &windows::core::Error) -> &'static str {
+    if e.code() == E_ACCESSDENIED { DENIED } else { BUSY }
 }
 
 pub fn error() -> Option<&'static str> {
@@ -621,6 +629,14 @@ mod tests {
         let mut f = Nv12 { width: 4, height: 2, data: vec![1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 20, 21] };
         mirror(&mut f);
         assert_eq!(f.data, [4, 3, 2, 1, 8, 7, 6, 5, 20, 21, 10, 11]);
+    }
+
+    #[test]
+    fn a_blocked_camera_reads_as_denied_and_a_taken_one_as_busy() {
+        assert_eq!(taken(&E_ACCESSDENIED.into()), DENIED);
+        assert_eq!(lost(&E_ACCESSDENIED.into()), DENIED);
+        assert_eq!(taken(&MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED.into()), BUSY);
+        assert_eq!(lost(&MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.into()), NONE);
     }
 
     #[test]

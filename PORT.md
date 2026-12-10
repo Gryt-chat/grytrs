@@ -1099,6 +1099,7 @@ here, ahead of everything else, against the TSX.
       frame finds none. The camera follows the viewers' reports through a live bitrate on the hardware encoder, and stops encoding while nobody watches, with a keyframe when someone comes back (#934).
       Checked with the synthetic camera and a Cam Link 4K at 1920x1080: about 31 fps watched, none while the viewer was out of the call, and 32-34 again each time over four rounds.
       The Cam Link had no signal, so its frames were black and rate control had nothing to react to. With a signal (2026-12-10), the 1 ms timer kept the rate at about 3.7 Mbit/s at 1080p30 where it had fallen to the floor (#1096), and releasing frames on the camera's own clock took a 60 fps camera from 56-58 fps at the viewer to 59.4-60.2 (#1098).
+      Windows' camera privacy switch fails the open with E_ACCESSDENIED, which now reads "Camera access was denied. Check your permissions." as Gryt's NotAllowedError does, rather than "in use by another application". Unit-tested only: the switch is on here and wasn't turned off for it.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
