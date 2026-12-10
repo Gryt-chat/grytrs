@@ -302,9 +302,20 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
 fn desktop(cx: &mut Context<Client>) -> AnyElement {
     let mut page = container().child(plain_heading(us::DESKTOP_TITLE));
     if crate::login_item::supported() {
-        page = page
-            .child(toggle("open-at-login", us::OPEN_AT_LOGIN, us::OPEN_AT_LOGIN_TEXT, crate::login_item::enabled(), |_, on| crate::login_item::set(on), cx))
-            .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)));
+        let (title, text) = if cfg!(target_os = "macos") { (us::OPEN_AT_LOGIN, us::OPEN_AT_LOGIN_TEXT) } else { (us::START_WITH_WINDOWS, us::START_WITH_WINDOWS_TEXT) };
+        let on = crate::login_item::enabled();
+        page = page.child(toggle("open-at-login", title, text, on, |_, on| crate::login_item::set(on), cx));
+        if on && cfg!(windows) {
+            page = page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).child(toggle(
+                "start-minimized-on-login",
+                us::START_MINIMIZED,
+                us::START_MINIMIZED_TEXT,
+                crate::login_item::start_minimized(),
+                |_, on| crate::login_item::set_start_minimized(on),
+                cx,
+            ));
+        }
+        page = page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)));
     }
     if crate::tray::running() {
         page = page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, us::CLOSE_TO_TRAY_TEXT, crate::tray::close_to_tray(), |_, on| crate::tray::set_config("closeToTray", on), cx));

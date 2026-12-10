@@ -312,6 +312,9 @@ pub fn remember_window() {
         }
         // SAFETY: enumerates this thread's own windows with a callback that only reads them.
         unsafe { EnumThreadWindows(GetCurrentThreadId(), first, 0) };
+        if WINDOW.load(Ordering::Relaxed) != 0 && crate::login_item::start_hidden() {
+            println!("tray     start hidden {}", hide_window());
+        }
     }
 }
 

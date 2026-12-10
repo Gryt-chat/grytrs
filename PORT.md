@@ -3326,9 +3326,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `SMAppService.mainAppService`, as Electron's `setLoginItemSettings`
       does. Gryt leaves Start minimized off on the Mac. Checked: the service
       answers its status, and the switch stays hidden in a bare binary.
-      Registering wasn't run on this Mac. Start with Windows and Start
-      minimized wait for a Windows installer. Updates is blocked for the same
-      reason: there's no installer to update and no release to check against.
+      Registering wasn't run on this Mac. On Windows it's Start with Windows,
+      which writes the `chat.gryt.rs` value under `HKCU\...\CurrentVersion\Run`
+      as `"<exe>" --gryt-autostart` and clears Task Manager's
+      `StartupApproved` entry for it, as Electron does. The port quotes the
+      exe; Gryt's own value isn't quoted. Each launch rewrites or deletes the
+      value to match the setting. Start minimized on login shows under it
+      while it's on, and a launch with `--gryt-autostart` and that on starts
+      hidden in the tray. Gryt defaults Start with Windows to on because its
+      installer is what runs it; the port has no Windows installer, so it
+      starts off. Checked on Windows: both rows draw, turning it on wrote the
+      value and turning it off removed it (`reg query`), a launch with the
+      flag logged `tray visible false` and the tray brought it back, and a
+      plain launch showed the window. Not checked: a real sign-in, and
+      whether the window flashes for a frame before hiding. Updates is
+      blocked because there's no installer to update and no release to
+      check against.
 - [x] Settings helpers with no page of their own, in Core and not wired in
       yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
       `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
