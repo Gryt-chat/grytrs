@@ -82,7 +82,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity and y on `SNAPPY`, no scale; no link row to animate |
 | Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | picked row's background 0.1s ease | yes, `glide` in `call_motion.rs` (`picked_bg` in `chat.rs`) |
 | Poll result bars | `.poll-bar` | width 300ms ease | yes, `glide`: a new count starts from the width shown, and a bar seen for the first time doesn't move, as a CSS transition doesn't on mount |
-| Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | no |
+| Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | yes: `media_player.rs` draws Gryt's capsule, the seek bar grows 4 to 6px and the level slides out to 64px on a 150ms ease, reversing from where it is |
 | Lightbox | `react-motion-lightbox` | springs 380/36, flick | yes |
 | Spoiler/profanity reveal | `ProfanityBlur` | `filter 0.2s` on the blurred span | nothing to port: a click swaps the blurred span for another element, so the transition never runs |
 
@@ -96,7 +96,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, `PANEL` (`panel_motion.rs`) |
 | Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | yes, 300/30 (`panel_motion.rs`), drawn at its full width in a clipped slot that also takes back the row's gaps |
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
-| Folder opens | `ChannelList` | height+opacity 0.25s | no: its rows fade in and the ones below spring down (`channel_motion.rs`), but there's no height; `reveal.rs` doesn't fit a flat list |
+| Folder opens | `ChannelList` | rows fade 0.2s from y −8, rows below on a layout spring 350/30 | yes: `channel_motion.rs`. The web animates no height here; that 0.25s belongs to the voice members block |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s in and out, not on first mount | yes, `fade` on `easeInOut` (a Motion transition with only a duration uses it), drawn until it has faded out |
 | Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). Next: the rows that use `group_hover` |
@@ -120,7 +120,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | What | TS | Motion | Have |
 |---|---|---|---|
 | Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
-| Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
+| Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | yes: a dialog over another draws no scrim of its own, as Base UI does, and the one underneath gets black at 40% and a 3px backdrop blur over its box, 160ms ease (`ui::over_nested`) |
 | Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, `PANEL` (`panel_motion::drawer`) |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, `QUICK` (`reveal.rs`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | yes: accent-a4 held to 55% of 1600 ms, then ease-out to clear, after the page glides the row to centre (`scroll_centre`) |
@@ -132,7 +132,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | yes, retargets from where it's drawn (`tour.rs`) |
 | Guide owl | `GuideOwl` | its own tweens | no |
 | Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | part: the hop and the burst (`cheer.rs`); no wing swing, no spin |
-| Discord import shine | `.discord-import-bar` | 1.6s | no |
+| Discord import shine | `.discord-import-bar` | 1.6s | yes: a white 45% band sweeps each filled bar on ease-in-out while it runs, none when paused, full or under reduced motion (`discord_import.rs`) |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
 | Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | no |
 | Theme editor motion preview | `theme/motion` | the draft's curve | yes |

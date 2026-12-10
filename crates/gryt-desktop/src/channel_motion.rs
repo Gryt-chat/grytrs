@@ -131,10 +131,9 @@ impl State {
                             self.moving.insert(p.key.clone(), (dy, now));
                         }
                     }
-                    None if !p.row.item.parent_item_id.as_ref().is_some_and(|f| old.iter().any(|o| &o.key == f)) => {
+                    None => {
                         self.entering.insert(p.key.clone(), now);
                     }
-                    None => {}
                 }
             }
             for o in old.into_iter().filter(|o| !placed.iter().any(|p| p.key == o.key)) {
@@ -200,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_folder_does_not_drop_its_rows_in() {
+    fn opening_a_folder_fades_its_rows_in() {
         let mut s = State::default();
         let shut = [row("folder", None)];
         s.plan(&shut);
@@ -209,6 +208,6 @@ mod tests {
         s.measured(&[at(10.0)]);
         s.plan(&[row("folder", None), row("child", Some("folder"))]);
         s.measured(&[at(10.0), at(40.0)]);
-        assert!(!s.entering.contains_key("child"));
+        assert!(s.entering.contains_key("child"));
     }
 }

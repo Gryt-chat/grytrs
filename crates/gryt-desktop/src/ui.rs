@@ -612,7 +612,74 @@ pub fn tip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut gpui::Window, &m
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-// Every modal's full-window layer: Gryt's `gryt-dialog-backdrop`, black at 60% with the backdrop blur.
-pub fn scrim(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
-    div().id(id).absolute().inset_0().flex().items_center().justify_center().bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR))
+thread_local! {
+    static SCRIMS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    static POPUPS: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+pub fn scrims_begin() {
+    SCRIMS.with(|s| s.borrow_mut().clear());
+}
+
+pub fn scrims_drawn() -> usize {
+    SCRIMS.with(|s| s.borrow().len())
+}
+
+// `gryt-dialog-backdrop`; a dialog opened over another gets none, as Base UI draws no nested Backdrop.
+pub fn scrim(id: &'static str) -> Stateful<Div> {
+    let nested = SCRIMS.with(|s| {
+        let mut s = s.borrow_mut();
+        s.push(id);
+        s.len() > 1
+    });
+    div()
+        .on_children_prepainted(move |b, _, _| {
+            if let Some(popup) = b.last() {
+                POPUPS.with(|p| p.borrow_mut().insert(id, *popup));
+            }
+        })
+        .id(id)
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(!nested, |d| d.bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR)))
+}
+
+const NESTED_MS: f32 = 160.0;
+
+// `.gryt-dialog[data-nested-dialog-open]` on the dialog underneath; outside the upper one's spring.
+pub fn over_nested(key: &'static str, below: usize, closing: Option<std::time::Duration>, overlay: gpui::AnyElement) -> gpui::AnyElement {
+    if below == 0 || scrims_drawn() <= below {
+        return overlay;
+    }
+    let Some(popup) = SCRIMS.with(|s| s.borrow().get(below - 1).copied()).and_then(|id| POPUPS.with(|p| p.borrow().get(id).copied())) else {
+        return overlay;
+    };
+    let now = crate::now_ms();
+    let ease = |p: f32| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p);
+    let k = match closing {
+        None => crate::call_motion::tween(crate::call_motion::mounted(key, now), NESTED_MS, now, ease),
+        Some(gone) => 1.0 - ease((gone.as_secs_f32() * 1000.0 / NESTED_MS).min(1.0)),
+    };
+    let origin = crate::probe::bounds(key).map(|b| b.origin).unwrap_or_default();
+    let at = popup.origin - origin;
+    div()
+        .absolute()
+        .inset_0()
+        .child(crate::probe::probe(key))
+        .child(
+            div()
+                .absolute()
+                .left(at.x)
+                .top(at.y)
+                .w(popup.size.width)
+                .h(popup.size.height)
+                .rounded(px(t::radius_surface()))
+                .bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.4 * k })
+                .backdrop_blur(px(t::BACKDROP_BLUR * k)),
+        )
+        .child(overlay)
+        .into_any_element()
 }
