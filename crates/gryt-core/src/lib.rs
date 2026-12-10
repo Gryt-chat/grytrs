@@ -216,6 +216,7 @@ pub mod server_order;
 pub mod server_plugins;
 pub mod server_overview;
 pub mod semver;
+pub mod send_queue;
 pub mod server_pins;
 pub mod server_ring;
 pub mod server_confirm;

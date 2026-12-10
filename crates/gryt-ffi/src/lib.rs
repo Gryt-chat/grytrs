@@ -1147,7 +1147,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let text = st.apply_server_deafened(deafened);
             Some(mute_json(st, Some(text.to_string())))
         }
-        Event::ChatError(error) => {
+        Event::ChatError(error, _) => {
             let shown = st.apply_chat_error(&error, host, now_ms());
             Some(json!({ "type": "chat_error", "message": shown.toast.map(|t| t.1), "until": shown.countdown_until }))
         }

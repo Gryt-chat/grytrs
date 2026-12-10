@@ -677,6 +677,8 @@ pub struct Message {
     #[serde(default)]
     pub failed: bool,
     #[serde(default)]
+    pub nonce: Option<String>,
+    #[serde(default)]
     pub imported_from: Option<String>,
     #[serde(default)]
     pub sealed: Option<String>,

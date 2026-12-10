@@ -794,6 +794,8 @@ pub struct Shared {
     pub deafened: bool,
     pub muted_before_deafen: bool,
     pub appended: u64,
+    pub sends: gryt_core::send_queue::SendQueue<Command>,
+    pub failed_sends: std::collections::HashMap<String, Command>,
 }
 
 impl std::ops::Deref for Shared {
@@ -1146,7 +1148,7 @@ impl Client {
                         if editing.is_none() && thread_id.is_none() {
                             leave_window(&mut self.shared.lock().expect("ui state"));
                         }
-                        let _ = self.commands.send(match editing {
+                        send_chat(&self.shared, &self.commands, match editing {
                             Some(message_id) => Command::Edit { conversation_id, message_id, text },
                             None => Command::Send {
                                 thread_id,
@@ -3371,6 +3373,12 @@ impl Client {
     }
 
     fn tick(&mut self) {
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
+            if st.sends.next_at().is_some_and(|at| at <= now_ms() as f64) {
+                pump_sends(&mut st, &server.commands);
+            }
+        }
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
             let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
             if !moved.is_empty() {
@@ -8786,7 +8794,20 @@ impl Client {
         if let Some((conversation_id, mls)) = self.dm_shown() {
             let id = message_id.to_string();
             let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
+            return;
         }
+        let Some(nonce) = message_id.strip_prefix("pending-") else { return };
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(send) = st.failed_sends.remove(nonce) else { return };
+        if again {
+            st.sends.add(nonce, send, now_ms() as f64);
+        } else {
+            for list in st.state.lists_mut() {
+                list.retain(|m| m.message_id != message_id);
+            }
+            st.revision += 1;
+        }
+        pump_sends(&mut st, &self.commands);
     }
 
     fn delete(&self, message_id: &str) {
@@ -11816,6 +11837,61 @@ fn spawn_voice_joiner(
     });
 }
 
+pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command) {
+    let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
+        let _ = commands.send(command);
+        return;
+    };
+    let nonce = mls_desktop::new_id();
+    let mut st = shared.lock().expect("ui state");
+    let me = st.me.clone();
+    let name = st.members.iter().find(|m| m.id == me).map(|m| m.name.clone());
+    let row = serde_json::json!({
+        "conversationId": conversation_id, "messageId": format!("pending-{nonce}"), "senderServerUserId": me,
+        "senderNickname": name, "text": text, "createdAt": now_ms(), "replyToMessageId": reply_to,
+    });
+    if let Ok(row) = serde_json::from_value(row) {
+        st.revision += 1;
+        if st.state.apply_message(row).0 {
+            st.appended += 1;
+        }
+    }
+    st.sends.add(&nonce, command, now_ms() as f64);
+    pump_sends(&mut st, commands);
+}
+
+fn pump_sends(st: &mut Shared, commands: &UnboundedSender<Command>) {
+    for step in st.sends.due(now_ms() as f64) {
+        match step {
+            gryt_core::send_queue::Step::Send(nonce, send) => {
+                let _ = commands.send(Command::Nonced { nonce, send: Box::new(send) });
+            }
+            gryt_core::send_queue::Step::Fail(nonce, send) => {
+                st.failed_sends.insert(nonce, send);
+            }
+        }
+    }
+    mark_sends(st);
+    redraw_at(st.sends.next_at());
+}
+
+fn mark_sends(st: &mut Shared) {
+    let (sends, failed, mut changed) = (&st.sends, &st.failed_sends, false);
+    for list in st.state.lists_mut() {
+        for m in list.iter_mut() {
+            if let Some(nonce) = m.message_id.strip_prefix("pending-") {
+                let (waiting, gone) = (sends.waiting(nonce), failed.contains_key(nonce));
+                changed |= (m.waiting, m.failed) != (waiting, gone);
+                (m.waiting, m.failed) = (waiting, gone);
+            }
+        }
+    }
+    if changed {
+        st.revision += 1;
+        wake();
+    }
+}
+
 fn show_down(st: &mut Shared, gave_up: bool) {
     st.link = if gave_up { gryt_core::server_ring::Link::Down } else { gryt_core::server_ring::Link::Reconnecting };
     if gave_up {
@@ -11917,6 +11993,8 @@ fn spawn_session(
                         }
                         Event::Ready => {
                             at.came_up = true;
+                            st.sends.restored();
+                            pump_sends(&mut st, &auto_tx);
                             avatar_change::joined(&st.host);
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
@@ -12072,6 +12150,14 @@ fn spawn_session(
                         }
                         Event::Message(mut m) => {
                             st.revision += 1;
+                            if let Some(nonce) = m.nonce.clone() {
+                                st.sends.echoed(&nonce);
+                                st.failed_sends.remove(&nonce);
+                                let id = format!("pending-{nonce}");
+                                for list in st.state.lists_mut() {
+                                    list.retain(|r| r.message_id != id);
+                                }
+                            }
                             group_dm::open(&shared, &st.host, &mut m);
                             let id = m.conversation_id.clone();
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
@@ -12278,10 +12364,14 @@ fn spawn_session(
                             let text = st.state.apply_server_deafened(deafened);
                             toasts::push(&mut st, toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()));
                         }
-                        Event::ChatError(error) => {
+                        Event::ChatError(error, nonce) => {
                             let now = now_ms();
                             let host = st.host.clone();
                             let shown = st.state.apply_chat_error(&error, &host, now);
+                            if let Some(gryt_core::send_queue::Step::Fail(nonce, send)) = st.sends.refused(nonce.as_deref(), &error, now as f64) {
+                                st.failed_sends.insert(nonce, send);
+                            }
+                            pump_sends(&mut st, &auto_tx);
                             redraw_at(shown.redraw_at);
                             if let Some(until) = shown.countdown_until {
                                 std::thread::spawn(move || {
@@ -12602,6 +12692,8 @@ impl gryt_session::connection::Host for Connection {
     fn dropped(&mut self, d: gryt_session::connection::Dropped<'_>) {
         let (e, backoff, gave_up) = (d.error, d.backoff, d.gave_up);
         let mut st = self.shared.lock().expect("ui state");
+        st.sends.lost();
+        mark_sends(&mut st);
         st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
         if gave_up {
             st.grace.disconnected(false, now_ms());
@@ -13517,5 +13609,35 @@ mod history_window_tests {
         switch_open(&mut st, Some("d".into()));
         assert!(st.present.is_none());
         assert_eq!(ends(&st.cache["c"]), (50, "m100".into(), "m149".into()));
+    }
+}
+
+#[cfg(test)]
+mod send_queue_tests {
+    use super::{mark_sends, pump_sends, send_chat, Command, Shared};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_channel_send_waits_goes_with_its_nonce_and_fails_on_a_second_refusal() {
+        let state = gryt_session::state::ServerState { open: Some("c".into()), me: "u1".into(), ..Default::default() };
+        let shared = Arc::new(Mutex::new(Shared { state, ..Default::default() }));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        send_chat(&shared, &tx, Command::Send { thread_id: None, conversation_id: "c".into(), text: "hi".into(), reply_to: None, attachments: vec![] });
+        let mut st = shared.lock().unwrap();
+        assert!(rx.try_recv().is_err());
+        let row = st.messages[0].clone();
+        assert!(row.message_id.starts_with("pending-") && row.waiting && !row.failed);
+        st.sends.restored();
+        pump_sends(&mut st, &tx);
+        let Ok(Command::Nonced { nonce, .. }) = rx.try_recv() else { panic!("a nonced send") };
+        assert_eq!(row.message_id, format!("pending-{nonce}"));
+        assert!(!st.messages[0].waiting);
+        for _ in 0..2 {
+            if let Some(gryt_core::send_queue::Step::Fail(n, send)) = st.sends.refused(Some(nonce.as_str()), &serde_json::json!({ "error": "x" }), 0.0) {
+                st.failed_sends.insert(n, send);
+            }
+        }
+        mark_sends(&mut st);
+        assert!(st.messages[0].failed);
     }
 }
