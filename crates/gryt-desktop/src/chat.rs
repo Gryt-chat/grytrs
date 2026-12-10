@@ -2813,7 +2813,7 @@ fn row_inner(
                     }),
                 )
         });
-    if mine && !m.waiting && !m.failed {
+    if mine && !m.waiting && !m.failed && m.sealed.is_none() {
         let on = id_edit.clone();
         toolbar = toolbar.child(
             bar_button("edit", cx).aria_label("Edit")
