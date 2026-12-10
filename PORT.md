@@ -976,17 +976,17 @@ here, ahead of everything else, against the TSX.
       Turn camera off. Closing the preview stops it. Checked between two
       port windows: the preview drew and named the camera, Turn camera on
       sent it (the other window watched 1920x1080 at 31 fps), and pressing
-      the button again turned it off. Both popups now have
-      `QualityFields`: Native with the camera's own size and fastest rate
+      the button again turned it off. Both popups have Resolution and
+      Frame rate: Native with the camera's own size and fastest rate
       (read from its AVCaptureDevice formats as `cameraCapabilities`),
-      the presets that differ from it, and Custom with Resolution and
-      Frame rate. A quality below native scales the capture output to its
+      then the sizes and rates the camera reaches. The presets were
+      dropped on 2026-12-10 (#1100); the web client still has them
+      (GRYT-2655). A quality below native scales the capture output to its
       box. Mirror my own view (`cameraMirrored` against `cameraFlipped`)
       flips your own layer. Cameras fill their tile, as `object-cover`.
       The preview keeps its choices until Turn camera on, and Cancel
       discards them; the menu applies them at once. Checked: Native read
-      1920x1080 at 60 fps on a Cam Link, Saves data restarted the preview
-      at 640x360 and 15 fps, Custom opened its two rows, and Cancel stored
+      1920x1080 at 60 fps on a Cam Link, 360p at 15 fps restarted the preview at 640x360, and Cancel stored
       nothing. The mirror isn't seen in a screenshot, since it's on the
       video layer. Settings → Voice & video → Camera
       (`camera_settings.rs`) has the Preview with its size chip, Camera
@@ -1026,19 +1026,28 @@ here, ahead of everything else, against the TSX.
       pattern (`camera_synth.rs`) that goes through the same preview, encode
       and send path, with one device named `Synthetic camera`, so all of the
       above is checked with no camera. Checked between two port windows: the
-      preview opened with Camera, Quality, the three switches, Cancel and
-      Turn camera on; Saves data restarted it at 640x360 and 15 fps; Turn
+      preview opened with Camera, Resolution, Frame rate, the three switches, Cancel and
+      Turn camera on; 360p at 15 fps restarted it at 640x360 and 15 fps; Turn
       camera on sent it (the other window took 360p at 14 fps); the menu's
-      Turn camera off stopped it; Settings > Camera ran its preview. A
-      screenshot draws video layers white, so the picture isn't seen.
+      Turn camera off stopped it; Settings > Camera ran its preview.
       The capture now asks the camera for the chosen size and rate, as
       getUserMedia's constraints do: the format inside the quality's box
       with the smallest fitness distance (the sum of how far its width,
       height and frame rate are from what was asked, as Chrome scores it),
       and the frame duration for that rate. So 720p at 60 opens a 720p30
       camera at 720p rather than 480p60; Native asks for the largest size. Before, the camera ran on its default format and the
-      encoder only dropped frames above the rate. Not checked on a real
-      camera yet (GRYT-2276). On Windows `camera_win.rs` captures through a
+      encoder only dropped frames above the rate. Checked on 2026-12-10
+      with the MacBook's built-in camera (GRYT-2276): Native opened its
+      1552x1552 Center Stage format at about 24 fps and 3.5 Mbit/s, 720p
+      reopened it at 1280x720, and a Windows port window in the same call
+      decoded it with no freezes while the Mac drew the Windows camera.
+      A window screenshot shows the video layers, so your own tile, the
+      Settings preview and remote tiles were all seen with a picture.
+      Restarting the camera quickly used to leave your own tile black, as
+      the old presenter's late drop took the new one's layer (#1097), and
+      the previews now draw on a surface of their own rather than your
+      tile's (#1099). Not seen yet: Vision on a real face, since the
+      camera here faced a desk. On Windows `camera_win.rs` captures through a
       Media Foundation source reader in NV12, picks the device's format the
       same way (`stream_quality::best_mode`), shows your own frames, encodes
       them with the share's H.264 encoder and sends them on track 0. Flip
@@ -1059,7 +1068,7 @@ here, ahead of everything else, against the TSX.
       5 ms a look, with a second look around the last face when the whole
       frame finds none. The camera follows the viewers' reports through a live bitrate on the hardware encoder, and stops encoding while nobody watches, with a keyframe when someone comes back (#934).
       Checked with the synthetic camera and a Cam Link 4K at 1920x1080: about 31 fps watched, none while the viewer was out of the call, and 32-34 again each time over four rounds.
-      The Cam Link had no signal, so its frames were black and rate control had nothing to react to.
+      The Cam Link had no signal, so its frames were black and rate control had nothing to react to. With a signal (2026-12-10), the 1 ms timer kept the rate at about 3.7 Mbit/s at 1080p30 where it had fallen to the floor (#1096), and releasing frames on the camera's own clock took a 60 fps camera from 56-58 fps at the viewer to 59.4-60.2 (#1098).
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
