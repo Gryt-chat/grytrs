@@ -15,6 +15,8 @@ pub enum Menu {
     Camera,
 }
 
+pub const VOICE_PANEL: &str = "voice-panel";
+
 static CONTROLS: Mutex<Option<HashMap<&'static str, Bounds<Pixels>>>> = Mutex::new(None);
 
 fn key(menu: Menu) -> &'static str {
@@ -246,6 +248,12 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
         }
     };
     let bottom = f32::from(at.origin.y) - crate::titlebar::height() - 12.0;
+    let left = if menu == Menu::Camera {
+        let panel = crate::probe::bounds(VOICE_PANEL).map_or(0.0, |b| f32::from(b.origin.x)) + if width > 330.0 { 0.0 } else { 12.0 };
+        px((f32::from(at.origin.x) + f32::from(at.size.width) / 2.0 - width / 2.0).max(panel))
+    } else {
+        at.origin.x
+    };
     Some(
         crate::ui::backdrop("device-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -259,7 +267,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                 div()
                     .id("device-menu")
                     .absolute()
-                    .left(at.origin.x)
+                    .left(left)
                     .top(px(bottom))
                     .child(
                         div()

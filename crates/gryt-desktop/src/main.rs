@@ -11104,7 +11104,12 @@ impl Render for Client {
             }
         }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if camera_ui::sync(st.device_menu == Some(call_devices::Menu::Camera)) {
+                st.device_menu = None;
+            }
+        }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(e) = camera::take_failure() {
             self.set_camera(false);
