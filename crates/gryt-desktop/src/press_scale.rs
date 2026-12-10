@@ -67,19 +67,15 @@ fn set(id: &SharedString, f: impl FnOnce(&mut Entry)) {
 
 pub fn wrap(id: SharedString, size: f32, s: Scales, face: gpui::Stateful<gpui::Div>) -> gpui::Div {
     let k = scale(&id, s, crate::now_ms(), gryt_core::spring::reduced());
-    let drawn = size * k;
-    let off = (size - drawn) / 2.0;
     let (h, d, u, o) = (id.clone(), id.clone(), id.clone(), id);
-    div().relative().flex_none().size(px(size)).child(
-        face.absolute()
-            .top(px(off))
-            .left(px(off))
-            .size(px(drawn))
+    div().relative().flex_none().size(px(size)).child(crate::ui::scaled(
+        k,
+        face.size(px(size))
             .on_hover(move |on: &bool, _, _| set(&h, |e| e.hover = *on))
             .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| set(&d, |e| e.press = true))
             .on_mouse_up(gpui::MouseButton::Left, move |_, _, _| set(&u, |e| e.press = false))
             .on_mouse_up_out(gpui::MouseButton::Left, move |_, _, _| set(&o, |e| e.press = false)),
-    )
+    ))
 }
 
 #[cfg(test)]

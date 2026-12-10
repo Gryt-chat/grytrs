@@ -231,6 +231,8 @@ const POWER: f32 = 0.8;
 const TIME_CONSTANT: f32 = 750.0;
 const THRESHOLD: f32 = 3.0;
 const FADE_MS: f32 = 300.0;
+// Gryt's panel scale at rest, under whileHover and under whileDrag; it enters from 0.8.
+const SCALES: [f64; 3] = [1.0, 1.02, 1.05];
 
 #[derive(Clone, Copy)]
 enum Motion {
@@ -354,6 +356,7 @@ struct Panel {
     grab: Option<Grab>,
     hovered: bool,
     lift: Spring,
+    grow: Spring,
     lift_at: i64,
 }
 
@@ -369,6 +372,11 @@ impl Panel {
             grab: None,
             hovered: false,
             lift: Spring::new(0.0, POP),
+            grow: {
+                let mut s = Spring::new(0.8, POP);
+                s.set_target(SCALES[0]);
+                s
+            },
             lift_at: now,
         }
     }
@@ -381,8 +389,11 @@ impl Panel {
     fn lift_to(&mut self, now: i64) {
         let want = if self.grab.as_ref().is_some_and(|g| g.dragging) { 2.0 } else if self.hovered { 1.0 } else { 0.0 };
         if self.lift.target != want {
-            (self.lift.value, self.lift.velocity) = self.lift.at((now - self.lift_at) as f64 / 1000.0);
+            let t = (now - self.lift_at) as f64 / 1000.0;
+            (self.lift.value, self.lift.velocity) = self.lift.at(t);
+            (self.grow.value, self.grow.velocity) = self.grow.at(t);
             self.lift.set_target(want);
+            self.grow.set_target(SCALES[want as usize]);
             self.lift_at = now;
         }
     }
@@ -452,7 +463,7 @@ fn hidden(key: &'static str) {
 fn float(key: &'static str, inset: f32, panel: gpui::Div, window: &mut Window) -> AnyElement {
     let now = crate::now_ms();
     let drawn = crate::probe::bounds(&format!("debug-{key}")).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
-    let (left, top, opacity, lift, busy) = PANELS.with_borrow_mut(|m| {
+    let (left, top, opacity, lift, grow, busy) = PANELS.with_borrow_mut(|m| {
         let p = m.entry(key).or_insert_with(|| Panel::new(now));
         if let Some(size) = drawn {
             p.size = size;
@@ -473,10 +484,11 @@ fn float(key: &'static str, inset: f32, panel: gpui::Div, window: &mut Window) -
             p.y.step(by, now);
         }
         let (lift, lv) = p.lift.at((now - p.lift_at) as f64 / 1000.0);
+        let (grow, gv) = p.grow.at((now - p.lift_at) as f64 / 1000.0);
         let fade = ((now - p.shown) as f32 / FADE_MS).min(1.0);
         let opacity = if gryt_core::spring::reduced() { 1.0 } else { t::motion_ease_in_out(fade) };
-        let busy = p.grab.is_some() || p.x.motion.is_some() || p.y.motion.is_some() || lv != 0.0 || fade < 1.0;
-        (p.x.value, p.y.value, opacity, lift as f32, busy)
+        let busy = p.grab.is_some() || p.x.motion.is_some() || p.y.motion.is_some() || lv != 0.0 || gv != 0.0 || fade < 1.0;
+        (p.x.value, p.y.value, opacity, lift as f32, grow as f32, busy)
     });
     if busy {
         window.request_animation_frame();
@@ -532,7 +544,7 @@ fn float(key: &'static str, inset: f32, panel: gpui::Div, window: &mut Window) -
             });
             window.refresh();
         });
-    div().absolute().inset_0().child(room).child(panel).into_any_element()
+    div().absolute().inset_0().child(room).child(crate::ui::scaled(grow, panel)).into_any_element()
 }
 
 #[cfg(test)]
