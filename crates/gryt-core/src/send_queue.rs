@@ -118,6 +118,19 @@ impl<T: Clone> SendQueue<T> {
     }
 }
 
+pub fn take_returned(returned: &mut Vec<(String, String)>, open: Option<&str>) -> Option<String> {
+    let open = open?;
+    let mut texts = Vec::new();
+    returned.retain(|(c, t)| {
+        let mine = c == open;
+        if mine && !t.is_empty() {
+            texts.push(t.clone());
+        }
+        !mine
+    });
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +167,15 @@ mod tests {
         assert!(q.due(1.0).is_empty());
         q.restored();
         assert_eq!(sends(&q.due(2.0)), vec!["hi"]);
+    }
+
+    #[test]
+    fn a_failed_text_waits_for_its_own_channel() {
+        let mut r = vec![("a".to_string(), "one".to_string()), ("b".to_string(), "two".to_string()), ("a".to_string(), "three".to_string())];
+        assert_eq!(take_returned(&mut r, None), None);
+        assert_eq!(take_returned(&mut r, Some("a")), Some("one\nthree".into()));
+        assert_eq!(take_returned(&mut r, Some("a")), None);
+        assert_eq!(take_returned(&mut r, Some("b")), Some("two".into()));
     }
 
     #[test]

@@ -796,7 +796,8 @@ pub struct Shared {
     pub muted_before_deafen: bool,
     pub appended: u64,
     pub sends: gryt_core::send_queue::SendQueue<Command>,
-    pub failed_sends: std::collections::HashMap<String, Command>,
+    pub failed_sends: std::collections::HashSet<String>,
+    pub returned: Vec<(String, String)>,
 }
 
 impl std::ops::Deref for Shared {
@@ -8789,27 +8790,13 @@ impl Client {
     }
 
     fn failed_send(&self, message_id: &str, again: bool) {
-        if let Some((conversation_id, mls)) = self.dm_shown() {
-            let id = message_id.to_string();
-            let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
-            return;
-        }
-        let Some(nonce) = message_id.strip_prefix("pending-") else { return };
-        let mut st = self.shared.lock().expect("ui state");
-        let Some(send) = st.failed_sends.remove(nonce) else { return };
-        if again {
-            st.sends.add(nonce, send, now_ms() as f64);
-        } else {
-            for list in st.state.lists_mut() {
-                list.retain(|m| m.message_id != message_id);
-            }
-            st.revision += 1;
-        }
-        pump_sends(&mut st, &self.commands);
+        let Some((conversation_id, mls)) = self.dm_shown() else { return };
+        let id = message_id.to_string();
+        let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
     }
 
     fn delete(&self, message_id: &str) {
-        let failed = shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
+        let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
         if failed {
             return self.failed_send(message_id, false);
         }
@@ -11010,6 +10997,15 @@ impl Render for Client {
         }
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
+        let returned = {
+            let mut st = self.shared.lock().expect("ui state");
+            let in_dm = st.panel == Panel::Messages && st.dm_open.is_some();
+            let open = if in_dm { None } else { st.open.clone() };
+            gryt_core::send_queue::take_returned(&mut st.returned, open.as_deref())
+        };
+        if let Some(text) = returned {
+            self.composer.update(cx, |c, cx| c.set_text(text, window, cx));
+        }
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
         addons::sync(self);
@@ -11884,13 +11880,18 @@ fn pump_sends(st: &mut Shared, commands: &UnboundedSender<Command>) {
             gryt_core::send_queue::Step::Send(nonce, send) => {
                 let _ = commands.send(Command::Nonced { nonce, send: Box::new(send) });
             }
-            gryt_core::send_queue::Step::Fail(nonce, send) => {
-                st.failed_sends.insert(nonce, send);
-            }
+            gryt_core::send_queue::Step::Fail(nonce, send) => give_back(st, nonce, send),
         }
     }
     mark_sends(st);
     redraw_at(st.sends.next_at());
+}
+
+fn give_back(st: &mut Shared, nonce: String, send: Command) {
+    if let Command::Send { conversation_id, text, .. } = send {
+        st.returned.push((conversation_id, text));
+    }
+    st.failed_sends.insert(nonce);
 }
 
 fn mark_sends(st: &mut Shared) {
@@ -11898,7 +11899,7 @@ fn mark_sends(st: &mut Shared) {
     for list in st.state.lists_mut() {
         for m in list.iter_mut() {
             if let Some(nonce) = m.message_id.strip_prefix("pending-") {
-                let (waiting, gone) = (sends.waiting(nonce), failed.contains_key(nonce));
+                let (waiting, gone) = (sends.waiting(nonce), failed.contains(nonce));
                 changed |= (m.waiting, m.failed) != (waiting, gone);
                 (m.waiting, m.failed) = (waiting, gone);
             }
@@ -12401,7 +12402,7 @@ fn spawn_session(
                             let host = st.host.clone();
                             let shown = st.state.apply_chat_error(&error, &host, now);
                             if let Some(gryt_core::send_queue::Step::Fail(nonce, send)) = st.sends.refused(nonce.as_deref(), &error, now as f64) {
-                                st.failed_sends.insert(nonce, send);
+                                give_back(&mut st, nonce, send);
                             }
                             pump_sends(&mut st, &auto_tx);
                             redraw_at(shown.redraw_at);
@@ -13655,7 +13656,7 @@ mod history_window_tests {
 
 #[cfg(test)]
 mod send_queue_tests {
-    use super::{mark_sends, pump_sends, send_chat, Command, Shared};
+    use super::{give_back, mark_sends, pump_sends, send_chat, Command, Shared};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -13675,10 +13676,11 @@ mod send_queue_tests {
         assert!(!st.messages[0].waiting);
         for _ in 0..2 {
             if let Some(gryt_core::send_queue::Step::Fail(n, send)) = st.sends.refused(Some(nonce.as_str()), &serde_json::json!({ "error": "x" }), 0.0) {
-                st.failed_sends.insert(n, send);
+                give_back(&mut st, n, send);
             }
         }
         mark_sends(&mut st);
         assert!(st.messages[0].failed);
+        assert_eq!(st.returned, vec![("c".to_string(), "hi".to_string())]);
     }
 }
