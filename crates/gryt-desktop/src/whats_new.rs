@@ -424,7 +424,7 @@ pub fn at_launch(c: &Client) {
     if DONE.load(Relaxed) {
         return;
     }
-    let running = crate::updater::current();
+    let running = env!("CARGO_PKG_VERSION");
     let seen = seen_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     if seen.as_deref() == Some(running) {
         DONE.store(true, Relaxed);
