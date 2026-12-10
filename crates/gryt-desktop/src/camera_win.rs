@@ -419,6 +419,8 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
 }
 
 fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condvar), presenter: &mut Option<crate::video_presenter::Presenter>, fps: u32, kbps: u32, flipped: bool) {
+    // The pacer needs 1 ms timer ticks; at 15.6 ms the viewer reads the gaps as loss and the rate drops to the floor.
+    let _fine = crate::video_send::FineTimer::new();
     let (mut encoder, mut broken): (Option<(Encoder, (u32, u32))>, bool) = (None, false);
     let (mut rate, mut set, mut sent, mut paused) = (None::<RateControl>, 0u32, 0u64, false);
     let (started, mut checked) = (Instant::now(), Instant::now());
@@ -478,7 +480,11 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
             KEYFRAME.store(true, Ordering::Relaxed);
         }
         if let Some(rate) = rate.as_mut().filter(|_| began.duration_since(checked) >= STATS_EVERY) {
-            let want = rate.update(started.elapsed().as_secs_f64() * 1000.0, sent, crate::video_send::viewer_report(CAMERA_TRACK)) as u32;
+            let report = crate::video_send::viewer_report(CAMERA_TRACK);
+            let want = rate.update(started.elapsed().as_secs_f64() * 1000.0, sent, report) as u32;
+            if want * 10 < set * 9 {
+                println!("camera   cut to {} kbps, sent {:.0} kbps, viewer {report:?}", want / 1000, rate.sent / 1000.0);
+            }
             if want != set && enc.set_bitrate(want).is_ok() {
                 set = want;
                 TARGET.store(u64::from(want), Ordering::Relaxed);
