@@ -4327,7 +4327,8 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       work as on Windows. Camera tiles fill their tile, and Mirror my own
       view flips your own. Sending pauses while nobody watches and follows
       the viewers' rate as on macOS (only libx264 takes a new rate while
-      open). Keep my face centered and `voice:framing` aren't there. In
+      open). Everyone else's `voice:framing` moves the crop of their camera
+      tile, as on macOS. Keep my face centered isn't there. In
       Docker with `GRYT_RS_SYNTH_CAMERA=1` the sender's own tile and the
       other client's tile both moved, and the SFU stopped getting frames
       once the other client left. Only libx264 has run, and no real camera.
