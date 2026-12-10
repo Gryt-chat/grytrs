@@ -2395,8 +2395,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off`.
       Checked 1.15.5 alone, 1.15.5 since 1.15.2, and a server on 1.12.4,
       all with the real changelog.
-      Blocked in part. The port's own version is 0.1.0, which has no line,
-      so it never opens by itself after an update. The area headings don't
+      It opens by itself the first time a version runs, as `WhatsNew` does.
+      The version it last showed is in `gryt-rs/whats-new-seen`. With nothing
+      recorded and no server joined it just records the version, and it only
+      records once the dialog has shown. Not run: the port's own version is
+      0.1.0, which has no line yet.
+      Blocked in part. The area headings don't
       stick while you scroll, since GPUI has no sticky positioning. The pill
       column is sized from a table of label widths, not from the widest
       pill. The pills don't stack under 380px.

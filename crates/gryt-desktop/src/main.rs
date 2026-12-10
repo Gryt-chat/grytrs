@@ -10979,6 +10979,7 @@ impl Render for Client {
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
+        whats_new::at_launch(self);
         #[cfg(target_os = "macos")]
         if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
             if let Some(ix) = self.servers.iter().position(|s| s.host == host) {

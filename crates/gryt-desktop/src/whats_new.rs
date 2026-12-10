@@ -406,3 +406,42 @@ pub fn open_ahead(st: &mut Shared, running: &str, latest: Option<&str>, beta: bo
     });
     Ok(())
 }
+
+fn seen_path() -> Option<std::path::PathBuf> {
+    Some(crate::local_store::config_base()?.join("gryt-rs").join("whats-new-seen"))
+}
+
+fn remember(version: &str) {
+    if let Some(p) = seen_path() {
+        let _ = p.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(p, version);
+    }
+}
+
+pub fn at_launch(c: &Client) {
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::Relaxed;
+    if DONE.load(Relaxed) {
+        return;
+    }
+    let running = crate::updater::current();
+    let seen = seen_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if seen.as_deref() == Some(running) {
+        DONE.store(true, Relaxed);
+        return;
+    }
+    if seen.is_none() && c.servers.is_empty() {
+        remember(running);
+        DONE.store(true, Relaxed);
+        return;
+    }
+    crate::notices::load();
+    let Some((app, _)) = crate::notices::releases() else { return };
+    DONE.store(true, Relaxed);
+    let picked = wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-'));
+    if picked.releases.is_empty() {
+        return;
+    }
+    c.shared.lock().expect("ui state").whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None });
+    remember(running);
+}
