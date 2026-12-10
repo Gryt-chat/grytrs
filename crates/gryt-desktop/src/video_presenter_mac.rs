@@ -126,6 +126,8 @@ const SECOND: u64 = 1 << 48;
 
 const POPOUT: u64 = 1 << 49;
 
+const PREVIEW: u64 = 1 << 50;
+
 pub fn second_view(id: u64) -> Option<u64> {
     Some(id | SECOND)
 }
@@ -134,8 +136,13 @@ pub fn popout_view(id: u64) -> u64 {
     id | POPOUT
 }
 
+// The camera previews get their own layer: one id drawn in two places leaves a see-through hole where it isn't.
+pub fn preview_view(id: u64) -> u64 {
+    id | PREVIEW
+}
+
 fn views(streams: &mut HashMap<u64, Stream>, id: u64) -> impl Iterator<Item = &mut Stream> {
-    streams.iter_mut().filter(move |(k, _)| **k & !(SECOND | POPOUT) == id).map(|(_, s)| s)
+    streams.iter_mut().filter(move |(k, _)| **k & !(SECOND | POPOUT | PREVIEW) == id).map(|(_, s)| s)
 }
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
@@ -145,7 +152,7 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
         if let Some(video) = new_layer() {
             let layer = if id & 0xff == 0 && id & POPOUT == 0 { camera_box(&video) } else { video.clone() };
             gpui_macos::register_underlay(id, layer.clone());
-            let framing = streams.get(&(id & !(SECOND | POPOUT))).map_or((0.5, 0.5), |s| s.framing);
+            let framing = streams.get(&(id & !(SECOND | POPOUT | PREVIEW))).map_or((0.5, 0.5), |s| s.framing);
             streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing, last: 0 });
         }
     }
@@ -322,7 +329,7 @@ impl Drop for Presenter {
         }
         let mut streams = STREAMS.lock().unwrap();
         let Some(streams) = streams.as_mut() else { return };
-        for id in [self.id, self.id | SECOND, self.id | POPOUT] {
+        for id in [self.id, self.id | SECOND, self.id | POPOUT, self.id | PREVIEW] {
             if let Some(stream) = streams.remove(&id) {
                 // SAFETY: flushing a layer this stream owned before letting the window drop it.
                 let _: () = unsafe { msg_send![&*stream.video, flushAndRemoveImage] };
