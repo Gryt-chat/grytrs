@@ -37,11 +37,15 @@ fn tween_at(from: f32, to: f32, start: i64, now: i64, ms: f32, ease: &impl Fn(f3
     }
 }
 
-// Never pruned: GPUI draws nothing while idle, so a block opening after a pause must still know it was shut.
 fn tween(key: &str, to: f32, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
+    tween_from(key, to, to, ms, now, ease)
+}
+
+// Pruned only by `forget`: GPUI draws nothing while idle, so a block opening after a pause must still know it was shut.
+fn tween_from(key: &str, first: f32, to: f32, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
     TWEENS.with(|all| {
         let mut all = all.borrow_mut();
-        let (from, target, start) = all.entry(key.to_string()).or_insert((to, to, now));
+        let (from, target, start) = all.entry(key.to_string()).or_insert((first, to, now));
         if *target != to {
             *from = tween_at(*from, *target, *start, now, ms, &ease);
             *target = to;
@@ -60,9 +64,15 @@ pub fn reveal_tween(key: &str, open: bool, ms: f32, ease: impl Fn(f32) -> f32, g
     shape(key, open, a, gap, content)
 }
 
-// What Motion gives height and opacity when a block names no transition: 0.3s on (0.25, 0.1, 0.35, 1).
+// Motion's default for height and opacity, 0.3s (0.25, 0.1, 0.35, 1); a block there at mount (`forget`) grows in too.
 pub fn reveal_default(key: &str, open: bool, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
-    reveal_tween(key, open, 300.0, |p| crate::theme::cubic_bezier(0.25, 0.1, 0.35, 1.0, p), gap, content)
+    let ease = |p| crate::theme::cubic_bezier(0.25, 0.1, 0.35, 1.0, p);
+    let a = tween_from(key, 0.0, if open { 1.0 } else { 0.0 }, 300.0, crate::now_ms(), ease);
+    shape(key, open, a, gap, content)
+}
+
+pub fn forget(prefix: &str) {
+    TWEENS.with(|all| all.borrow_mut().retain(|key, _| !key.starts_with(prefix)));
 }
 
 fn shape(key: &str, open: bool, a: f32, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
@@ -70,14 +80,17 @@ fn shape(key: &str, open: bool, a: f32, gap: f32, content: impl FnOnce() -> AnyE
         return None;
     }
     let probe = format!("reveal:{key}");
+    let shown = crate::probe::probe(format!("shown:{key}"));
     let measured = div().relative().flex_none().w_full().child(crate::probe::probe(probe.clone())).child(content());
     if open && a == 1.0 {
-        return Some(measured.into_any_element());
+        return Some(measured.child(shown).into_any_element());
     }
     let full = crate::probe::bounds(&probe).map_or(0.0, |b| f32::from(b.size.height));
     let a = a.max(0.0);
     Some(
         div()
+            .relative()
+            .child(shown)
             .flex_none()
             .w_full()
             .h(px(full * a))
@@ -109,5 +122,16 @@ mod tests {
         assert!((tween("t", 0.0, 300.0, 10_150, linear) - 0.5).abs() < 0.01);
         assert!((tween("t", 0.0, 300.0, 10_300, linear) - 0.25).abs() < 0.01);
         assert_eq!(tween("t", 0.0, 300.0, 11_000, linear), 0.0);
+    }
+
+    #[test]
+    fn a_presence_block_grows_in_on_mount_and_a_remount_starts_over() {
+        let linear = |p: f32| p;
+        assert_eq!(tween_from("p-a", 0.0, 1.0, 300.0, 0, linear), 0.0);
+        assert!((tween_from("p-a", 0.0, 1.0, 300.0, 150, linear) - 0.5).abs() < 0.01);
+        assert_eq!(tween_from("p-a", 0.0, 1.0, 300.0, 300, linear), 1.0);
+        forget("p-");
+        assert_eq!(tween_from("p-a", 0.0, 0.0, 300.0, 400, linear), 0.0);
+        assert_eq!(tween_from("p-a", 0.0, 1.0, 300.0, 1_000, linear), 0.0);
     }
 }
