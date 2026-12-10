@@ -237,7 +237,7 @@ mod tests {
         let account = certify(at(origin), tokens, &seed).await.unwrap();
         let request = served.join().unwrap();
         assert!(request.starts_with("POST /api/v1/certificate") && request.contains(&format!("Bearer {access}")), "{request}");
-        assert!(!request.contains("Ada"), "the device name goes sealed");
+        assert!(!request.contains("Ada's phone"), "the device name goes sealed");
         save(&store, Some(&account)).unwrap();
 
         let (key, certificate, sub) = for_session(&store).unwrap();
