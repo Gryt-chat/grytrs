@@ -1,0 +1,202 @@
+use serde_json::Value;
+
+pub const ACK_TIMEOUT_MS: f64 = 10_000.0;
+pub const GIVE_UP_AFTER_MS: f64 = 5.0 * 60_000.0;
+pub const RETRY_AFTER_MS: f64 = 3_000.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Wait {
+    Turn,
+    Echo(f64),
+    Held(f64),
+}
+
+#[derive(Debug, Clone)]
+struct Entry<T> {
+    nonce: String,
+    item: T,
+    give_up_at: f64,
+    wait: Wait,
+    retried: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step<T> {
+    Send(String, T),
+    Fail(String, T),
+}
+
+#[derive(Debug, Clone)]
+pub struct SendQueue<T> {
+    entries: Vec<Entry<T>>,
+    ready: bool,
+}
+
+impl<T> Default for SendQueue<T> {
+    fn default() -> Self {
+        Self { entries: Vec::new(), ready: false }
+    }
+}
+
+impl<T: Clone> SendQueue<T> {
+    pub fn add(&mut self, nonce: &str, item: T, now: f64) {
+        if self.entries.iter().all(|e| e.nonce != nonce) {
+            self.entries.push(Entry { nonce: nonce.into(), item, give_up_at: now + GIVE_UP_AFTER_MS, wait: Wait::Turn, retried: false });
+        }
+    }
+
+    pub fn echoed(&mut self, nonce: &str) {
+        self.entries.retain(|e| e.nonce != nonce);
+    }
+
+    pub fn lost(&mut self) {
+        self.ready = false;
+        for e in &mut self.entries {
+            if matches!(e.wait, Wait::Echo(_)) {
+                e.wait = Wait::Turn;
+            }
+        }
+    }
+
+    pub fn restored(&mut self) {
+        self.ready = true;
+    }
+
+    pub fn waiting(&self, nonce: &str) -> bool {
+        !self.ready && self.entries.iter().any(|e| e.nonce == nonce && e.wait == Wait::Turn)
+    }
+
+    // An older server's chat:error names no nonce, and is then about the last send queued.
+    pub fn refused(&mut self, nonce: Option<&str>, error: &Value, now: f64) -> Option<Step<T>> {
+        let i = match nonce {
+            Some(n) => self.entries.iter().position(|e| e.nonce == n)?,
+            None => self.entries.len().checked_sub(1)?,
+        };
+        if self.entries[i].retried || crate::chat_error::is_non_retryable_error(error) {
+            let e = self.entries.remove(i);
+            return Some(Step::Fail(e.nonce, e.item));
+        }
+        let wait = match error.get("retryAfterMs").and_then(Value::as_f64) {
+            Some(ms) if ms > 0.0 && error.get("error").and_then(Value::as_str) == Some("rate_limited") => ms,
+            _ => RETRY_AFTER_MS,
+        };
+        let e = &mut self.entries[i];
+        e.retried = true;
+        e.wait = Wait::Held(now + wait);
+        None
+    }
+
+    // shortcut: a reconnect sends every held send at once, not one at a time as the web client does; upgrade if order breaks.
+    pub fn due(&mut self, now: f64) -> Vec<Step<T>> {
+        let mut out = Vec::new();
+        let ready = self.ready;
+        self.entries.retain_mut(|e| {
+            if now >= e.give_up_at {
+                out.push(Step::Fail(e.nonce.clone(), e.item.clone()));
+                return false;
+            }
+            if matches!(e.wait, Wait::Echo(at) | Wait::Held(at) if now >= at) {
+                e.wait = Wait::Turn;
+            }
+            if ready && e.wait == Wait::Turn {
+                e.wait = Wait::Echo(now + ACK_TIMEOUT_MS);
+                out.push(Step::Send(e.nonce.clone(), e.item.clone()));
+            }
+            true
+        });
+        out
+    }
+
+    pub fn next_at(&self) -> Option<f64> {
+        self.entries
+            .iter()
+            .map(|e| match e.wait {
+                Wait::Echo(at) | Wait::Held(at) => at.min(e.give_up_at),
+                Wait::Turn => e.give_up_at,
+            })
+            .reduce(f64::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sends(steps: &[Step<&'static str>]) -> Vec<&'static str> {
+        steps.iter().filter_map(|s| if let Step::Send(_, t) = s { Some(*t) } else { None }).collect()
+    }
+
+    #[test]
+    fn waits_offline_then_goes_and_goes_again_without_an_echo() {
+        let mut q = SendQueue::default();
+        q.add("n1", "hi", 0.0);
+        assert!(q.due(0.0).is_empty());
+        assert!(q.waiting("n1"));
+        q.restored();
+        assert_eq!(sends(&q.due(1.0)), vec!["hi"]);
+        assert!(!q.waiting("n1"));
+        assert!(q.due(5_000.0).is_empty());
+        assert_eq!(sends(&q.due(1.0 + ACK_TIMEOUT_MS)), vec!["hi"]);
+        q.echoed("n1");
+        assert!(q.due(60_000.0).is_empty());
+        assert_eq!(q.next_at(), None);
+    }
+
+    #[test]
+    fn a_lost_socket_sends_again_on_the_next_ready() {
+        let mut q = SendQueue::default();
+        q.restored();
+        q.add("n1", "hi", 0.0);
+        assert_eq!(sends(&q.due(0.0)), vec!["hi"]);
+        q.lost();
+        assert!(q.waiting("n1"));
+        assert!(q.due(1.0).is_empty());
+        q.restored();
+        assert_eq!(sends(&q.due(2.0)), vec!["hi"]);
+    }
+
+    #[test]
+    fn gives_up_after_five_minutes() {
+        let mut q = SendQueue::default();
+        q.add("n1", "hi", 0.0);
+        assert_eq!(q.next_at(), Some(GIVE_UP_AFTER_MS));
+        assert_eq!(q.due(GIVE_UP_AFTER_MS), vec![Step::Fail("n1".into(), "hi")]);
+        assert_eq!(q.next_at(), None);
+    }
+
+    #[test]
+    fn a_refusal_retries_once_then_fails() {
+        let mut q = SendQueue::default();
+        q.restored();
+        q.add("n1", "hi", 0.0);
+        q.due(0.0);
+        assert_eq!(q.refused(Some("n1"), &json!({ "message": "Something" }), 10.0), None);
+        assert!(q.due(10.0 + RETRY_AFTER_MS - 1.0).is_empty());
+        assert_eq!(sends(&q.due(10.0 + RETRY_AFTER_MS)), vec!["hi"]);
+        assert_eq!(q.refused(Some("n1"), &json!({ "message": "Something" }), 4_000.0), Some(Step::Fail("n1".into(), "hi")));
+    }
+
+    #[test]
+    fn a_rate_limit_waits_as_long_as_the_server_says() {
+        let mut q = SendQueue::default();
+        q.restored();
+        q.add("n1", "hi", 0.0);
+        q.due(0.0);
+        q.refused(None, &json!({ "error": "rate_limited", "retryAfterMs": 7_000 }), 0.0);
+        assert_eq!(q.next_at(), Some(7_000.0));
+        assert_eq!(sends(&q.due(7_000.0)), vec!["hi"]);
+    }
+
+    #[test]
+    fn a_mute_fails_at_once_and_an_unknown_nonce_is_left_alone() {
+        let mut q = SendQueue::default();
+        q.restored();
+        q.add("n1", "a", 0.0);
+        q.add("n2", "b", 0.0);
+        q.due(0.0);
+        assert_eq!(q.refused(Some("other"), &json!({ "error": "muted" }), 0.0), None);
+        assert_eq!(q.refused(None, &json!({ "error": "muted" }), 0.0), Some(Step::Fail("n2".into(), "b")));
+        assert_eq!(q.refused(Some("n1"), &json!("Message is empty"), 0.0), Some(Step::Fail("n1".into(), "a")));
+    }
+}

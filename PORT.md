@@ -2551,9 +2551,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the MLS task's `Store` for the run, drawn dimmed to 0.5 on `QUICK` with
       "Failed to send", Retry and Delete under it. A send the server refuses
       fails at once; one held offline fails after its five minutes. Delete in
-      the message menu does the same as the link. Channel sends have no queue
-      here, so they have no failed state. `dm failed <text>` draws a row.
+      the message menu does the same as the link. `dm failed <text>` draws a row.
       Checked settled in the running app; Retry and Delete only in a test.
+      Channel sends queue too now (`send_queue.rs`, after Gryt's `SendQueue`).
+      The row shows at once, says "Waiting for the server" while the socket's
+      down, goes again under the same nonce after 10s with no echo, and fails
+      after five minutes or a second refusal. A mute or a non-retryable error
+      fails it at once. It draws like a failed DM row, with Retry and Delete.
+      Gryt's web client puts the text back in the composer instead, and this
+      port has no draft store for that. Checked by unit tests only, not in the
+      running app.
 - [x] The DM info panel's toggle (GRYT-2469): `dm-info-toggle` in the DM header,
       after Search, open by default. Its slot folds on `PANEL` (`dm_info::slot`),
       with the row's 16px gap taken back, as `dm-info-slot` does. Pressing it

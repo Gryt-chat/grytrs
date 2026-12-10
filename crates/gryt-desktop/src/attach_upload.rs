@@ -31,7 +31,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
         if let Command::Send { attachments, .. } = &mut command {
             *attachments = ids;
         }
-        let _ = commands.send(command);
+        crate::send_chat(&shared, &commands, command);
         crate::wake();
     });
 }
