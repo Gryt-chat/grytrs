@@ -373,6 +373,8 @@ fn snapshot(st: &Shared) -> Value {
         }),
         "windowWidth": st.window_width(),
         "voiceState": format!("{:?}", st.voice_state),
+        "voiceRetries": st.voice_retries,
+        "voiceRetryAt": st.voice_retry_at,
         "micDevices": st.mic_devices,
         "speakerDevices": st.speaker_devices,
         "everConnected": st.voice_life.ever_connected(),

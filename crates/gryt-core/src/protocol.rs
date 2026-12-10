@@ -951,6 +951,8 @@ pub struct Refusal {
     pub message: Option<String>,
     #[serde(default)]
     pub permission: Option<String>,
+    #[serde(default, rename = "retryAfterMs")]
+    pub retry_after_ms: Option<f64>,
     // Set by the session for `voice:room:error`, so a refused seat can be told from a lost connection.
     #[serde(skip)]
     pub voice_room: bool,
@@ -965,6 +967,10 @@ impl Refusal {
             return Self { error: Some(s.to_string()), plain: true, ..Default::default() };
         }
         serde_json::from_value(v.clone()).unwrap_or_default()
+    }
+
+    pub fn voice_retries(&self) -> bool {
+        self.plain || self.retry_after_ms.is_some()
     }
 
     pub fn describe(&self) -> String {
