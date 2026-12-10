@@ -11100,11 +11100,12 @@ impl Render for Client {
             .iter()
             .map(|s| {
                 let st = s.shared.lock().expect("ui state");
+                let (unread, mentions) = notify_prefs::rail_counts(&st);
                 RailItem {
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
-                    unread: notify_prefs::visible_sum(&st, &st.unread),
-                    mentions: notify_prefs::visible_sum(&st, &st.mentions),
+                    unread,
+                    mentions,
                     failed: st.link == gryt_core::server_ring::Link::Down,
                     awaiting: st.awaiting_approval,
                     link: st.link,
@@ -11266,7 +11267,7 @@ impl Render for Client {
                 .flex()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(messages_home::pane(&view, cx))
+                .child(messages_home::pane(&view, &|host, id| self.servers.iter().find(|s| s.host == host).map_or(0, |s| s.shared.lock().expect("ui state").unread.get(id).copied().unwrap_or(0)), cx))
                 .into_any_element()
         } else if view.panel == Panel::Messages && view.mls.is_none() {
             div()
@@ -12078,7 +12079,13 @@ fn spawn_session(
                                 let _ = auto_tx.send(fetch);
                             }
                         }
-                        Event::ThreadHistory(h) => st.state.apply_thread_history(h),
+                        Event::ThreadHistory(h) => {
+                            let entered = h.before.is_none().then(|| h.thread.thread_id.clone());
+                            st.state.apply_thread_history(h);
+                            if let Some(seen) = entered.and_then(|id| st.state.enter_thread(&id)) {
+                                let _ = auto_tx.send(seen);
+                            }
+                        }
                         Event::ThreadError(said) => st.state.apply_thread_error(said),
                         Event::Scope(state) => {
                             let about = state
@@ -12435,13 +12442,21 @@ fn spawn_session(
                         Event::ReadList { counts, marked } => st.state.apply_read_list(&counts, &marked),
                         Event::MentionCounts(counts, rows) => {
                             let suppress = notify_prefs::suppress_everyone(&st.host);
+                            st.state.apply_thread_mentions(&rows, suppress);
                             if let Some(seen) = st.state.apply_mention_counts(&counts, &rows, suppress) {
                                 let _ = auto_tx.send(seen);
                             }
                         }
-                        Event::MentionNew(id, kind, _) => {
+                        Event::MentionNew(id, kind, thread) => {
                             let suppress = notify_prefs::suppress_everyone(&st.host);
+                            if let Some(thread) = &thread {
+                                st.state.add_thread_mention(&id, thread, kind.as_deref(), suppress);
+                            }
                             if let Some(seen) = st.state.apply_mention_new(&id, kind.as_deref(), suppress) {
+                                let _ = auto_tx.send(seen);
+                            }
+                            let shown = st.state.thread.as_ref().map(|o| o.thread.thread_id.clone());
+                            if let Some(seen) = shown.filter(|s| thread.as_ref() == Some(s)).and_then(|s| st.state.enter_thread(&s)) {
                                 let _ = auto_tx.send(seen);
                             }
                         }

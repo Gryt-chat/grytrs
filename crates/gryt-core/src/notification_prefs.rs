@@ -125,12 +125,15 @@ impl Prefs {
     }
 
     pub fn conversation_level(&self, host: &str, id: &str, placement: Option<&Placement>) -> Level {
-        let own = if is_dm_conversation(id) {
+        quieter_of(self.global, self.conversation_setting(host, id, placement))
+    }
+
+    pub fn conversation_setting(&self, host: &str, id: &str, placement: Option<&Placement>) -> Level {
+        if is_dm_conversation(id) {
             self.servers.get(host).and_then(|s| s.channels.get(id)).copied().unwrap_or(Level::All)
         } else {
             self.level(host, placement)
-        };
-        quieter_of(self.global, own)
+        }
     }
     pub fn is_muted(&self, host: &str, placement: Option<&Placement>) -> bool {
         self.level(host, placement) == Level::None
@@ -411,5 +414,6 @@ mod tests {
         assert_eq!(p.conversation_level("h", "dm_abc", None), Level::All);
         p.global = Level::Mentions;
         assert_eq!(p.conversation_level("h", "dm_abc", None), Level::Mentions);
+        assert_eq!(p.conversation_setting("h", "dm_abc", None), Level::All, "the ceiling quietens sounds, not counts");
     }
 }

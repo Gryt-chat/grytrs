@@ -40,8 +40,9 @@ fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Conte
         .into_any_element()
 }
 
-fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<Client>) -> AnyElement {
+fn row(n: usize, topic: &Topic, waiting: (usize, usize), palette: &[Tag], now_ms: i64, cx: &mut Context<Client>) -> AnyElement {
     let id = topic.thread_id.clone();
+    let indicator = gryt_core::unread::indicator(waiting.0, waiting.1);
     let when = topic
         .last_message_at
         .as_deref()
@@ -119,26 +120,34 @@ fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<C
                         .children((!when.is_empty()).then(|| div().child(format!("\u{b7} {when}")))),
                 ),
         )
-        .children(state.map(|(word, glyph, border, fill, ink)| {
+        .child(
             div()
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(6.0))
-                .px(px(10.0))
-                .py(px(2.0))
-                .rounded(px(t::radius_control()))
-                .border_1()
-                .border_color(rgb(border))
-                .bg(rgb(fill))
-                .whitespace_nowrap()
-                .text_size(px(11.0))
-                .font_family(t::font_body_semibold())
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(rgb(ink))
-                .child(icons::icon(glyph, 11.0, ink))
-                .child(word)
-        }))
+                .gap_2()
+                .children(indicator.map(|(count, named)| ui::badge_with_ring(count, named, false)))
+                .children(state.map(|(word, glyph, border, fill, ink)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.0))
+                        .px(px(10.0))
+                        .py(px(2.0))
+                        .rounded(px(t::radius_control()))
+                        .border_1()
+                        .border_color(rgb(border))
+                        .bg(rgb(fill))
+                        .whitespace_nowrap()
+                        .text_size(px(11.0))
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(ink))
+                        .child(icons::icon(glyph, 11.0, ink))
+                        .child(word)
+                })),
+        )
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -270,7 +279,10 @@ pub fn view(
                     div().flex().flex_col().children(
                         rows.into_iter()
                             .enumerate()
-                            .map(|(n, topic)| row(n, topic, palette, now_ms, cx)),
+                            .map(|(n, topic)| {
+                                let count = |m: &std::collections::HashMap<String, (String, usize)>| m.get(&topic.thread_id).map_or(0, |(_, k)| *k);
+                                row(n, topic, (count(&view.thread_unread), count(&view.thread_mentions)), palette, now_ms, cx)
+                            }),
                     )
                 })),
         )

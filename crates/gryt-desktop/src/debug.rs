@@ -218,6 +218,9 @@ fn snapshot(st: &Shared) -> Value {
         "frames": crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed),
         "unreadCounts": st.unread.clone(),
         "mentionCounts": st.mentions.clone(),
+        "threadUnread": st.thread_unread.clone(),
+        "threadMentions": st.thread_mentions.clone(),
+        "rail": crate::notify_prefs::rail_counts(st),
         "mayHere": json!({
             "send": st.may_here("send_messages"),
             "read": st.may_here("read_messages"),
