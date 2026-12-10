@@ -1733,8 +1733,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       gone, paused or down then shows in place of "isn't answering". An
       invite link with `welcome=1` sets the welcome flag, and the owner's
       next empty channel greets them once. The cheering owl hops every 1.6s and 28
-      pieces of confetti burst and fall every 3.2s (`cheer.rs`, GRYT-2474);
-      the wings don't swing and a piece doesn't spin. Both hold still under
+      pieces of confetti burst and fall every 3.2s (`cheer.rs`, GRYT-2474).
+      The wings swing and the pieces spin, as in Gryt. Both hold still under
       reduced motion.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of

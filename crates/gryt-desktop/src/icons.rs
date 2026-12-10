@@ -409,6 +409,7 @@ pub const BRANDS: &[(&str, &[u8])] = &[
     ("icons/monitor-fill.svg", include_bytes!("../assets/icons/monitor-fill.svg")),
     ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
     ("icons/x.svg", include_bytes!("../assets/icons/x.svg")),
+    ("cheer-wing.svg", include_bytes!("../assets/cheer-wing.svg")),
 ];
 pub const BRAND_GITHUB: &str = "icons/brand-github.svg";
 pub const BRAND_KOFI: &str = "icons/brand-kofi.svg";
