@@ -1,6 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::rgb;
+use crate::theme::{rgb, rgba};
 use gryt_core::discord_import as di;
 
 #[derive(Debug, Clone, Default)]
@@ -376,8 +376,27 @@ pub fn dialog(
     Some(backdrop("discord-dialog", popup("discord-popup").child(header).children(body)))
 }
 
-fn bar(label: &'static str, count: di::Count) -> gpui::Div {
+fn shine(label: &'static str) -> impl IntoElement {
+    use gpui::{linear_color_stop as stop, linear_gradient as ramp, AnimationExt};
+    let (clear, lit) = (rgba(0xffffff00), rgba(0xffffff73));
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w_full()
+        .flex()
+        .child(div().h_full().w(gpui::relative(0.5)).bg(ramp(90.0, stop(clear, 0.0), stop(lit, 1.0))))
+        .child(div().h_full().w(gpui::relative(0.5)).bg(ramp(90.0, stop(lit, 0.0), stop(clear, 1.0))))
+        .with_animation(
+            gpui::SharedString::from(format!("discord-shine-{label}")),
+            gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat().with_easing(|x| t::cubic_bezier(0.42, 0.0, 0.58, 1.0, x)),
+            |d, v| d.left(gpui::relative(2.0 * v - 1.0)),
+        )
+}
+
+fn bar(label: &'static str, count: di::Count, active: bool) -> gpui::Div {
     let pct = count.pct() as f32 / 100.0;
+    let shining = active && count.done < count.total && !gryt_core::spring::reduced();
     div()
         .flex()
         .flex_col()
@@ -391,7 +410,7 @@ fn bar(label: &'static str, count: di::Count) -> gpui::Div {
                 .rounded(px(999.0))
                 .bg(rgb(t::NEUTRAL_5))
                 .overflow_hidden()
-                .child(div().h_full().w(gpui::relative(pct)).bg(rgb(t::ACCENT_9))),
+                .child(div().relative().h_full().w(gpui::relative(pct)).overflow_hidden().bg(rgb(t::ACCENT_9)).when(shining, |d| d.child(shine(label)))),
         )
 }
 
@@ -554,9 +573,9 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             ),
                     ),
                 )
-                .child(bar("Messages", *messages))
-                .child(bar("Downloaded", *downloaded))
-                .child(bar("Sent to server", *sent))
+                .child(bar("Messages", *messages, !paused))
+                .child(bar("Downloaded", *downloaded, !paused))
+                .child(bar("Sent to server", *sent, !paused))
                 .children((!paused).then(|| hint(di::speed_line(*bytes_per_second, *finishes_at, *links_until))))
                 .children((!paused && *limited).then(|| hint(di::LIMITED)))
                 .children((!peer_added).then(|| hint(di::only_yours_running(&peer))))

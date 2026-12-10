@@ -148,6 +148,13 @@ impl Player {
         }
     }
 
+    pub fn set_rate(&self, rate: f64) {
+        unsafe {
+            let _ = self.engine.SetDefaultPlaybackRate(rate);
+            let _ = self.engine.SetPlaybackRate(rate);
+        }
+    }
+
     pub fn time(&self) -> f64 {
         unsafe { self.engine.GetCurrentTime() }.max(0.0)
     }

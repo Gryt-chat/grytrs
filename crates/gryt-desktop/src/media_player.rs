@@ -31,6 +31,12 @@ struct Media {
     cursor_hidden: bool,
     looping: bool,
     seen: u64,
+    rate: f64,
+    repeat: bool,
+    seek_over: u8,
+    seek_hot: Hot,
+    level_over: u8,
+    vol_hot: Hot,
     still: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
@@ -61,7 +67,7 @@ fn set_level(v: f64) {
 }
 
 pub fn any_playing() -> bool {
-    MEDIA.with_borrow(|m| m.values().any(|x| x.player.as_ref().is_some_and(Player::playing)))
+    MEDIA.with_borrow(|m| m.values().any(|x| x.player.as_ref().is_some_and(Player::playing) || x.seek_hot.moving() || x.vol_hot.moving()))
 }
 
 static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -72,6 +78,14 @@ pub fn sweep(window: &mut gpui::Window) {
         let _ = window.drop_image(image);
     }
     let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+    MEDIA.with_borrow(|m| {
+        for p in m.values().filter(|x| x.repeat).filter_map(|x| x.player.as_ref()) {
+            if !p.playing() && p.duration() > 0.0 && p.time() >= p.duration() - 0.05 {
+                p.seek(0.0);
+                p.play();
+            }
+        }
+    });
     MEDIA.with_borrow_mut(|m| {
         m.retain(|_, x| {
             let keep = !x.looping || x.seen + 1 >= frame;
@@ -227,12 +241,23 @@ fn start(m: &mut Media, source: Option<&str>, video: bool) {
     m.failed = m.player.is_none();
     apply_volume(m);
     if let Some(p) = &m.player {
+        if m.rate > 0.0 {
+            p.set_rate(m.rate);
+        }
         p.play();
     }
 }
 
 fn toggle(id: &str, url: &str, video: bool) {
+    if !video {
+        MEDIA.with_borrow(|all| {
+            for p in all.iter().filter(|(k, m)| k.as_str() != id && !m.video).filter_map(|(_, m)| m.player.as_ref()) {
+                p.pause();
+            }
+        });
+    }
     with(id, |m| {
+        m.video = video;
         match &m.player {
             None if m.opening => {}
             None => {
@@ -265,7 +290,7 @@ fn toggle(id: &str, url: &str, video: bool) {
 
 fn retry(id: &str, url: &str, video: bool) {
     let at = MEDIA.with_borrow(|all| all.get(id).and_then(|m| m.player.as_ref()).map_or(0.0, Player::time));
-    with(id, |m| *m = Media { muted: m.muted, ..Default::default() });
+    with(id, |m| *m = Media { muted: m.muted, rate: m.rate, repeat: m.repeat, ..Default::default() });
     toggle(id, url, video);
     with(id, |m| {
         if let Some(p) = &m.player {
@@ -621,48 +646,393 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
         .into_any_element()
 }
 
+const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const HOVER_MS: i64 = 150;
+const THUMB: f32 = 12.0;
+
+// A CSS `transition: 150ms` on a hover: eased, and a reversal starts from wherever it was.
+#[derive(Default, Clone, Copy)]
+struct Hot {
+    on: bool,
+    from: f32,
+    since: i64,
+}
+
+impl Hot {
+    fn value(&self) -> f32 {
+        let e = ((now_ms() - self.since) as f32 / HOVER_MS as f32).clamp(0.0, 1.0);
+        let to = if self.on { 1.0 } else { 0.0 };
+        self.from + (to - self.from) * t::cubic_bezier(0.25, 0.1, 0.25, 1.0, e)
+    }
+
+    fn moving(&self) -> bool {
+        now_ms() - self.since < HOVER_MS
+    }
+
+    fn set(&mut self, on: bool) {
+        if on != self.on {
+            self.from = self.value();
+            self.on = on;
+            self.since = now_ms();
+        }
+    }
+}
+
+thread_local!(static MORE: RefCell<(Option<String>, i64)> = Default::default());
+
+fn close_more(_: &Client) {
+    MORE.with_borrow_mut(|m| *m = (None, now_ms()));
+}
+
+fn toggle_more(id: &str) {
+    MORE.with_borrow_mut(|(open, closed)| {
+        *open = match open {
+            Some(o) if o.as_str() == id => None,
+            _ if now_ms() - *closed < 50 => None,
+            _ => Some(id.to_string()),
+        };
+    });
+}
+
+fn bits(mask: &mut u8, bit: u8, on: bool) -> bool {
+    if on { *mask |= bit } else { *mask &= !bit }
+    *mask != 0
+}
+
+// A range input's thumb stays inside it, so the value runs over the width less one thumb.
+fn thumb_fraction(name: &str, x: gpui::Pixels) -> Option<f64> {
+    let b = crate::probe::bounds(name)?;
+    let w = f32::from(b.size.width) - THUMB;
+    (w > 0.0).then(|| f64::from((f32::from(x) - f32::from(b.origin.x) - THUMB / 2.0) / w).clamp(0.0, 1.0))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn slider(
+    name: String,
+    done: f32,
+    behind: f32,
+    height: f32,
+    thumb: bool,
+    enabled: bool,
+    over: impl Fn(u8, bool) + Clone + 'static,
+    on: impl Fn(&str, gpui::Pixels) + Clone + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let press = |name: String, on: Box<dyn Fn(&str, gpui::Pixels)>| {
+        move |_: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+            cx.stop_propagation();
+            on(&name, e.position.x);
+            cx.notify();
+        }
+    };
+    let drag = |name: String, on: Box<dyn Fn(&str, gpui::Pixels)>| {
+        move |_: &mut Client, e: &gpui::MouseMoveEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+            if e.pressed_button == Some(MouseButton::Left) {
+                on(&name, e.position.x);
+                cx.notify();
+            }
+        }
+    };
+    let hover = |bit: u8, over: Box<dyn Fn(u8, bool)>| {
+        move |_: &mut Client, hovered: &bool, _: &mut gpui::Window, cx: &mut Context<Client>| {
+            over(bit, *hovered);
+            cx.notify();
+        }
+    };
+    let track = t::NEUTRAL_12 << 8;
+    div()
+        .id(gpui::SharedString::from(name.clone()))
+        .relative()
+        .flex_none()
+        .w_full()
+        .h(px(height))
+        .when(enabled, |d| d.cursor_pointer())
+        .child(crate::probe::probe(name.clone()))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .overflow_hidden()
+                .bg(rgba(track | 0x26))
+                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(behind.max(done))).bg(rgba(track | 0x4d)))
+                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(done)).bg(rgb(t::ACCENT_9))),
+        )
+        .child(
+            div().absolute().left_0().right(px(THUMB)).top(px(height / 2.0 - THUMB / 2.0)).h(px(THUMB)).child(
+                div()
+                    .id(gpui::SharedString::from(format!("{name}:thumb")))
+                    .absolute()
+                    .top_0()
+                    .left(gpui::relative(done))
+                    .size(px(THUMB))
+                    .rounded_full()
+                    .bg(rgb(0xffffff))
+                    .when(!thumb, |d| d.opacity(0.0))
+                    .when(enabled, |d| d.cursor_pointer())
+                    .on_hover(cx.listener(hover(2, Box::new(over.clone()))))
+                    .on_mouse_down(MouseButton::Left, cx.listener(press(name.clone(), Box::new(on.clone()))))
+                    .on_mouse_move(cx.listener(drag(name.clone(), Box::new(on.clone())))),
+            ),
+        )
+        .on_hover(cx.listener(hover(1, Box::new(over))))
+        .on_mouse_down(MouseButton::Left, cx.listener(press(name.clone(), Box::new(on.clone()))))
+        .on_mouse_move(cx.listener(drag(name, Box::new(on))))
+        .into_any_element()
+}
+
+fn quiet_button(id: String, glyph: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+    let group = gpui::SharedString::from(id.clone());
+    div()
+        .id(gpui::SharedString::from(id))
+        .group(group.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(32.0))
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::NEUTRAL_6)))
+        .aria_label(label)
+        .child(gpui::svg().path(glyph).size(px(18.0)).flex_none().text_color(rgb(t::NEUTRAL_11)).group_hover(group, |s| s.text_color(rgb(t::NEUTRAL_12))))
+}
+
+fn clock(seconds: f64, known: bool) -> String {
+    if known { vp::format_time(seconds) } else { "\u{2013}:\u{2013}\u{2013}".into() }
+}
+
+fn more_menu(id: &str, url: &str, rate: f64, repeat: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::sidebar_menu::{check_item, item_in, radio_row, rule};
+    let trigger = crate::probe::bounds(&format!("audio-more:{id}"))?;
+    let u = url.to_string();
+    let mut items = vec![
+        item_in("audio-more-download", None, "Download".into(), t::TEXT, true, close_more, move |_, _, cx| crate::sealed_files::open_url(cx, &u), cx),
+        rule(),
+    ];
+    for (n, speed) in SPEEDS.into_iter().enumerate() {
+        let i = id.to_string();
+        let label = if speed == 1.0 { "Normal speed".to_string() } else { format!("{speed}\u{d7}") };
+        let now = if rate > 0.0 { rate } else { 1.0 };
+        items.push(radio_row(gpui::SharedString::from(format!("audio-speed-{n}")), label, now == speed, move |_| set_rate(&i, speed), cx));
+    }
+    items.push(rule());
+    let i = id.to_string();
+    items.push(check_item("audio-more-loop", "Loop", repeat, move |_, on| with(&i, |m| m.repeat = on), cx));
+    let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
+    use gpui::AnimationExt;
+    Some(
+        gpui::deferred(
+            gpui::anchored()
+                .attach(trigger, gpui::Anchor::BottomCenter)
+                .anchor(gpui::Anchor::TopCenter)
+                .offset(gpui::point(px(0.0), px(8.0)))
+                .snap_to_window_with_margin(px(8.0))
+                .child(
+                    div()
+                        .id("audio-more-menu")
+                        .occlude()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(176.0))
+                        .p_2()
+                        .rounded(px(t::radius_popup()))
+                        .bg(rgb(t::SURFACE))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .text_color(rgb(t::TEXT))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            close_more(this);
+                            cx.notify();
+                        }))
+                        .children(items)
+                        .with_animation("audio-more-in", spring, |d, v| d.opacity(v.clamp(0.0, 1.0))),
+                ),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
+}
+
+fn set_rate(id: &str, rate: f64) {
+    with(id, |m| {
+        m.rate = rate;
+        if let Some(p) = &m.player {
+            p.set_rate(rate);
+        }
+    });
+}
+
 pub fn audio(file: &Attachment, url: String, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
     let s = look(&id);
-    let (i1, i2, i3) = (id.clone(), id.clone(), id.clone());
-    let playing = s.state == State::Playing;
-    let pct = |a: f64| if s.duration > 0.0 { (a / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let (seek_k, seek_thumb, vol_k, vol_on, level_thumb, rate, repeat) = MEDIA.with_borrow(|all| {
+        all.get(&id).map_or((0.0, false, 0.0, false, false, 0.0, false), |m| {
+            (m.seek_hot.value(), m.seek_over != 0, m.vol_hot.value(), m.vol_hot.on, m.level_over != 0, m.rate, m.repeat)
+        })
+    });
+    let known = s.duration > 0.0;
+    let played = if known { (s.time / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let buffered = if known { (s.buffered / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let name = format!("audio:{id}");
+    let narrow = crate::probe::bounds(&name).is_some_and(|b| f32::from(b.size.width) - 16.0 <= 320.0);
+    let open = MORE.with_borrow(|(o, _)| o.as_deref() == Some(id.as_str()));
+    let capsule = div()
+        .id(gpui::SharedString::from(name.clone()))
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .h(px(56.0))
+        .p(px(8.0))
+        .rounded(px(28.0))
+        .bg(rgb(t::NEUTRAL_4))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(crate::probe::probe(name));
+    let capsule = if s.state == State::Error {
+        let (i, u) = (id.clone(), url.clone());
+        capsule
+            .child(div().flex_none().ml(px(12.0)).child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 18.0, t::DANGER_11)))
+            .child(div().flex_1().text_size(px(14.0)).text_color(rgb(t::NEUTRAL_12)).child("This file couldn\u{2019}t be played."))
+            .child(
+                div()
+                    .id(gpui::SharedString::from(format!("audio-retry:{id}")))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(40.0))
+                    .px(px(16.0))
+                    .rounded_full()
+                    .bg(rgb(t::NEUTRAL_6))
+                    .text_color(rgb(t::NEUTRAL_12))
+                    .text_size(px(13.0))
+                    .cursor_pointer()
+                    .child("Try again")
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        retry(&i, &u, false);
+                        cx.notify();
+                    })),
+            )
+    } else {
+        let (ip, is, il, iv, im) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+        let playing = s.state == State::Playing;
+        let waiting = s.state == State::Loading;
+        let u = url.clone();
+        capsule
+            .child(
+                div()
+                    .id(gpui::SharedString::from(format!("audio-play:{id}")))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(40.0))
+                    .rounded_full()
+                    .bg(rgb(t::ACCENT_9))
+                    .hover(|d| d.bg(rgb(t::ACCENT_10)))
+                    .cursor_pointer()
+                    .aria_label(if playing || waiting { "Pause" } else { "Play" })
+                    .child(match () {
+                        _ if waiting => ui::spinner("audio-wait", 20.0),
+                        _ if playing => icons::icon(icons::PAUSE_FILL, 16.0, t::ON_ACCENT),
+                        _ => icons::icon(icons::PLAY_FILL, 16.0, t::ON_ACCENT),
+                    })
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        toggle(&ip, &u, false);
+                        cx.notify();
+                    })),
+            )
+            .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child(vp::format_time(s.time)))
+            .child(div().flex_1().min_w(px(0.0)).flex().items_center().child(slider(
+                format!("audio-seek:{id}"),
+                played,
+                buffered,
+                4.0 + 2.0 * seek_k,
+                seek_thumb,
+                known,
+                move |bit, on| with(&is, |m| {
+                    let any = bits(&mut m.seek_over, bit, on);
+                    m.seek_hot.set(any);
+                }),
+                move |name, x| {
+                    if let Some(f) = thumb_fraction(name, x) {
+                        with(&il, |m| {
+                            if let Some(p) = &m.player {
+                                p.seek(f * p.duration());
+                            }
+                        });
+                    }
+                },
+                cx,
+            )))
+            .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child(clock(s.duration, known)))
+            .when(!narrow, |d| {
+                let (ih, ia) = (iv.clone(), iv.clone());
+                d.child(
+                    div()
+                        .id(gpui::SharedString::from(format!("audio-volume:{iv}")))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .rounded_full()
+                        .when(vol_on, |d| d.bg(rgb(t::NEUTRAL_5)).pr(px(10.0)))
+                        .on_hover(cx.listener(move |_, on: &bool, _, cx| {
+                            with(&ih, |m| m.vol_hot.set(*on));
+                            cx.notify();
+                        }))
+                        .child(
+                            quiet_button(format!("audio-mute:{iv}"), if s.silent { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, if s.silent { "Unmute" } else { "Mute" })
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                                    toggle_mute(&im);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div().flex_none().w(px(64.0 * vol_k)).opacity(vol_k).when(vol_on, |d| d.ml(px(4.0))).when(vol_k > 0.0, |d| {
+                                let (ib, ic) = (ia.clone(), ia.clone());
+                                d.child(slider(
+                                    format!("audio-level:{ia}"),
+                                    if s.silent { 0.0 } else { f32::from(level()) / 100.0 },
+                                    0.0,
+                                    4.0,
+                                    level_thumb,
+                                    true,
+                                    move |bit, on| with(&ib, |m| {
+                                        bits(&mut m.level_over, bit, on);
+                                    }),
+                                    move |name, x| {
+                                        if let Some(f) = thumb_fraction(name, x) {
+                                            set_level(f * 100.0);
+                                            with(&ic, |m| {
+                                                m.muted = false;
+                                                apply_volume(m);
+                                            });
+                                        }
+                                    },
+                                    cx,
+                                ))
+                            }),
+                        ),
+                )
+            })
+    };
+    let iz = id.clone();
+    let capsule = capsule.child(div().relative().flex_none().child(crate::probe::probe(format!("audio-more:{iz}"))).child(
+        quiet_button(format!("audio-more-button:{iz}"), icons::DOTS_THREE_BOLD, "More").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation();
+            toggle_more(&iz);
+            cx.notify();
+        })),
+    ));
     div()
         .flex()
         .flex_col()
-        .gap_1()
-        .w(px(340.0))
+        .w(px(480.0))
         .max_w_full()
-        .children(vp::media_label(Some(file.name()), file.size).map(|l| div().truncate().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(l)))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded_full()
-                .bg(rgb(t::NEUTRAL_3))
-                .child(
-                    ui::icon_button(gpui::SharedString::from(format!("audio-play:{id}")), ui::Tone::Ghost, ui::Size::XSmall)
-                        .aria_label(if playing { "Pause" } else { "Play" })
-                        .child(icons::icon(if playing { icons::PAUSE_FILL } else { icons::PLAY_FILL }, 16.0, t::TEXT))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                            toggle(&i1, &url, false);
-                            cx.notify();
-                        })),
-                )
-                .child(div().flex_none().text_size(px(12.0)).text_color(rgb(t::MUTED)).child(format!("{} / {}", vp::format_time(s.time), vp::format_time(s.duration))))
-                .child(div().flex_1().child(track(format!("audio-seek:{i2}"), pct(s.time), pct(s.buffered), false, move |name, x| seek_to(&i2, name, x), cx)))
-                .child(
-                    ui::icon_button(gpui::SharedString::from(format!("audio-mute:{id}")), ui::Tone::Ghost, ui::Size::XSmall)
-                        .aria_label(if s.silent { "Unmute" } else { "Mute" })
-                        .child(icons::icon(volume_glyph(s.silent), 16.0, t::TEXT))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                            toggle_mute(&i3);
-                            cx.notify();
-                        })),
-                ),
-        )
+        .min_w(px(260.0))
+        .children(vp::media_label(Some(file.name()), file.size).map(|l| div().mb(px(4.0)).truncate().text_size(px(12.0)).text_color(rgb(t::NEUTRAL_11)).child(l)))
+        .child(capsule)
+        .children(if open { more_menu(&id, &url, rate, repeat, cx) } else { None })
         .into_any_element()
 }

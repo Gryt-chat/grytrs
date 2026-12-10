@@ -96,6 +96,7 @@ pub struct Player {
     item: Retained<AnyObject>,
     output: Option<Retained<AnyObject>>,
     last: RefCell<Option<CFRetained<CVPixelBuffer>>>,
+    rate: std::cell::Cell<f32>,
 }
 
 impl Player {
@@ -134,7 +135,7 @@ impl Player {
                 None
             };
             let player: Option<Retained<AnyObject>> = msg_send![class(c"AVPlayer"), playerWithPlayerItem: &*item];
-            Some(Player { player: player?, item, output, last: RefCell::new(None) })
+            Some(Player { player: player?, item, output, last: RefCell::new(None), rate: std::cell::Cell::new(1.0) })
         }
     }
 
@@ -148,8 +149,23 @@ impl Player {
     }
 
     pub fn play(&self) {
-        // SAFETY: AVPlayer's `play`.
-        unsafe { msg_send![&*self.player, play] }
+        // SAFETY: AVPlayer's `play` and float `rate` property.
+        unsafe {
+            let _: () = msg_send![&*self.player, play];
+            if self.rate.get() != 1.0 {
+                let _: () = msg_send![&*self.player, setRate: self.rate.get()];
+            }
+        }
+    }
+
+    pub fn set_rate(&self, rate: f64) {
+        self.rate.set(rate as f32);
+        if self.playing() {
+            // SAFETY: AVPlayer's float `rate` property.
+            unsafe {
+                let _: () = msg_send![&*self.player, setRate: rate as f32];
+            }
+        }
     }
 
     pub fn pause(&self) {
