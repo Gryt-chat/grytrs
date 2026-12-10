@@ -3616,7 +3616,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       add-server, create channel, group, compare codes, device switch,
       Discord link, invite, Server Doctor, friend confirm and request, new
       message, poll, server settings, What's new, report user, bug report
-      and theme import dialogs.
+      and theme import dialogs, and to the plus, account, list, rail,
+      server, user, channel row and call device menus.
 - [x] `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, on
       `ConfirmDialog`. The member menu has Gryt's moderation items after the
       volume now. Disconnect from voice sits on its own, then Server mute and

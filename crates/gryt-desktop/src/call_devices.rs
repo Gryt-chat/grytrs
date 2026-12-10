@@ -181,6 +181,7 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
 pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let menu = view.device_menu?;
     let at = CONTROLS.lock().expect("controls").as_ref()?.get(key(menu)).copied()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| { let mut st = c.shared.lock().expect("ui state"); st.device_menu = None; st.device_select_open = false; });
     let select_open = view.device_select_open;
     let mut width = 320.0;
     let body: Vec<AnyElement> = match menu {

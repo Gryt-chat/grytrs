@@ -55,6 +55,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     items.push(item_in("server-menu-remove", Some((icons::MINUS_CIRCLE_FILL, 16.0, 8.0)), "Remove from sidebar".into(), t::TEXT, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((remove_host.clone(), false)), cx));
     items.push(item_in("server-menu-leave", Some((icons::DOOR_OPEN_BOLD, 16.0, 8.0)), "Leave server".into(), t::DANGER, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((leave_host.clone(), true)), cx));
 
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_server_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_server_menu();
         cx.notify();
