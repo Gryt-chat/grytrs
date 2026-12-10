@@ -4399,6 +4399,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Files too: sealed per file as `@gryt/crypto` does (`sealed_attachment.rs`),
       uploaded as ciphertext, and opened by the image loader or into a temporary
       copy (`sealed_files.rs`). A send made offline waits for the reconnect.
+      An open DM shows its newest 50 rows, and Load older messages shows 50
+      more, as `useMlsConversation` pages the archive. A jump to an older row
+      widens it first (GRYT-2666; not checked against a server yet).
 - [x] Group DMs sealed as Gryt seals them (GRYT-2582), in `group_dm.rs`. MLS is
       one-to-one on the server, so a group goes over `chat:send` with a sealed v1
       envelope for every member when each has a pinned key, file keys inside it,
@@ -4413,7 +4416,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       with Load older messages, by `chat:fetch` before the oldest row as
       `useChat` does, and a row sent in the clear gets the red dot and its
       tooltip as `MessageRow` draws them (GRYT-2584; unit tests only, not run
-      against a server yet). Still missing: the Not encrypted popover, and
+      against a server yet). A `chat:error` with no nonce, which is how the
+      server refuses a page, clears Loading older messages (GRYT-2666).
+      Still missing: the Not encrypted popover, and
       with it Stop marking messages here. A sealed message has no Edit until
       GRYT-2583 settles how an edit is sealed.
 - [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)

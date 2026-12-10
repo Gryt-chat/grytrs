@@ -93,6 +93,15 @@ pub fn load_older(st: &Shared, conversation_id: &str) -> Option<Command> {
     Some(Command::FetchBefore { conversation_id: conversation_id.to_string(), limit: crate::PAGE, before })
 }
 
+pub fn fetch_refused(host: &str) {
+    let prefix = format!("{host}/");
+    for (key, (loading, _)) in OLDER.lock().expect("group older").iter_mut() {
+        if key.starts_with(&prefix) {
+            *loading = false;
+        }
+    }
+}
+
 pub fn paged(host: &str, of: &gryt_core::protocol::PageOf, got: usize) -> bool {
     let Some(id) = of.conversation_id.as_str().filter(|id| group(host, id).is_some()) else { return false };
     let more = gryt_core::chat_view::has_older(of, got, crate::PAGE as usize);

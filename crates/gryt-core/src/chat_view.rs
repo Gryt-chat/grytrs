@@ -166,6 +166,14 @@ mod tests {
         assert!(has_older(&of(None), 50, 50));
         assert!(!has_older(&of(None), 12, 50));
     }
+
+    #[test]
+    fn a_dm_shows_its_newest_rows_until_older_ones_are_asked_for() {
+        assert_eq!(archive_page(120, 50), (70, false));
+        assert_eq!(archive_page(120, 150), (0, true));
+        assert_eq!(archive_page(50, 50), (0, true));
+        assert_eq!(archive_page(0, 50), (0, true));
+    }
 }
 
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
@@ -200,4 +208,8 @@ pub fn older_cursor(rows: &[crate::protocol::Message], loading: bool, exhausted:
 
 pub fn has_older(of: &crate::protocol::PageOf, got: usize, page: usize) -> bool {
     of.has_more.unwrap_or(got >= page)
+}
+
+pub fn archive_page(len: usize, shown: usize) -> (usize, bool) {
+    (len.saturating_sub(shown), len <= shown)
 }
