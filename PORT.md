@@ -2598,6 +2598,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the message menu does the same as the link. `dm failed <text>` draws a row.
       Checked settled in the running app; Retry and Delete only in a test.
       Channel sends queue too now (`send_queue.rs`, after Gryt's `SendQueue`).
+      A channel send that gives up (GRYT-2667) keeps its dimmed "Failed to send" row with
+      no links, and its text replaces the composer's once that channel is open, as Gryt does.
       The row shows at once, says "Waiting for the server" while the socket's
       down, goes again under the same nonce after 10s with no echo, and fails
       after five minutes or a second refusal. A mute or a non-retryable error
