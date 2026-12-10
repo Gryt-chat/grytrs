@@ -221,6 +221,7 @@ pub fn dialog(
     if !view.create_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_create_channel(window, cx));
     let kind = view.create_kind;
     let level = view.create_level.unwrap_or_else(|| kinds::default_level(kind));
     let can_create = !name.read(cx).text().trim().is_empty();

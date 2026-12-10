@@ -13,6 +13,7 @@ pub const NOTE: &str =
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let switch = view.device_switch.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_device_switch());
 
     let card = div()
         .relative()
