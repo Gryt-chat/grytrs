@@ -30,6 +30,10 @@ pub fn popout_view(id: u64) -> u64 {
     id
 }
 
+pub fn preview_view(id: u64) -> u64 {
+    id
+}
+
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let image = SHOWN.lock().unwrap().as_ref().and_then(|s| s.get(&id)).map(|s| s.image.clone());
     let fit = if id & 0xff == 0 { ObjectFit::Cover } else { ObjectFit::Contain };

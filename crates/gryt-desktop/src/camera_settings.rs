@@ -135,7 +135,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .rounded(px(t::radius_md()))
         .overflow_hidden()
         .bg(rgb(t::NEUTRAL_3))
-        .children(has_picture.then(|| div().size_full().child(crate::video_presenter::video_tile(own, t::radius_md()))))
+        .children(has_picture.then(|| div().size_full().child(crate::video_presenter::video_tile(crate::video_presenter::preview_view(own), t::radius_md()))))
         .children(chip)
         .children((!has_picture).then(|| {
             div()
