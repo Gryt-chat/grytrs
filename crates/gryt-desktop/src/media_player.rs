@@ -44,6 +44,32 @@ thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default()
 thread_local!(static FULL: RefCell<Option<(Attachment, String)>> = Default::default());
 
 static OPENED: LazyLock<std::sync::Mutex<HashMap<String, Option<std::path::PathBuf>>>> = LazyLock::new(Default::default);
+static LISTED: LazyLock<std::sync::Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
+static PROBES: LazyLock<std::sync::Mutex<std::sync::mpsc::Sender<(String, String)>>> = LazyLock::new(|| {
+    let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
+    std::thread::spawn(move || {
+        for (id, url) in rx {
+            let seconds = Player::duration_of(&url).unwrap_or(0.0);
+            LISTED.lock().expect("listed").insert(id, seconds);
+            crate::wake();
+        }
+    });
+    std::sync::Mutex::new(tx)
+});
+
+// Gryt's <audio preload="metadata"> shows the length before play; one header read at a time, nothing left open.
+fn listed_duration(id: &str, url: &str) -> f64 {
+    if url.starts_with(crate::sealed_files::PREFIX) {
+        return 0.0;
+    }
+    let mut listed = LISTED.lock().expect("listed");
+    if let Some(seconds) = listed.get(id) {
+        return *seconds;
+    }
+    listed.insert(id.to_string(), 0.0);
+    let _ = PROBES.lock().expect("probes").send((id.to_string(), url.to_string()));
+    0.0
+}
 
 fn volume_path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("chat-media-volume"))
@@ -984,7 +1010,10 @@ pub fn audio(file: &Attachment, url: String, cx: &mut Context<Client>) -> AnyEle
                 },
                 cx,
             )))
-            .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child(clock(s.duration, known)))
+            .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child({
+                let length = if known { s.duration } else { listed_duration(&id, &url) };
+                clock(length, length > 0.0)
+            }))
             .when(!narrow, |d| {
                 let (ih, ia) = (iv.clone(), iv.clone());
                 d.child(

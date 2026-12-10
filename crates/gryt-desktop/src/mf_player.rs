@@ -92,6 +92,17 @@ impl Player {
         Self::open(source, true)
     }
 
+    pub fn duration_of(source: &str) -> Option<f64> {
+        crate::h264::start().ok()?;
+        // SAFETY: a source reader from a URL and one attribute read; releasing it shuts the source down.
+        let hundred_ns = unsafe {
+            let reader = MFCreateSourceReaderFromURL(&windows::core::HSTRING::from(url_of(source)), None).ok()?;
+            let value = reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION).ok()?;
+            windows::Win32::System::Com::StructuredStorage::PropVariantToUInt64(&value).ok()?
+        };
+        Some(hundred_ns as f64 / 1e7).filter(|s| *s > 0.0)
+    }
+
     fn open_as(source: &str, video: bool) -> Result<Player> {
         crate::h264::start()?;
         let failed = Arc::new(AtomicBool::new(false));
