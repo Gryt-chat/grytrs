@@ -3639,9 +3639,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       call's state, the server ping and the engine's round trip. Gryt's
       WebRTC numbers have no counterpart, so they're left out. Gryt's panel
       is `neutral-a3` behind a 12px blur, and GPUI has no backdrop blur, so
-      this one is that tint laid over the background, opaque. It doesn't
-      drag. `networkDebugOverlay` isn't mounted anywhere in Gryt and its
-      numbers are made up, so there's nothing to port. `callStatsRecorder`
+      this one is that tint laid over the background, opaque. It drags the
+      way Gryt's does, with the rubber band at the window's edges and the
+      fling, and it comes back to its corner when it's shown again. The
+      header has Gryt's grip icon, and its status wraps when it's long.
+      `networkDebugOverlay` isn't mounted anywhere in Gryt and its numbers
+      are made up, so there's nothing to port. `callStatsRecorder`
       is `call_stats.rs`. Checked in a screenshot with the debug socket's
       new `overlay`.
 - [x] `videoDebugOverlay`, in `debug_overlay.rs`, with Show video debug

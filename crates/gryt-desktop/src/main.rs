@@ -11517,8 +11517,8 @@ impl Render for Client {
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
             .children(pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)))
-            .children(debug_overlay::mic(&view, self))
-            .children(debug_overlay::video(&view))
+            .children(debug_overlay::mic(&view, self, window))
+            .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
             .children(incoming_call::card(&view, cx))
             .children({
