@@ -1060,8 +1060,8 @@ here, ahead of everything else, against the TSX.
       through a local SFU: 1920x1080 at 30 fps out, 32 fps in at a 1.5 ms
       decode, 13 ms behind. macOS only asks for the camera from an app
       bundle with `NSCameraUsageDescription`, signed with a stable identity
-      so the answer holds across rebuilds; the hand-made GrytRS bundle has
-      only the microphone text. A camera shows in its owner's voice tile,
+      so the answer holds across rebuilds; `scripts/bundle-mac.sh` writes
+      both the camera and microphone text. A camera shows in its owner's voice tile,
       over the avatar and under the name: `cameraEnabled` from the client
       list turns watching track 0 on and off, through the same watch list
       a share uses, so a rejoin asks again. Your own camera shows the captured
@@ -1174,6 +1174,11 @@ here, ahead of everything else, against the TSX.
       Checked with the synthetic camera and a Cam Link 4K at 1920x1080: about 31 fps watched, none while the viewer was out of the call, and 32-34 again each time over four rounds.
       The Cam Link had no signal, so its frames were black and rate control had nothing to react to. With a signal (2026-12-10), the 1 ms timer kept the rate at about 3.7 Mbit/s at 1080p30 where it had fallen to the floor (#1096), and releasing frames on the camera's own clock took a 60 fps camera from 56-58 fps at the viewer to 59.4-60.2 (#1098).
       Windows' camera privacy switch fails the open with E_ACCESSDENIED, which now reads "Camera access was denied. Check your permissions." as Gryt's NotAllowedError does, rather than "in use by another application". Unit-tested only: the switch is on here and wasn't turned off for it.
+      The preview's Turn camera on and the menu's Center it now aren't dimmed any more. Pressed before the preview has a picture, Turn camera on toasts the preview's error or "Your camera is still starting." Center it now toasts "Still looking for your face." while a look runs.
+      Turning the camera on or off from anywhere else closes the popup, as `CameraControl` does when `cameraEnabled` changes, so a call the server ends doesn't leave a preview stuck on "Starting camera…".
+      The popup centres over the split button but stays inside the voice panel's left edge, 12px in for the menu, as `atPanelEdge` does. Native's detail in the preview reads the preview's own size and rate, and with no `cameraID` stored the Camera select ticks the camera it shows, as `CameraSelect` falls back to the first one.
+      None of this paragraph has been built or run yet.
+      Still left: Keep my face centered on Linux, which has no face detector yet. Not seen: Vision finding a real face on macOS, and the Windows camera privacy switch turned off.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
