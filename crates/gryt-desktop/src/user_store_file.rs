@@ -55,6 +55,13 @@ pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
     write(&store);
 }
 
+pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) -> std::collections::BTreeMap<String, u32> {
+    let mut store = read();
+    us::set_user_volume(&mut store, server_user_id, percent);
+    write(&store);
+    us::user_volumes(&store)
+}
+
 pub fn servers() -> Vec<String> {
     read().get("servers", serde_json::json!({})).as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
 }

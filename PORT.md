@@ -4551,9 +4551,25 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       advanced settings, the microphone overlay and hiding the official
       server. The first two lived on each server's own state, so turning
       one off on server A left it on for server B. They're app-wide now, as
-      Gryt has them. Per-person volumes are still per server and not
-      stored. Checked across a relaunch with all five flipped, using the
-      debug socket's `switch <key> on|off`.
+      Gryt has them. Checked across a relaunch with all five flipped, using
+      the debug socket's `switch <key> on|off`.
+- [x] Per-person volumes are stored between runs, as Gryt's `userVolumes`
+      in `user-store.json`. It's one map for the whole app, keyed by the
+      server user id. Servers make those ids themselves, so a volume set on
+      one server doesn't follow the same person to another, as in Gryt. The
+      slider runs 0 to 200 in steps of 1 and a missing entry is 100%.
+      Moving the slider stores the value, 100 included, and Reset volume
+      deletes the entry. The engine gets the percent over 100 as that
+      sender's gain, on the call's server rather than the one on screen.
+      It's sent again whenever the SFU's sender list changes, so someone
+      who joins later or rejoins gets theirs. Gryt has no per-person mute
+      to store. Reading and writing the map is core's `user_store`, with 1
+      test. Checked with two clients in a voice channel on a local server:
+      `volume <id> 150` wrote the entry and sent a 1.5 gain for that
+      member's sender. After a relaunch the menu showed 150% and joining
+      sent the gain again. When the other member left and rejoined on a new
+      sender, the gain moved with them. Reset volume in the menu removed the
+      entry and sent 1. Not checked: two servers at once, or by ear.
 - [x] The message style, its side and the two Display sizes are stored
       between runs now. Gryt keeps them in `localStorage`, which belongs to
       the device. So the port has a second file for them,

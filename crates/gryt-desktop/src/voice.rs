@@ -7,6 +7,7 @@ static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std
 
 static EXE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_START: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LAST_GAINS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static LAST_SPAWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn exe() -> Option<String> {
@@ -15,6 +16,10 @@ pub fn exe() -> Option<String> {
 
 pub fn last_start() -> Option<String> {
     LAST_START.lock().unwrap().clone()
+}
+
+pub fn last_gains() -> String {
+    LAST_GAINS.lock().unwrap().clone()
 }
 
 pub fn restart_allowed() -> bool {
@@ -26,6 +31,8 @@ fn note(line: &str) {
         *LAST_START.lock().unwrap() = Some(line.to_string());
     } else if line == "stop" {
         *LAST_START.lock().unwrap() = None;
+    } else if let Some(gains) = line.strip_prefix("gains ") {
+        *LAST_GAINS.lock().unwrap() = gains.to_string();
     }
 }
 
