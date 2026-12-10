@@ -1630,6 +1630,10 @@ impl Client {
                         }
                     } else if rest.trim() == "create" {
                         create_server::press_create(self, cx);
+                    } else if rest.trim() == "fail" {
+                        if let Some(s) = self.shared.lock().expect("ui state").add_server.as_mut() {
+                            s.draft.error = gryt_core::hosted_servers::CREATE_FAILED.into();
+                        }
                     } else if let Some(path) = rest.trim().strip_prefix("picture ") {
                         picture_crop::open(self, std::path::Path::new(path));
                     } else if let Some(verb) = rest.trim().strip_prefix("crop ") {

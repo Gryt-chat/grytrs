@@ -6,6 +6,7 @@ use gryt_core::spring::{Preset, Spring};
 
 thread_local! {
     static OPEN: RefCell<HashMap<String, (Spring, i64)>> = RefCell::new(HashMap::new());
+    static TWEENS: RefCell<HashMap<String, (f32, f32, i64)>> = RefCell::new(HashMap::new());
 }
 
 fn amount(key: &str, open: bool, preset: Preset, animate_mount: bool) -> f32 {
@@ -28,10 +29,40 @@ pub fn reveal(key: &str, open: bool, preset: Preset, animate_mount: bool, gap: f
     shape(key, open, amount(key, open, preset, animate_mount), gap, content)
 }
 
+fn tween_at(from: f32, to: f32, start: i64, now: i64, ms: f32, ease: &impl Fn(f32) -> f32) -> f32 {
+    match (now - start) as f32 / ms {
+        p if p <= 0.0 => from,
+        p if p >= 1.0 => to,
+        p => from + (to - from) * ease(p),
+    }
+}
+
+// Never pruned: GPUI draws nothing while idle, so a block opening after a pause must still know it was shut.
+fn tween(key: &str, to: f32, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
+    TWEENS.with(|all| {
+        let mut all = all.borrow_mut();
+        let (from, target, start) = all.entry(key.to_string()).or_insert((to, to, now));
+        if *target != to {
+            *from = tween_at(*from, *target, *start, now, ms, &ease);
+            *target = to;
+            *start = now;
+        }
+        if ((now - *start) as f32) < ms {
+            crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+        }
+        tween_at(*from, *target, *start, now, ms, &ease)
+    })
+}
+
 // Motion's `height: auto` on a tween; a first sight doesn't move, as `initial={false}`.
 pub fn reveal_tween(key: &str, open: bool, ms: f32, ease: impl Fn(f32) -> f32, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
-    let a = crate::call_motion::glide(&format!("reveal-tween:{key}"), if open { 1.0 } else { 0.0 }, ms, crate::now_ms(), ease);
+    let a = tween(key, if open { 1.0 } else { 0.0 }, ms, crate::now_ms(), ease);
     shape(key, open, a, gap, content)
+}
+
+// What Motion gives height and opacity when a block names no transition: 0.3s on (0.25, 0.1, 0.35, 1).
+pub fn reveal_default(key: &str, open: bool, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
+    reveal_tween(key, open, 300.0, |p| crate::theme::cubic_bezier(0.25, 0.1, 0.35, 1.0, p), gap, content)
 }
 
 fn shape(key: &str, open: bool, a: f32, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
@@ -67,5 +98,16 @@ mod tests {
         assert_eq!(amount("a", true, gryt_core::spring::QUICK, false), 1.0);
         assert_eq!(amount("b", true, gryt_core::spring::QUICK, true), 0.0);
         assert_eq!(amount("c", false, gryt_core::spring::QUICK, false), 0.0);
+    }
+
+    #[test]
+    fn a_tween_opens_after_any_pause_and_turns_round_from_where_it_was() {
+        let linear = |p: f32| p;
+        assert_eq!(tween("t", 0.0, 300.0, 0, linear), 0.0);
+        assert_eq!(tween("t", 1.0, 300.0, 10_000, linear), 0.0);
+        assert!((tween("t", 1.0, 300.0, 10_150, linear) - 0.5).abs() < 0.01);
+        assert!((tween("t", 0.0, 300.0, 10_150, linear) - 0.5).abs() < 0.01);
+        assert!((tween("t", 0.0, 300.0, 10_300, linear) - 0.25).abs() < 0.01);
+        assert_eq!(tween("t", 0.0, 300.0, 11_000, linear), 0.0);
     }
 }

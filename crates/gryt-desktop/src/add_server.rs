@@ -555,7 +555,7 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
         body = body.child(div().relative().child(official_offer(info, cx)).child(crate::tour::anchor("official-server")));
     }
-    let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal(&format!("add-{key}"), open, gryt_core::spring::PANEL, true, 16.0, content);
+    let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal_default(&format!("add-{key}"), open, 16.0, content);
     body = body
         .children(shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)))
         .children(shown("code", s.invite_required, &mut || labelled(a::CODE_LABEL, &c.invite_code, 8.0).into_any_element()))

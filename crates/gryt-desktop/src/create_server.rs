@@ -395,28 +395,34 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                     cx.notify();
                 })),
         );
-    if !d.error.is_empty() {
-        body = body.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(crate::pairing::alert(crate::pairing::Severity::Info, div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::SECONDARY_11)).child(d.error.clone())))
-                .child(
-                    div().flex().justify_end().child(
-                        ui::button("create-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
-                            .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                            .child(h::DISMISS)
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut() {
-                                    s.draft.error.clear();
-                                }
-                                cx.notify();
-                            })),
-                    ),
-                ),
-        );
+    thread_local! {
+        static LAST_ERROR: std::cell::RefCell<String> = Default::default();
     }
+    if !d.error.is_empty() {
+        LAST_ERROR.with(|e| *e.borrow_mut() = d.error.clone());
+    }
+    let error = LAST_ERROR.with(|e| e.borrow().clone());
+    body = body.children(crate::reveal::reveal_default("create-error", !d.error.is_empty(), 16.0, || {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(crate::pairing::alert(crate::pairing::Severity::Info, div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::SECONDARY_11)).child(error)))
+            .child(
+                div().flex().justify_end().child(
+                    ui::button("create-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
+                        .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
+                        .child(h::DISMISS)
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut() {
+                                s.draft.error.clear();
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .into_any_element()
+    }));
     if cfg!(windows) && d.creating && d.since.is_some_and(|s| s.elapsed() >= Duration::from_secs(5)) {
         body = body.child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(h::WINDOWS_NETWORK));
     }

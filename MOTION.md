@@ -109,7 +109,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | yes, opacity and y on 420/30 without the scale; dots bob 150ms apart (`call_bubbles.rs`) |
 | Speaking halo | `VoiceParticipantCard` | scale and opacity from level | yes |
 | Speaking ring | `speakingRingStyle` | outline-color 0.1s ease | yes, its own 100ms fade per tile (`voice_view.rs`) |
-| Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | part: the sweep (`server_ring` in `main.rs`), which holds still under reduced motion as Gryt's does; no deplete, since the port's `Ring` has no settling state |
+| Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | yes: the sweep (`server_ring` in `main.rs`), which holds still under reduced motion as Gryt's does. The deplete has nothing to port: Gryt shows it while a server has no socket status yet, which is before Keycloak is ready at launch (`useSockets` makes no sockets until `identityReady`). The port's `spawn_session` derives the identity from the seed and starts connecting in the same step, and the rail only lists spawned sessions, so an entry always has a status. A starting embedded server shows Starting on both sides |
 | Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity, `duration-300` | yes, 300ms both ways, turning round mid-fade |
 | Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | yes, in (`call_motion::stagger`); no exit, they unmount at once |
 | Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | yes, drawn growing round its centre |
@@ -122,16 +122,16 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | yes: a dialog over another draws no scrim of its own, as Base UI does, and the one underneath gets black at 40% and a 3px backdrop blur over its box, 160ms ease (`ui::over_nested`) |
 | Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, `PANEL` (`panel_motion::drawer`) |
-| Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, `QUICK` (`reveal.rs`) |
+| Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, the same tween (`reveal::reveal_tween`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | yes: accent-a4 held to 55% of 1600 ms, then ease-out to clear, after the page glides the row to centre (`scroll_centre`) |
-| Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks on `PANEL` (`reveal.rs`); not `createServer`'s steps or the glide |
+| Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks, and the create step's error, on Motion's default for a block that names no transition, 0.3s `(0.25,0.1,0.35,1)` (`reveal::reveal_default`). The glide is on the empty Gryt's Welcome page, which the port doesn't have yet |
 | Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
 | Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
 | Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
 | Skeleton pulse | `animate-pulse` | 2s | yes, off the clock so every bar pulses together (`skeletons.rs`) |
 | Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | yes, retargets from where it's drawn (`tour.rs`) |
 | Guide owl | `GuideOwl` | its own tweens | yes: `owl.rs` paints Core's `guide_owl::scene` and runs the same tweens, flight spring, lean, gaze, wander, blink and beak. The bubble's 0.6 scale-in scales its measures, since GPUI can't scale an element |
-| Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | part: the hop and the burst (`cheer.rs`); no wing swing, no spin |
+| Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | yes (`cheer.rs`): the hop and the burst on Gryt's `cubic-bezier(.16, 1, .3, 1)` per keyframe segment; the wings swing to −14° about (1010, 844) on 0.8s ease-in-out alternate, as svgs turned about that pivot; the pieces spin to their `--r`, painted as paths since a div can't rotate |
 | Discord import shine | `.discord-import-bar` | 1.6s | yes: a white 45% band sweeps each filled bar on ease-in-out while it runs, none when paused, full or under reduced motion (`discord_import.rs`) |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
 | Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | part: the drag with motion's 0.2 rubber band at the window's edges, the fling (0.8 power, 750ms glide, a 200/40 bounce off an edge), the 300ms fade-in, the hover and drag shadows on 300/10, and x springing home on a resize (`debug_overlay.rs`). No scale: GPUI can't scale an element, so there's no 0.8 pop-in or 1.02 and 1.05 lift |
