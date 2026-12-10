@@ -100,7 +100,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s in and out, not on first mount | yes, `fade` on `easeInOut` (a Motion transition with only a duration uses it), drawn until it has faded out |
 | Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). Next: the rows that use `group_hover` |
-| Unread scroller pill | `UnreadScroller` | `transition-colors` on fixed colours, so nothing moves; a click is a smooth `scrollIntoView` | yes: the list glides on Chromium's curve, measured on Electron 40 as sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1) (`glide_list_to`) |
+| Unread scroller pill | `UnreadScroller` | `transition-colors` on fixed colours, so nothing moves; a click is a smooth `scrollIntoView` | yes: the list glides on Chromium's curve, measured on Electron 40 as sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1) (`scroll_centre`) |
 
 ### Call
 
@@ -123,7 +123,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
 | Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, `PANEL` (`panel_motion::drawer`) |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, `QUICK` (`reveal.rs`) |
-| Setting found by search | `gryt-setting-hit` | keyframes, ease-out | no |
+| Setting found by search | `gryt-setting-hit` | keyframes, ease-out | yes: accent-a4 held to 55% of 1600 ms, then ease-out to clear, after the page glides the row to centre (`scroll_centre`) |
 | Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks on `PANEL` (`reveal.rs`); not `createServer`'s steps or the glide |
 | Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
 | Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
