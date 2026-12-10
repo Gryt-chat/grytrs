@@ -46,18 +46,9 @@ pub struct Opt {
 }
 
 fn parse_date(input: &str, today: chrono::NaiveDate) -> Option<chrono::NaiveDate> {
-    let s = input.trim().to_lowercase();
-    match s.as_str() {
-        "today" => return Some(today),
-        "yesterday" => return today.pred_opt(),
-        _ => {}
-    }
-    let mut parts = s.split('-');
-    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
-    if parts.next().is_some() || y.len() != 4 || m.is_empty() || m.len() > 2 || d.is_empty() || d.len() > 2 {
-        return None;
-    }
-    chrono::NaiveDate::from_ymd_opt(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)
+    use chrono::Datelike;
+    let (y, m, d) = gryt_core::message_search::parse_search_date(input, (today.year(), today.month(), today.day()))?;
+    chrono::NaiveDate::from_ymd_opt(y, m, d)
 }
 
 fn iso(day: chrono::NaiveDate, end: bool) -> Option<String> {
