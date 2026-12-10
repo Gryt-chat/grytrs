@@ -14,6 +14,7 @@ pub struct Toast {
     pub close: bool,
     pub second: Option<(String, Action)>,
     pub place: Option<Place>,
+    pub icon: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +73,13 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
         close: false,
         second: None,
         place: None,
+        icon: None,
     }
+}
+
+pub fn with_icon(mut toast: Toast, icon: &'static str) -> Toast {
+    toast.icon = Some(icon);
+    toast
 }
 
 const GUTTER: f32 = 16.0;
@@ -117,8 +124,11 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
         .child(
             div()
                 .w_full()
-                .line_height(px(t::TEXT_SM * 1.5))
-                .child(toast.text.clone()),
+                .flex()
+                .items_center()
+                .gap_3()
+                .children(toast.icon.map(|path| crate::icons::icon(path, 18.0, colour)))
+                .child(div().min_w(px(0.0)).flex_1().line_height(px(t::TEXT_SM * 1.5)).child(toast.text.clone())),
         );
     if let (Some((first, a1)), Some((second, a2))) = (toast.action.clone(), toast.second.clone()) {
         let button = |n: usize, label: String, action: Action, cx: &mut Context<Client>| {
@@ -270,6 +280,7 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
         .shadow_lg()
         .text_size(px(t::TEXT_SM))
         .text_color(rgb(colour))
+        .children(toast.icon.map(|path| crate::icons::icon(path, 18.0, colour)))
         .child(
             div()
                 .min_w(px(0.0))

@@ -6,10 +6,20 @@ use gryt_core::update_toast::{self as ut, Phase};
 
 pub const HEIGHT: f32 = t::ICON_XS + 8.0 + 1.0;
 
+const DISMISSED_KEY: &str = "serviceStatusDismissed";
+
+fn dismissed() -> &'static std::sync::Mutex<Option<String>> {
+    static DISMISSED: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+    DISMISSED.get_or_init(|| {
+        let stored = crate::user_store_file::read().get(DISMISSED_KEY, serde_json::Value::Null);
+        std::sync::Mutex::new(stored.as_str().map(str::to_string))
+    })
+}
+
 pub fn shown(view: &Shared) -> Option<&Banner> {
     let banner = view.service_banner.as_ref()?;
     let (message, ..) = ss::content(banner);
-    (view.service_dismissed.as_deref() != Some(message)).then_some(banner)
+    (dismissed().lock().expect("dismissed").as_deref() != Some(message)).then_some(banner)
 }
 
 fn with_alpha(colour: u32, alpha: u32) -> u32 {
@@ -51,7 +61,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     } else {
         body = styled.into_any_element();
     }
-    let dismissed = message.to_string();
+    let message = message.to_string();
     body = div().text_size(px(t::TEXT_XS)).text_color(rgb(eleven)).child(body).into_any_element();
     Some(
         div()
@@ -79,8 +89,9 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(icons::icon(icons::X_REGULAR, 12.0, t::MUTED))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.shared.lock().expect("ui state").service_dismissed = Some(dismissed.clone());
+                        cx.listener(move |_, _, _, cx| {
+                            *dismissed().lock().expect("dismissed") = Some(message.clone());
+                            crate::user_store_file::set(DISMISSED_KEY, message.clone().into());
                             cx.notify();
                         }),
                     ),
