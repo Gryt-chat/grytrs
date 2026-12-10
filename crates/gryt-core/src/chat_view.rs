@@ -140,6 +140,32 @@ mod tests {
         assert_eq!(header_glyph(true, true, true), Glyph::Forum);
         assert_eq!(header_glyph(false, false, false), Glyph::Chat);
     }
+
+    fn row(v: serde_json::Value) -> crate::protocol::Message {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn only_a_plain_row_from_a_person_is_marked() {
+        assert!(marked_unencrypted(&row(serde_json::json!({ "messageId": "a", "text": "hi", "senderServerUserId": "u1" }))));
+        assert!(!marked_unencrypted(&row(serde_json::json!({ "messageId": "b", "sealed": "{}", "senderServerUserId": "u1" }))));
+        assert!(!marked_unencrypted(&row(serde_json::json!({ "messageId": "c", "text": "joined", "senderServerUserId": "system" }))));
+        assert!(!marked_unencrypted(&row(serde_json::json!({ "messageId": "d", "text": "x", "mls_placeholder": { "seq": 1 } }))));
+    }
+
+    #[test]
+    fn older_pages_start_at_the_oldest_row_until_the_server_says_stop() {
+        let rows = [row(serde_json::json!({ "messageId": "a", "createdAt": "2026-12-01T10:00:00.000Z" })), row(serde_json::json!({ "messageId": "b", "createdAt": "2026-12-02T10:00:00.000Z" }))];
+        assert_eq!(older_cursor(&rows, false, false).as_deref(), Some("2026-12-01T10:00:00.000Z"));
+        assert_eq!(older_cursor(&rows, true, false), None);
+        assert_eq!(older_cursor(&rows, false, true), None);
+        assert_eq!(older_cursor(&[], false, false), None);
+        let of = |more| crate::protocol::PageOf { has_more: more, ..Default::default() };
+        assert!(!has_older(&of(Some(false)), 50, 50));
+        assert!(has_older(&of(Some(true)), 3, 50));
+        assert!(has_older(&of(None), 50, 50));
+        assert!(!has_older(&of(None), 12, 50));
+    }
 }
 
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
@@ -159,3 +185,19 @@ pub const DISCORD_TAG: &str = "Discord";
 pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
 pub const DISCORD_ENDS: &str = "Discord history ends here";
 pub const ENCRYPTED_FROM: &str = "Encrypted from here on";
+pub const NOT_ENCRYPTED_TIP: &str = "Not encrypted. Whoever runs this server can read this message.";
+
+pub fn marked_unencrypted(m: &crate::protocol::Message) -> bool {
+    m.sealed.is_none() && m.mls_placeholder.is_none() && !m.is_system_line()
+}
+
+pub fn older_cursor(rows: &[crate::protocol::Message], loading: bool, exhausted: bool) -> Option<String> {
+    if loading || exhausted {
+        return None;
+    }
+    rows.first()?.fetch_cursor()
+}
+
+pub fn has_older(of: &crate::protocol::PageOf, got: usize, page: usize) -> bool {
+    of.has_more.unwrap_or(got >= page)
+}

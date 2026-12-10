@@ -4349,9 +4349,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       says that. The header says Not encrypted while it's plain. Checked on a
       throwaway server with two echo bots and a keyless member: the envelope
       had a key for each of the three, the keyless member brought up the
-      prompt, and after a restart the history opened again. Gaps (GRYT-2584):
-      only the newest page of a group loads, and there's no Not encrypted
-      popover or per-message mark yet. A sealed message has no Edit until
+      prompt, and after a restart the history opened again. Older pages load
+      with Load older messages, by `chat:fetch` before the oldest row as
+      `useChat` does, and a row sent in the clear gets the red dot and its
+      tooltip as `MessageRow` draws them (GRYT-2584; unit tests only, not run
+      against a server yet). Still missing: the Not encrypted popover, and
+      with it Stop marking messages here. A sealed message has no Edit until
       GRYT-2583 settles how an edit is sealed.
 - [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)
       and `Flight::for_content` (client-rs#712): only a new message asks for the

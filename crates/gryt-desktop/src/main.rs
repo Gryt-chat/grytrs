@@ -709,6 +709,7 @@ pub struct Shared {
     pub group_picked: Vec<String>,
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
+    pub dm_group: bool,
     pub group_plaintext: Option<group_dm::Held>,
     pub dm_peer_in_clear: Option<String>,
     pub dm_key_warnings_off: bool,
@@ -9093,6 +9094,15 @@ impl Client {
     }
 
     fn load_older(&self) {
+        {
+            let st = self.shared.lock().expect("ui state");
+            if let Some(id) = group_dm::open_group(&st) {
+                if let Some(command) = group_dm::load_older(&st, &id) {
+                    let _ = self.commands.send(command);
+                }
+                return;
+            }
+        }
         let (open, oldest) = {
             let mut st = self.shared.lock().expect("ui state");
             if st.loading_older || st.exhausted {
@@ -10119,6 +10129,8 @@ pub fn shown(mut s: Shared) -> Shared {
         if let Some(c) = group_dm::group(&s.host, &id) {
             (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));
             encrypted_since::seen(&s.host, &id, s.dm_seal);
+            (s.loading_older, s.exhausted) = group_dm::older(&s.host, &id);
+            s.dm_group = true;
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
         } else {
             s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
@@ -12145,7 +12157,9 @@ fn spawn_session(
                                 group_dm::open(&shared, &st.host, m);
                             }
                             reencrypt_run::history(&st.host, &of);
-                            if st.state.apply_history(ms, &of, PAGE as usize) {
+                            if group_dm::paged(&st.host, &of, ms.len()) {
+                                st.state.cache_pages(ms);
+                            } else if st.state.apply_history(ms, &of, PAGE as usize) {
                                 jump_gone(&mut st);
                             }
                         }
