@@ -272,6 +272,7 @@ mod new_message;
 mod owls;
 mod panels;
 mod theme;
+mod transition;
 mod thread_panel;
 mod toasts;
 mod audio_devices;
