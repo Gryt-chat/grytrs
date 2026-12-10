@@ -3381,8 +3381,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       whether the window flashes for a frame before hiding. Updates is
       blocked because there's no installer to update and no release to
       check against.
-- [x] Settings helpers with no page of their own, in Core and not wired in
-      yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
+- [x] Settings helpers with no page of their own, in Core: `server_order.rs` is `serverOrder.ts`, the rail's order.
       `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
       add up to. `last_view.rs` is `lastView.ts`, the page to open at
       launch. `hosted_servers.rs` is `hostedServers.ts`. `scope.rs` has
@@ -3393,7 +3392,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       preset. `hosted_servers.rs` is for an embedded server, which the port
       doesn't run. `server_order.rs` is in, with dragging in the rail as
       Gryt's `Reorder.Group` has it. Drop a server on another and it takes
-      that place, and the server on screen stays on screen. The order is
+      that place, and the server on screen stays on screen. A merge keeps
+      the survivor in the earliest place of its group (`merged_order`), as
+      `useServerManagement` does, and the launch opens the remembered view,
+      else the top of the rail. The order is
       saved in `%APPDATA%/gryt-rs/server-order.json` and put back at launch,
       with any server not in it after. Checked with the debug socket's
       `railorder`, which calls the same drop: Bokhylla moved above server A,
