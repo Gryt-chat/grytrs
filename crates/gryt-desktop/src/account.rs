@@ -325,10 +325,14 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                     save(None).map(|()| true)
                 }
                 (Some("delete_account"), _) => Err("The account wasn't deleted.".into()),
-                (Some(_), _) => {
+                (Some(a), _) => {
                     let old = stored().ok_or("You're not signed in any more.")?;
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, Some(&old.tokens.refresh_token))?;
-                    save(Some(Stored { tokens, ..old })).map(|()| false)
+                    save(Some(Stored { tokens, ..old }))?;
+                    if a == gryt_core::passkeys::ADD_ACTION {
+                        crate::passkeys::added(&shared);
+                    }
+                    Ok(false)
                 }
                 (None, _) => {
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?;

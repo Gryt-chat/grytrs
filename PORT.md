@@ -3311,7 +3311,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       restart. Blocked on the page: the 24 words, on the seed identity, and
       the history line, on MLS. Persist server access tokens is left out,
       since the port keeps tokens in memory and signs in again each launch.
-      The passkeys need an account. Checked: with the key stored, a
+      Passkeys show for an account, with rename and remove against
+      Keycloak's account API, and Add passkey runs the
+      `webauthn-register-passwordless` action in the browser, as Electron
+      does (`passkeys.rs`). Checked: with the key stored, a
       relaunch showed the switch off. Addons has its page too. It reads
       `%APPDATA%/gryt-rs/addons`, one folder per addon with a
       `manifest.json`. It keeps the ones `is_valid_manifest` passes, as

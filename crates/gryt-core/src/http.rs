@@ -90,8 +90,9 @@ fn request(
         ),
         None => String::new(),
     };
+    let accept = if extra.iter().any(|(n, _)| n.eq_ignore_ascii_case("accept")) { "" } else { "Accept: */*\r\n" };
     let mut out = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: gryt-desktop\r\nAccept: */*\r\n{auth}{sent}Connection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: gryt-desktop\r\n{accept}{auth}{sent}Connection: close\r\n\r\n"
     )
     .into_bytes();
     if let Some(b) = body {
@@ -244,6 +245,17 @@ pub async fn post_with_headers(
     extra: &[(&str, &str)],
 ) -> Result<Response, Error> {
     send_full("POST", url, cap, None, Some(body), None, extra).await
+}
+
+pub async fn send_with_headers(
+    method: &str,
+    url: &str,
+    cap: usize,
+    bearer: Option<&str>,
+    body: Option<&Body<'_>>,
+    extra: &[(&str, &str)],
+) -> Result<Response, Error> {
+    send_full(method, url, cap, bearer, body, None, extra).await
 }
 
 async fn send_full(
@@ -407,6 +419,10 @@ mod tests {
             .contains("Host: 127.0.0.1:5099\r\n"));
         let signed = String::from_utf8_lossy(&request("GET", p.authority, p.path, Some("tok"), None, &[])).to_string();
         assert!(signed.contains("Authorization: Bearer tok\r\n"));
+        assert!(signed.contains("Accept: */*\r\n"));
+        let json = String::from_utf8_lossy(&request("GET", p.authority, p.path, None, None, &[("Accept", "application/json")])).to_string();
+        assert_eq!(json.matches("Accept:").count(), 1);
+        assert!(json.contains("Accept: application/json\r\n"));
         assert_eq!(p.path, "/api/uploads/files/x?t=1");
 
         let written =
