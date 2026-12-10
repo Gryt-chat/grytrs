@@ -905,14 +905,17 @@ fn failed_line(ix: usize, id: &str, cx: &mut Context<Client>) -> gpui::Div {
                 cx.notify();
             }))
     };
-    div()
+    let line = div()
         .mt(px(2.0))
         .flex()
         .items_center()
         .gap_2()
         .text_size(px(t::TEXT_XS))
-        .child(div().text_color(rgb(t::DANGER_9)).child(gryt_core::chat_view::FAILED_LINE))
-        .child(act("failed-retry", "Retry", id.to_string(), true, cx))
+        .child(div().text_color(rgb(t::DANGER_9)).child(gryt_core::chat_view::FAILED_LINE));
+    if id.starts_with("pending-") {
+        return line;
+    }
+    line.child(act("failed-retry", "Retry", id.to_string(), true, cx))
         .child(act("failed-delete", "Delete", id.to_string(), false, cx))
 }
 
