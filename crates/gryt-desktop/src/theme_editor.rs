@@ -100,6 +100,7 @@ pub fn open() {
 
 pub fn close() {
     *EDITOR.lock().expect("theme editor") = None;
+    crate::colour_picker::close();
     crate::appearance::set_draft(None);
 }
 

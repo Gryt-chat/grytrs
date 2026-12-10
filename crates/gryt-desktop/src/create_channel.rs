@@ -182,6 +182,7 @@ pub fn menu(
                 .border_1()
                 .border_color(rgb(t::BORDER))
                 .shadow_lg()
+                .occlude()
                 .children(options.into_iter().enumerate().map(|(n, (text, value))| {
                     let on_pick = on_pick.clone();
                     div()

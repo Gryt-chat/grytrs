@@ -8045,6 +8045,7 @@ impl Client {
             st.edit_item = None;
             st.edit_menu = None;
         }
+        colour_picker::close();
         self.folder_name.update(cx, |f, cx| f.clear(window, cx));
     }
 
