@@ -3656,8 +3656,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       bar fade after three seconds with no pointer or key, as `useIdle` has
       it. Esc, that button, or the call going away ends it. The glow behind
       a tile now uses one disc per 8px of radius, from 24 up to 96, because
-      a fullscreen tile showed rings with 24. Not done: hiding the cursor
-      while idle, since GPUI has no hidden cursor style. Checked with the
+      a fullscreen tile showed rings with 24. The cursor hides when idle, as
+      Gryt's `cursor: none` does: GPUI has no such style, so the OS hides it
+      until the pointer moves (macOS and Windows; not on Linux yet). Checked with the
       debug socket's new `fullscreen`: on, idle after three seconds, then
       off. The label's text was black at first and is the theme's now. Esc
       and the two buttons haven't been pressed, since nothing here drives
@@ -3672,7 +3673,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       moved to Core's `confirm_phrase.rs` with 2 tests. A click outside does
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
-      Not done: the backdrop blur, since GPUI has none.
+      The backdrop is blurred (`backdrop_blur`).
 - [x] A crash, in `crash.rs`, as the desktop app has it: Electron's
       `render-process-gone` dialog rather than the web `CrashScreen`. In
       GPUI a panic ends the process, so a panic on the main thread opens

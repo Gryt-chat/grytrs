@@ -33,6 +33,22 @@ pub fn touched(fullscreen: bool) {
     }
 }
 
+static CURSOR_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Gryt's `cursor: none` while idle. GPUI has no such style, so the OS hides it until the pointer moves, which ends the idle too.
+fn hide_cursor_when_idle(hidden: bool) {
+    if !hidden || CURSOR_HIDDEN.swap(hidden, std::sync::atomic::Ordering::Relaxed) {
+        CURSOR_HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    objc2_app_kit::NSCursor::setHiddenUntilMouseMoves(true);
+    #[cfg(windows)]
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::SetCursor(None);
+    }
+}
+
 pub fn idle(view: &Shared) -> bool {
     view.voice_fullscreen && crate::now_ms() - LAST_INPUT.load(std::sync::atomic::Ordering::Relaxed) >= IDLE_MS
 }
@@ -173,6 +189,7 @@ pub fn panel(
     let tiles: Vec<Tile> = here.iter().filter(|m| !out.contains(&camera_focus_id(&m.id))).cloned().collect();
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
+    hide_cursor_when_idle(hidden);
     let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
 
