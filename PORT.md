@@ -421,6 +421,12 @@ here, ahead of everything else, against the TSX.
       lightbox, video avatars and DM files weren't tried there. Linux
       keeps the file card until it gets its own decoder.
       Leaving the channel or DM drops its players, as Gryt's rows unmount and a removed `<audio>` or `<video>` pauses; scrolling away keeps them playing, as in Gryt. Before, an MP3 kept playing in another channel. Checked on Windows (GRYT-2450) with an MP4, an MP3 and an Ogg Vorbis file in a channel: each played, paused and held its time, seeked from the bar while paused, and ended on play (audio, 0:12 of 0:12) or replay (video, 0:08 of 0:08). Starting one audio paused the other, and the video picture moved in PrintWindow captures. The Ogg played here, but Media Foundation only decodes Vorbis where the Web Media Extensions are installed.
+      Before play the audio bar shows the length, as Gryt's
+      `preload="metadata"` does: on Windows a source reader reads it once
+      per file on one background thread and is released straight away.
+      The Mac answers no length yet, so it shows –:–– until play there.
+      Sealed DM audio isn't read before play on either. The video pill
+      waits for play, as Gryt's does.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
       Since GRYT-2266 it moves the way react-motion-lightbox does: out
       of the thumbnail and back into it, on core's `lightbox_track` with the
