@@ -62,12 +62,12 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
         .flex()
         .flex_none()
         .flex_col()
-        .w(px(WIDTH))
+        .when(view.tiny(), |d| d.flex_1())
+        .when(!view.tiny(), |d| d.w(px(WIDTH)).rounded(px(t::radius_lg())))
         .h_full()
         .overflow_hidden()
-        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_2))
-        .child(header(view.left_fold.pinned, cx))
+        .child(header(view.left_fold.pinned, !view.tiny(), cx))
         .child(tabs(view, cx))
         .child(search(view, find, cx))
         .child(match panel {
@@ -83,7 +83,7 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
         .into_any_element()
 }
 
-fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
+fn header(pinned: bool, toggle: bool, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -91,9 +91,9 @@ fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
         .gap(px(6.0))
         .pt(px(14.0))
         .pb_2()
-        .pl(px(10.0))
+        .pl(px(if toggle { 10.0 } else { 16.0 }))
         .pr(px(14.0))
-        .child(
+        .children(toggle.then(|| {
             ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
                 .aria_label(if pinned { "Hide messages" } else { "Keep messages open" })
                 .child(icons::icon(icons::SIDEBAR_SIMPLE_FILL, 17.0, t::NEUTRAL_11))
@@ -105,8 +105,8 @@ fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
                         st.left_fold.save();
                         cx.notify();
                     }),
-                ),
-        )
+                )
+        }))
         .child(
             div()
                 .text_size(px(20.0))

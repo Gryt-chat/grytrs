@@ -2929,8 +2929,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the first line and the text wraps back under them. A message that
       opens with a quote, code or a picture gets them on a line of their
       own. Checked in a 480px window on the Mac.
-      Not done: in the direct messages space, mini mode's list and back
-      button.
+      In the direct messages space the list fills the window until a
+      conversation is picked, and a back button in its header returns to
+      the list. The list has no pin toggle there, as on the web.
+      A conversation's header there has the back button, the chat glyph,
+      the name, then presence (or how many are online in a group) and the
+      server chip. Search and the info toggle aren't in mini mode, as on the
+      web.
       In a right-aligned message, a poll's question and footer go right with
       it. Its options stay left, since `.poll-option` sets `text-align:
       left`. A link card and an attachment go right, because nothing in

@@ -600,6 +600,8 @@ pub struct Shared {
     pub dm_friends_tab: bool,
     pub dm_hidden_expanded: bool,
     pub dm_open: Option<String>,
+    // Mini mode's list was opened over this conversation; picking any conversation clears it.
+    pub tiny_list_over: Option<String>,
     pub dm_pins: gryt_core::dm_rows::Pins,
     pub dm_message_pins: Vec<Message>,
     pub dm_reencrypt: Option<(usize, usize)>,
@@ -825,6 +827,11 @@ impl Shared {
     // Mini mode: a narrow window with a mouse, which keeps only the open channel.
     pub fn tiny(&self) -> bool {
         gryt_core::narrow_layout::is_tiny_window(self.window_width(), true)
+    }
+
+    // Mini mode in the direct messages space: the list and a conversation take turns filling the window.
+    pub fn tiny_list(&self) -> bool {
+        self.tiny() && self.panel == Panel::Messages && (self.dm_open.is_none() || self.tiny_list_over == self.dm_open)
     }
 
     pub fn channel_icons(&self) -> bool {
@@ -2616,6 +2623,7 @@ impl Client {
                     };
                 }
                 R::FakeDms(rest) => self.set_fake_dms(rest.trim() != "off"),
+                R::Dm(rest) if rest.trim() == "back" => self.back_to_tiny_list(),
                 R::Dm(rest) => match rest.split_once(' ') {
                     Some(("select", id)) => self.open_dm(id.trim()),
                     Some(("failed", text)) => {
@@ -6787,10 +6795,16 @@ impl Client {
         st.pending_filtered = Some((host.to_string(), conversation_id.to_string()));
     }
 
+    pub fn back_to_tiny_list(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.tiny_list_over = st.dm_open.clone();
+    }
+
     pub fn open_dm(&self, conversation_id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
             st.dm_open = Some(conversation_id.to_string());
+            st.tiny_list_over = None;
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
             if let Some(mls) = st.mls.clone() {
@@ -11100,7 +11114,9 @@ impl Render for Client {
             .is_some()
             .then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
-        let chat = if view.panel == Panel::Messages && view.dm_open.is_none() {
+        let chat = if view.tiny_list() {
+            dm_space::column(&view, &self.dm_find, cx)
+        } else if view.panel == Panel::Messages && view.dm_open.is_none() {
             div()
                 .flex()
                 .flex_1()
