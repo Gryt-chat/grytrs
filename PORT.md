@@ -2454,10 +2454,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs usersettings [tab]|off`, and `type` writes into
       its search while it's open. Checked Security, a search for "mic", and
       Support.
-      Blocked in part. Every page is a row of its own, so the pane names
-      the page and says it isn't ported. A hit lands on the page but has
-      nothing to scroll to or highlight yet. Enter doesn't jump to the
-      first hit. A category's pages open without the 180ms slide.
+      A hit scrolls its setting to the middle of the page and flashes it
+      for 1.6s (`anchored`), and Enter picks the first hit with the query
+      kept, as Gryt's. `node scripts/gq.mjs usersettings hit <query>` does
+      what Enter does. Checked "mic" then Enter: Audio opened on Microphone
+      volume, lit. A category's pages open and close on Gryt's 180ms tween,
+      (0.4, 0, 0.2, 1) on height and opacity, rather than a spring.
 - [x] The settings drawer (GRYT-2468), `settings_drawer.rs`. Below
       `useRoomForSettingsRail`'s width both dialogs put the rail in a drawer
       behind a menu button, over a scrim, sliding on `PANEL` rather than

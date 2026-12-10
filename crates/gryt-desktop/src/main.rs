@@ -1759,6 +1759,10 @@ impl Client {
                         return;
                     }
                     let mut st = self.shared.lock().expect("ui state");
+                    if let Some(query) = rest.strip_prefix("hit ") {
+                        user_settings::pick_first(&mut st, query);
+                        return;
+                    }
                     let (tab, open) = match rest.trim().strip_suffix(" open") {
                         Some(tab) => (tab.trim(), true),
                         None => (rest.trim(), false),
@@ -12788,7 +12792,14 @@ fn main() {
                     f.height = Some(24.0);
                     f
                 });
-                let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
+                let settings_search = cx.new(|cx| {
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER);
+                    let post = debug_tx.clone();
+                    f.on_enter = Some(std::rc::Rc::new(move |query: &str| {
+                        let _ = post.send(debug::Request::UserSettings(format!("hit {query}")));
+                    }));
+                    f
+                });
                 let nm_find = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::new_message::SEARCH_PLACEHOLDER);
                     f.roomy = true;
