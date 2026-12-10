@@ -190,8 +190,44 @@ fn row_fill(row: &crate::Row) -> String {
     fill
 }
 
-pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool, radius: f32) -> Vec<AnyElement> {
+// Gryt's `.gryt-member-item-card::before/::after`: `transition: opacity 0.15s ease`, from wherever it was.
+const CARD_FADE_MS: f32 = 150.0;
+
+thread_local! {
+    static CARD_SHOWN: std::cell::RefCell<std::collections::HashMap<String, (bool, f32, i64)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static HOVERED: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+fn card_at((on, from, since): (bool, f32, i64), now: i64) -> f32 {
+    let k = ((now - since) as f32 / CARD_FADE_MS).clamp(0.0, 1.0);
+    let k = if gryt_core::spring::reduced() { 1.0 } else { t::cubic_bezier(0.25, 0.1, 0.25, 1.0, k) };
+    from + (if on { 1.0 } else { 0.0 } - from) * k
+}
+
+pub fn row_hovered(id: &str, on: bool) {
+    HOVERED.with_borrow_mut(|h| if on { h.insert(id.to_string()) } else { h.remove(id) });
+}
+
+fn card_opacity(key: &str, open: bool) -> f32 {
+    let now = crate::now_ms();
+    let on = open || HOVERED.with_borrow(|h| h.contains(key));
+    CARD_SHOWN.with_borrow_mut(|m| {
+        let was = m.get(key).copied().unwrap_or((on, if on { 1.0 } else { 0.0 }, 0));
+        if was.0 != on {
+            m.insert(key.to_string(), (on, card_at(was, now), now));
+        }
+        m.entry(key.to_string()).or_insert(was);
+        let state = m[key];
+        if now - state.2 < CARD_FADE_MS as i64 {
+            crate::ANIMATE_UNTIL.fetch_max(now + 20, std::sync::atomic::Ordering::Relaxed);
+        }
+        card_at(state, now)
+    })
+}
+
+pub fn row_layers(row: &crate::Row, key: &str, open: bool, radius: f32) -> Vec<AnyElement> {
     let fill = row_fill(row);
+    let shown = card_opacity(key, open);
     let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
     let radii = gpui::Corners::all(px(radius));
     [
@@ -201,8 +237,7 @@ pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool, radiu
     .into_iter()
     .flatten()
     .map(|layer| {
-        let group = group.clone();
-        div().absolute().inset_0().when(!open, |d| d.invisible().group_hover(group, |s| s.visible())).child(layer).into_any_element()
+        div().absolute().inset_0().opacity(shown).when(shown == 0.0, |d| d.invisible()).child(layer).into_any_element()
     })
     .collect()
 }

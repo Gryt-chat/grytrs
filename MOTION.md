@@ -99,7 +99,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Folder opens | `ChannelList` | rows fade 0.2s from y −8, rows below on a layout spring 350/30 | yes: `channel_motion.rs`. The web animates no height here; that 0.25s belongs to the voice members block |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s in and out, not on first mount | yes, `fade` on `easeInOut` (a Motion transition with only a duration uses it), drawn until it has faded out |
-| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). Next: the rows that use `group_hover` |
+| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). The member row's card fades in and out over Gryt's 0.15s `ease` (`member_card::row_layers`). The other `group_hover` colours are instant in Gryt too: the unread pill's `brightness` isn't in `transition-colors`, and `.chat-audio-icon` and the member name have no transition |
 | Unread scroller pill | `UnreadScroller` | `transition-colors` on fixed colours, so nothing moves; a click is a smooth `scrollIntoView` | yes: the list glides on Chromium's curve, measured on Electron 40 as sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1) (`scroll_centre`) |
 
 ### Call

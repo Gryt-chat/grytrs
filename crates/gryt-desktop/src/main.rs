@@ -8662,6 +8662,14 @@ impl Client {
         }
     }
 
+    // Enter and Escape are bound actions, so they never reach a key listener; Gryt's focused Not now takes both.
+    fn terms_not_now(&mut self, cx: &mut Context<Self>) {
+        if self.shared.lock().expect("ui state").terms_queued.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
     fn reconnect(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if let Some(nudge) = st.retry_now.clone() {
@@ -10459,7 +10467,14 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .rounded(px(12.0))
         .cursor_pointer()
         .group(group.clone())
-        .children(member_card::row_layers(m, group.clone(), open, 12.0))
+        .children(member_card::row_layers(m, &m.id, open, 12.0))
+        .on_hover({
+            let id = m.id.clone();
+            move |on, window, _| {
+                member_card::row_hovered(&id, *on);
+                window.refresh();
+            }
+        })
         .child(
             ui::avatar_for(&m.name, m.worn.as_deref(), picture, 32.0)
                 .text_size(px(t::TEXT_XS))
@@ -11538,7 +11553,9 @@ impl Render for Client {
                     cx.notify();
                 }
             }))
-            .capture_action(cx.listener(|_, _: &composer::Cancel, _, cx| {
+            .capture_action(cx.listener(|this, _: &composer::Submit, _, cx| this.terms_not_now(cx)))
+            .capture_action(cx.listener(|this, _: &composer::Cancel, _, cx| {
+                this.terms_not_now(cx);
                 if voice_view::leave_focus() {
                     cx.notify();
                 }
@@ -13001,6 +13018,13 @@ fn main() {
                 cx.observe_window_activation(window, |this: &mut Client, window, _| {
                     if window.is_window_active() {
                         os_notify::clear();
+                        let gave_up = {
+                            let st = this.shared.lock().expect("ui state");
+                            st.link == gryt_core::server_ring::Link::Down && st.failure.is_none()
+                        };
+                        if gave_up {
+                            this.reconnect();
+                        }
                     }
                     this.away_flip(away::focus(window.is_window_active()));
                 })

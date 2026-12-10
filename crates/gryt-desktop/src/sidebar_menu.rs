@@ -8,6 +8,7 @@ static SUB: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub const NOTIFY: u8 = 1;
 pub const MESSAGES: u8 = 2;
 pub const CALLS: u8 = 3;
+pub const ROLES: u8 = 4;
 
 pub fn open_sub() {
     SUB.store(NOTIFY, std::sync::atomic::Ordering::Relaxed);
@@ -19,6 +20,10 @@ pub fn open_slot(slot: u8) {
 
 pub fn close_sub() {
     SUB.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn hover_closes_sub(hovered: bool) -> bool {
+    hovered && SUB.swap(0, std::sync::atomic::Ordering::Relaxed) != 0
 }
 
 #[derive(Clone, Debug)]
