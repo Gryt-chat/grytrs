@@ -305,6 +305,7 @@ fn close(c: &Client) {
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.whats_new.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| close(c));
     let newest = shown.releases.first().cloned().unwrap_or_default();
     let several = shown.releases.len() > 1 || shown.ahead.is_some();
     let mut pad = div().id("whats-new-pad").flex_1().min_h_0().overflow_y_scroll().px(px(PAD_X)).pb_1().flex().flex_col();

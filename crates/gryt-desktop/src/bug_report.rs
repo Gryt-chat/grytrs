@@ -75,6 +75,7 @@ pub fn dialog(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let form = view.bug_report.as_ref()?;
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_bug_report(window, cx));
     let popup = div()
         .flex()
         .flex_col()
