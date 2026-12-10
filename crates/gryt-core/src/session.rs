@@ -79,6 +79,8 @@ pub enum Event {
     },
     DirectOpened(Box<crate::dm::Conversation>),
     DirectLeft(String),
+    // `server:left`: this account's membership here is gone.
+    LeftServer,
     MemberRoles(Vec<crate::protocol::MemberRoles>),
     ServerSettings(Box<crate::server_overview::Settings>),
     StorageOverview(Box<crate::storage::Overview>),
@@ -274,6 +276,7 @@ pub enum Command {
     },
     AddToGroup { conversation_id: String, target_server_user_id: String },
     LeaveGroup { conversation_id: String },
+    LeaveServer,
     ListMemberRoles,
     GetServerSettings,
     StorageOverview,
@@ -938,6 +941,7 @@ impl Session {
             Command::RingCall(id) => self.emit(events::CALL_RING, json!({ "conversationId": id })),
             Command::DeclineCall(id) => self.emit(events::CALL_DECLINE, json!({ "conversationId": id })),
             Command::CancelCall(id) => self.emit(events::CALL_CANCEL, json!({ "conversationId": id })),
+            Command::LeaveServer => self.emit(events::SERVER_LEAVE, json!({})),
             Command::LeaveGroup { conversation_id } => self.emit(
                 events::DM_GROUP_LEAVE,
                 json!({
@@ -2114,6 +2118,7 @@ impl Session {
                 Ok(c) => vec![Action::Event(Event::DirectOpened(Box::new(c)))],
                 Err(e) => self.fail(format!("dm:opened unreadable: {e}")),
             },
+            events::SERVER_LEFT => vec![Action::Event(Event::LeftServer)],
             events::DM_LEFT => vec![Action::Event(Event::DirectLeft(
                 first
                     .get("conversationId")
@@ -2698,6 +2703,15 @@ mod tests {
                 protocol::Refusal { error: Some("something".into()), plain: true, ..Default::default() }
             )]
         );
+    }
+
+    #[test]
+    fn a_leave_is_sent_and_its_answer_read() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let sent = s.apply(Command::LeaveServer);
+        assert!(matches!(&sent, Some(Action::Send(f)) if f.contains("server:leave")), "{sent:?}");
+        assert_eq!(events(&s.on_frame(r#"42["server:left",{"message":"Successfully left the server"}]"#)), vec![Event::LeftServer]);
     }
 
     #[test]

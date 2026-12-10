@@ -2365,7 +2365,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and the member count. Go to Server switches to it when it's already in
       the rail. The leave dialog is 28rem, with the danger button for a
       leave and the primary one for a remove. 5 tests. Remove from sidebar
-      runs `removeServers`; Leave server still says it isn't ported (GRYT-2447).
+      runs `removeServers`. Leave server sends `server:leave` and takes the
+      server off on `server:left`, as the web's `leaveServer`: up to five
+      tries six seconds apart, then off anyway with Gryt's warning. A refusal
+      (`owner_cannot_leave`, `leave_failed`, `not_registered`, or a bare
+      string) keeps the server and shows the server's words. The tries run
+      on the 100ms engine timer, so a hidden window still finishes a leave.
+      `node scripts/gq.mjs leaveserver confirm` presses the dialog's button.
+      Checked a leave and an owner's refused leave against a throwaway server.
       A listed server refused for want of a code doesn't count as joined, so
       an invite for it joins and its open socket sends `server:join` again.
       `node scripts/gq.mjs accept <host> [code|-] [refused] [asked] [guest] | accept off`
@@ -2378,9 +2385,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's alert. Checked with a wrong code against an invite-only
       server, which answered "Invalid invite code." `node scripts/gq.mjs
       accept join` presses Join. Blocked in part.
-      Signing in says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
-      real emit. Nothing opens these yet: Gryt opens the invite from a link
-      and the leave from the server's menu, and neither is ported. The code
+      Signing in says it isn't ported, since there are no accounts. The code
       field doesn't normalise as you type, only when it's read.
 - [x] `discovery` and `useLanDiscovery`, with the raw mDNS browse from
       `electron/lanDiscovery.ts`, as `lan_discovery.rs` in Core and
