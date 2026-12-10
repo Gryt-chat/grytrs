@@ -431,10 +431,10 @@ const MAX_IN_FLIGHT: usize = 3;
 struct Gpu<T>(T);
 unsafe impl<T> Send for Gpu<T> {}
 
-struct FineTimer;
+pub(crate) struct FineTimer;
 
 impl FineTimer {
-    fn new() -> FineTimer {
+    pub(crate) fn new() -> FineTimer {
         use windows::Win32::System::Threading::*;
         // Windows 11 drops a hidden window's timer request unless the process opts out like this.
         let keep = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, StateMask: 0 };
