@@ -45,8 +45,8 @@ oo7 = { git = "https://github.com/zed-industries/oo7", rev = "731c1215edb6905876
 futures-lite = "2"
 # The tray's StatusNotifierItem and dbusmenu, at the version GPUI's ashpd already pulls in.
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
-# Global hotkeys through the GlobalShortcuts portal, on the ashpd GPUI already pulls in.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts"] }
+# Global hotkeys and screen share through their portals, on the ashpd GPUI already pulls in.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "screencast"] }
 # dlopen for the system FFmpeg (h264_linux.rs). Already in the tree.
 libc = "0.2"
 

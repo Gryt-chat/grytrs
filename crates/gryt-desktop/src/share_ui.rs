@@ -60,6 +60,8 @@ const MENU_FPS_IDS: [&str; 8] = ["share-row-fps-1", "share-row-fps-2", "share-ro
 const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
 static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
+// Linux has no capture of what the shared screen plays, as Gryt's Linux app has none.
+const NO_SOUND: bool = cfg!(target_os = "linux");
 
 pub fn watched() -> Vec<(String, u8)> {
     WATCHED.lock().unwrap().as_ref().map(|w| w.iter().cloned().collect()).unwrap_or_default()
@@ -103,6 +105,8 @@ fn still_open(opened: u64) -> bool {
 }
 
 pub fn open_picker(adding: bool) {
+    #[cfg(target_os = "linux")]
+    capture_sources::forget_pick();
     *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picks: Vec::new(), access: screen_access(), adding });
     let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     std::thread::Builder::new()
@@ -156,7 +160,7 @@ fn toggle(p: &mut Picker, source: &Source) {
         p.picks.remove(at);
         return;
     }
-    let sound = !crate::video_send::is_own(source);
+    let sound = !crate::video_send::is_own(source) && !NO_SOUND;
     p.picks.push(Pick { source: source.clone(), preset: remembered(source), sound });
 }
 
@@ -831,7 +835,9 @@ fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool,
         .text_color(rgb(0xe0e0e6))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], current.name(), options, cx)))
-        .child(if own {
+        .child(if NO_SOUND {
+            div().into_any_element()
+        } else if own {
             div()
                 .id(("share-pick-echo", index))
                 .tooltip(ui::tip(OWN_SOUND_TIP))
