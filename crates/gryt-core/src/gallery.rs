@@ -19,7 +19,7 @@ pub fn gallery_of(file_ids: &[String], enriched: &[Attachment], has_host: bool) 
         .enumerate()
         .filter_map(|(i, file_id)| {
             let meta = enriched.get(i)?;
-            if meta.refused || meta.processing || (meta.open_sealed && local_of(meta).is_none()) {
+            if meta.deleted || meta.refused || meta.processing || (meta.open_sealed && local_of(meta).is_none()) {
                 return None;
             }
             let mime = meta.mime.as_deref().unwrap_or("");

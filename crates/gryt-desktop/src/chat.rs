@@ -642,7 +642,10 @@ fn attachment_elements(
     let files = m.files();
     let mut out: Vec<AnyElement> = Vec::new();
 
-    let waiting: Vec<_> = files.iter().filter(|f| f.processing).collect();
+    for f in files.iter().filter(|f| f.deleted) {
+        out.push(deleted(f));
+    }
+    let waiting: Vec<_> = files.iter().filter(|f| f.processing && !f.deleted).collect();
     for f in waiting {
         out.push(
             div()
@@ -656,7 +659,7 @@ fn attachment_elements(
                 .into_any_element(),
         );
     }
-    for f in files.iter().filter(|f| f.refused) {
+    for f in files.iter().filter(|f| f.refused && !f.deleted) {
         out.push(
             div()
                 .px_2()
@@ -672,7 +675,7 @@ fn attachment_elements(
 
     let pictures: Vec<_> = files
         .iter()
-        .filter(|f| f.is_image() && !f.processing && !f.refused)
+        .filter(|f| f.is_image() && !f.processing && !f.refused && !f.deleted)
         .collect();
     let gallery = message_gallery(files, !view.host.is_empty());
     match pictures.len() {
@@ -704,12 +707,50 @@ fn attachment_elements(
 
     for (a, f) in files
         .iter()
-        .filter(|f| !f.is_image() && !f.processing && !f.refused)
+        .filter(|f| !f.is_image() && !f.processing && !f.refused && !f.deleted)
         .enumerate()
     {
         out.push(media(f, view, cx).unwrap_or_else(|| file_card(ix, a + 8, f, view, cx)));
     }
     out
+}
+
+// An owner deleted the file. The message keeps its place and says what was there.
+fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
+    let name = f.original_name.as_deref().filter(|n| !n.is_empty());
+    let shell = div()
+        .flex()
+        .items_center()
+        .rounded(px(t::radius_md()))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_4));
+    if f.is_image() {
+        return shell
+            .flex_col()
+            .justify_center()
+            .gap(px(6.0))
+            .size(px(SQUARE))
+            .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image deleted"))
+            .into_any_element();
+    }
+    shell
+        .gap(px(10.0))
+        .px(px(14.0))
+        .py(px(10.0))
+        .max_w_full()
+        .child(icons::icon(icons::FILE_FILL, 18.0, t::NEUTRAL_9))
+        .child(
+            div()
+                .flex()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .text_color(rgb(t::MUTED))
+                .children(name.map(|n| div().truncate().line_through().child(n.to_string())))
+                .child(if name.is_some() { "\u{a0}\u{b7} Deleted" } else { "File deleted" }),
+        )
+        .into_any_element()
 }
 
 fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
