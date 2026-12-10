@@ -97,6 +97,24 @@ pub fn sweep(window: &mut gpui::Window) {
     });
 }
 
+// Gryt's rows unmount when the conversation changes, and a removed <audio> or <video> pauses; scrolling away keeps them.
+pub fn shown_in(conversation: &str) {
+    thread_local!(static SHOWN: RefCell<String> = Default::default());
+    if SHOWN.with_borrow_mut(|s| std::mem::replace(s, conversation.to_string()) == conversation) {
+        return;
+    }
+    let full = FULL.with_borrow(|f| f.as_ref().map(|(f, _)| f.file_id.clone()));
+    MEDIA.with_borrow_mut(|m| {
+        m.retain(|id, x| {
+            let keep = x.looping || full.as_deref() == Some(id.as_str());
+            if !keep {
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take()));
+            }
+            keep
+        })
+    });
+}
+
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, poster, None, shape)
 }
