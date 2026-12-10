@@ -52,9 +52,12 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             ),
     );
 
-    if expanded {
+    // AnimatePresence's 0.15s opacity, on Motion's easeInOut since the transition only sets a duration.
+    let shown = crate::call_motion::fade("dm-filtered", expanded, 150.0, crate::now_ms(), |p| t::cubic_bezier(0.42, 0.0, 0.58, 1.0, p));
+    if shown > 0.0 {
         body = body.child(
             div()
+                .opacity(shown)
                 .flex()
                 .flex_col()
                 .gap_1()
