@@ -421,6 +421,7 @@ fn snapshot(st: &Shared) -> Value {
     out["voicePeers"] = json!(st.in_voice.as_deref().map(|ch| gryt_core::voice_call::peers_in_channel(&st.roster, ch, &st.me)));
     out["framing"] = json!(st.framing);
     out["dmArchiveFailed"] = json!(st.dm_archive_failed);
+    out["voiceGains"] = json!(crate::voice::last_gains());
     out["shareGains"] = json!(crate::voice_view::share_gains());
     out["voiceHere"] = json!(st.channels.iter().filter(|c| c.kind == "voice").map(|c| (c.id.clone(), crate::voice_view::in_channel(&st.roster, &c.id, st.in_voice.as_deref(), &st.me))).collect::<std::collections::BTreeMap<_, _>>());
     out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
@@ -432,6 +433,7 @@ fn snapshot(st: &Shared) -> Value {
         "ownSide": format!("{:?}", crate::message_style::side()),
         "chatFont": crate::display::chat_font(),
         "emojiSize": crate::display::emoji_size(),
+        "userVolumes": crate::prefs::user_volumes(),
     });
     out["avatars"] = json!(st
         .members

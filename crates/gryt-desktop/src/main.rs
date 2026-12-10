@@ -594,7 +594,6 @@ pub struct Shared {
     pub rail_menu: Option<rail_menu::Open>,
     pub list_menu: Option<gpui::Point<gpui::Pixels>>,
     pub user_menu: Option<user_menu::Open>,
-    pub user_volumes: std::collections::HashMap<String, u32>,
     pub version_status: Option<gryt_core::protocol::VersionStatus>,
     pub tile_order: Vec<String>,
     pub dragging: Option<String>,
@@ -1683,7 +1682,7 @@ impl Client {
                 }
                 R::Volume(rest) => {
                     if let [id, n] = rest.split_whitespace().collect::<Vec<_>>()[..] {
-                        self.set_user_volume(id, n.parse().unwrap_or(100));
+                        self.set_user_volume(id, n.parse().ok());
                     }
                 }
                 R::Display(rest) => {
@@ -3595,17 +3594,26 @@ impl Client {
             eprintln!("engine   helper exited");
             self.restart_engine();
         }
+        let call = self.call_server().0;
+        let gains = {
+            let call = call.lock().expect("ui state");
+            (call.senders_seen != self.senders_applied).then(|| {
+                let volumes = crate::prefs::user_volumes();
+                let gains = volumes.keys().filter_map(|m| Some((call.sender_of(m)?, gryt_core::user_store::user_volume_gain(&volumes, m)))).collect();
+                (call.senders_seen, gains)
+            })
+        };
+        if let Some((seen, gains)) = gains {
+            self.senders_applied = seen;
+            self.gains = gains;
+            let line = self.gains_line();
+            self.engine.send(&format!("gains {line}"));
+        }
         let mut shared = self.shared.lock().expect("ui state");
         let senders: Vec<Option<u32>> = shared.members.iter().map(|m| shared.sender_of(&m.id)).collect();
         if let Some(rtt) = rtt {
             let by_member = shared.members.iter().zip(&senders).filter_map(|(m, id)| Some((m.id.clone(), *rtt.get(&(*id)?)?))).collect();
             shared.peer_rtt = by_member;
-        }
-        if shared.senders_seen != self.senders_applied {
-            self.senders_applied = shared.senders_seen;
-            self.gains = shared.user_volumes.iter().filter_map(|(m, v)| Some((shared.sender_of(m)?, (*v).min(200) as f32 / 100.0))).collect();
-            let line = self.gains_line();
-            self.engine.send(&format!("gains {line}"));
         }
         for (row, id) in shared.members.iter_mut().zip(senders) {
             if let Some(levels) = &levels {
@@ -4195,18 +4203,11 @@ impl Client {
         window.focus(&composer.read(cx).focus_handle.clone(), cx);
     }
 
-    pub fn set_user_volume(&mut self, member_id: &str, percent: u32) {
-        let slot = {
-            let mut st = self.shared.lock().expect("ui state");
-            if percent == 100 {
-                st.user_volumes.remove(member_id);
-            } else {
-                st.user_volumes.insert(member_id.to_string(), percent.min(200));
-            }
-            st.sender_of(member_id)
-        };
+    pub fn set_user_volume(&mut self, member_id: &str, percent: Option<u32>) {
+        crate::prefs::set_user_volume(member_id, percent);
+        let slot = self.call_server().0.lock().expect("ui state").sender_of(member_id);
         let Some(id) = slot else { return };
-        self.gains.insert(id, percent.min(200) as f32 / 100.0);
+        self.gains.insert(id, gryt_core::user_store::user_volume_gain(&crate::prefs::user_volumes(), member_id));
         let line = self.gains_line();
         self.engine.send(&format!("gains {line}"));
     }
