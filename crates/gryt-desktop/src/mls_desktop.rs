@@ -942,7 +942,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
                     let unreadable = shared.lock().expect("ui state").dm_problems.get(&conversation_id).is_some_and(|p| p.undecryptable > 0);
                     if (empty || unreadable) && asked_own.insert(conversation_id.clone()) {
-                        if let Err(e) = wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await {
+                        // No error code means none of our other devices is online.
+                        if let Err(e) = wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await
+                            && !e.error.is_empty()
+                        {
                             eprintln!("mls      couldn't ask our devices for {conversation_id}: {e}");
                         }
                     }
