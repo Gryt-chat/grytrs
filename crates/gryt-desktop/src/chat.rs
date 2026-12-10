@@ -4308,6 +4308,16 @@ pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::comp
     }
 }
 
+fn voice_text_hidden(view: &Shared) -> bool {
+    let call = view.in_voice.as_deref().filter(|id| view.open.as_deref() == Some(*id));
+    let text = call.is_some_and(|id| view.channels.iter().any(|c| c.id == id && c.text_in_voice));
+    gryt_core::chat_view::voice_text_hidden(
+        call.is_some(),
+        view.voice_state == gryt_core::voice_lifecycle::Connection::Connected,
+        text,
+    )
+}
+
 fn set_placeholder(
     view: &Shared,
     channel: Option<&crate::ChannelRow>,
@@ -4322,7 +4332,7 @@ fn set_placeholder(
     let channel_name = dm.clone().or_else(|| channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned()));
     let state = gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
-        voice_text_hidden: false,
+        voice_text_hidden: voice_text_hidden(view),
         may_read,
         may_send,
         wait_seconds: view.rate_limited_until.map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32),
@@ -4353,6 +4363,7 @@ pub fn pane(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
+    let hidden = voice_text_hidden(view);
     let channel = view
         .channels
         .iter()
@@ -4379,7 +4390,7 @@ pub fn pane(
         .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
         .children(crate::server_notice::panel(view, cx))
-        .child(if !view.exhausted && !empty {
+        .child(if !view.exhausted && !empty && !hidden {
             div()
                 .id("older")
                 .flex()
@@ -4408,7 +4419,23 @@ pub fn pane(
         } else {
             div().h(px(0.0)).into_any_element()
         })
-        .child(if empty {
+        .child(if hidden {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .max_w(px(300.0))
+                        .p_4()
+                        .text_center()
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(t::MUTED))
+                        .child(gryt_core::chat_view::VOICE_TEXT_NOTICE),
+                )
+                .into_any_element()
+        } else if empty {
             div()
                 .flex()
                 .flex_1()

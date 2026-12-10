@@ -9361,6 +9361,7 @@ fn sidebar_row(
             let selected = open.as_deref() == Some(c.id.as_str());
             let id = c.id.clone();
             let voice = c.kind == "voice";
+            let text_in_voice = c.text_in_voice;
             let silent = muted.contains(&c.id);
             let waiting = if selected || silent { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
@@ -9406,6 +9407,9 @@ fn sidebar_row(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
                     if voice {
+                        if text_in_voice && !selected {
+                            this.open_channel(&id);
+                        }
                         this.join_voice(&id);
                     } else {
                         this.open_channel(&id);
