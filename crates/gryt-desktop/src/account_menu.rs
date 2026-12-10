@@ -36,6 +36,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         None => items.push(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx)),
     }
 
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_account_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_account_menu();
         cx.notify();

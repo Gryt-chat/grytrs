@@ -150,6 +150,7 @@ pub fn group_label(name: &str) -> AnyElement {
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.row_menu.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_row_menu());
     let may_manage = view.permissions.iter().any(|p| p == "manage_channels");
 
     let scope = scope_for(view, &open);

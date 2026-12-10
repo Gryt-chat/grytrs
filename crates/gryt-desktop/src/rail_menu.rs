@@ -81,6 +81,7 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
     items.push(rule());
     items.push(item_in("rail-menu-address", None, "Copy server address".into(), t::TEXT, true, close, move |this, _, cx| this.copy_server_address(&host, cx), cx));
 
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_rail_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_rail_menu();
         cx.notify();
