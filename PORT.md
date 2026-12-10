@@ -4172,7 +4172,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       byte. The phone side, registering a key and opening one, isn't wired (GRYT-2501).
 - [x] A device that reads a message for a group it isn't in asks to be added after
       three seconds, as `notAddedLater` does (client-rs#713).
-- [ ] MLS — the whole of `packages/crypto`. Every file has a Rust side:
+- [x] MLS — the whole of `packages/crypto`. Every file has a Rust side:
       `identity-backup.ts` is `identity_backup.rs` (client-rs#718, file import
       in client-rs#810), and `openDeviceName` is `device_name::open`, which no
       TS app calls. `add_own_device` adds only the new device, in DM order with
@@ -4180,7 +4180,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `scripts/mls-interop.mjs` runs the web client's driver and
       crypto against `--example mls_echo_bot` on a Rust server: both ways, a
       reaction, the placeholder line, the sealed preview, and a second device
-      linked with `addOwnDevice`.
+      linked with `addOwnDevice`. Run again on 2026-12-10 against the web client's main: 17 of 17
+      checks passed. The two Ed25519 edge cases in `CORE.md` (GRYT-2534) wait on a decision.
 
 ## Services
 
@@ -4197,7 +4198,9 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 - [x] `packages/bot`: ported as `crates/gryt-bot` (#510, #511, #512, #589).
 - [x] `packages/cli`: ported, 0 diffs in `scripts/cli-parity` (`CLI.md`).
 - [x] `packages/voice`: the engine is native already, and this client drives it over its pipe.
-- [ ] `packages/mobile`: plan in `MOBILE.md`. Only `gryt-session` and `gryt-ffi` exist so far.
+- [ ] `packages/mobile`: plan in `MOBILE.md`. The native apps in `apple/` and `android/` are at step 19:
+      video receive and the camera work on both, and screen share is what's left (GRYT-2640). Step 20,
+      the cut-over, waits on a test on real phones.
 
 ## Known gaps that are not UI
 
