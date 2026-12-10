@@ -13,6 +13,13 @@ pub struct Toast {
     pub stacked: bool,
     pub close: bool,
     pub second: Option<(String, Action)>,
+    pub place: Option<Place>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub server: String,
+    pub channel: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +71,7 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
         stacked: false,
         close: false,
         second: None,
+        place: None,
     }
 }
 
@@ -245,6 +253,9 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
     if toast.stacked {
         return stacked(toast, colour, cx);
     }
+    if let Some(place) = &toast.place {
+        return server_error(place, &toast.text);
+    }
     let row = div()
         .flex()
         .items_center()
@@ -291,4 +302,91 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
             .into_any_element()
         }
     }
+}
+
+const HOT_TOAST_ERROR: u32 = 0xff4b4b;
+const SERVER_TOAST_TEXT: f32 = 13.0;
+
+fn server_error(place: &Place, message: &str) -> AnyElement {
+    let error_icon = div()
+        .flex_none()
+        .size(px(20.0))
+        .rounded_full()
+        .bg(rgb(HOT_TOAST_ERROR))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(crate::icons::icon(crate::icons::X_BOLD, 15.0, 0xffffff));
+    let server_icon = div()
+        .flex_none()
+        .size(px(32.0))
+        .rounded(px(t::radius_md()))
+        .overflow_hidden()
+        .bg(rgb(t::NEUTRAL_3))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .child(gpui::img(crate::owls::for_server(&place.server)).size_full());
+    let ellipsis = |d: gpui::Div| d.overflow_hidden().text_ellipsis().whitespace_nowrap();
+    let where_ = div()
+        .flex()
+        .items_baseline()
+        .gap(px(6.0))
+        .min_w(px(0.0))
+        .line_height(px(SERVER_TOAST_TEXT * 1.35))
+        .child(
+            ellipsis(div().min_w(px(0.0)))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(t::NEUTRAL_12))
+                .child(place.server.clone()),
+        )
+        .children(place.channel.clone().map(|channel| {
+            div()
+                .flex_none()
+                .max_w(gpui::relative(0.45))
+                .flex()
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(div().flex_none().text_color(rgb(t::NEUTRAL_9)).child("#"))
+                .child(ellipsis(div().min_w(px(0.0))).child(channel))
+        }));
+    let body = div()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .child(where_)
+        .child(
+            div()
+                .mt(px(3.0))
+                .line_height(px(SERVER_TOAST_TEXT * 1.45))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(message.to_string()),
+        );
+    div()
+        .flex()
+        .items_center()
+        .max_w(px(MAX_W))
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(8.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .text_size(px(SERVER_TOAST_TEXT))
+        .text_color(rgb(t::NEUTRAL_12))
+        .child(error_icon)
+        .child(
+            div()
+                .mx(px(10.0))
+                .my(px(4.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_start()
+                .gap(px(12.0))
+                .max_w(px(320.0))
+                .child(server_icon)
+                .child(body),
+        )
+        .into_any_element()
 }

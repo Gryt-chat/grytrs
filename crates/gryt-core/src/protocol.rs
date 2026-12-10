@@ -975,6 +975,15 @@ impl Refusal {
         self.plain || self.retry_after_ms.is_some()
     }
 
+    pub fn voice_reason(&self) -> String {
+        [&self.message, &self.error]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "Unknown error".into())
+    }
+
     pub fn describe(&self) -> String {
         let what = self
             .error

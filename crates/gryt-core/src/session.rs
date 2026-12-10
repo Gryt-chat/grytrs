@@ -2767,6 +2767,14 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_voice_room_gives_the_reason_room_coordinator_would() {
+        let reason = |v: serde_json::Value| Refusal::from_value(&v).voice_reason();
+        assert_eq!(reason(serde_json::json!({ "error": "forbidden", "message": "No entry" })), "No entry");
+        assert_eq!(reason(serde_json::json!({ "error": "forbidden", "message": "" })), "forbidden");
+        assert_eq!(reason(serde_json::json!({})), "Unknown error");
+    }
+
+    #[test]
     fn an_authed_emit_carries_the_token_and_is_refused_without_one() {
         let mut s = session();
         assert!(s.emit(events::CHAT_FETCH, json!({"conversationId":"c"})).is_none());

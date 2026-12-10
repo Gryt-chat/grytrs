@@ -87,7 +87,7 @@ fn sound_now(spec: &Spec) {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Voice {
     Connect,
     Disconnect,
@@ -105,7 +105,10 @@ pub fn voice(which: Voice) {
         Voice::Failed => (&DISCONNECT_SOUND, Some(VOICE_FAILED)),
     };
     match (fixed, spec.gain()) {
-        (Some(bytes), Some(gain)) => play(bytes, gain),
+        (Some(bytes), Some(gain)) => {
+            println!("sound    {which:?} at gain {gain:.2}");
+            play(bytes, gain);
+        }
         (None, _) => sound_now(spec),
         _ => {}
     }

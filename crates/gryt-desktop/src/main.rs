@@ -4513,19 +4513,12 @@ impl Client {
             };
             st.voice_error = None;
             sounds::voice(sounds::Voice::Failed);
-            toasts::push(
-                &mut st,
-                toasts::Toast {
-                    id: "voice-connection".into(),
-                    text: message,
-                    action: None,
-                    until: now_ms() + 8_000,
-                    tone: toasts::Tone::Bad,
-                    stacked: false,
-                    close: false,
-                    second: None,
-                },
-            );
+            let server = if st.server.is_empty() { host } else { st.server.clone() };
+            let channel = st.channels.iter().find(|c| c.id == channel).map(|c| c.name.clone());
+            let mut toast = toasts::line("voice-connection", message, toasts::Tone::Bad, now_ms());
+            toast.until = now_ms() + 8_000;
+            toast.place = Some(toasts::Place { server, channel });
+            toasts::push(&mut st, toast);
         }
     }
 
@@ -5190,6 +5183,7 @@ impl Client {
                 stacked: true,
                 close: false,
                 second: None,
+                place: None,
             },
         );
     }
@@ -7254,6 +7248,7 @@ impl Client {
                 stacked: false,
                 close: false,
                 second: None,
+                place: None,
             },
         );
     }
@@ -12215,13 +12210,19 @@ fn spawn_session(
                             if let Some(again) = shown.again {
                                 let _ = auto_tx.send(again);
                             }
-                            if refusal.voice_room && st.in_voice.is_some() {
+                            if refusal.voice_room && let Some(channel) = st.in_voice.clone() {
                                 if refusal.voice_retries() {
                                     SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
                                     wake();
                                     return true;
                                 }
                                 hang_up(&mut st, "refused");
+                                if !channel.starts_with("dm_") {
+                                    let host = st.host.clone();
+                                    st.voice_life.remember(Some(&host), Some(&channel));
+                                    st.voice_error = Some(refusal.voice_reason());
+                                    return true;
+                                }
                             }
                             if shown.approval_pending {
                                 st.link = gryt_core::server_ring::Link::Up;
@@ -12562,6 +12563,7 @@ fn spawn_session(
                                         stacked: false,
                                         close: false,
                                         second: None,
+                                        place: None,
                                     },
                                 );
                             }
