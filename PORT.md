@@ -4121,8 +4121,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       picker's Recently used row shows up to 16 by last use, custom emoji
       included. Checked by reacting 🔥, 🦉, 🔥 on server A: the menu then
       read 🔥 🦉 👍 ❤️.
-- [x] `utils/desktopAway.ts`, as `desktop_away.rs`. You're away after a
-      minute out of focus or five minutes with no input, and coming back to
+- [x] `utils/desktopAway.ts`, as `desktop_away.rs`. You're away after five
+      minutes out of focus or five minutes with no input, and coming back to
       the window counts as input. Gryt sends whether you're away to each
       server as `push:presence { background }`, so a message you're reading
       here doesn't buzz your phone too. The caller feeds in focus changes,
@@ -4138,6 +4138,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `true` 60 seconds after starting unfocused, and `true` again after a
       cut and rejoin. Coming back by focus or input isn't checked yet,
       since that needs the mouse.
+      Windows reads the computer's idle time too now, with
+      `GetLastInputInfo` against `GetTickCount`, the difference taken on the
+      32-bit counts so it survives their wrap at 49.7 days. So on Windows,
+      as on macOS, you're away after five minutes with no input anywhere,
+      and using another app counts as being here. Linux still only sees
+      input in this window. `state` shows `away` and `systemIdleMs`.
+      Checked on a local server: `systemIdleMs` climbed past 190 seconds
+      and went back to 0 on real input. Input sent through the debug socket
+      doesn't reset it, since Windows only counts real input. The flip to
+      away wasn't seen live, because the machine was never idle for five
+      minutes while it was watched. That part is Core's, and its fixtures
+      cover it.
 - [x] `lib/identityClaimOutcome.ts`, as `claim_outcome.rs`. It's what the
       server did with a yes to moving this device's guest onto your
       account: the toast for each `identityClaim` answer, and whether the
