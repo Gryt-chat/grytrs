@@ -67,6 +67,7 @@ mod app_menu;
 mod press_scale;
 mod os_notify;
 mod channel_look;
+mod colour_picker;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
