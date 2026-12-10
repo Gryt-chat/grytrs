@@ -43,10 +43,9 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    - Blocked: the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
-5. **Voice and video.** Done on macOS (2026-11-25). Two rows stay open
-   on Windows: the camera's rate control (#934, held for a frame rate
-   drop on the Mac), and 4K at 240 fps, which neither machine's encoder
-   reaches. Sound was first heard through the port on macOS on 2026-11-24.
+5. **Voice and video.** Done on macOS (2026-11-25), and the camera's rate
+   control on Windows (#934). 4K at 240 fps stays open: neither machine's
+   encoder reaches it end to end. Sound was first heard through the port on macOS on 2026-11-24.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
@@ -4202,11 +4201,10 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 
 ## Known gaps that are not UI
 
-- [ ] The Mac sender doesn't change a share's size when its bitrate is cut.
-      On Windows `video_send.rs` restarts the capture and encoder at a
-      smaller size through `video_rate::AutoSize`, and back up when the link
-      recovers. `video_send_mac.rs` only adapts the bitrate, so a share cut
-      hard on the Mac stays at its size and gets blocky. Needs a Vikunja task.
+- [x] The Mac sender changes a share's size when its bitrate is cut, through
+      `video_rate::AutoSize` as Windows does. It opens a new VideoToolbox
+      session at the smaller size and keeps the capture as it is, since
+      VideoToolbox scales a frame that doesn't match its session (unit-tested).
 - [ ] Linux (GRYT-2588, under GRYT-2451). `gryt-desktop` builds on Linux
       with GPUI's Wayland and X11 backends, and its tests pass there.
       `scripts/linux-build/Dockerfile` has the libraries it needs. Under
