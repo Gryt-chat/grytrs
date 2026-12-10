@@ -4483,6 +4483,9 @@ impl Client {
             }
             if had_call {
                 println!("engine   stop, {host} ended the call");
+                share_ui::stop(self);
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                camera::stop();
                 self.routed = false;
                 self.engine.send("stop");
                 close_sfu();
@@ -9716,7 +9719,10 @@ fn start_engine_drain(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
         let alive = this.update(cx, |client, cx| {
-            let in_call = client.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
+            let in_call = client.servers.iter().any(|s| {
+                let st = s.shared.lock().expect("ui state");
+                st.in_voice.is_some() || st.hung_up.is_some()
+            });
             if client.real_voice && in_call {
                 client.tick();
                 cx.notify();
