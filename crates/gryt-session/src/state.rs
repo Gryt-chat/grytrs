@@ -248,6 +248,7 @@ pub struct Overview {
     pub video_profiles: bool,
     pub media: Option<(bool, bool)>,
     pub external_emojis: Option<bool>,
+    pub link_history: Option<bool>,
     pub uploading_icon: bool,
     pub clearing_icon: bool,
     pub has_icon: bool,
@@ -879,6 +880,7 @@ impl ServerState {
         o.sensitivity = s.sensitivity;
         o.video_profiles = s.video_profiles;
         o.external_emojis = s.external_emojis;
+        o.link_history = s.link_history;
         o.media = s.media;
         o.has_icon = s.has_icon;
         if s.message_count.is_some() {

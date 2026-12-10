@@ -252,6 +252,11 @@ pub const EXTERNAL_EMOJI_SWITCH: &str =
 pub const EXTERNAL_EMOJI_NOTE: &str =
     "Each one loads from the server it belongs to, so that server sees who reads it, and this server can\u{2019}t check what the picture shows.";
 
+pub const LINK_HISTORY: &str = "Linking a new device";
+pub const LINK_HISTORY_SWITCH: &str = "Carry members\u{2019} old messages to a device they link";
+pub const LINK_HISTORY_NOTE: &str =
+    "The messages wait here for up to an hour, locked so this server can\u{2019}t read them. Turned off, a member\u{2019}s old messages stay on the device they link from, unless another of their servers carries them.";
+
 pub const LIMITS: &str = "Limits (optional)";
 pub const LIMITS_NOTE: &str =
     "Leave blank for defaults. These affect uploads and voice bandwidth.";
@@ -315,6 +320,7 @@ pub struct Settings {
     pub sensitivity: Sensitivity,
     pub video_profiles: bool,
     pub external_emojis: Option<bool>,
+    pub link_history: Option<bool>,
     pub media: Option<(bool, bool)>,
     pub has_icon: bool,
     pub message_count: Option<u64>,
@@ -345,6 +351,7 @@ impl Settings {
             sensitivity: text("spamSensitivity").map(Sensitivity::parse).unwrap_or_default(),
             video_profiles: flag("videoProfiles") != Some(false),
             external_emojis: flag("externalEmojis"),
+            link_history: flag("linkHistory"),
             message_count: v.get("messageCount").and_then(Value::as_u64),
             media: v.get("media").filter(|m| m.is_object()).map(|m| {
                 let on = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
@@ -373,7 +380,12 @@ impl Settings {
             "externalEmojis": self.external_emojis == Some(true),
         });
         match v {
-            Value::Object(m) => m,
+            Value::Object(mut m) => {
+                if let Some(on) = self.link_history {
+                    m.insert("linkHistory".into(), on.into());
+                }
+                m
+            }
             _ => unreachable!(),
         }
     }
@@ -469,7 +481,7 @@ mod tests {
             "avatarMaxBytes": 5242880, "uploadMaxBytes": 26214400, "emojiMaxBytes": 1048576,
             "profanityMode": "flag", "profanityCensorStyle": "hearts", "systemChannelId": "c1",
             "lanOpen": true, "joinPolicy": "request", "discoverable": false, "spamFilter": false,
-            "spamSensitivity": "high", "videoProfiles": true, "externalEmojis": false,
+            "spamSensitivity": "high", "videoProfiles": true, "externalEmojis": false, "linkHistory": true,
             "media": { "checked": true, "video": false },
         })
     }
@@ -486,18 +498,22 @@ mod tests {
         assert_eq!(s.join, JoinPolicy::Request);
         assert_eq!(s.sensitivity, Sensitivity::High);
         assert_eq!(s.external_emojis, Some(false));
+        assert_eq!(s.link_history, Some(true));
+        assert_eq!(s.wire()["linkHistory"], true);
         assert_eq!(s.media, Some((true, false)));
     }
 
     #[test]
     fn a_missing_switch_reads_the_way_the_server_defaults_it() {
         let mut p = payload();
-        for k in ["lanOpen", "discoverable", "spamFilter", "videoProfiles", "externalEmojis", "media", "systemChannelId"] {
+        for k in ["lanOpen", "discoverable", "spamFilter", "videoProfiles", "externalEmojis", "linkHistory", "media", "systemChannelId"] {
             p.as_object_mut().unwrap().remove(k);
         }
         let s = Settings::from_value(&p).unwrap();
         assert!(!s.lan_open && s.discoverable && s.spam_filter && s.video_profiles);
         assert_eq!(s.external_emojis, None);
+        assert_eq!(s.link_history, None);
+        assert!(!s.wire().contains_key("linkHistory"));
         assert_eq!(s.media, None);
         assert_eq!(s.system_channel, None);
     }
