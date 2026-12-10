@@ -3348,9 +3348,27 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
     Some((face, subtitle))
 }
 
+// Mini mode's conversation header: presence and the server chip beside the name, as the web's `narrowDmDetail`.
+fn tiny_dm_detail(view: &Shared) -> Option<AnyElement> {
+    let id = view.dm_open.as_deref()?;
+    let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
+    let status = |who: &str| view.members.iter().find(|m| m.id == who).map(|m| m.presence.clone()).filter(|p| !p.is_empty());
+    let presence = if c.is_group() {
+        let known: Vec<String> = c.members.iter().filter_map(|m| status(&m.server_user_id)).collect();
+        (!known.is_empty()).then(|| div().flex_none().child(format!("{} online", known.iter().filter(|p| *p != "offline").count())))
+    } else {
+        c.other.as_ref().and_then(|o| status(&o.server_user_id)).map(|p| {
+            div().flex().flex_none().items_center().gap(px(6.0)).child(div().size(px(8.0)).rounded_full().bg(rgb(t::presence_colour(&p)))).child(t::presence_label(&p).to_string())
+        })
+    };
+    let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+    Some(div().flex().items_center().gap_2().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_10)).children(presence).child(server_chip(&server)).into_any_element())
+}
+
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
-    let dm_parts = dm_header_parts(view, cx);
+    let tiny_dm = view.tiny() && dm.is_some();
+    let dm_parts = if tiny_dm { None } else { dm_header_parts(view, cx) };
     let dm_open = dm_parts.is_some();
     let channel = view
         .channels
@@ -3377,6 +3395,16 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .pb_3()
         .border_b_1()
         .border_color(rgb(t::NEUTRAL_6))
+        .children(tiny_dm.then(|| {
+            crate::ui::icon_button("tiny-back", crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
+                .aria_label("Back to messages")
+                .tooltip(crate::ui::tip("Back to messages"))
+                .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.back_to_tiny_list();
+                    cx.notify();
+                }))
+        }))
         .children(dm_parts.is_none().then(|| {
             div()
                 .flex_none()
@@ -3384,6 +3412,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(icons::icon(
                     match glyph {
+                        _ if tiny_dm => icons::CHAT_TEARDROP_TEXT_FILL,
                         _ if dm.is_some() => icons::USER_FILL,
                         gryt_core::chat_view::Glyph::Forum => icons::CHATS_TEARDROP_FILL,
                         gryt_core::chat_view::Glyph::Automated => icons::ROBOT_FILL,
@@ -3424,6 +3453,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(title)
                 .into_any_element(),
         })
+        .children(tiny_dm.then(|| tiny_dm_detail(view)).flatten())
         .children(crate::create_channel::beside_the_name(&description))
         .child(div().flex_1().min_w(px(0.0)))
         .child(
@@ -3432,7 +3462,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .items_center()
                 .gap_1()
-                .child(action(
+                .children((!view.tiny()).then(|| action(
                     "search-panel",
                     "Search",
                     icons::MAGNIFYING_GLASS_BOLD,
@@ -3445,7 +3475,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         }
                     },
                     cx,
-                ))
+                )))
                 .children(dm_open.then(|| {
                     let on = !view.dm_info_shut && !view.dm_search;
                     action(
