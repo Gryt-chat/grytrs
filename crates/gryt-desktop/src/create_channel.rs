@@ -1,5 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::channel_kind::{self as kinds, Kind, Level};
 
@@ -440,15 +440,7 @@ pub fn dialog(
         );
 
     Some(
-        div()
-            .id("create-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
+        crate::ui::scrim("create-backdrop")
             .child(card)
             .into_any_element(),
     )
