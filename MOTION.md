@@ -76,7 +76,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Composer grows | `.chat-editor-textarea` | height 0.36s `(0.4,0,0.2,1)` | yes, the same transition (`transition.rs`); taffy's zero-width and unbounded probes don't move it |
 | Attachment preview height | `.chat-editor-file-preview` | height 0.36s, 70 focused / 36 not | yes, the same transition (`composer.rs`) |
 | Typing line | `TypingIndicator` | height+opacity 0.15s easeOut | yes, `QUICK` (`chat_motion.rs`) |
-| Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; drawn smaller round its middle, a leaving one shrinks to 0 so the rest close up |
+| Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; an arriving one scales 0.6 to 1 (`ui::scaled`), a leaving one shrinks to 0 so the rest close up |
 | Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
 | Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | yes: opacity, y and scale on `BOUNCY` (`ui::scaled`) |
 | Failed message dims | `MessageRow` | opacity 0.5, 0.2s | yes, `QUICK` (`chat.rs`) |
@@ -126,7 +126,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, the same tween (`reveal::reveal_tween`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | yes: accent-a4 held to 55% of 1600 ms, then ease-out to clear, after the page glides the row to centre (`scroll_centre`) |
 | Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks, and the create step's error, on Motion's default for a block that names no transition, 0.3s `(0.25,0.1,0.35,1)` (`reveal::reveal_default`). The Welcome page's header and form glide 1s `(0.2,0,0,1)` when typing starts or stops, measured from where they were shown, and "or start your own" leaves the layout at once and fades out 0.6s with y 12 (`welcome.rs`) |
-| Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
+| Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`, drawn with `ui::scaled`) |
 | Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
 | Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
 | Skeleton pulse | `animate-pulse` | 2s | yes, off the clock so every bar pulses together (`skeletons.rs`) |
@@ -135,7 +135,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | yes (`cheer.rs`): the hop and the burst on Gryt's `cubic-bezier(.16, 1, .3, 1)` per keyframe segment; the wings swing to −14° about (1010, 844) on 0.8s ease-in-out alternate, as svgs turned about that pivot; the pieces spin to their `--r`, painted as paths since a div can't rotate |
 | Discord import shine | `.discord-import-bar` | 1.6s | yes: a white 45% band sweeps each filled bar on ease-in-out while it runs, none when paused, full or under reduced motion (`discord_import.rs`) |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
-| Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | part: the drag with motion's 0.2 rubber band at the window's edges, the fling (0.8 power, 750ms glide, a 200/40 bounce off an edge), the 300ms fade-in, the hover and drag shadows on 300/10, and x springing home on a resize (`debug_overlay.rs`). No scale: GPUI can't scale an element, so there's no 0.8 pop-in or 1.02 and 1.05 lift |
+| Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | yes: the drag with motion's 0.2 rubber band at the window's edges, the fling (0.8 power, 750ms glide, a 200/40 bounce off an edge), the 300ms fade-in, the hover and drag shadows on 300/10, x springing home on a resize, and the 0.8 pop-in with the 1.02 hover and 1.05 drag scale on the same spring (`debug_overlay.rs`). Gryt's exit never plays, since nothing wraps the panel in `AnimatePresence` |
 | Theme editor motion preview | `theme/motion` | the draft's curve | yes |
 
 The 0.98 on dialogs and menus scales the overlay about its popup, the last child of `ui::scrim`

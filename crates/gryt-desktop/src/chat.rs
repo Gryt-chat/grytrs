@@ -894,7 +894,7 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
         .gap_1()
         .child(crate::probe::probe(probe.clone()))
         .children(chips.into_iter().filter(|(_, a, live)| *live || *a > 0.1).enumerate().map(|(i, (r, a, live))| {
-            let k = if live { 0.6 + 0.4 * a } else { a };
+            let k = if live { 1.0 } else { a };
             let mine = r.users.iter().any(|u| u == me);
             let src = r.src.clone();
             let on = id.clone();
@@ -926,6 +926,7 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
                         cx.notify();
                     }),
                 );
+            let chip = crate::ui::scaled(if live { 0.6 + 0.4 * a } else { 1.0 }, chip);
             div().h(px(28.0)).flex().items_center().opacity(a.clamp(0.0, 1.0)).child(chip)
         }));
     let full = crate::probe::bounds(&probe).map_or(32.0, |b| f32::from(b.size.height));
