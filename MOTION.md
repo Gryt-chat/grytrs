@@ -80,7 +80,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
 | Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | yes: opacity, y and scale on `BOUNCY` (`ui::scaled`) |
 | Failed message dims | `MessageRow` | opacity 0.5, 0.2s | yes, `QUICK` (`chat.rs`) |
-| Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity, y and scale on `SNAPPY` (`ui::scaled`); no link row to animate |
+| Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94 from the bottom left, spring 520/34; the link row y 8; buttons' fill 0.12s ease | part: the bar is done, opacity, y and scale on `SNAPPY` about its bottom left corner (`ui::scaled_from`), and the buttons fade to neutral-6 on hover. The link row isn't ported, since this composer has no link field yet, so its y 8 has nothing to move |
 | Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | picked row's background 0.1s ease | yes, `glide` in `call_motion.rs` (`picked_bg` in `chat.rs`) |
 | Poll result bars | `.poll-bar` | width 300ms ease | yes, `glide`: a new count starts from the width shown, and a bar seen for the first time doesn't move, as a CSS transition doesn't on mount |
 | Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | yes: `media_player.rs` draws Gryt's capsule, the seek bar grows 4 to 6px and the level slides out to 64px on a 150ms ease, reversing from where it is |

@@ -4063,17 +4063,17 @@ fn format_bar(
         for format in group.iter().copied() {
             let on = format_bar::active(&text, selection.clone(), format);
             let composer = composer.clone();
+            let button = div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.0))
+                .rounded(px(t::radius_control()))
+                .when(on, |d| d.bg(rgba(0x9184ff34)))
+                .id(gpui::SharedString::from(format!("fmt-{}", format.label())))
+                .cursor_pointer();
             row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(30.0))
-                    .rounded(px(t::radius_control()))
-                    .when(on, |d| d.bg(rgba(0x9184ff33)))
-                    .id(gpui::SharedString::from(format!("fmt-{}", format.label())))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+                crate::fade::over(button, rgb(t::NEUTRAL_6), Some(rgb(t::NEUTRAL_12).into()))
                     .child(icons::icon(
                         format_icon(format),
                         16.0,
@@ -4100,7 +4100,7 @@ fn format_bar(
             .left(px(crate::composer::PLUS_SIZE + crate::composer::PLUS_GAP + 1.0))
             .w(px(0.0))
             .h(px(0.0))
-            .child(crate::ui::scaled(0.94 + 0.06 * v, bar))
+            .child(crate::ui::scaled_from(0.94 + 0.06 * v, (0.0, 1.0), bar))
             .into_any_element(),
     )
 }
