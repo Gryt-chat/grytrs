@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -13,6 +14,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 
 static PREVIEW_ERROR: Mutex<Option<&'static str>> = Mutex::new(None);
 static DRAFT: Mutex<Option<(String, String, f64)>> = Mutex::new(None);
+static WAS_ON: AtomicBool = AtomicBool::new(false);
 
 fn stored_text(key: &str, fallback: &str) -> String {
     crate::user_store_file::read().get(key, json!(fallback)).as_str().unwrap_or(fallback).to_string()
@@ -93,7 +95,9 @@ fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: 
     let _ = crate::camera::start(&camera_id(), &camera_quality(), camera_fps(), 0, true);
 }
 
-pub fn sync(menu_open: bool) {
+pub fn sync(menu_open: bool) -> bool {
+    let on = crate::camera::running();
+    let flipped = WAS_ON.swap(on, Ordering::Relaxed) != on;
     if !menu_open && !crate::camera_settings::showing() {
         if crate::camera::previewing() {
             crate::camera::stop();
@@ -103,6 +107,7 @@ pub fn sync(menu_open: bool) {
     }
     let mirrored = stored_flag("cameraMirrored", true);
     crate::video_presenter::set_mirrored(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, crate::camera::CAMERA_TRACK), mirrored);
+    menu_open && flipped
 }
 
 type Click = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App)>;
@@ -189,13 +194,13 @@ fn pick(f: impl Fn(&mut Client) + 'static) -> Pick {
 fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     let (device, quality, fps) = shown();
     let devices = crate::camera::devices();
-    let device_label = devices.iter().find(|(d, _)| *d == device).or(devices.first()).map_or("No cameras found".to_string(), |(_, n)| n.clone());
-    let device_options = devices.into_iter().map(|(d, n)| (n, d == device, pick(move |c| change(c, Some(d.clone()), None, None)))).collect();
+    let (current, device_label) = devices.iter().find(|(d, _)| *d == device).or(devices.first()).map_or((String::new(), "No cameras found".to_string()), |(d, n)| (d.clone(), n.clone()));
+    let device_options = devices.into_iter().map(|(d, n)| (n, d == current, pick(move |c| change(c, Some(d.clone()), None, None)))).collect();
     let mut rows = vec![field_row("Camera", crate::select::select_small("camera-select", device_label, device_options, cx))];
 
     let caps = crate::camera::capabilities(&device);
     let max_height = caps.ceiling.or(caps.live).map(|m| m.height);
-    let native = sq::native_detail(&caps, quality == "native" && crate::camera::running()).map_or("Native".to_string(), |d| format!("Native \u{b7} {d}"));
+    let native = sq::native_detail(&caps, quality == "native" && (crate::camera::running() || crate::camera::previewing())).map_or("Native".to_string(), |d| format!("Native \u{b7} {d}"));
     let sizes = sq::camera_quality_order()
         .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
         .map(|q| {
@@ -251,10 +256,13 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::ACCENT_10))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .when(crate::face::detecting(), |d| d.opacity(0.5))
                 .child("Center it now")
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    crate::face::recentre_once(this.call_server().1);
+                    if crate::face::detecting() {
+                        crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", "Still looking for your face.", crate::toasts::Tone::Plain, crate::now_ms()));
+                    } else {
+                        crate::face::recentre_once(this.call_server().1);
+                    }
                     cx.notify();
                 }))
                 .into_any_element()
@@ -304,20 +312,20 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         *DRAFT.lock().unwrap() = None;
         cx.notify();
     }));
-    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on");
-    let start = if has_picture {
-        start.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on").on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        if has_picture {
             if let Some((device, quality, fps)) = DRAFT.lock().unwrap().take() {
                 crate::user_store_file::set("cameraID", json!(device));
                 crate::user_store_file::set("cameraQuality", json!(quality));
                 crate::user_store_file::set("cameraFps", json!(fps));
             }
             this.set_camera(true);
-            cx.notify();
-        }))
-    } else {
-        start.opacity(0.5)
-    };
+        } else {
+            let why = error.unwrap_or("Your camera is still starting.");
+            crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", why, crate::toasts::Tone::Bad, crate::now_ms()));
+        }
+        cx.notify();
+    }));
     let mut rows = fields(cx);
     if cfg!(any(target_os = "macos", windows)) {
         let mirror = rows.len() - 1;
