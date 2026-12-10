@@ -2868,6 +2868,10 @@ impl Client {
                             let paths = paths.split(',').map(std::path::PathBuf::from).collect();
                             self.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }
+                        _ if rest.trim() == "submit" => {
+                            drop(st);
+                            self.composer.update(cx, |c, cx| c.submit_now(window, cx));
+                        }
                         _ => st.plus_menu = match rest.trim() { "off" => false, "on" => true, _ => !st.plus_menu },
                     }
                 }
@@ -9687,9 +9691,10 @@ fn pop(
 ) -> Option<gpui::AnyElement> {
     let mut overlays = OVERLAYS.lock().unwrap();
     let overlays = overlays.get_or_insert_with(std::collections::HashMap::new);
+    let below = ui::scrims_drawn();
     if let Some(open) = draw(view) {
         overlays.insert(id, (view.clone(), None));
-        return Some(ui::appear(id, open));
+        return Some(ui::over_nested(id, below, None, ui::appear(id, open)));
     }
     let (last, shut) = overlays.get_mut(id)?;
     let last = last.clone();
@@ -9697,7 +9702,8 @@ fn pop(
         overlays.remove(id);
         return None;
     }
-    let drawn = draw(&last).map(|o| ui::disappear(id, o));
+    let gone = shut.map(|s| s.elapsed());
+    let drawn = draw(&last).map(|o| ui::over_nested(id, below, gone, ui::disappear(id, o)));
     if drawn.is_none() {
         overlays.remove(id);
     }
@@ -10907,6 +10913,7 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
+        ui::scrims_begin();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));
         appearance::follow(window.appearance());
