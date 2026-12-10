@@ -708,6 +708,7 @@ pub struct Shared {
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
     pub dm_group: bool,
+    pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
     pub dm_peer_in_clear: Option<String>,
     pub dm_key_warnings_off: bool,
@@ -3704,7 +3705,7 @@ impl Client {
             _ => None,
         };
         let in_dm = dm.is_some();
-        let Some(ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
+        let Some(mut ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
             if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
@@ -3726,6 +3727,17 @@ impl Client {
             }
             return;
         };
+        if let Some(id) = st.dm_open.clone().filter(|_| in_dm) {
+            let len = st.dm_messages.get(&id).map_or(0, Vec::len);
+            let start = gryt_core::chat_view::archive_page(len, dm_shown_of(&st, &id)).0;
+            if ix < start {
+                st.dm_shown.insert(id, len - ix);
+                st.pending_jump = Some(message_id.to_string());
+                wake();
+                return;
+            }
+            ix -= start;
+        }
         if self.jump_search.take().is_some() {
             toasts::dismiss(&mut st, JUMP_TOAST);
         }
@@ -9124,11 +9136,16 @@ impl Client {
 
     fn load_older(&self) {
         {
-            let st = self.shared.lock().expect("ui state");
+            let mut st = self.shared.lock().expect("ui state");
             if let Some(id) = group_dm::open_group(&st) {
                 if let Some(command) = group_dm::load_older(&st, &id) {
                     let _ = self.commands.send(command);
                 }
+                return;
+            }
+            if let (Panel::Messages, Some(id), true) = (st.panel, st.dm_open.clone(), st.mls.is_some()) {
+                let more = dm_shown_of(&st, &id) + PAGE as usize;
+                st.dm_shown.insert(id, more);
                 return;
             }
         }
@@ -10171,12 +10188,19 @@ pub fn shown(mut s: Shared) -> Shared {
             s.dm_group = true;
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
         } else {
-            s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
+            let all = s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default();
+            let (start, exhausted) = gryt_core::chat_view::archive_page(all.len(), dm_shown_of(&s, &id));
+            s.messages = all[start..].to_vec();
+            (s.loading_older, s.exhausted) = (false, exhausted);
             s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
         }
         s.open = Some(id);
     }
     s
+}
+
+fn dm_shown_of(st: &Shared, conversation_id: &str) -> usize {
+    st.dm_shown.get(conversation_id).copied().unwrap_or(PAGE as usize)
 }
 
 fn shown_message(st: &Shared, id: &str) -> Option<Message> {
@@ -12448,6 +12472,9 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::with_icon(toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()), icon));
                         }
                         Event::ChatError(error, nonce) => {
+                            if nonce.is_none() {
+                                group_dm::fetch_refused(&st.host);
+                            }
                             let now = now_ms();
                             let host = st.host.clone();
                             let shown = st.state.apply_chat_error(&error, &host, now);
