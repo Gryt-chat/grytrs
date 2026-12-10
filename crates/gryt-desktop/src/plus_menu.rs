@@ -48,15 +48,13 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         cx.notify();
     };
     Some(
-        div()
-            .id("plus-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("plus-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(gpui::anchored().position(gpui::point(anchor.left(), anchor.top() - px(8.0))).anchor(gpui::Anchor::BottomLeft).child(
                 div()
                     .id("plus-menu")
+                    .child(crate::ui::popup_mark())
                     .flex()
                     .flex_col()
                     .min_w(px(260.0))

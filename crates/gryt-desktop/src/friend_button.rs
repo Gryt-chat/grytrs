@@ -1,5 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::friend_button::{self as fb, Icon, Step, Tone};
 use gryt_core::friend_list::State;
@@ -165,14 +165,11 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let yes = (host.clone(), server_user_id.clone(), step.clone());
 
     Some(
-        div()
-            .id("friend-confirm-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("friend-confirm-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(
                 div()
                     .flex()
@@ -358,14 +355,11 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
     };
 
     Some(
-        div()
-            .id("friend-request-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("friend-request-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(card)
             .into_any_element(),
     )

@@ -349,14 +349,11 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
     let worst = doctor::summarise(&checks).cloned();
 
     Some(
-        div()
-            .id("doctor-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("doctor-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(
                 div()
                     .flex()

@@ -454,14 +454,11 @@ pub fn dialog(
     );
 
     Some(
-        div()
-            .id("poll-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("poll-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(crate::theme::rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(card)
             .into_any_element(),
     )
