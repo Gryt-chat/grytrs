@@ -2923,8 +2923,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       on the right have no avatar. Checked all three styles on both sides
       on server A.
       Both choices are stored between runs the same way.
-      Not done: mini mode's compact row isn't here, since the port has no
-      mini mode.
+      Mini mode (a window 520px or narrower, with a mouse) keeps only the
+      open channel, drawn flush: no server rail, channel list, voice panel
+      or member list. Compact there puts the time and name at the start of
+      the first line and the text wraps back under them. A message that
+      opens with a quote, code or a picture gets them on a line of their
+      own. Checked in a 480px window on the Mac.
+      Not done: in the direct messages space, mini mode's list and back
+      button.
       In a right-aligned message, a poll's question and footer go right with
       it. Its options stay left, since `.poll-option` sets `text-align:
       left`. A link card and an attachment go right, because nothing in
