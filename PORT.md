@@ -4482,9 +4482,15 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       GPUI's XDG notifications as "GrytRS", and a click opens the
       channel. In Docker under dunst a message from a second client showed
       up and the click opened its channel. Unread messages set the urgency
-      hint on X11, where Windows flashes the taskbar. Wayland has no
-      attention yet (GPUI's is a no-op there), and no sender picture rides
-      along as it does on Windows. `--register-protocol` (GRYT-2602)
+      hint on X11, where Windows flashes the taskbar. They also send the
+      count and an urgent flag for `chat.gryt.rs.desktop` as a Unity
+      LauncherEntry signal, as Electron's `setBadgeCount` does. That's the
+      only attention on Wayland (GPUI's is a no-op there), and it only
+      shows where the task manager or dock reads it, as KDE Plasma's and
+      Dash to Dock do.
+      Not checked on a desktop yet. No sender picture rides along as it
+      does on Windows, since GPUI's notification has no image.
+      `--register-protocol` (GRYT-2602)
       writes `chat.gryt.rs.desktop` (the app id, also the Wayland app_id)
       and the owl as its icon under `$XDG_DATA_HOME`, and makes it the
       `gryt://` handler with `xdg-mime`, as Gryt's AppImage does. Inside
