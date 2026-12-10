@@ -802,7 +802,7 @@ impl Composer {
         if with_files {
             crate::attach_upload::send(&target.shared, target.commands.clone(), std::mem::take(&mut self.staged), command);
         } else {
-            let _ = target.commands.send(command);
+            crate::send_chat(&target.shared, &target.commands, command);
         }
         drop(target);
         self.content = "".into();

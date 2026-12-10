@@ -157,7 +157,7 @@ pub enum Event {
     ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
     ServerDeafened(bool),
     ModerationDone(&'static str),
-    ChatError(Value),
+    ChatError(Value, Option<String>),
     Friends(crate::friend_list::List),
     FriendRequest(crate::friend_list::Person),
     DeviceSwitch {
@@ -368,6 +368,7 @@ pub enum Command {
         reply_to: Option<String>,
         attachments: Vec<String>,
     },
+    Nonced { nonce: String, send: Box<Command> },
     SendSealed {
         conversation_id: String,
         sealed: String,
@@ -416,6 +417,20 @@ pub enum Command {
     AvatarUpdated,
     Deliver(Box<Event>),
     Ping,
+}
+
+fn send_payload(conversation_id: String, text: String, reply_to: Option<String>, attachments: Vec<String>, thread_id: Option<String>) -> Value {
+    let mut payload = json!({ "conversationId": conversation_id, "text": text });
+    if let Some(id) = reply_to {
+        payload["replyToMessageId"] = json!(id);
+    }
+    if let Some(id) = thread_id {
+        payload["threadId"] = json!(id);
+    }
+    if !attachments.is_empty() {
+        payload["attachments"] = json!(attachments);
+    }
+    payload
 }
 
 fn jwt_claim(token: &str, claim: &str) -> Option<String> {
@@ -1326,18 +1341,16 @@ impl Session {
                 }),
             ),
             Command::Send { conversation_id, text, reply_to, attachments, thread_id } => {
-                let mut payload = json!({ "conversationId": conversation_id, "text": text });
-                if let Some(id) = reply_to {
-                    payload["replyToMessageId"] = json!(id);
-                }
-                if let Some(id) = thread_id {
-                    payload["threadId"] = json!(id);
-                }
-                if !attachments.is_empty() {
-                    payload["attachments"] = json!(attachments);
-                }
-                self.emit(events::CHAT_SEND, payload)
+                self.emit(events::CHAT_SEND, send_payload(conversation_id, text, reply_to, attachments, thread_id))
             }
+            Command::Nonced { nonce, send } => match *send {
+                Command::Send { conversation_id, text, reply_to, attachments, thread_id } => {
+                    let mut payload = send_payload(conversation_id, text, reply_to, attachments, thread_id);
+                    payload["nonce"] = json!(nonce);
+                    self.emit(events::CHAT_SEND, payload)
+                }
+                other => self.apply(other),
+            },
             Command::SendSealed { conversation_id, sealed, reply_to, attachments } => {
                 let mut payload = json!({ "conversationId": conversation_id, "sealed": sealed });
                 if let Some(id) = reply_to {
@@ -1456,7 +1469,8 @@ impl Session {
     }
 
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
-        let first = data.into_iter().next().unwrap_or(Value::Null);
+        let mut rest = data.into_iter();
+        let first = rest.next().unwrap_or(Value::Null);
         match name {
             events::IDENTITY => {
                 let proof = first.get("proof").and_then(Value::as_str).map(String::from);
@@ -2180,7 +2194,10 @@ impl Session {
                     self.fail_with(why, refusal)
                 }
             }
-            events::CHAT_ERROR => vec![Action::Event(Event::ChatError(first))],
+            events::CHAT_ERROR => {
+                let nonce = rest.next().and_then(|r| r.get("nonce")?.as_str().map(String::from));
+                vec![Action::Event(Event::ChatError(first, nonce))]
+            }
             _ => Vec::new(),
         }
     }
@@ -2542,6 +2559,18 @@ mod tests {
     }
 
     #[test]
+    fn a_nonced_send_carries_its_nonce() {
+        let mut s = session();
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let send = Command::Send { thread_id: None, conversation_id: "c".into(), text: "hi".into(), reply_to: None, attachments: vec![] };
+        let out: Vec<Action> = s.apply(Command::Nonced { nonce: "n1".into(), send: Box::new(send) }).into_iter().collect();
+        let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+        assert_eq!(v, json!(["chat:send", { "accessToken": "at", "conversationId": "c", "text": "hi", "nonce": "n1" }]));
+    }
+
+    #[test]
     fn approve_asks_go_out_once_joined_and_come_in_as_events() {
         let mut s = session();
         s.start();
@@ -2797,7 +2826,7 @@ mod tests {
             vec![Event::VoiceDropped { reason: "duplicate_connection", toast: Some("In voice on another device.".into()) }]
         );
         let out = s.on_frame(r#"42["chat:error",{"error":"muted","expiresAt":null},{"nonce":"n1"}]"#);
-        assert_eq!(events(&out), vec![Event::ChatError(json!({"error":"muted","expiresAt":null}))]);
+        assert_eq!(events(&out), vec![Event::ChatError(json!({"error":"muted","expiresAt":null}), Some("n1".into()))]);
     }
 
     #[test]

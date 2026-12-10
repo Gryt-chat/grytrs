@@ -475,7 +475,7 @@ async fn main() {
             println!("voice    dropped, {reason}: {}", toast.as_deref().unwrap_or("-"));
             true
         }
-        Event::ChatError(error) => {
+        Event::ChatError(error, _) => {
             println!("chat     error {error}");
             true
         }
