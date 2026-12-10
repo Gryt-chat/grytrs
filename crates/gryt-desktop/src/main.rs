@@ -655,7 +655,7 @@ pub struct Shared {
     pub discord_receipt: bool,
     pub claim_ask: Option<(String, Option<i64>)>,
     pub rejoin: bool,
-    pub voice_tries: u8,
+    pub voice_deadline: Option<i64>,
     pub engine: &'static str,
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
@@ -4444,25 +4444,30 @@ impl Client {
     }
 
     fn tick_voice_retry(&mut self) {
-        use gryt_core::voice_lifecycle::{retry_delay_ms, Connection, MAX_RECONNECT_ATTEMPTS};
+        use gryt_core::voice_lifecycle::{connect_timed_out, recover, Connection, Recovery};
         let (call, commands) = self.call_server();
         let dropped = SFU_DROPPED.swap(false, std::sync::atomic::Ordering::Relaxed);
         let mut st = call.lock().expect("ui state");
         if st.voice_state == Connection::Connected {
             st.voice_retries = 0;
+            st.voice_deadline = None;
         }
-        if dropped && st.in_voice.is_some() {
-            if st.voice_retries >= MAX_RECONNECT_ATTEMPTS {
+        let timed_out = connect_timed_out(st.voice_state, st.voice_deadline, now_ms());
+        if (dropped || timed_out) && st.in_voice.is_some() {
+            st.voice_deadline = None;
+            let Recovery::Retry { attempt, delay_ms } = recover(st.voice_retries) else {
                 st.voice_error = Some("reconnect-failed".into());
                 drop(st);
                 self.leave_voice();
-                call.lock().expect("ui state").voice_state = Connection::Disconnected;
                 return;
-            }
-            st.voice_retries += 1;
-            st.voice_retry_at = Some(now_ms() + retry_delay_ms(st.voice_retries));
+            };
+            st.voice_retries = attempt;
+            st.voice_retry_at = Some(now_ms() + delay_ms);
             st.voice_state = Connection::Reconnecting;
             drop(st);
+            if timed_out {
+                close_sfu();
+            }
             self.routed = false;
             self.engine.send("stop");
             return;
@@ -8992,8 +8997,10 @@ impl Client {
         {
             let mut st = call.lock().expect("ui state");
             st.in_voice = None;
+            st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
             st.voice_retries = 0;
             st.voice_retry_at = None;
+            st.voice_deadline = None;
             st.status = "left voice".into();
         }
         self.routed = false;
@@ -11698,7 +11705,14 @@ fn spawn_voice_joiner(
             let mut next = grants.recv().await;
             while let Some((grant, server, joined)) = next.take() {
                 while leaves.try_recv().is_ok() {}
-                match gryt_core::sfu::join(&grant).await {
+                let attempt = tokio::select! {
+                    r = gryt_core::sfu::join(&grant) => r,
+                    _ = leaves.recv() => {
+                        next = grants.recv().await;
+                        continue;
+                    }
+                };
+                match attempt {
                     Ok((mut udp, link)) => {
                         #[cfg(target_os = "linux")]
                         if let Some(url) = udp.ws_url.take() {
@@ -12080,19 +12094,12 @@ fn spawn_session(
                             if let Some(again) = shown.again {
                                 let _ = auto_tx.send(again);
                             }
-                            if refusal.voice_room && let Some(ch) = st.in_voice.clone() {
-                                if refusal.plain && st.voice_tries < 5 {
-                                    st.voice_tries += 1;
-                                    let (tx, shared) = (auto_tx.clone(), shared.clone());
-                                    tokio::spawn(async move {
-                                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                                        if shared.lock().expect("ui state").in_voice.as_deref() == Some(ch.as_str()) {
-                                            let _ = tx.send(Command::JoinVoice(ch));
-                                        }
-                                    });
+                            if refusal.voice_room && st.in_voice.is_some() {
+                                if refusal.voice_retries() {
+                                    SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    wake();
                                     return true;
                                 }
-                                st.voice_tries = 0;
                                 hang_up(&mut st, "refused");
                             }
                             if shown.approval_pending {
@@ -12449,11 +12456,11 @@ fn spawn_session(
                         Event::ProfileError(text) => st.card_refusal = Some(text),
                         Event::DeviceSwitch { message, new_device } => st.state.apply_device_switch(message, new_device),
                         Event::VoiceGranted(g) => {
-                            st.voice_tries = 0;
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
                             match voice_grants.as_ref() {
                                 Some(tx) => {
+                                    st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
                                     let _ = tx.send((g, auto_tx.clone(), joined));
                                 }
                                 None => {

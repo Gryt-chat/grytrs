@@ -91,6 +91,25 @@ pub fn retry_delay_ms(attempt: u32) -> i64 {
     (1500_i64 << attempt.saturating_sub(1).min(4)).min(10_000)
 }
 
+pub const CONNECT_TIMEOUT_MS: i64 = 20_000;
+
+pub fn connect_timed_out(state: Connection, deadline: Option<i64>, now: i64) -> bool {
+    state != Connection::Connected && deadline.is_some_and(|at| now >= at)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    Retry { attempt: u32, delay_ms: i64 },
+    GiveUp,
+}
+
+pub fn recover(attempts: u32) -> Recovery {
+    if attempts >= MAX_RECONNECT_ATTEMPTS {
+        return Recovery::GiveUp;
+    }
+    Recovery::Retry { attempt: attempts + 1, delay_ms: retry_delay_ms(attempts + 1) }
+}
+
 pub fn should_end_on_server_gone(
     state: Connection,
     connected_host: Option<&str>,
@@ -139,6 +158,28 @@ mod tests {
     fn retries_back_off_as_use_sfu_does() {
         let delays: Vec<i64> = (1..=MAX_RECONNECT_ATTEMPTS).map(retry_delay_ms).collect();
         assert_eq!(delays, vec![1500, 3000, 6000, 10_000, 10_000]);
+    }
+
+    #[test]
+    fn a_dead_sfu_is_retried_five_times_then_given_up() {
+        let mut attempts = 0;
+        let mut waited = Vec::new();
+        while let Recovery::Retry { attempt, delay_ms } = recover(attempts) {
+            attempts = attempt;
+            waited.push(delay_ms);
+        }
+        assert_eq!(waited, vec![1500, 3000, 6000, 10_000, 10_000]);
+        assert_eq!(recover(attempts), Recovery::GiveUp);
+    }
+
+    #[test]
+    fn a_grant_that_never_connects_times_out_after_twenty_seconds() {
+        let at = Some(CONNECT_TIMEOUT_MS);
+        assert!(!connect_timed_out(Connection::Connecting, at, CONNECT_TIMEOUT_MS - 1));
+        assert!(connect_timed_out(Connection::Connecting, at, CONNECT_TIMEOUT_MS));
+        assert!(connect_timed_out(Connection::Reconnecting, at, CONNECT_TIMEOUT_MS));
+        assert!(!connect_timed_out(Connection::Connected, at, CONNECT_TIMEOUT_MS));
+        assert!(!connect_timed_out(Connection::Connecting, None, i64::MAX));
     }
 
     #[test]

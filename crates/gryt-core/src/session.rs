@@ -2728,9 +2728,11 @@ mod tests {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let out = s.on_frame(r#"42["voice:room:error",{"error":"no_permission","message":"nope"}]"#);
-        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_room && !r.plain));
+        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_room && !r.plain && !r.voice_retries()));
         let out = s.on_frame(r#"42["voice:room:error","Voice service temporarily unavailable"]"#);
-        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_room && r.plain));
+        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_room && r.plain && r.voice_retries()));
+        let out = s.on_frame(r#"42["voice:room:error",{"error":"forbidden","message":"later","retryAfterMs":3000}]"#);
+        assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if r.voice_retries()));
         let out = session().on_frame(r#"44{"message":"busy"}"#);
         assert!(matches!(&events(&out)[..], [Event::Refused(_, r)] if !r.voice_room));
     }
