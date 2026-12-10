@@ -96,7 +96,7 @@ fn glide_loop() {
             continue;
         }
         if let Some(surfaces) = SURFACES.lock().unwrap().as_mut() {
-            for id in ids.into_iter().flat_map(|id| [id, id | SECOND]) {
+            for id in ids.into_iter().flat_map(|id| [id, id | SECOND, id | PREVIEW]) {
                 if let Some(s) = surfaces.get_mut(&id) {
                     let _ = s.draw();
                 }
@@ -118,9 +118,15 @@ pub fn set_mirrored(id: u64, on: bool) {
 }
 
 const SECOND: u64 = 1 << 48;
+const PREVIEW: u64 = 1 << 50;
 
 pub fn second_view(id: u64) -> Option<u64> {
     Some(id | SECOND)
+}
+
+// The camera previews get their own surface: one id drawn in two places leaves a see-through hole where it isn't.
+pub fn preview_view(id: u64) -> u64 {
+    id | PREVIEW
 }
 
 pub fn popout_view(id: u64) -> u64 {
@@ -210,14 +216,15 @@ impl Presenter {
     fn each(&mut self, mut present: impl FnMut(&mut Surface) -> windows::core::Result<()>) -> windows::core::Result<()> {
         let mut surfaces = SURFACES.lock().unwrap();
         let Some(surfaces) = surfaces.as_mut() else { return Ok(()) };
-        let second = self.id | SECOND;
-        if !surfaces.contains_key(&second) && tile_size(second).is_some() {
-            if let Ok(s) = Surface::new(second).inspect_err(|e| eprintln!("video    second view {second:x}: {e}")) {
-                surfaces.insert(second, s);
+        for view in [self.id | SECOND, self.id | PREVIEW] {
+            if !surfaces.contains_key(&view) && tile_size(view).is_some() {
+                if let Ok(s) = Surface::new(view).inspect_err(|e| eprintln!("video    extra view {view:x}: {e}")) {
+                    surfaces.insert(view, s);
+                }
             }
-        }
-        if let Some(s) = surfaces.get_mut(&second) {
-            let _ = present(s);
+            if let Some(s) = surfaces.get_mut(&view) {
+                let _ = present(s);
+            }
         }
         match surfaces.get_mut(&self.id) {
             Some(surface) => present(surface),
@@ -319,7 +326,7 @@ impl Surface {
             let mut view = None;
             self.video.CreateVideoProcessorOutputView(&back, &input.enumerator, &desc, Some(&mut view)).inspect_err(|e| eprintln!("video    output view: {e}"))?;
             let whole = |(w, h): (u32, u32)| RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
-            let (source, dest) = if self.id & 0xff == 0 { (cover(size, self.out, framing(self.id & !SECOND)), whole(self.out)) } else { (whole(size), fit(size, self.out)) };
+            let (source, dest) = if self.id & 0xff == 0 { (cover(size, self.out, framing(self.id & !(SECOND | PREVIEW))), whole(self.out)) } else { (whole(size), fit(size, self.out)) };
             self.video_context.VideoProcessorSetStreamSourceRect(&input.processor, 0, true, Some(&source));
             self.video_context.VideoProcessorSetStreamDestRect(&input.processor, 0, true, Some(&dest));
             let stream = D3D11_VIDEO_PROCESSOR_STREAM {
@@ -328,7 +335,7 @@ impl Surface {
                 ..Default::default()
             };
             if let Ok(v1) = self.video_context.cast::<ID3D11VideoContext1>() {
-                let flip = MIRRORED.lock().unwrap().contains(&(self.id & !SECOND));
+                let flip = MIRRORED.lock().unwrap().contains(&(self.id & !(SECOND | PREVIEW)));
                 v1.VideoProcessorSetStreamMirror(&input.processor, 0, flip, flip, false);
             }
             let streams = [stream];
@@ -411,6 +418,7 @@ mod tests {
         let top = crate::video_receive::underlay_of(u32::MAX, 0xff);
         assert_eq!(top & SECOND, 0);
         assert_eq!(second_view(top).unwrap() & !SECOND, top);
+        assert_eq!(preview_view(top) & !PREVIEW, top);
     }
 
     #[test]

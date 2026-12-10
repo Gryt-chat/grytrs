@@ -309,7 +309,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         .rounded(px(12.0))
         .overflow_hidden()
         .bg(rgb(0x000000))
-        .children(has_picture.then(|| crate::video_presenter::video_tile(own, 12.0)))
+        .children(has_picture.then(|| crate::video_presenter::video_tile(crate::video_presenter::preview_view(own), 12.0)))
         .children((!has_picture).then(|| {
             div()
                 .absolute()
