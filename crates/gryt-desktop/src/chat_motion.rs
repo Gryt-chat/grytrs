@@ -62,6 +62,10 @@ pub fn hovered(id: &str) -> bool {
     HOVERED.with(|h| h.borrow().as_ref().is_some_and(|(held, _)| held == id))
 }
 
+pub fn on_bar(id: &str) -> bool {
+    HOVERED.with(|h| h.borrow().as_ref().is_some_and(|(held, parts)| held == id && parts & 2 != 0))
+}
+
 pub fn chips(message: &str, now_live: &[Reaction]) -> Vec<(Reaction, f32, bool)> {
     let now = crate::now_ms();
     CHIPS.with(|all| {

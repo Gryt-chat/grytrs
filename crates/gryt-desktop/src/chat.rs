@@ -549,16 +549,14 @@ pub(crate) fn file_card(
                 ),
         )
         .child(
-            div()
+            crate::fade::fill(div().id("download"), rgb(t::NEUTRAL_4), rgb(t::ACCENT_4))
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
                 .size(px(32.0))
                 .rounded(px(t::radius_md()))
-                .bg(rgb(t::NEUTRAL_4))
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::ACCENT_4)))
                 .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::NEUTRAL_11)),
         )
         .on_mouse_down(
@@ -939,8 +937,10 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
             let mine = r.users.iter().any(|u| u == me);
             let src = r.src.clone();
             let on = id.clone();
-            let chip = div()
-                .id(("react", (i + 1) as u64))
+            let (fill, hover_fill) = if mine { (t::ACCENT_3, t::ACCENT_4) } else { (t::NEUTRAL_3, t::NEUTRAL_4) };
+            let (edge, hover_edge) = if mine { (t::ACCENT_7, t::ACCENT_8) } else { (t::NEUTRAL_5, t::NEUTRAL_6) };
+            let chip = crate::fade::fill(div().id(("react", (i + 1) as u64)), rgb(fill), rgb(hover_fill))
+                .border(rgb(edge), rgb(hover_edge))
                 .flex()
                 .items_center()
                 .gap(px(5.0 * k))
@@ -948,16 +948,10 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
                 .py(px(3.0 * k))
                 .min_h(px(28.0 * k))
                 .rounded(px(t::radius_md() * k))
-                .bg(rgb(if mine { t::ACCENT_3 } else { t::NEUTRAL_3 }))
                 .border_1()
-                .border_color(rgb(if mine { t::ACCENT_7 } else { t::NEUTRAL_5 }))
                 .text_size(px(14.0 * k))
                 .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
                 .cursor_pointer()
-                .hover(move |d| {
-                    d.bg(rgb(if mine { t::ACCENT_4 } else { t::NEUTRAL_4 }))
-                        .border_color(rgb(if mine { t::ACCENT_8 } else { t::NEUTRAL_6 }))
-                })
                 .child(div().child(src.clone()))
                 .child(div().child(r.amount.to_string()))
                 .on_mouse_down(
@@ -1285,9 +1279,9 @@ fn picker(
 fn bar_button(
     id: impl Into<gpui::ElementId>,
     cx: &mut Context<Client>,
-) -> gpui::Stateful<gpui::Div> {
+) -> crate::fade::Fade {
     let _ = cx;
-    div()
+    let button = div()
         .id(id)
         .role(gpui::Role::Button)
         .flex()
@@ -1297,8 +1291,8 @@ fn bar_button(
         .size(px(36.0))
         .rounded(px(8.0))
         .cursor_pointer()
-        .text_color(rgb(t::NEUTRAL_11))
-        .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+        .text_color(rgb(t::NEUTRAL_11));
+    crate::fade::over(button, rgb(t::NEUTRAL_5), None)
 }
 
 const COMPACT_TIME_W: f32 = 60.578125;
@@ -2020,17 +2014,14 @@ fn link_card(
     }
 
     let open = url.to_string();
-    let card = div()
-            .id(("link-card", (ix * 8 + n) as u64))
+    let card = crate::fade::fill(div().id(("link-card", (ix * 8 + n) as u64)), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_3))
+            .border(rgb(t::NEUTRAL_5), rgb(t::NEUTRAL_7))
             .max_w(px(420.0))
             .overflow_hidden()
             .rounded(px(t::radius_md()))
             .flex()
-            .bg(rgb(t::NEUTRAL_2))
             .border_1()
-            .border_color(rgb(t::NEUTRAL_5))
             .cursor_pointer()
-            .hover(|d| d.border_color(rgb(t::NEUTRAL_7)).bg(rgb(t::NEUTRAL_3)))
             .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
             .child(inner)
             .on_mouse_down(
@@ -2928,6 +2919,7 @@ fn row_inner(
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
     let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
     let inner = div()
+        .id(("msg-box", ix))
         .relative()
         .opacity(dim)
         .child(crate::probe::probe(format!("msg-box:{probe_id}")))
@@ -2939,7 +2931,6 @@ fn row_inner(
                 .p(px(10.0))
                 .rounded(px(t::radius_md() + 10.0))
                 .bg(rgb(if held { bubble_lit } else { bubble_rest }))
-                .hover(move |d| d.bg(rgb(bubble_lit)))
         })
         .when(!bubbles, |d| {
             d.max_w_full()
@@ -2948,7 +2939,6 @@ fn row_inner(
                 .rounded(px(t::radius_md() + 8.0))
                 .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
                 .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
-                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
         })
         .child({
             let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
@@ -3056,7 +3046,7 @@ fn row_inner(
                 .when(align_right, |d| d.items_end())
                 .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
                 .when(!bubbles, |d| d.max_w_full())
-                .child(inner),
+                .child(crate::fade::over(inner, rgb(if bubbles { bubble_lit } else { t::NEUTRAL_4 }), None).lit(crate::chat_motion::on_bar(&probe_id))),
         );
 
     let has_text = !m.body().trim().is_empty();
