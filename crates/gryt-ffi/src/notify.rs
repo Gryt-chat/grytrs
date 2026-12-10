@@ -155,7 +155,7 @@ mod tests {
         let mut st = ServerState::default();
         st.channels = vec![gryt_session::state::ChannelRow {
             id: "c".into(), name: "General".into(), kind: "text".into(), description: String::new(), layout: None, automated: false, level: Some("mentions".into()),
-            require_ptt: false, disable_rnnoise: false, esports: false, text_in_voice: false, max_bitrate: None, forum_tags: vec![], answers: Default::default(),
+            require_ptt: false, disable_rnnoise: false, esports: false, text_in_voice: false, max_bitrate: None, forum_tags: vec![], poster: None, colour: None, answers: Default::default(),
         }];
         let m = menu(s, "h", &st, "c");
         assert_eq!((m["choices"][3]["label"].as_str(), m["choices"][3]["level"].is_null()), (Some("Default (only mentions)"), true));

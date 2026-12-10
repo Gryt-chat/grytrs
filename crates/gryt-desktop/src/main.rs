@@ -233,6 +233,7 @@ mod images;
 mod notices;
 mod states;
 mod poll_dialog;
+mod poster;
 mod previews;
 mod scope_picker;
 mod server_notice;
@@ -8920,7 +8921,6 @@ impl Client {
             st.pending_jump = None;
             st.typing.clear();
             st.loading_older = false;
-            st.exhausted = false;
             let reads = st.mark_opened_read(id);
             st.pins.clear();
             st.replying_to = None;
@@ -9372,7 +9372,7 @@ fn sidebar_row(
                         icons::CHAT_TEARDROP_TEXT_FILL
                     },
                     16.0,
-                    if selected { t::ON_ACCENT } else { t::MUTED },
+                    if selected { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(t::MUTED) },
                 )),
             )
             .children((!icons).then(|| {
