@@ -25,7 +25,16 @@ fn amount(key: &str, open: bool, preset: Preset, animate_mount: bool) -> f32 {
 }
 
 pub fn reveal(key: &str, open: bool, preset: Preset, animate_mount: bool, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
-    let a = amount(key, open, preset, animate_mount);
+    shape(key, open, amount(key, open, preset, animate_mount), gap, content)
+}
+
+// Motion's `height: auto` on a tween; a first sight doesn't move, as `initial={false}`.
+pub fn reveal_tween(key: &str, open: bool, ms: f32, ease: impl Fn(f32) -> f32, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
+    let a = crate::call_motion::glide(&format!("reveal-tween:{key}"), if open { 1.0 } else { 0.0 }, ms, crate::now_ms(), ease);
+    shape(key, open, a, gap, content)
+}
+
+fn shape(key: &str, open: bool, a: f32, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
     if !open && a <= 0.0 {
         return None;
     }

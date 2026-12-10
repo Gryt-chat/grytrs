@@ -115,6 +115,7 @@ pub struct Composer {
     bare: bool,
     masked: bool,
     pub keys: Option<(Keyed, Keyed)>,
+    pub on_enter: Option<Keyed>,
     pub keys_pass: bool,
     pub max_utf16: Option<usize>,
     pub min_rows: usize,
@@ -304,6 +305,7 @@ impl Composer {
             bare: false,
             dismissed: None,
             keys: None,
+            on_enter: None,
             keys_pass: false,
             max_utf16: None,
             disabled: false,
@@ -674,7 +676,7 @@ impl Composer {
                 self.replace_text_in_range(None, "\n", window, cx);
                 return;
             }
-            if let Some((enter, _)) = self.keys.clone() {
+            if let Some(enter) = self.on_enter.clone().or_else(|| self.keys.clone().map(|k| k.0)) {
                 enter(&self.content);
                 cx.notify();
             } else if self.keys_pass {
