@@ -551,9 +551,9 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     let (action, _) = action(s, c, cx);
     let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
 
-    let mut body = div().flex().flex_col().gap_4().child(c.add_address.clone());
+    let mut body = div().flex().flex_col().gap_4().child(div().relative().child(c.add_address.clone()).child(crate::tour::anchor("join-address")));
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
-        body = body.child(official_offer(info, cx));
+        body = body.child(div().relative().child(official_offer(info, cx)).child(crate::tour::anchor("official-server")));
     }
     let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal(&format!("add-{key}"), open, gryt_core::spring::PANEL, true, 16.0, content);
     body = body

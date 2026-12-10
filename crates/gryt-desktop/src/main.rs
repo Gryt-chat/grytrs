@@ -219,6 +219,7 @@ mod first_run;
 mod audio_settings;
 mod member_card;
 mod probe;
+mod owl;
 mod tour;
 mod terms;
 mod whats_new;
@@ -1885,14 +1886,14 @@ impl Client {
                     }
                 }
                 R::Tour(rest) => {
-                    let size = window.viewport_size();
                     let mut st = self.shared.lock().expect("ui state");
                     match rest.trim() {
                         "off" => st.tour = None,
+                        "escape" => tour::escape(&mut st),
                         arg => {
-                            tour::start(&mut st, (f32::from(size.width), f32::from(size.height)));
+                            tour::start(&mut st);
                             if let (Ok(n), Some(t)) = (arg.parse::<usize>(), st.tour.as_mut()) {
-                                t.index = n.clamp(1, gryt_core::tour::STEPS.len()) - 1;
+                                tour::go_to(t, n.max(1) - 1);
                             }
                         }
                     }
@@ -10983,6 +10984,14 @@ impl Render for Client {
             st.real_height = f32::from(window.viewport_size().height);
         }
         self.tick();
+        let press = self.shared.lock().expect("ui state").tour.as_mut().and_then(|t| t.press.take());
+        if let Some((x, y)) = press {
+            let (position, button) = (gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+            });
+        }
 
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -11499,7 +11508,7 @@ impl Render for Client {
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
-                tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::height()), cx)
+                tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::height()), window, cx)
             })
             .children(first_run::splash(&view));
         div()
@@ -11521,6 +11530,9 @@ impl Render for Client {
             .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                if e.keystroke.key == "escape" {
+                    tour::escape(&mut this.shared.lock().expect("ui state"));
+                }
                 if display::zoom_key(e) {
                     cx.stop_propagation();
                     cx.notify();

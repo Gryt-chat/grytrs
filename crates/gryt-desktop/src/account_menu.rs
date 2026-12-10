@@ -14,7 +14,11 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let close: fn(&Client) = Client::close_account_menu;
     let bug = |kind| move |this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>| this.open_bug_report(kind, "", window, cx);
     let items = vec![
-        item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings("profile"), cx),
+        div()
+            .relative()
+            .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings("profile"), cx))
+            .child(crate::tour::anchor("menu-settings"))
+            .into_any_element(),
         rule(),
         item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx),
         item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx),

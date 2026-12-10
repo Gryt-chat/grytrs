@@ -385,7 +385,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     container()
         .child(crate::user_settings::heading(ps::TITLE))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
-        .child(editor(c, &tab, cx))
+        .child(div().relative().child(editor(c, &tab, cx)).child(crate::tour::anchor("profile-editor")))
         .children(copy_outward(c, &tab, cx))
         .children((tab == "all" && c.servers.iter().any(live)).then(|| {
             let syncing = crate::avatar_change::SYNCING.load(std::sync::atomic::Ordering::Relaxed);
