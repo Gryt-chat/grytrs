@@ -834,7 +834,6 @@ impl ServerState {
         work.emits.into_iter().map(Command::MarkRead).collect()
     }
 
-    // Phone apps only: the desktop has no thread view to read these, so its channel badge clears on open.
     pub fn apply_thread_mentions(&mut self, rows: &[gryt_core::unread::MentionRow], suppress_everyone: bool) {
         self.thread_mentions = gryt_core::unread::thread_mention_counts(rows, suppress_everyone);
     }
@@ -848,8 +847,13 @@ impl ServerState {
     // The server answers with fresh counts, which takes the thread's part off its channel.
     pub fn seen_thread(&mut self) -> Option<Command> {
         let thread_id = self.thread_on_screen.clone()?;
-        let (conversation_id, _) = self.thread_mentions.remove(&thread_id)?;
-        Some(Command::MarkRead(gryt_core::mark_read::Emit::ThreadMentionsSeen { conversation_id, thread_id }))
+        self.enter_thread(&thread_id)
+    }
+
+    pub fn enter_thread(&mut self, thread_id: &str) -> Option<Command> {
+        self.thread_unread.remove(thread_id);
+        let (conversation_id, _) = self.thread_mentions.remove(thread_id)?;
+        Some(Command::MarkRead(gryt_core::mark_read::Emit::ThreadMentionsSeen { conversation_id, thread_id: thread_id.to_string() }))
     }
 
     pub fn seen_open(&mut self) -> Option<Command> {
@@ -1642,6 +1646,16 @@ mod tests {
         st.show_thread(None);
         st.apply_thread_reply(reply("t", "u"));
         assert_eq!(st.thread_unread_in().get("c"), Some(&1));
+    }
+
+    #[test]
+    fn entering_a_thread_clears_both_its_counts() {
+        use gryt_core::mark_read::Emit;
+        let mut st = ServerState::default();
+        st.thread_unread.insert("t".into(), ("c".into(), 2));
+        st.add_thread_mention("c", "t", None, false);
+        assert!(matches!(st.enter_thread("t"), Some(Command::MarkRead(Emit::ThreadMentionsSeen { thread_id, .. })) if thread_id == "t"));
+        assert!(st.thread_unread.is_empty() && st.thread_mentions.is_empty() && st.enter_thread("t").is_none());
     }
 
     #[test]

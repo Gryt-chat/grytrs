@@ -86,8 +86,12 @@ pub fn hidden_rows(st: &Shared, items: &[gryt_core::sidebar::Item]) -> Option<(s
     Some(np::hidden_muted_rows(&prefs(), &st.host, items, &defaults, &keep))
 }
 
-pub fn visible_sum(st: &Shared, counts: &std::collections::HashMap<String, usize>) -> usize {
-    counts.iter().filter(|(id, _)| !muted(st, id)).map(|(_, n)| *n).sum()
+pub fn rail_counts(st: &Shared) -> (usize, usize) {
+    let direct: std::collections::HashSet<String> = crate::dm_feeds::store().for_host(&st.host).into_iter().map(|c| c.conversation_id).collect();
+    let threads = st.thread_unread_in();
+    let unread = st.unread.iter().map(|(id, n)| (id.as_str(), *n)).chain(threads);
+    let prefs = prefs();
+    gryt_core::unread::rail_totals(unread, &st.mentions, |id| direct.contains(id), |id| prefs.conversation_setting(&st.host, id, Some(&placement(st, id))))
 }
 
 fn intern(id: String) -> &'static str {
