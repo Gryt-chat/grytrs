@@ -1,10 +1,23 @@
+use std::rc::Rc;
+use std::sync::Mutex;
+
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::webhooks as wh;
 
 use crate::composer::Composer;
+use crate::select::Pick;
 use crate::{icons, images, theme as t, ui, ChannelRow, Client, Shared};
+
+static PICKED_CHANNEL: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+pub fn drain(client: &mut Client, cx: &mut Context<Client>) {
+    let picked = PICKED_CHANNEL.lock().expect("webhook channel").take();
+    if let Some((id, channel)) = picked {
+        client.set_webhook_channel(&id, &channel, cx);
+    }
+}
 
 pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let text_channels: Vec<&ChannelRow> =
@@ -78,6 +91,22 @@ fn card(
         .find(|c| c.id == hook.channel_id)
         .map(|c| wh::channel_option(&c.name));
     let url = wh::url(hook, &view.http_base());
+    let options: Vec<(String, bool, Pick)> = text_channels
+        .iter()
+        .map(|c| {
+            let (hook_id, channel_id) = (hook.webhook_id.clone(), c.id.clone());
+            let pick: Pick = Rc::new(move |_: &mut Client| {
+                *PICKED_CHANNEL.lock().expect("webhook channel") = Some((hook_id.clone(), channel_id.clone()));
+            });
+            (wh::channel_option(&c.name), c.id == hook.channel_id, pick)
+        })
+        .collect();
+    let picker = crate::select::select_small(
+        crate::select::key(format!("webhook-channel-{}", hook.webhook_id)),
+        channel.clone().unwrap_or_else(|| wh::CHANNEL_PLACEHOLDER.to_string()),
+        options,
+        cx,
+    );
     let copy_id = hook.webhook_id.clone();
     let delete_id = hook.webhook_id.clone();
     let name_field = if view.webhook_editing.as_deref() == Some(hook.webhook_id.as_str()) {
@@ -119,12 +148,7 @@ fn card(
                                 .items_end()
                                 .gap_2()
                                 .child(name_field)
-                                .child(field(
-                                    wh::CHANNEL,
-                                    channel.as_deref().unwrap_or_default(),
-                                    wh::CHANNEL_PLACEHOLDER,
-                                    Some(320.0),
-                                ))
+                                .child(labelled(wh::CHANNEL, picker))
                                 .child(
                                     div()
                                         .flex()
@@ -194,6 +218,25 @@ fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> Any
         .child(if empty { placeholder.to_string() } else { value.to_string() })
         .into_any_element();
     field_box(label, shown, max_w)
+}
+
+fn labelled(label: &str, body: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_1()
+        .min_w(px(160.0))
+        .max_w(px(320.0))
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .font_family(t::font_body_medium())
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(label.to_string()),
+        )
+        .child(body)
+        .into_any_element()
 }
 
 fn field_box(label: &str, inner: AnyElement, max_w: Option<f32>) -> AnyElement {

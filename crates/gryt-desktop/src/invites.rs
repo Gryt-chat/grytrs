@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
@@ -5,6 +7,7 @@ use gryt_core::invites as inv;
 use gryt_core::server_overview::JoinPolicy;
 
 use crate::composer::Composer;
+use crate::select::Pick;
 use crate::server_overview::Fields;
 use crate::{icons, theme as t, ui, Client, Shared};
 
@@ -87,6 +90,15 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
             .find(|(id, _)| *id == d.grants_role)
             .map(|(_, name)| name.clone())
             .unwrap_or_else(|| inv::NO_ROLE_LABEL.to_string());
+        let mut options: Vec<(String, bool, Pick)> = vec![(
+            inv::NO_ROLE_LABEL.to_string(),
+            d.grants_role.is_empty(),
+            Rc::new(|this: &mut Client| this.pick_invite_role(String::new())) as Pick,
+        )];
+        options.extend(view.invite_roles.iter().map(|(id, name)| {
+            let id = id.clone();
+            (name.clone(), id == d.grants_role, Rc::new(move |this: &mut Client| this.pick_invite_role(id.clone())) as Pick)
+        }));
         div()
             .flex()
             .w_full()
@@ -94,7 +106,7 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
             .gap_1()
             .min_w(px(220.0))
             .child(label(inv::GIVES_ROLE))
-            .child(select(&picked))
+            .child(crate::select::select("invite-role", picked, options, cx))
             .child(text(inv::ROLE_NOTE, t::TEXT_XS, t::MUTED))
     };
 
@@ -326,24 +338,6 @@ fn field_box(value: &str, placeholder: &str, disabled: bool) -> AnyElement {
         .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
         .when(disabled, |d| d.opacity(0.5))
         .child(if empty { placeholder.to_string() } else { value.to_string() })
-        .into_any_element()
-}
-
-fn select(current: &str) -> AnyElement {
-    div()
-        .flex()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .h(px(32.0))
-        .px_3()
-        .rounded(px(t::radius_md()))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE_RAISED))
-        .text_size(px(t::TEXT_SM))
-        .child(current.to_string())
-        .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED))
         .into_any_element()
 }
 
