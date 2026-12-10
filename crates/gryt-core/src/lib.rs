@@ -15,6 +15,7 @@ pub mod call_members;
 pub mod call_timeline;
 pub mod challenge_host;
 pub mod channel_kind;
+pub mod channel_poster;
 pub mod claim_outcome;
 pub mod guest_claims;
 pub mod channel_selection;
