@@ -63,6 +63,8 @@ pub struct StreamStats {
     pub present_ms: f32,
     pub shown_ms: Option<f32>,
     pub freezes: u32,
+    pub max_gap_ms: f32,
+    pub keys: u32,
 }
 
 #[derive(Default)]
@@ -75,6 +77,8 @@ struct Tally {
     present_us: u64,
     shown_us: i64,
     shown_n: u32,
+    max_gap_us: u64,
+    keys: u32,
 }
 
 static STATS: Mutex<Option<HashMap<u64, StreamStats>>> = Mutex::new(None);
@@ -85,7 +89,7 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
 
 pub fn inbound() -> serde_json::Value {
     let stats = STATS.lock().unwrap();
-    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
+    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "kbps": st.kbps, "arrivalMs": st.arrival_ms, "shownMs": st.shown_ms, "freezes": st.freezes, "maxGapMs": st.max_gap_ms, "keys": st.keys, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
     serde_json::Value::Object(streams.collect())
 }
 
@@ -355,6 +359,10 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             if last.is_some_and(|l| came.duration_since(l) > Duration::from_millis(500)) {
                 *freezes += 1;
             }
+            if let Some(l) = *last {
+                tally.max_gap_us = tally.max_gap_us.max(came.duration_since(l).as_micros() as u64);
+            }
+            tally.keys += u32::from(f.keyframe);
             *last = Some(came);
             tally.frames += 1;
             tally.bytes += f.data.len() as u64;
@@ -414,6 +422,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 entry.present_ms = tally.present_us as f32 / n / 1000.0;
                 entry.shown_ms = (tally.shown_n > 0).then(|| tally.shown_us as f32 / tally.shown_n as f32 / 1000.0);
                 entry.freezes = *freezes;
+                (entry.max_gap_ms, entry.keys) = (tally.max_gap_us as f32 / 1000.0, tally.keys);
                 (*since, *tally) = (came, Tally::default());
             }
         }
