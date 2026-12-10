@@ -51,13 +51,11 @@ static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
 static LAST_SHOWN: Mutex<Option<Picker>> = Mutex::new(None);
 static MENU: Mutex<bool> = Mutex::new(false);
 static SHARING: Mutex<Vec<Share>> = Mutex::new(Vec::new());
-const MENU_QUALITY_IDS: [&str; 8] = ["share-row-quality-1", "share-row-quality-2", "share-row-quality-3", "share-row-quality-4", "share-row-quality-5", "share-row-quality-6", "share-row-quality-7", "share-row-quality-8"];
 const HEIGHT_IDS: [&str; 8] = ["share-height-1", "share-height-2", "share-height-3", "share-height-4", "share-height-5", "share-height-6", "share-height-7", "share-height-8"];
 const FPS_IDS: [&str; 8] = ["share-fps-1", "share-fps-2", "share-fps-3", "share-fps-4", "share-fps-5", "share-fps-6", "share-fps-7", "share-fps-8"];
-const SLIDERS_H: f32 = 56.0;
+const SLIDERS_H: f32 = 40.0;
 const MENU_HEIGHT_IDS: [&str; 8] = ["share-row-height-1", "share-row-height-2", "share-row-height-3", "share-row-height-4", "share-row-height-5", "share-row-height-6", "share-row-height-7", "share-row-height-8"];
 const MENU_FPS_IDS: [&str; 8] = ["share-row-fps-1", "share-row-fps-2", "share-row-fps-3", "share-row-fps-4", "share-row-fps-5", "share-row-fps-6", "share-row-fps-7", "share-row-fps-8"];
-const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
 static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
 // Linux has no capture of what the shared screen plays, as Gryt's Linux app has none.
@@ -583,14 +581,6 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         let track = share.track;
         let on = share.sound;
         let own = crate::video_send::is_own(&share.source);
-        let qualities = presets(share.preset)
-            .into_iter()
-            .map(|choice| {
-                let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set_quality(track, choice));
-                (choice.name(), choice == share.preset, pick)
-            })
-            .collect();
-        let short = share.preset.preset_name().map_or_else(|| share.preset.name(), str::to_string);
         let custom = custom_row(i, track, &share.source, share.preset, cx);
         let warning = strain_row(i, track, share.preset, cx);
         let line = div()
@@ -603,7 +593,6 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             .text_size(px(t::TEXT_SM))
             .child(badge(&(i + 1).to_string(), 22.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().font_weight(gpui::FontWeight::BOLD).child(share.name.clone()))
-            .child(div().flex_none().w(px(110.0)).child(crate::select::select_small(MENU_QUALITY_IDS[i.min(MENU_QUALITY_IDS.len() - 1)], short, qualities, cx)))
             .child(icons::icon(if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 14.0, if on { t::ACCENT_11 } else { t::MUTED }))
             .child(
                 ui::switch(("share-sound", i), on)
@@ -690,16 +679,6 @@ fn sound_hint(picks_screen: bool) -> String {
     }
 }
 
-fn presets(also: ShareChoice) -> Vec<ShareChoice> {
-    let mut all: Vec<ShareChoice> = gryt_core::stream_quality::SCREEN_PRESETS.iter().map(|p| ShareChoice::of(p.quality, p.fps)).collect();
-    for extra in [crate::screen_share_settings::default_preset(), also] {
-        if !all.contains(&extra) {
-            all.push(extra);
-        }
-    }
-    all
-}
-
 fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
     let (height, fps) = source.limits();
     choice.clamped(height, fps)
@@ -777,50 +756,40 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::stream_quality as sq;
     let (max_height, max_fps) = source.limits();
-    let height = if current.height == 0 { max_height } else { current.height.min(max_height) };
-    let set = move |change: fn(&mut ShareChoice, u32, u32), v: u32| {
-        if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
-            change(&mut pick.preset, v, max_height);
-        }
+    let pick = move |choice: ShareChoice| -> crate::select::Pick {
+        std::rc::Rc::new(move |_: &mut Client| {
+            if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
+                pick.preset = choice;
+            }
+        })
     };
-    let row = |readout: String, slider: AnyElement| {
-        div().flex().items_center().gap_2().child(div().flex_none().w(px(56.0)).child(readout)).child(div().flex_1().min_w(px(0.0)).child(slider))
-    };
-    let (min_height, min_fps) = (gryt_core::stream_quality::SHARE_MIN_HEIGHT.min(max_height), 5.min(max_fps));
+    let size = |h: u32| if h == 0 { "Native".to_string() } else { format!("{h}p") };
+    let heights = sq::share_heights(max_height, current.height)
+        .into_iter()
+        .map(|h| (size(h), h == current.height, pick(ShareChoice { height: h, ..current })))
+        .collect();
+    let rates = sq::share_rates(max_fps, current.fps)
+        .into_iter()
+        .map(|f| (format!("{f} fps"), f == current.fps, pick(ShareChoice { fps: f, ..current })))
+        .collect();
+    let at = index.min(HEIGHT_IDS.len() - 1);
     div()
         .absolute()
         .left_3()
         .right_3()
-        .bottom(px(2.0))
-        .h(px(SLIDERS_H - 6.0))
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::MUTED))
+        .bottom(px(4.0))
+        .flex()
+        .items_center()
+        .gap_2()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(row(
-            if current.height == 0 { "Native".into() } else { format!("{height}p") },
-            crate::display::slider(HEIGHT_IDS[index.min(7)], height, min_height, max_height, 2, move |_: &mut Client, v| set(|c, v, max| c.height = if v >= max { 0 } else { v }, v), cx),
-        ))
-        .child(row(
-            format!("{} fps", current.fps.min(max_fps)),
-            crate::display::slider(FPS_IDS[index.min(7)], current.fps.min(max_fps), min_fps, max_fps, 1, move |_: &mut Client, v| set(|c, v, _| c.fps = v, v), cx),
-        ))
+        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(HEIGHT_IDS[at], size(current.height), heights, cx)))
+        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(FPS_IDS[at], format!("{} fps", current.fps), rates, cx)))
         .into_any_element()
 }
 
-fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
-    let options = presets(current)
-        .into_iter()
-        .map(|choice| {
-            let source = source.clone();
-            let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
-                if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
-                    pick.preset = within(&source, choice);
-                }
-            });
-            (choice.name(), choice == current, pick)
-        })
-        .collect();
+fn quality_bar(index: usize, sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
     div()
         .absolute()
         .left(px(6.0))
@@ -834,7 +803,7 @@ fn quality_bar(index: usize, source: &Source, current: ShareChoice, sound: bool,
         .bg(crate::theme::rgba(0x111318e0))
         .text_color(rgb(0xe0e0e6))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], current.name(), options, cx)))
+        .child(div().flex_1())
         .child(if NO_SOUND {
             div().into_any_element()
         } else if own {
@@ -971,7 +940,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 )
                 .child(div().h(px(38.0)).px_3().flex().items_center().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).child(div().truncate().child(label)))
                 .children(at.map(|n| div().absolute().left_2().top_2().child(badge(&(n + 1).to_string(), 26.0))))
-                .children(at.map(|n| quality_bar(n, &picks[n].source, picks[n].preset, picks[n].sound, crate::video_send::is_own(&picks[n].source), cx)))
+                .children(at.map(|n| quality_bar(n, picks[n].sound, crate::video_send::is_own(&picks[n].source), cx)))
                 .children(at.map(|n| sliders(n, &picks[n].source, picks[n].preset, cx)))
                 .into_any_element()
         })

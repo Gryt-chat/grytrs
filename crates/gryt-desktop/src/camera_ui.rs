@@ -1,6 +1,5 @@
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::call_controls::State;
@@ -14,7 +13,6 @@ use crate::{icons, theme as t, ui, Client, Shared};
 
 static PREVIEW_ERROR: Mutex<Option<&'static str>> = Mutex::new(None);
 static DRAFT: Mutex<Option<(String, String, f64)>> = Mutex::new(None);
-static CUSTOM: AtomicBool = AtomicBool::new(false);
 
 fn stored_text(key: &str, fallback: &str) -> String {
     crate::user_store_file::read().get(key, json!(fallback)).as_str().unwrap_or(fallback).to_string()
@@ -41,7 +39,6 @@ fn shown() -> (String, String, f64) {
 }
 
 pub fn open_preview() {
-    CUSTOM.store(false, Ordering::Relaxed);
     *DRAFT.lock().unwrap() = Some((camera_id(), camera_quality(), f64::from(camera_fps())));
     restart_preview();
 }
@@ -197,58 +194,28 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mut rows = vec![field_row("Camera", crate::select::select_small("camera-select", device_label, device_options, cx))];
 
     let caps = crate::camera::capabilities(&device);
-    let current = sq::preset_key(&quality, fps);
-    let native_fps = sq::native_fps(&caps);
-    let native_key = sq::preset_key("native", native_fps);
-    let native_label = sq::native_detail(&caps, current == native_key && crate::camera::running()).map_or("Native".to_string(), |d| format!("Native \u{b7} {d}"));
-    let mut quality_rows: Vec<(String, String, Option<(&'static str, f64)>)> = vec![(native_key.clone(), native_label, Some(("native", native_fps)))];
-    for p in sq::CAMERA_PRESETS.iter() {
-        let key = sq::preset_key(p.quality, p.fps);
-        if key != native_key {
-            quality_rows.push((key, format!("{} \u{b7} {}", p.hint, sq::preset_detail(p.quality, p.fps)), Some((p.quality, p.fps))));
-        }
-    }
-    quality_rows.push((sq::CUSTOM_KEY.to_string(), "Custom".to_string(), None));
-    let custom = CUSTOM.load(Ordering::Relaxed) || !quality_rows.iter().any(|(k, _, _)| *k == current);
-    let chosen = if custom { sq::CUSTOM_KEY.to_string() } else { current.clone() };
-    let quality_label = quality_rows.iter().find(|(k, _, _)| *k == chosen).map_or(String::new(), |(_, l, _)| l.clone());
-    let quality_options = quality_rows
-        .into_iter()
-        .map(|(key, label, pair)| {
-            let on = key == chosen;
-            (label, on, pick(move |c| match pair {
-                None => CUSTOM.store(true, Ordering::Relaxed),
-                Some((q, f)) => {
-                    CUSTOM.store(false, Ordering::Relaxed);
-                    change(c, None, Some(q.to_string()), Some(f));
-                }
-            }))
+    let max_height = caps.ceiling.or(caps.live).map(|m| m.height);
+    let native = sq::native_detail(&caps, quality == "native" && crate::camera::running()).map_or("Native".to_string(), |d| format!("Native \u{b7} {d}"));
+    let sizes = sq::camera_quality_order()
+        .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
+        .map(|q| {
+            let label = match sq::quality_box(q) {
+                Some((w, h)) => format!("{q} \u{b7} {w}\u{d7}{h}"),
+                None => native.clone(),
+            };
+            (label, q == quality, pick(move |c| change(c, None, Some(q.to_string()), None)))
         })
-        .collect();
-    rows.push(field_row("Quality", crate::select::select_small("camera-quality", quality_label, quality_options, cx)));
-    if custom {
-        let max_height = caps.ceiling.or(caps.live).map(|m| m.height);
-        let sizes = sq::camera_quality_order()
-            .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
-            .map(|q| {
-                let label = match sq::quality_box(q) {
-                    Some((w, h)) => format!("{q} \u{b7} {w}\u{d7}{h}"),
-                    None => "Native".to_string(),
-                };
-                (label, q == quality, pick(move |c| change(c, None, Some(q.to_string()), None)))
-            })
-            .collect::<Vec<_>>();
-        let size_label = sizes.iter().find(|(_, on, _)| *on).map_or(quality.clone(), |(l, _, _)| l.clone());
-        rows.push(field_row("Resolution", crate::select::select_small("camera-resolution", size_label, sizes, cx)));
-        let max_fps = caps.ceiling.or(caps.live).map(|m| m.fps);
-        let mut rates: Vec<f64> = sq::CAMERA_FPS_OPTIONS.iter().copied().filter(|f| max_fps.is_none_or(|m| *f <= m + 0.5)).collect();
-        if !rates.contains(&fps) {
-            rates.push(fps);
-        }
-        rates.sort_by(f64::total_cmp);
-        let rate_options = rates.into_iter().map(|f| (format!("{f} fps"), f == fps, pick(move |c| change(c, None, None, Some(f))))).collect();
-        rows.push(field_row("Frame rate", crate::select::select_small("camera-fps", format!("{fps} fps"), rate_options, cx)));
+        .collect::<Vec<_>>();
+    let size_label = sizes.iter().find(|(_, on, _)| *on).map_or(quality.clone(), |(l, _, _)| l.clone());
+    rows.push(field_row("Resolution", crate::select::select_small("camera-resolution", size_label, sizes, cx)));
+    let max_fps = caps.ceiling.or(caps.live).map(|m| m.fps);
+    let mut rates: Vec<f64> = sq::CAMERA_FPS_OPTIONS.iter().copied().filter(|f| max_fps.is_none_or(|m| *f <= m + 0.5)).collect();
+    if !rates.contains(&fps) {
+        rates.push(fps);
     }
+    rates.sort_by(f64::total_cmp);
+    let rate_options = rates.into_iter().map(|f| (format!("{f} fps"), f == fps, pick(move |c| change(c, None, None, Some(f))))).collect();
+    rows.push(field_row("Frame rate", crate::select::select_small("camera-fps", format!("{fps} fps"), rate_options, cx)));
     rows.push(switch_row("camera-mirror", "Mirror my own view", "cameraMirrored", true, cx));
     rows
 }
