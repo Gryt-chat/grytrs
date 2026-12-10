@@ -43,6 +43,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     };
     let attach = item("plus-attach", icons::FILE_PLUS_FILL, "Attach files", |this, _, cx| this.choose_attachments(cx), cx);
     let poll = item("plus-poll", icons::CHART_BAR_FILL, "Poll", |this, window, cx| this.open_poll(window, cx), cx);
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").plus_menu = false);
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.shared.lock().expect("ui state").plus_menu = false;
         cx.notify();

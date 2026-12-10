@@ -28,6 +28,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(item_in("list-menu-spacer", None, "Add spacer".into(), t::TEXT, true, close, |this, _, _| this.add_from_palette("spacer"), cx));
     }
 
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_list_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_list_menu();
         cx.notify();

@@ -189,6 +189,7 @@ fn role_row(ix: usize, holds: bool, r: gryt_core::member_facts::RoleSummary, ope
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.user_menu.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_row_menu());
     let is_self = open.server_user_id == view.me;
     let has = |p: &str| view.permissions.iter().any(|x| x == p);
     let items = um::items(&um::Input {
