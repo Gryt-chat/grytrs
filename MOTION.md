@@ -80,8 +80,8 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | part: opacity and y on `BOUNCY`, no scale |
 | Failed message dims | `MessageRow` | opacity 0.5, 0.2s | yes, `QUICK` (`chat.rs`) |
 | Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity and y on `SNAPPY`, no scale; no link row to animate |
-| Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | colour 0.15s | no |
-| Poll result bars | `.poll-bar` | width 300ms ease | no |
+| Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | picked row's background 0.1s ease | yes, `glide` in `call_motion.rs` (`picked_bg` in `chat.rs`) |
+| Poll result bars | `.poll-bar` | width 300ms ease | yes, `glide`: a new count starts from the width shown, and a bar seen for the first time doesn't move, as a CSS transition doesn't on mount |
 | Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | no |
 | Lightbox | `react-motion-lightbox` | springs 380/36, flick | yes |
 | Spoiler/profanity reveal | `ProfanityBlur` | transition | no |
