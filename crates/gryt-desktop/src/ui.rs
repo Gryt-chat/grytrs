@@ -280,17 +280,181 @@ pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: 
     tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
-const SETTLE_PX: f32 = 4.0;
+// `@gryt/ui`'s `popupMotion` and the dialog's: scale 0.98 to 1 about the popup's centre.
+const SETTLE_SCALE: f32 = 0.98;
 
 pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     use gpui::AnimationExt;
-    div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| settle(d, v)).into_any_element()
+    settle(overlay).with_animation(id, spring, |s, v| s.at(v)).into_any_element()
 }
 
-fn settle(d: Div, v: f32) -> Div {
-    let dy = SETTLE_PX * (1.0 - v);
-    d.opacity(v.clamp(0.0, 1.0)).top(px(dy)).bottom(px(-dy))
+fn settle(overlay: gpui::AnyElement) -> Settle {
+    Settle { v: 1.0, inner: div().size_full().absolute().inset_0().child(overlay) }
+}
+
+thread_local! {
+    static LAYERS: std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SETTLING: std::cell::RefCell<Vec<(f32, gpui::Point<gpui::Pixels>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+// An overlay's root marks its popup, its last child, so the overlay can scale about it.
+fn mark_popup(children: &[gpui::Bounds<gpui::Pixels>]) {
+    if let Some(popup) = children.last() {
+        LAYERS.with(|l| l.borrow_mut().push(*popup));
+    }
+}
+
+// The full-window layer under a dialog or menu that draws its own; it scales about its last child.
+pub fn backdrop(id: &'static str) -> Stateful<Div> {
+    div().on_children_prepainted(|b, _, _| mark_popup(&b)).id(id).absolute().inset_0()
+}
+
+// For a popup placed by `anchored`, which its parent sees at the wrong place: marks where it's drawn.
+pub fn popup_mark() -> gpui::AnyElement {
+    gpui::canvas(|b, _, _| LAYERS.with(|l| l.borrow_mut().push(b)), |_, _, _, _| {}).absolute().inset_0().into_any_element()
+}
+
+pub fn backdrop_fill(fill: u32) -> Unsettle {
+    Unsettle(div().absolute().inset_0().bg(rgba(fill)).into_any_element())
+}
+
+pub struct Settle {
+    v: f32,
+    inner: Div,
+}
+
+impl Settle {
+    fn at(self, v: f32) -> Self {
+        Settle { v, inner: self.inner.opacity(v.clamp(0.0, 1.0)) }
+    }
+}
+
+impl IntoElement for Settle {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Settle {
+    type RequestLayoutState = gpui::AnyElement;
+    type PrepaintState = Option<gpui::Bounds<gpui::Pixels>>;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, gpui::AnyElement) {
+        let mut inner = std::mem::replace(&mut self.inner, div()).into_any_element();
+        (inner.request_layout(window, cx), inner)
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, inner: &mut gpui::AnyElement, window: &mut gpui::Window, cx: &mut gpui::App) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let first = LAYERS.with(|l| l.borrow().len());
+        inner.prepaint(window, cx);
+        LAYERS.with(|l| l.borrow().get(first).copied())
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, inner: &mut gpui::AnyElement, popup: &mut Option<gpui::Bounds<gpui::Pixels>>, window: &mut gpui::Window, cx: &mut gpui::App) {
+        let scale = settled(SETTLE_SCALE + (1.0 - SETTLE_SCALE) * self.v);
+        let Some(popup) = popup.filter(|_| scale != 1.0) else { return inner.paint(window, cx) };
+        let origin = popup.center();
+        window.with_element_scale(scale, origin, |window| {
+            SETTLING.with(|s| s.borrow_mut().push((scale, origin)));
+            inner.paint(window, cx);
+            SETTLING.with(|s| s.borrow_mut().pop());
+        });
+    }
+}
+
+// A scrim fades with its dialog but stays full-window: Gryt's backdrop doesn't scale.
+pub struct Unsettle(gpui::AnyElement);
+
+impl IntoElement for Unsettle {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Unsettle {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        match SETTLING.with(|s| s.borrow().last().copied()) {
+            Some((scale, origin)) => window.with_element_scale(1.0 / scale, origin, |window| self.0.paint(window, cx)),
+            None => self.0.paint(window, cx),
+        }
+    }
+}
+
+// CSS's `scale` about the element's centre. Only what is drawn: layout and the mouse see it unscaled.
+pub fn scaled(scale: f32, child: impl IntoElement) -> Scaled {
+    Scaled { scale: settled(scale), child: child.into_any_element() }
+}
+
+// A spring that has come to rest a hair off 1 would leave the element scaled for good.
+fn settled(scale: f32) -> f32 {
+    if (scale - 1.0).abs() < 1e-4 { 1.0 } else { scale }
+}
+
+pub struct Scaled {
+    scale: f32,
+    child: gpui::AnyElement,
+}
+
+impl IntoElement for Scaled {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Scaled {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        window.with_element_scale(self.scale, bounds.center(), |window| self.child.paint(window, cx));
+    }
 }
 
 pub const DISAPPEAR: std::time::Duration = std::time::Duration::from_millis(t::DUR_SPRING_MS * 7 / 26 + 1);
@@ -298,13 +462,7 @@ pub const DISAPPEAR: std::time::Duration = std::time::Duration::from_millis(t::D
 pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     use gpui::AnimationExt;
-    div()
-        .size_full()
-        .absolute()
-        .inset_0()
-        .child(overlay)
-        .with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |d, v| settle(d, 1.0 - v))
-        .into_any_element()
+    settle(overlay).with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |s, v| s.at(1.0 - v)).into_any_element()
 }
 
 #[derive(Default)]
@@ -619,6 +777,7 @@ thread_local! {
 
 pub fn scrims_begin() {
     SCRIMS.with(|s| s.borrow_mut().clear());
+    LAYERS.with(|l| l.borrow_mut().clear());
 }
 
 pub fn scrims_drawn() -> usize {
@@ -637,6 +796,7 @@ pub fn scrim(id: &'static str) -> Stateful<Div> {
             if let Some(popup) = b.last() {
                 POPUPS.with(|p| p.borrow_mut().insert(id, *popup));
             }
+            mark_popup(&b);
         })
         .id(id)
         .absolute()
@@ -644,7 +804,7 @@ pub fn scrim(id: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .when(!nested, |d| d.bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR)))
+        .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR)).into_any_element())))
 }
 
 const NESTED_MS: f32 = 160.0;

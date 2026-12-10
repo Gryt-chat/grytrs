@@ -78,9 +78,9 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Typing line | `TypingIndicator` | height+opacity 0.15s easeOut | yes, `QUICK` (`chat_motion.rs`) |
 | Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; drawn smaller round its middle, a leaving one shrinks to 0 so the rest close up |
 | Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
-| Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | part: opacity and y on `BOUNCY`, no scale |
+| Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | yes: opacity, y and scale on `BOUNCY` (`ui::scaled`) |
 | Failed message dims | `MessageRow` | opacity 0.5, 0.2s | yes, `QUICK` (`chat.rs`) |
-| Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity and y on `SNAPPY`, no scale; no link row to animate |
+| Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity, y and scale on `SNAPPY` (`ui::scaled`); no link row to animate |
 | Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | picked row's background 0.1s ease | yes, `glide` in `call_motion.rs` (`picked_bg` in `chat.rs`) |
 | Poll result bars | `.poll-bar` | width 300ms ease | yes, `glide`: a new count starts from the width shown, and a bar seen for the first time doesn't move, as a CSS transition doesn't on mount |
 | Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | yes: `media_player.rs` draws Gryt's capsule, the seek bar grows 4 to 6px and the level slides out to 64px on a 150ms ease, reversing from where it is |
@@ -120,7 +120,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 
 | What | TS | Motion | Have |
 |---|---|---|---|
-| Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
+| Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | yes: opacity and scale about the popup's centre (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | yes: a dialog over another draws no scrim of its own, as Base UI does, and the one underneath gets black at 40% and a 3px backdrop blur over its box, 160ms ease (`ui::over_nested`) |
 | Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, the same transition (`panel_motion::drawer`); the scrim comes and goes at once, as Gryt's has no transition |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, the same tween (`reveal::reveal_tween`) |
@@ -138,10 +138,9 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | part: the drag with motion's 0.2 rubber band at the window's edges, the fling (0.8 power, 750ms glide, a 200/40 bounce off an edge), the 300ms fade-in, the hover and drag shadows on 300/10, and x springing home on a resize (`debug_overlay.rs`). No scale: GPUI can't scale an element, so there's no 0.8 pop-in or 1.02 and 1.05 lift |
 | Theme editor motion preview | `theme/motion` | the draft's curve | yes |
 
-The dialog's 0.98 is a 4px drop in GPUI, since a div can't be scaled. What that loses: the edges
-don't close in from all four sides, the text and corners stay full size the whole way, and the
-drop moves the whole overlay, so the scrim behind a dialog is 4px short at the top for the first
-frames, while it's still nearly see-through. Server Doctor's running check is `ui::spinner` now,
+The 0.98 on dialogs and menus scales the overlay about its popup, the last child of `ui::scrim`
+or `ui::backdrop`. The scrim's fill sits in `ui::Unsettle`, which undoes the scale, so it only
+fades, like Gryt's backdrop. Hit areas stay unscaled. Server Doctor's running check is `ui::spinner` now,
 not a still mark.
 
 ### Drag to reorder
@@ -177,8 +176,8 @@ The member list, thread panel and DM panels are fixed widths in Gryt, with no ha
 
 - A covered window doesn't render, so nothing animates there; on return it jumps to where
   the clock says. Springs land on their curve; `with_animation` resumes by its start time.
-- No scale on a `div`: press scale and the 0.94/0.98 pop-ins draw the element larger or
-  smaller round its centre instead.
+- Scale is paint-only (`Window::with_element_scale`, `ui::scaled`): layout and hit areas stay
+  where the unscaled element is.
 - Hover styles switch at once. `fade::fill` wraps a `Stateful<Div>`, keeps a spring in GPUI's element state and sets the colour at paint, reading hover off the element's hitbox.
 - No scroll timeline, no blur filter on a subtree, no HTML drag and drop. `on_drag` /
   `on_drop` are GPUI's own, and the source isn't told when a drag ends: `drag_list` hears the
