@@ -146,6 +146,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |_, _, _| close());
     let typed = !c.theme_import_input.read(cx).text().trim().is_empty();
     let read_button = ui::button("import-read", ui::Tone::Primary, ui::Size::Small).child(READ);
     let read_button = if typed {

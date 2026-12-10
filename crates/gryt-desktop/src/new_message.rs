@@ -39,6 +39,7 @@ pub fn dialog(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
     if !view.new_message_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_new_message());
     let mode = view.new_message_mode;
     let servers = people(view);
     let everyone = nm::candidates_for(&servers, mode);

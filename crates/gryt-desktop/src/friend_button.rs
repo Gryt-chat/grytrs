@@ -161,6 +161,7 @@ fn button(
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, server_user_id, step) = view.friend_pending.clone()?;
     let ask = step.confirm.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.clear_friend_pending());
     let yes = (host.clone(), server_user_id.clone(), step.clone());
 
     Some(
@@ -237,6 +238,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, server_user_id) = view.friend_request_open.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_friend_request());
     let member = view.members.iter().find(|m| m.id == server_user_id);
     let server = crate::dm_feeds::store().name(&host);
     let answerable = fb::can_answer(Some(state_of(&host, &server_user_id)));

@@ -344,6 +344,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
     if !view.doctor_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").doctor_open = false);
     let checks = results.lock().expect("doctor").clone();
     let worst = doctor::summarise(&checks).cloned();
 

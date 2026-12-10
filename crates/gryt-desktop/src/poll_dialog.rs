@@ -180,6 +180,7 @@ pub fn dialog(
     if !view.poll_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_poll(window, cx));
     let draft = view.poll.clone();
     let texts: Vec<String> = options.iter().map(|o| o.read(cx).text().to_string()).collect();
     let question_text = question.read(cx).text().to_string();

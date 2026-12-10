@@ -31,6 +31,7 @@ pub fn dialog(
     if !view.server_settings_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, _, cx| c.close_server_settings(cx));
     let known = view.permissions_known;
     let has = |p: &str| holds(view, p);
     let hosted = view.cloud_usage.is_some();
