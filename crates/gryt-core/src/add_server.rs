@@ -26,6 +26,12 @@ pub const ACCOUNT_REQUIRED: &str = "Account required";
 const DEFAULT_LEGACY_HOST: &str = "app.gryt.chat";
 
 pub const OFFICIAL_SERVER_HOST: &str = "community.gryt.chat";
+pub const WELCOME_TITLE: &str = "Welcome to Gryt";
+pub const WELCOME_BODY: &str = "Glad you’re here. Got an invite from a friend? Paste it below. Or start a server of your own.";
+pub const WELCOME_JOIN: &str = "Join with an invite";
+pub const WELCOME_OR: &str = "or start your own";
+pub const WELCOME_NO_HOST: (&str, &str, &str) = ("Or run one on your own computer with the ", "desktop app", ".");
+pub const DOWNLOAD_URL: &str = "https://gryt.chat/download";
 pub const OFFICIAL_FALLBACK_NAME: &str = "The Gryt server";
 pub const HIDE_FOREVER: &str = "Hide forever";
 pub const PREFS_TITLE: &str = "Adding servers";
