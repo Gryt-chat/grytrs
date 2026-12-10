@@ -543,6 +543,20 @@ mod tests {
     }
 
     #[test]
+    fn a_smaller_session_scales_a_bigger_frame() {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: a fresh pixel buffer, owned by the CFRetained below.
+        let image = unsafe {
+            assert_eq!(CVPixelBufferCreate(std::ptr::null(), 640, 360, u32::from_be_bytes(*b"420v"), std::ptr::null(), &mut raw), 0);
+            objc2_core_foundation::CFRetained::from_raw(std::ptr::NonNull::new(raw.cast()).unwrap())
+        };
+        let mut encoder = super::Encoder::new(320, 180, 60, 2000).unwrap();
+        let key = encoder.encode(&image, true).unwrap().unwrap();
+        let pictures = super::Decoder::new().unwrap().decode(&key.data).unwrap();
+        assert_eq!((objc2_core_video::CVPixelBufferGetWidth(&pictures[0]), objc2_core_video::CVPixelBufferGetHeight(&pictures[0])), (320, 180));
+    }
+
+    #[test]
     fn hevc_round_trips_with_its_three_parameter_sets() {
         let mut raw = std::ptr::null_mut();
         // SAFETY: a fresh pixel buffer, owned by the CFRetained below.

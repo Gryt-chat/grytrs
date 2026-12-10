@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use gryt_core::video_wire::{Codec, Header};
 
 use crate::capture_sources::{Source, list, wait};
-use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
+use gryt_core::video_rate::{AutoSize, MIN_BITRATE, RateControl, STATS_EVERY};
 
 use crate::h264::Encoder;
 
@@ -115,6 +115,8 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         Err(e) => return eprintln!("video    share: {e}"),
     };
     let mut rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
+    let mut auto = AutoSize::new(height, kbps as f64 * 1000.0);
+    let (mut size, mut resize) = ((width, height), None::<u32>);
     let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
     let (mut read, mut paused) = (epoch, false);
     let mut submitted = std::collections::VecDeque::new();
@@ -127,7 +129,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
         let settled = hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
         let want = if settled && !hevc_failed { Codec::Hevc } else { Codec::H264 };
-        let full = encoder.in_flight() >= IN_FLIGHT || (want != codec && encoder.in_flight() > 0);
+        let full = encoder.in_flight() >= IN_FLIGHT || ((want != codec || resize.is_some()) && encoder.in_flight() > 0);
         for done in encoder.take(full.then_some(Duration::from_millis(100))) {
             if let Some(at) = submitted.pop_front() {
                 ENCODE_US.fetch_add(Instant::elapsed(&at).as_micros() as u64, Ordering::Relaxed);
@@ -158,14 +160,16 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
                 Err(e) => eprintln!("video    share: {e}"),
             }
         }
-        if want != codec {
+        if want != codec || resize.is_some() {
             if encoder.in_flight() > 0 {
                 continue;
             }
-            let made = if want == Codec::Hevc { Encoder::hevc(width, height, fps, set_kbps) } else { Encoder::new(width, height, fps, set_kbps) };
+            // VideoToolbox scales a captured frame that doesn't match the session's size, so the capture keeps running as it is.
+            let (w, h) = resize.take().map_or(size, |h| (((u64::from(width) * u64::from(h) / u64::from(height)) as u32 & !1).max(2), h));
+            let made = if want == Codec::Hevc { Encoder::hevc(w, h, fps, set_kbps) } else { Encoder::new(w, h, fps, set_kbps) };
             match made {
                 Ok(e) => {
-                    (encoder, codec) = (e, want);
+                    (encoder, codec, size) = (e, want, (w, h));
                     CODEC[track as usize].store(codec as u8, Ordering::Relaxed);
                     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
                 }
@@ -195,7 +199,13 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         let began = Instant::now();
         if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
             let viewer = viewer_report(track);
-            let want = (rate.update(began.duration_since(epoch).as_secs_f64() * 1000.0, sent, viewer) / 1000.0) as u32;
+            let at = began.duration_since(epoch).as_secs_f64() * 1000.0;
+            let want = (rate.update(at, sent, viewer) / 1000.0) as u32;
+            if let Some(h) = auto.update(at, f64::from(want) * 1000.0, rate.sent, fps) {
+                println!("share    track {track}: now {h}p");
+                resize = Some(h);
+            }
+            crate::share_health::lowered(track, if auto.lowered() { auto.height() } else { 0 });
             crate::share_health::note(track, want, kbps, viewer.map_or(0.0, |v| v.0));
             if want != set_kbps && encoder.set_kbps(want).is_ok() {
                 set_kbps = want;
