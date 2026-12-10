@@ -81,6 +81,7 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
 
 pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let invite = view.invite.as_ref()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| close(c));
     let typed = gryt_core::invites::normalize_code(code.read(cx).text());
     let v = id::view(&input(invite, &typed));
     let info = match &invite.lookup {

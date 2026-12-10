@@ -13,6 +13,7 @@ const LIST_MAX: f32 = 240.0;
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let conversation_id = view.group_open.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_group_dialog());
     let entry = crate::dm_feeds::store()
         .all()
         .into_iter()

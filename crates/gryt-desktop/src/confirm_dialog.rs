@@ -15,6 +15,16 @@ pub fn on_escape(f: impl Fn(&mut Window, &mut App) + 'static) {
     CANCEL.with(|c| *c.borrow_mut() = Some(std::rc::Rc::new(move |_: &MouseDownEvent, w: &mut Window, cx: &mut App| f(w, cx))));
 }
 
+pub fn escape_closes(cx: &mut gpui::Context<crate::Client>, close: impl Fn(&mut crate::Client, &mut Window, &mut gpui::Context<crate::Client>) + 'static) {
+    let me = cx.entity().downgrade();
+    on_escape(move |window, app| {
+        let _ = me.update(app, |c, cx| {
+            close(c, window, cx);
+            cx.notify();
+        });
+    });
+}
+
 pub fn escape(window: &mut Window, cx: &mut App) -> bool {
     if NOTICE.lock().expect("notice").take().is_some() {
         crate::wake();

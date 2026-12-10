@@ -41,6 +41,7 @@ fn set(this: &Client, f: impl FnOnce(&mut Compare)) {
 
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let c = view.compare.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").compare = None);
     let (peer, name) = (c.peer.clone(), c.name.clone());
     let code = code(view, &peer);
     let button = |id: &'static str, tone, label: String| ui::button(id, tone, ui::Size::Small).child(label);

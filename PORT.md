@@ -3597,7 +3597,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to show toasts. `node scripts/gq.mjs notice-dialog <title>|<text>`
       shows one. Checked: it draws, and OK closes it. Escape closes it, and
       cancels any `ConfirmDialog` and the dismiss-embed dialog (the topmost
-      drawn); other hand-built dialogs don't take Escape yet.
+      drawn). `confirm_dialog::escape_closes` gives the same Escape to the
+      add-server, create channel, group, compare codes, device switch,
+      Discord link and invite dialogs. The other hand-built dialogs don't
+      take Escape yet.
 - [x] `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, on
       `ConfirmDialog`. The member menu has Gryt's moderation items after the
       volume now. Disconnect from voice sits on its own, then Server mute and
