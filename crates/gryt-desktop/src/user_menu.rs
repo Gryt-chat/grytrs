@@ -51,6 +51,7 @@ fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>)
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .children(icon_for(item).map(|i| icons::icon(i, 14.0, colour)))
         .child(item.label())
+        .on_hover(cx.listener(|_, h: &bool, _, cx| if crate::sidebar_menu::hover_closes_sub(*h) { cx.notify() }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -88,6 +89,7 @@ fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> 
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .child(item.label())
+        .on_hover(cx.listener(|_, h: &bool, _, cx| if crate::sidebar_menu::hover_closes_sub(*h) { cx.notify() }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -134,22 +136,55 @@ fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, c
         my_role: (!view.role.is_empty()).then_some(view.role.as_str()),
         their_roles: &theirs,
     });
+    let my_role = (!view.role.is_empty()).then_some(view.role.as_str());
+    let can_assign = !is_self && view.permissions.iter().any(|p| p == "manage_roles") && gryt_core::server_roles::outranked(&roles, my_role, &theirs);
+    let giveable = if can_assign { gryt_core::server_roles::assignable(&roles, my_role) } else { Vec::new() };
     let rule = || div().my_1().h(px(1.0)).bg(rgb(t::BORDER));
     if let Some(item) = disconnect {
         popup = popup.child(rule()).child(mod_row(0, item, open, cx));
     }
-    if voice.is_empty() && removal.is_empty() {
+    if voice.is_empty() && removal.is_empty() && giveable.is_empty() {
         return popup;
     }
     popup = popup.child(rule());
     for (ix, item) in voice.into_iter().enumerate() {
         popup = popup.child(mod_row(1 + ix, item, open, cx));
     }
+    if !giveable.is_empty() {
+        let rows = giveable.into_iter().enumerate().map(|(ix, r)| role_row(ix, theirs.contains(&r.id), r, open, cx)).collect();
+        popup = popup.child(crate::sidebar_menu::submenu("user-menu-roles", crate::sidebar_menu::ROLES, None, "Roles", rows, cx));
+    }
     popup = popup.child(rule());
     for (ix, item) in removal.into_iter().enumerate() {
         popup = popup.child(mod_row(3 + ix, item, open, cx));
     }
     popup
+}
+
+fn role_row(ix: usize, holds: bool, r: gryt_core::member_facts::RoleSummary, open: &Open, cx: &mut Context<Client>) -> AnyElement {
+    let id = open.server_user_id.clone();
+    div()
+        .id(("user-menu-role", ix))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(t::radius_md()))
+        .text_size(px(t::TEXT_SM))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .child(div().w(px(14.0)).flex_none().children(holds.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::TEXT))))
+        .child(r.name.clone())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.close_row_menu();
+                this.member_role(!holds, &id, &r.id);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
 }
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -176,9 +211,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .whitespace_nowrap()
         .child(crate::emoji::shortcodes(&open.nickname).into_owned());
     let mut popup = div()
-        .absolute()
-        .left(open.at.x + px(2.0))
-        .top(open.at.y - px(crate::titlebar::height()) + px(2.0))
         .flex()
         .flex_col()
         .min_w(px(if is_self { 180.0 } else { 220.0 }))
@@ -263,6 +295,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         );
     }
     popup = moderation(view, &open, is_self, popup, cx);
+    let popup = gpui::anchored().position(gpui::point(open.at.x + px(2.0), open.at.y + px(2.0))).child(popup);
     Some(
         div()
             .id("user-menu-backdrop")
