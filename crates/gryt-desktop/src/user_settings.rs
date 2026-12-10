@@ -148,7 +148,8 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
         list = list.child(nav(format!("settings-{}", d.value), d.label, Some(glyph(d.value)), here && !has_pages, here && has_pages, cx, d.value.to_string()));
         if has_pages {
             let pages = || div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))).into_any_element();
-            list = list.children(crate::reveal::reveal(&format!("settings-{}", d.value), here, gryt_core::spring::QUICK, false, 4.0, pages));
+            let ease = |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p);
+            list = list.children(crate::reveal::reveal_tween(&format!("settings-{}", d.value), here, 180.0, ease, 4.0, pages));
         }
     }
     list.into_any_element()
@@ -215,16 +216,26 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                 .child(e.title)
                 .child(div().text_color(rgb(t::MUTED)).child(e.section))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    let mut st = this.shared.lock().expect("ui state");
-                    st.user_settings = Some(tab.clone());
-                    st.user_settings_picked = Some(id);
-                    st.user_settings_picked_query = Some(query_now.clone());
-                    JUMP.with(|j| *j.borrow_mut() = Some((id.to_string(), crate::now_ms())));
-                    st.settings_drawer_open = false;
+                    pick(&mut this.shared.lock().expect("ui state"), id, tab.clone(), &query_now);
                     cx.notify();
                 }))
         }))
         .into_any_element()
+}
+
+fn pick(st: &mut crate::Shared, id: &'static str, tab: String, query: &str) {
+    st.user_settings = Some(tab);
+    st.user_settings_picked = Some(id);
+    st.user_settings_picked_query = Some(query.to_string());
+    JUMP.with(|j| *j.borrow_mut() = Some((id.to_string(), crate::now_ms())));
+    st.settings_drawer_open = false;
+}
+
+// Enter in the search box, as the web's: the first hit, the query kept.
+pub fn pick_first(st: &mut crate::Shared, query: &str) {
+    if let Some(e) = us::search(query).first() {
+        pick(st, e.id, us::hit_tab(e), query);
+    }
 }
 
 pub(crate) fn container() -> gpui::Div {
