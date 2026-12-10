@@ -795,6 +795,21 @@ here, ahead of everything else, against the TSX.
       Idle. The rows weren't seen in a screenshot, since the test server's
       59 members put them below the fold.
 
+- [x] `ChannelPoster` and the channel's colour, in `poster.rs`. Core's
+      `channel_poster.rs` reads `poster` and `color` off a channel the way
+      the server's `normaliseChannelPoster` does, so an unknown layout is no
+      poster. It's drawn above the first message once there's nothing older
+      to load, and in place of the welcome text in an empty channel. All
+      three layouts are in. Classic and centred take their fill and pattern
+      from the same `card_vars` as a member card, seeded from the channel
+      name, and the topic stops at 52ch, measured off the body font's "0".
+      The colour tints the channel's icon in the list while it isn't open,
+      and the glyph in the chat header. Checked on a local server with one
+      channel of each layout.
+- [ ] The header strip and its scroll-driven wipe, `.chat-strip-*` in
+      Gryt's `style.css`.
+- [ ] `ChannelLookField`, the poster and colour editor in channel settings.
+
 ## Client — voice and video
 
 - [x] `VoiceView` — the panel, with `voice_call.rs`, `voice_grip.rs` and

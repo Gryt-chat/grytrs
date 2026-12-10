@@ -348,6 +348,10 @@ pub struct Channel {
     pub default_level: Option<String>,
     #[serde(default, rename = "forumTags")]
     pub forum_tags: Vec<crate::forum_tags::Tag>,
+    #[serde(default)]
+    pub poster: Option<serde_json::Value>,
+    #[serde(default)]
+    pub color: Option<String>,
     #[serde(default, rename = "myPermissions")]
     pub my_permissions: Option<Vec<String>>,
     #[serde(default, rename = "canSend")]

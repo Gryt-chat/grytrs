@@ -28,6 +28,8 @@ pub struct ServerState {
     pub messages: Vec<Message>,
     pub cache: HashMap<String, Vec<Message>>,
     pub cache_meta: HashMap<String, gryt_core::message_cache::Meta>,
+    // Cached channels whose history reaches back to the first message.
+    pub ended: HashSet<String>,
     pub deleted_ids: HashSet<String>,
     // While history is open at an old message, `messages` is that window and this is the run to the present.
     pub present: Option<(Vec<Message>, bool)>,
@@ -308,6 +310,8 @@ pub struct ChannelRow {
     pub text_in_voice: bool,
     pub max_bitrate: Option<i64>,
     pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
+    pub poster: Option<gryt_core::channel_poster::Poster>,
+    pub colour: Option<String>,
     pub answers: gryt_core::permissions::ChannelAnswers,
 }
 
@@ -514,6 +518,8 @@ impl ServerState {
                 text_in_voice: c.text_in_voice,
                 max_bitrate: c.max_bitrate,
                 forum_tags: c.forum_tags,
+                poster: gryt_core::channel_poster::parse(c.poster.as_ref()),
+                colour: gryt_core::channel_poster::colour(c.color.as_deref()),
                 answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join },
             })
             .collect();
@@ -1234,13 +1240,19 @@ impl ServerState {
     pub fn switch_open(&mut self, next: Option<String>, now: f64) -> bool {
         if let Some(old) = self.open.take() {
             let shown = std::mem::take(&mut self.messages);
-            let list = self.present.take().map_or(shown, |(run, _)| run);
+            let (list, ended) = self.present.take().unwrap_or((shown, self.exhausted));
+            if ended {
+                self.ended.insert(old.clone());
+            } else {
+                self.ended.remove(&old);
+            }
             self.cache.insert(old, list);
         }
         self.loading_newer = false;
         self.opening_at = None;
         let cached = next.as_ref().and_then(|id| self.cache.remove(id));
         let has_cache = cached.is_some();
+        self.exhausted = has_cache && next.as_ref().is_some_and(|id| self.ended.contains(id));
         self.messages = cached.unwrap_or_default();
         self.open = next.clone();
         let Some(id) = next else { return false };
@@ -1265,7 +1277,6 @@ impl ServerState {
         self.typing.clear();
         self.typing_until.retain(|(thread, _), _| *thread);
         self.loading_older = false;
-        self.exhausted = false;
         let mut fetches = Vec::new();
         if let Some(id) = next {
             if fetch {
@@ -1739,6 +1750,18 @@ mod tests {
         st.messages = vec![msg("b", "m")];
         assert!(st.switch_open(Some("a".into()), 3.0));
         assert_eq!(st.cache.get("b").map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_cached_reopen_remembers_whether_there_is_older_history() {
+        let mut st = ServerState { open: Some("b".into()), messages: vec![msg("b", "m")], exhausted: true, ..Default::default() };
+        st.switch_open(Some("a".into()), 1.0);
+        st.messages = vec![msg("a", "n")];
+        assert!(!st.exhausted);
+        st.switch_open(Some("b".into()), 2.0);
+        assert!(st.exhausted);
+        st.switch_open(Some("a".into()), 3.0);
+        assert!(!st.exhausted);
     }
 
     #[test]

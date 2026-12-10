@@ -2482,6 +2482,11 @@ pub fn row(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let row = row_of(&view.messages, ix, view, actions, cx);
+    if ix == 0 && view.exhausted {
+        if let Some(poster) = crate::poster::here(view).and_then(|c| crate::poster::draw(view, c, cx)) {
+            return div().flex().flex_col().w_full().child(poster).child(row).into_any_element();
+        }
+    }
     let after_marker = ix.checked_sub(1).and_then(|p| view.messages.get(p)).is_some_and(|p| view.new_marker.as_deref() == Some(p.message_id.as_str()));
     if !after_marker {
         return row;
@@ -3257,7 +3262,7 @@ fn welcome(view: &Shared) -> AnyElement {
         .into_any_element()
 }
 
-fn open_dm_title(view: &Shared) -> Option<String> {
+pub(crate) fn open_dm_title(view: &Shared) -> Option<String> {
     if view.panel != Panel::Messages || view.mls.is_none() {
         return None;
     }
@@ -3417,7 +3422,12 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         gryt_core::chat_view::Glyph::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
                     },
                     18.0,
-                    t::NEUTRAL_11,
+                    view.channels
+                        .iter()
+                        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
+                        .filter(|_| dm.is_none() && !tiny_dm)
+                        .and_then(crate::poster::tint)
+                        .unwrap_or(t::NEUTRAL_11),
                 ))
         }))
         .child(match dm_parts {
@@ -4349,7 +4359,11 @@ pub fn pane(
                         .gap_4()
                         .map(|d| match open_dm_title(view).is_none().then(|| crate::cloud_away::welcome(view, cx)).flatten() {
                             Some(greeting) => d.child(greeting),
-                            None => d.child(welcome(view)).children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
+                            None => match crate::poster::here(view).and_then(|c| crate::poster::draw(view, c, cx)) {
+                                Some(poster) => d.w_full().child(poster),
+                                None => d.child(welcome(view)),
+                            }
+                            .children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
                         }),
                 )
                 .into_any_element()
