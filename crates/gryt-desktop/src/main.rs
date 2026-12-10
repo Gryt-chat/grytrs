@@ -81,6 +81,7 @@ mod global_hotkeys;
 mod global_store;
 mod game_detect;
 mod game_list;
+mod now_playing;
 mod rich_presence;
 mod rich_presence_page;
 mod watched_programs;

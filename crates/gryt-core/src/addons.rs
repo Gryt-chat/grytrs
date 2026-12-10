@@ -147,3 +147,40 @@ pub fn release_tag(location: Option<&str>) -> Option<(String, String)> {
 pub fn tag_version(tag: &str) -> &str {
     tag.strip_prefix('v').unwrap_or(tag)
 }
+
+pub fn addon_card(addon_id: &str, raw: &Value, now_ms: i64) -> Option<crate::rich_presence::DetectedApp> {
+    use crate::rich_presence::{CardType, DetectedApp};
+    let line = |key: &str, max| raw.get(key).and_then(Value::as_str).and_then(|t| crate::now_playing::clean(t, max));
+    let name = line("name", 64)?;
+    let id: String = addon_id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(40).collect();
+    let kind = match raw.get("type").and_then(Value::as_str) {
+        Some("listening") => CardType::Listening,
+        Some("watching") => CardType::Watching,
+        Some("using") => CardType::Using,
+        _ => CardType::Playing,
+    };
+    let since = raw.get("startedAt").and_then(Value::as_f64).filter(|n| n.is_finite()).map_or(now_ms, |n| n as i64);
+    Some(DetectedApp { app_id: format!("addon:{id}"), since, name: Some(name), kind: Some(kind), details: line("details", 128), state: line("state", 128) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rich_presence::CardType;
+    use serde_json::json;
+
+    #[test]
+    fn a_listening_card_keeps_its_lines_and_gets_the_addon_id() {
+        let card = addon_card("spot ify!", &json!({ "type": "listening", "name": "Spotify", "details": "Song", "state": "Band", "startedAt": 5 }), 9).unwrap();
+        assert_eq!((card.app_id.as_str(), card.kind, card.since), ("addon:spotify", Some(CardType::Listening), 5));
+        assert_eq!((card.name.as_deref(), card.details.as_deref(), card.state.as_deref()), (Some("Spotify"), Some("Song"), Some("Band")));
+    }
+
+    #[test]
+    fn no_name_is_no_card_and_an_odd_type_is_playing() {
+        assert_eq!(addon_card("a", &json!({ "type": "listening", "name": "  " }), 9), None);
+        assert_eq!(addon_card("a", &json!(null), 9), None);
+        let card = addon_card("a", &json!({ "type": "dancing", "name": "X" }), 9).unwrap();
+        assert_eq!((card.kind, card.since), (Some(CardType::Playing), 9));
+    }
+}

@@ -101,8 +101,15 @@ pub fn sync(c: &mut Client) {
                     }
                 }
             }
-            Effect::Card(card) => println!("addons  {id} card {}", card.map_or("cleared".into(), |c| c.to_string())),
+            Effect::Card(card) => crate::rich_presence::set_addon_card(&id, card.and_then(|c| ad::addon_card(&id, &c, crate::rich_presence::now_ms()))),
+            Effect::Media(on) => crate::now_playing::want(on),
         }
+    }
+}
+
+pub fn media(playing: Value) {
+    if let Some(h) = HOST.lock().expect("addons").as_ref() {
+        let _ = h.commands.send(Command::Media(playing));
     }
 }
 
