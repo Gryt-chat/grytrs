@@ -152,7 +152,7 @@ fn use_owl(c: &mut Client, cx: &mut Context<Client>) {
     close();
     match png {
         Some(png) => crate::avatar_change::upload_owl(c, &tab, png, worn),
-        None => c.say_not_ported("Drawing the owl"),
+        None => c.toast_bad("owl-draw", "Couldn't draw your owl. Try again."),
     }
 }
 

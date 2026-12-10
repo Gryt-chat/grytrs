@@ -61,6 +61,10 @@ pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
 
 static TRACKS: Mutex<Option<HashMap<&'static str, Bounds<Pixels>>>> = Mutex::new(None);
 
+thread_local! {
+    static DRAGGING: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
 fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Option<u32> {
     let held = TRACKS.lock().expect("slider tracks");
     let b = held.as_ref()?.get(id)?;
@@ -82,6 +86,7 @@ pub fn slider(
 ) -> AnyElement {
     let f = if max > min { (value.clamp(min, max) - min) as f32 / (max - min) as f32 } else { 0.0 };
     let (down, moved) = (on_change.clone(), on_change);
+    let me = cx.entity().downgrade();
     div()
         .id(id)
         .w_full()
@@ -99,7 +104,28 @@ pub fn slider(
                         move |bounds, _, _| {
                             TRACKS.lock().expect("slider tracks").get_or_insert_with(HashMap::new).insert(id, bounds);
                         },
-                        |_, _, _, _| {},
+                        // A drag keeps going past the track's edges, as a pointer capture does.
+                        move |_, _, window, _| {
+                            if DRAGGING.get() != Some(id) {
+                                return;
+                            }
+                            window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
+                                if phase != gpui::DispatchPhase::Capture {
+                                    return;
+                                }
+                                if e.pressed_button != Some(MouseButton::Left) {
+                                    DRAGGING.set(None);
+                                    return;
+                                }
+                                if let Some(v) = value_at(id, e.position.x, min, max, step) {
+                                    let _ = me.update(cx, |this, cx| {
+                                        moved(this, v);
+                                        cx.notify();
+                                    });
+                                }
+                            });
+                            window.on_mouse_event(|_: &gpui::MouseUpEvent, _, _, _| DRAGGING.set(None));
+                        },
                     )
                     .absolute()
                     .inset_0(),
@@ -111,21 +137,13 @@ pub fn slider(
             MouseButton::Left,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
+                DRAGGING.set(Some(id));
                 if let Some(v) = value_at(id, e.position.x, min, max, step) {
                     down(this, v);
                     cx.notify();
                 }
             }),
         )
-        .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
-            if e.pressed_button != Some(MouseButton::Left) {
-                return;
-            }
-            if let Some(v) = value_at(id, e.position.x, min, max, step) {
-                moved(this, v);
-                cx.notify();
-            }
-        }))
         .into_any_element()
 }
 

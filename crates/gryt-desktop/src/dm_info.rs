@@ -372,10 +372,8 @@ fn option(
                 cx.listener(move |this, _, _, cx| {
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
-                    } else if what == info::SEARCH_LABEL {
-                        crate::search_panel::toggle_dm(this);
                     } else {
-                        this.say_not_ported(&what);
+                        crate::search_panel::toggle_dm(this);
                     }
                     cx.notify();
                 }),
