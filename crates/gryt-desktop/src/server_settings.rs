@@ -240,15 +240,23 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     out
 }
 
-fn warning_chip(text: String) -> gpui::Div {
+pub(crate) fn warning_chip(text: String) -> gpui::Div {
+    tone_chip(text, t::WARNING_6, t::WARNING_3, t::WARNING_11)
+}
+
+pub(crate) fn danger_chip(text: String) -> gpui::Div {
+    tone_chip(text, t::DANGER_6, t::DANGER_3, t::DANGER_11)
+}
+
+fn tone_chip(text: String, border: u32, fill: u32, ink: u32) -> gpui::Div {
     div()
         .px_3()
         .py_1()
         .rounded(px(t::radius_control()))
         .border_1()
-        .border_color(rgb(t::WARNING_6))
-        .bg(rgb(t::WARNING_3))
-        .text_color(rgb(t::WARNING_11))
+        .border_color(rgb(border))
+        .bg(rgb(fill))
+        .text_color(rgb(ink))
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_size(px(t::TEXT_XS))
