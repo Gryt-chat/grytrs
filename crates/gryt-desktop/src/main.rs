@@ -5283,6 +5283,26 @@ impl Client {
         self.ask_member_invites();
     }
 
+    fn ask_menu_chips(&self) {
+        let (version, reports, bots) = {
+            let st = self.shared.lock().expect("ui state");
+            if st.failed || st.token.is_empty() {
+                return;
+            }
+            let has = |p: &str| st.permissions.iter().any(|h| h == p);
+            (has("view_server_status"), has("view_reports"), has("manage_bots"))
+        };
+        if version {
+            let _ = self.commands.send(Command::CheckVersion);
+        }
+        if reports {
+            self.fetch_reports();
+        }
+        if bots {
+            let _ = self.commands.send(Command::ListBots);
+        }
+    }
+
     fn ask_member_invites(&self) {
         let has = {
             let st = self.shared.lock().expect("ui state");
@@ -9536,6 +9556,7 @@ fn sidebar(
         this.close_row_menu();
         if open {
             this.shared.lock().expect("ui state").server_menu = true;
+            this.ask_menu_chips();
         } else {
             this.close_server_menu();
         }
