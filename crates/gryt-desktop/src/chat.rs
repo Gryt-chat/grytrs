@@ -2565,6 +2565,24 @@ pub fn row_of(
     }
 }
 
+fn unencrypted_dot(ix: usize, align_right: bool) -> AnyElement {
+    div()
+        .id(("not-encrypted", ix as u64))
+        .aria_label("Not encrypted")
+        .tooltip(crate::ui::tip(gryt_core::chat_view::NOT_ENCRYPTED_TIP))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(align_right, |d| d.left(px(-17.0)))
+        .when(!align_right, |d| d.right(px(-17.0)))
+        .w(px(20.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(px(7.0)).rounded_full().bg(rgb(t::DANGER_9)))
+        .into_any_element()
+}
+
 fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
     let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::NEUTRAL_5));
     div()
@@ -2958,6 +2976,7 @@ fn row_inner(
                 .when(shown <= 0.0, |d| d.invisible())
                 .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
         })
+        .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m)).then(|| unencrypted_dot(ix, align_right)))
         .children(reply_quote(&m, messages, &seen))
         .map(|d| {
             if hidden == 0 {
