@@ -947,12 +947,15 @@ pub struct Refusal {
     // Set by the session for `voice:room:error`, so a refused seat can be told from a lost connection.
     #[serde(skip)]
     pub voice_room: bool,
+    // A bare string from the server, which the web client reads as a hiccup to retry in 2 s.
+    #[serde(skip)]
+    pub plain: bool,
 }
 
 impl Refusal {
     pub fn from_value(v: &serde_json::Value) -> Self {
         if let Some(s) = v.as_str() {
-            return Self { error: Some(s.to_string()), ..Default::default() };
+            return Self { error: Some(s.to_string()), plain: true, ..Default::default() };
         }
         serde_json::from_value(v.clone()).unwrap_or_default()
     }

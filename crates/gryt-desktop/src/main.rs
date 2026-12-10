@@ -646,6 +646,7 @@ pub struct Shared {
     pub discord_receipt: bool,
     pub claim_ask: Option<(String, Option<i64>)>,
     pub rejoin: bool,
+    pub voice_tries: u8,
     pub engine: &'static str,
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
@@ -11757,9 +11758,10 @@ fn spawn_session(
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
-                            if let Some(ch) = &auto_voice {
+                            // A reconnect leaves the server with no seat for us, so a call we were in asks again, as the web engine does.
+                            if let Some(ch) = st.in_voice.clone().or_else(|| auto_voice.clone()) {
                                 st.in_voice = Some(ch.clone());
-                                let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
+                                let _ = auto_tx.send(Command::JoinVoice(ch));
                             }
                             let _ = auto_tx.send(Command::ListDirectMessages);
                             st.status = "joined".into();
@@ -11895,6 +11897,21 @@ fn spawn_session(
                             let shown = st.state.apply_refused(&why, &refusal, awaiting, fatal);
                             if let Some(again) = shown.again {
                                 let _ = auto_tx.send(again);
+                            }
+                            if refusal.voice_room && let Some(ch) = st.in_voice.clone() {
+                                if refusal.plain && st.voice_tries < 5 {
+                                    st.voice_tries += 1;
+                                    let (tx, shared) = (auto_tx.clone(), shared.clone());
+                                    tokio::spawn(async move {
+                                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                                        if shared.lock().expect("ui state").in_voice.as_deref() == Some(ch.as_str()) {
+                                            let _ = tx.send(Command::JoinVoice(ch));
+                                        }
+                                    });
+                                    return true;
+                                }
+                                st.voice_tries = 0;
+                                hang_up(&mut st, "refused");
                             }
                             if shown.approval_pending {
                                 st.link = gryt_core::server_ring::Link::Up;
@@ -12254,6 +12271,7 @@ fn spawn_session(
                         Event::ProfileError(text) => st.card_refusal = Some(text),
                         Event::DeviceSwitch { message, new_device } => st.state.apply_device_switch(message, new_device),
                         Event::VoiceGranted(g) => {
+                            st.voice_tries = 0;
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
                             match voice_grants.as_ref() {
