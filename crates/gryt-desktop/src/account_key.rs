@@ -49,6 +49,7 @@ fn kept_key(shared: &Arc<Mutex<Shared>>) {
             stacked: true,
             close: true,
             second: None,
+            place: None,
         },
     );
     drop(st);

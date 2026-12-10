@@ -1352,7 +1352,17 @@ here, ahead of everything else, against the TSX.
       with `reconnect-failed`, which says Gryt's words and plays
       `voice-failed.wav` on the disconnect sound's setting, as
       `useVoiceSounds` does. Any server's call is reported, not only the one
-      on screen. The toast is still plain text, not `ServerErrorToast`.
+      on screen. The toast is `ServerErrorToast` inside react-hot-toast's
+      error bar: the red 20 px error mark, the server's owl at 32 px as the
+      rail draws it, the server name with the channel after a `#`, and the
+      message below, for 8 s. A server's uploaded icon isn't used, since the
+      rail doesn't use it either. A seat refused with no `retryAfterMs`
+      ends the call with that toast and sound too, saying the server's
+      `message`, then its `error`, then "Unknown error", as
+      `roomCoordinator` picks it. A call room in a DM still gets the old
+      generic refused toast, since Gryt leaves that to the call itself.
+      Checked with a one-seat server: "No seats left (1/1)." came up that
+      way, and the log shows the failed sound playing.
       A seat the server turns down with a bare string or a `retryAfterMs`,
       which is what it says while its SFU is down, now counts as one of those
       five tries, as `roomCoordinator` hands it to the same recovery. So does
