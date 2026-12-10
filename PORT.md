@@ -752,9 +752,16 @@ here, ahead of everything else, against the TSX.
       Checked on the dev server: posting "Voice drops on Linux after an
       update" with the Linux tag, the counts moving to All 1 / Unanswered 1 /
       Mine 1, and the row opening in the thread panel with its root post.
-      One gap: the unread and mention pills on a row. They come from
-      `useThreadUnread` and `useThreadMentions`, which count replies since
-      this window connected, and nothing here counts per thread yet.
+      A row has `UnreadIndicator` beside its Solved or Closed chip, from
+      `useThreadUnread` and `useThreadMentions`: replies since this window
+      connected, and the mentions `mentions:list` holds per thread. Opening
+      the topic clears both and sends `mentions:seen` with its `threadId`.
+      Checked with a second member replying in a topic: the row went to 1
+      in the accent for a mention, then 3 after two plain replies, and
+      cleared when the topic opened. A reply while it's open doesn't count.
+      One difference: a mention that lands in the thread on screen clears
+      at once here, as the phone does. Gryt keeps it until the thread is
+      opened again.
       One real decode bug this caught, in `findings/forum.md`: a current
       server sends both `created_by` and `creator_server_id`, and a serde
       alias makes that a duplicate-field error rather than the fallback the
@@ -1641,10 +1648,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked on the dev server with `fakedms` and `friend fake`: "2 of your
       friends are online, 1 in voice.", a Voice Chat tile with Carlo and
       Factorio under his name, and Al reading Online on a mini card.
-      Two gaps. The waiting half of the summary is tested in Core but not
-      drawn here, since nothing marks a DM unread in this port yet. And the
-      card's dots open the card this client draws rather than a menu with
-      Message, Call and Open card, because `callRequest` has no row.
+      The waiting half of the summary reads each conversation's count on its
+      own server, as `countFor` does. Checked with an encrypted DM from a
+      second member: the summary read "1 of your friends is online." and
+      then their name with "has new messages.". Opening the DM cleared the
+      count it reads, but the home without that half wasn't seen, since
+      nothing on the debug socket shuts an open DM. One gap: the card's
+      dots open the card this client draws rather than a menu with Message,
+      Call and Open card, because `callRequest` has no row.
 - [x] `FriendButton`, `FriendRequestDialog` and `friendButtonSteps.ts`, as
       `friend_button.rs` in Core and in the client. GRYT-1573, on top of
       GRYT-1471.
@@ -3915,12 +3926,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs mentions <channel> <n>` sets a count, and the
       snapshot carries both maps. Checked on the dev server, where both
       lists come back empty, then with 3 and 1 mentions set by hand.
-      Not checked with a live mention, since the test people's keys weren't
-      kept and a new one would be another member. Muted channels still
-      count in the rail. Gryt leaves them out, and the port has no
-      notification prefs to know which are muted. Thread mentions aren't
-      kept apart, so opening a channel clears those too. "Suppress
-      @everyone" isn't there either.
+      The rail's number is `useServerChannelUnread` and
+      `visibleServerMentionCount`, as Core's `rail_totals`, with a test. The
+      unread half counts only conversations set to Everything, adds their
+      threads' replies and leaves direct messages out. The mention half
+      leaves out what's set to Nothing. The global level changes neither.
+      Thread mentions are kept apart now, so opening a channel leaves them
+      for the thread. Checked live with a second member writing into three
+      channels and a forum topic: with one channel on Only mentions and the
+      forum on Nothing, the rail read 2 in the accent (2 unread, 1 mention).
+      Back on Default it read 6, the global level at Nothing left it at 6,
+      and the server at Nothing took it to 0. A new direct message didn't
+      move it. One gap: a channel row doesn't add its threads' replies to
+      its own badge, which Gryt's does.
 - [x] mentions: parsing, rendering and counting. Parsing and the pills were
       ported with `mentionTokens.ts` and the composer, and counting is the
       row above.

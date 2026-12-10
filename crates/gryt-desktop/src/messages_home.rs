@@ -55,7 +55,7 @@ fn friends(view: &Shared) -> Vec<Friend> {
     out
 }
 
-pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn pane(view: &Shared, unread_in: &dyn Fn(&str, &str) -> usize, cx: &mut Context<Client>) -> AnyElement {
     let all = friends(view);
     let place = |f: &Friend| {
         home::placement(f.status.as_deref(), f.voice_channel_id.as_deref())
@@ -73,13 +73,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let waiting: Vec<String> = crate::dm_feeds::store()
         .all()
         .iter()
-        .filter(|e| {
-            view.unread
-                .get(&e.conversation.conversation_id)
-                .copied()
-                .unwrap_or(0)
-                > 0
-        })
+        .filter(|e| unread_in(&e.host, &e.conversation.conversation_id) > 0)
         .map(|e| {
             home::waiting_name(
                 e.conversation.is_group(),

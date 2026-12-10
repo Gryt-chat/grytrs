@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::notification_prefs::Level;
+
 pub type Counts = HashMap<String, usize>;
 
 pub fn set_server_unread(map: &mut Counts, counts: &Counts, marked: &[String]) {
@@ -77,6 +79,17 @@ pub fn indicator(unread: usize, mentions: usize) -> Option<(usize, bool)> {
     (count > 0).then_some((count, mentions > 0))
 }
 
+pub fn rail_totals<'a>(
+    unread: impl IntoIterator<Item = (&'a str, usize)>,
+    mentions: &Counts,
+    direct: impl Fn(&str) -> bool,
+    setting: impl Fn(&str) -> Level,
+) -> (usize, usize) {
+    let waiting = unread.into_iter().filter(|(id, _)| !direct(id) && setting(id) == Level::All).map(|(_, n)| n).sum();
+    let named = mentions.iter().filter(|(id, _)| setting(id) != Level::None).map(|(_, n)| *n).sum();
+    (waiting, named)
+}
+
 pub fn indicator_title(count: usize, mentions: usize) -> String {
     if mentions > 0 { format!("{count} unread, {mentions} naming you") } else { format!("{count} unread") }
 }
@@ -121,6 +134,20 @@ mod tests {
         assert_eq!(indicator(4, 0), Some((4, false)));
         assert_eq!(indicator(0, 0), None);
         assert_eq!(indicator_title(3, 3), "3 unread, 3 naming you");
+    }
+
+    #[test]
+    fn the_rail_counts_everything_channels_and_leaves_mentions_to_the_unmuted() {
+        let unread = counts(&[("all", 2), ("quiet", 5), ("off", 7), ("dm_x", 3)]);
+        let threads = [("all", 1), ("quiet", 4)];
+        let mentions = counts(&[("all", 1), ("quiet", 2), ("off", 9), ("dm_x", 1)]);
+        let setting = |id: &str| match id {
+            "quiet" => Level::Mentions,
+            "off" => Level::None,
+            _ => Level::All,
+        };
+        let pairs = unread.iter().map(|(k, n)| (k.as_str(), *n)).chain(threads);
+        assert_eq!(rail_totals(pairs, &mentions, |id| id == "dm_x", setting), (3, 4));
     }
 
     fn row(id: &str, kind: Option<&str>) -> MentionRow {
