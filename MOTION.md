@@ -134,7 +134,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | part: the hop and the burst (`cheer.rs`); no wing swing, no spin |
 | Discord import shine | `.discord-import-bar` | 1.6s | yes: a white 45% band sweeps each filled bar on ease-in-out while it runs, none when paused, full or under reduced motion (`discord_import.rs`) |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
-| Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | no |
+| Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | part: the drag with motion's 0.2 rubber band at the window's edges, the fling (0.8 power, 750ms glide, a 200/40 bounce off an edge), the 300ms fade-in, the hover and drag shadows on 300/10, and x springing home on a resize (`debug_overlay.rs`). No scale: GPUI can't scale an element, so there's no 0.8 pop-in or 1.02 and 1.05 lift |
 | Theme editor motion preview | `theme/motion` | the draft's curve | yes |
 
 The dialog's 0.98 is a 4px drop in GPUI, since a div can't be scaled. What that loses: the edges
