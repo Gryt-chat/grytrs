@@ -2785,6 +2785,7 @@ impl Client {
                             from_id: from,
                             from_nickname: name.to_string(),
                             title: title.to_string(),
+                            expires_at: i64::MAX,
                         });
                     }
                 }
@@ -4410,7 +4411,10 @@ impl Client {
     }
 
     pub fn decline_call(&self) {
-        self.shared.lock().expect("ui state").ringing = None;
+        let ringing = self.shared.lock().expect("ui state").ringing.take();
+        if let Some(r) = ringing {
+            let _ = self.commands.send(Command::DeclineCall(r.conversation_id));
+        }
     }
 
     pub fn grip_dragged(&self, x: f32) {
@@ -10158,6 +10162,13 @@ fn guard_holds(st: &mut Shared, event: &mut Event) -> usize {
                 held.push((Kind::Message, reason, m.conversation_id.clone(), sender, m.sender_nickname.clone()));
             }
         }
+        Event::CallIncoming(r) => {
+            if let Judgement::Fail(reason) =
+                st.contact.judge_ring(Some(&r.conversation_id), Some(&r.from_id), &prefs, now)
+            {
+                held.push((Kind::Call, reason, r.conversation_id.clone(), Some(r.from_id.clone()), Some(r.from_nickname.clone())));
+            }
+        }
         _ => {}
     }
     for (kind, reason, conversation_id, from_id, from_name) in &held {
@@ -10872,7 +10883,19 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 break;
             }
             let _ = this.update(cx, |client, _| {
-                let ringing = client.servers.iter().any(|s| s.shared.lock().expect("ui state").ringing.is_some());
+                let ringing = client
+                    .servers
+                    .iter()
+                    .filter(|s| {
+                        let mut st = s.shared.lock().expect("ui state");
+                        if st.ringing.as_ref().is_some_and(|r| r.expires_at <= now_ms()) {
+                            st.ringing = None;
+                            wake();
+                        }
+                        st.ringing.is_some()
+                    })
+                    .count()
+                    > 0;
                 sounds::tick(ringing);
             });
             if let Some((host, channel)) = handle.update(cx, |_, window, cx| os_notify::tick(window, cx)).ok().flatten() {
@@ -12211,7 +12234,30 @@ fn spawn_session(
                             st.state.raw_roster = roster;
                             rehold_roster(&mut st);
                         }
-                        Event::CallMembers { .. } | Event::CallIncoming(_) | Event::CallRinging(_) | Event::CallWithdrawn(_) | Event::CallError { .. } => {}
+                        Event::CallIncoming(r) => {
+                            let title = dm_feeds::store()
+                                .for_host(&st.host)
+                                .iter()
+                                .find(|c| c.conversation_id == r.conversation_id)
+                                .map_or_else(|| r.from_nickname.clone(), gryt_core::dm::conversation_title);
+                            st.ringing = Some(incoming_call::Ringing {
+                                conversation_id: r.conversation_id,
+                                from_id: r.from_id,
+                                from_nickname: r.from_nickname,
+                                title,
+                                expires_at: r.expires_at,
+                            });
+                        }
+                        Event::CallWithdrawn(w) => {
+                            if st.ringing.as_ref().is_some_and(|r| w.conversation_id.as_deref() == Some(r.conversation_id.as_str())) {
+                                st.ringing = None;
+                            }
+                            let own = w.reason.as_deref() == Some("declined") && w.ended_by.as_deref() == Some(st.me.as_str());
+                            if let (Some(text), false) = (w.said(), own) {
+                                toasts::push(&mut st, toasts::line("call-ended", text, toasts::Tone::Plain, now_ms()));
+                            }
+                        }
+                        Event::CallMembers { .. } | Event::CallRinging(_) | Event::CallError { .. } => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();
