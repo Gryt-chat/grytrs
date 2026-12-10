@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use gryt_core::dm::Conversation;
 use gryt_core::dm_archive::{self, Archive, Content};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::peer_pins::Pins;
 use gryt_core::protocol::{Member, Message};
 use gryt_core::sealed_attachment::SealedAttachmentKey;
@@ -106,7 +106,10 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
         Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
         Event::Members(list) => Job::Members(list.clone()),
         Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone()),
-        Event::DirectOpened(c) => Job::Conversations(vec![(**c).clone()]),
+        Event::DirectOpened(c) => {
+            let _ = jobs.send(Job::Conversations(vec![(**c).clone()]));
+            Job::Opened { conversation_id: c.conversation_id.clone() }
+        }
         _ => return,
     };
     let _ = jobs.send(job);
@@ -939,6 +942,20 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let _ = done.send(spoke);
                 }
                 Job::Opened { conversation_id } => {
+                    if let (Some(d), Some(p)) = (driver.as_mut(), &people)
+                        && let Some([a, b]) = conversations.get(&conversation_id).map(Vec::as_slice)
+                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, true).await
+                    {
+                        let mut st = shared.lock().expect("ui state");
+                        let sealed_v1 = matches!(mode, SealingMode::SealedV1(_));
+                        if crate::group_dm::set_sealed_v1(&st.host, &conversation_id, sealed_v1) {
+                            st.revision += 1;
+                            if sealed_v1 {
+                                let _ = session.send(Command::FetchHistory { conversation_id: conversation_id.clone(), limit: crate::PAGE });
+                            }
+                            crate::wake();
+                        }
+                    }
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
                     let unreadable = shared.lock().expect("ui state").dm_problems.get(&conversation_id).is_some_and(|p| p.undecryptable > 0);
                     if (empty || unreadable) && asked_own.insert(conversation_id.clone()) {

@@ -13,6 +13,7 @@ use crate::{toasts, Shared};
 
 static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair)>>> = LazyLock::new(Default::default);
 static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static SEALED_V1: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub struct Held {
@@ -54,8 +55,20 @@ pub fn open(shared: &Arc<Mutex<Shared>>, host: &str, m: &mut Message) {
     }
 }
 
+// Also a 1:1 DM in sealed_v1 mode, which Gryt sends down this same server path.
 pub fn group(host: &str, conversation_id: &str) -> Option<gryt_core::dm::Conversation> {
-    crate::dm_feeds::store().for_host(host).into_iter().find(|c| c.conversation_id == conversation_id && c.is_group())
+    let sealed_v1 = SEALED_V1.lock().expect("sealed v1").contains(&format!("{host}::{conversation_id}"));
+    crate::dm_feeds::store().for_host(host).into_iter().find(|c| c.conversation_id == conversation_id && (c.is_group() || sealed_v1))
+}
+
+pub fn set_sealed_v1(host: &str, conversation_id: &str, on: bool) -> bool {
+    let key = format!("{host}::{conversation_id}");
+    let mut set = SEALED_V1.lock().expect("sealed v1");
+    if on {
+        set.insert(key)
+    } else {
+        set.remove(&key)
+    }
 }
 
 pub fn decision(st: &Shared, c: &gryt_core::dm::Conversation) -> SealDecision {
