@@ -38,11 +38,10 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    2026-11-23.
 3. **Settings.** Done on macOS (2026-11-24): the theme editor,
    typefaces, eyedropper, UI scale, video avatars and banners, the
-   latency panel, and the voice settings kept across launches. Still
-   open, each waiting on something else:
-   - Blocked: the embedded server.
+   latency panel, and the voice settings kept across launches. The
+   embedded server is in too (`embedded_server.rs`, below).
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
-   in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
+   in place of `ErrorBoundary`, and `videoDebugOverlay` (`debug_overlay.rs`).
 5. **Voice and video.** Done on macOS (2026-11-25), and the camera's rate
    control on Windows (#934). 4K at 240 fps stays open: neither machine's
    encoder reaches it end to end. Sound was first heard through the port on macOS on 2026-11-24.
@@ -3427,8 +3426,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in `picture_crop.rs`, held until the first join and then sent to
       `/api/server/icon`. `adddialog picture <path>` and `adddialog crop
       use|cancel|reset|move|resize` drive it. Checked: the box math, the
-      cropped picture in the form, and the upload after the join. Not done:
-      the dialog's arrow and +/- keys, and the Windows firewall line.
+      cropped picture in the form, and the upload after the join. The arrow
+      and +/- keys move and resize the box (#563). On Windows, once Create
+      has run for five seconds, the form says to allow Gryt on the network,
+      as `createServer.tsx` does.
 - [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field
