@@ -22,6 +22,10 @@ pub fn bounds(name: &str) -> Option<Bounds<Pixels>> {
     DRAWN.lock().expect("probes").as_ref()?.get(name).map(|(b, _)| *b)
 }
 
+pub fn drawn_since(name: &str, since: i64) -> Option<Bounds<Pixels>> {
+    DRAWN.lock().expect("probes").as_ref()?.get(name).filter(|(_, at)| *at >= since).map(|(b, _)| *b)
+}
+
 pub fn dump(prefix: &str) -> serde_json::Value {
     let held = DRAWN.lock().expect("probes");
     let latest = held.iter().flat_map(|m| m.values()).map(|(_, at)| *at).max().unwrap_or(0);

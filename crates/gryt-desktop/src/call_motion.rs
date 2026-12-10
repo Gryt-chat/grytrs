@@ -14,6 +14,50 @@ thread_local! {
     static MOUNTED: RefCell<HashMap<String, (i64, i64)>> = RefCell::new(HashMap::new());
     static FADES: RefCell<HashMap<String, (bool, f32, i64)>> = RefCell::new(HashMap::new());
     static GLIDES: RefCell<HashMap<String, (f32, f32, i64, i64)>> = RefCell::new(HashMap::new());
+    static SCROLLS: RefCell<HashMap<&'static str, ScrollGlide>> = RefCell::new(HashMap::new());
+}
+
+#[derive(Clone, Copy)]
+struct ScrollGlide {
+    from: f32,
+    to: f32,
+    since: i64,
+    ms: f32,
+    last: f32,
+}
+
+// Chromium's smooth scrollIntoView centring `row`, measured on Electron 40: sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1).
+pub fn scroll_centre(key: &'static str, scroll: &gpui::ScrollHandle, row: gpui::Bounds<gpui::Pixels>) {
+    let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
+    let from = f32::from(scroll.offset().y);
+    let to = (from - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
+    let ms = (to - from).abs().sqrt() / 60.0 * 1000.0;
+    SCROLLS.with(|s| s.borrow_mut().insert(key, ScrollGlide { from, to, since: crate::now_ms(), ms, last: from }));
+    crate::wake();
+}
+
+// Call from render; a scroll by the user since the last step ends the glide.
+pub fn step_scroll(key: &'static str, scroll: &gpui::ScrollHandle) {
+    let Some(g) = SCROLLS.with(|s| s.borrow().get(key).copied()) else { return };
+    let at = scroll.offset();
+    let now = crate::now_ms();
+    let p = ((now - g.since) as f32 / g.ms.max(1.0)).clamp(0.0, 1.0);
+    let y = g.from + (g.to - g.from) * t::cubic_bezier(0.4, 0.0, 0.0, 1.0, p);
+    let done = (f32::from(at.y) - g.last).abs() > 0.5 || p >= 1.0;
+    if (f32::from(at.y) - g.last).abs() <= 0.5 {
+        scroll.set_offset(gpui::point(at.x, gpui::px(y)));
+    }
+    SCROLLS.with(|s| {
+        let mut s = s.borrow_mut();
+        if done {
+            s.remove(key);
+        } else {
+            s.insert(key, ScrollGlide { last: y, ..g });
+        }
+    });
+    if !done {
+        keep_drawing(now);
+    }
 }
 
 fn keep_drawing(now: i64) {

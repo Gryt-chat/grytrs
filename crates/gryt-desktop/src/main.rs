@@ -9021,53 +9021,13 @@ fn waiting(
     Some((total, target))
 }
 
-#[derive(Clone, Copy)]
-struct ListGlide {
-    from: f32,
-    to: f32,
-    since: i64,
-    ms: f32,
-    last: f32,
-}
-
 thread_local! {
-    static LIST_GLIDE: std::cell::Cell<Option<ListGlide>> = const { std::cell::Cell::new(None) };
     static LIST_ROWS: std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 // The rows sit in one wrapper inside the scroller, so the handle's bounds_for_item only knows the first.
 fn list_row(ix: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
     LIST_ROWS.with(|r| r.borrow().get(ix).copied())
-}
-
-// Chromium's smooth scrollIntoView, measured on Electron 40: sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1).
-fn glide_list_to(scroll: &gpui::ScrollHandle, ix: usize) {
-    let Some(row) = list_row(ix) else { return };
-    let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
-    let from = f32::from(scroll.offset().y);
-    let to = (from - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
-    let ms = (to - from).abs().sqrt() / 60.0 * 1000.0;
-    LIST_GLIDE.set(Some(ListGlide { from, to, since: now_ms(), ms, last: from }));
-    wake();
-}
-
-fn step_list_glide(scroll: &gpui::ScrollHandle) {
-    let Some(g) = LIST_GLIDE.get() else { return };
-    let at = scroll.offset();
-    if (f32::from(at.y) - g.last).abs() > 0.5 {
-        LIST_GLIDE.set(None);
-        return;
-    }
-    let now = now_ms();
-    let p = ((now - g.since) as f32 / g.ms.max(1.0)).clamp(0.0, 1.0);
-    let y = g.from + (g.to - g.from) * t::cubic_bezier(0.4, 0.0, 0.0, 1.0, p);
-    scroll.set_offset(gpui::point(at.x, px(y)));
-    if p < 1.0 {
-        LIST_GLIDE.set(Some(ListGlide { last: y, ..g }));
-        ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
-    } else {
-        LIST_GLIDE.set(None);
-    }
 }
 
 // CSS brightness(1.1), which the pill takes on hover.
@@ -9107,7 +9067,7 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         .justify_center()
         .gap(px(6.0))
         .when(icons, |d| d.size(px(32.0)).rounded_full())
-        .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded(px(t::radius_control())))
+        .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded_full())
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
@@ -9121,7 +9081,9 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         MouseButton::Left,
         cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
-            glide_list_to(&scroll, target);
+            if let Some(row) = list_row(target) {
+                crate::call_motion::scroll_centre("channels", &scroll, row);
+            }
             cx.notify();
         }),
     );
@@ -9423,7 +9385,7 @@ fn sidebar(
         .collect();
 
     let icons = view.channel_icons();
-    step_list_glide(&scroll);
+    crate::call_motion::step_scroll("channels", &scroll);
     let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
     let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));

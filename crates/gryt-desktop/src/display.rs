@@ -130,10 +130,7 @@ pub fn slider(
 }
 
 fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
+    crate::user_settings::anchored(title, div().flex().flex_col().gap_2())
         .child(
             div()
                 .flex()

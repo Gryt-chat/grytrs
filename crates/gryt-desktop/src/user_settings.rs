@@ -7,6 +7,42 @@ use gryt_core::user_settings::{self as us, Destination};
 const NEUTRAL_A2: u32 = 0xbed4ff0d;
 const NEUTRAL_A3: u32 = 0xcdcfff12;
 const ACCENT_A3: u32 = 0x968aff24;
+const ACCENT_A4: u32 = 0x9184ff34;
+const HIGHLIGHT_MS: f32 = 1600.0;
+
+thread_local! {
+    static JUMP: std::cell::RefCell<Option<(String, i64)>> = const { std::cell::RefCell::new(None) };
+    static FLASH: std::cell::RefCell<Option<(String, i64)>> = const { std::cell::RefCell::new(None) };
+}
+
+// The web's gryt-setting-hit keyframes: accent-a4 held to 55%, then ease-out to transparent.
+fn flash(anchor: &str) -> f32 {
+    let Some(since) = FLASH.with(|f| f.borrow().as_ref().filter(|(a, _)| a == anchor).map(|(_, at)| *at)) else { return 0.0 };
+    let now = crate::now_ms();
+    let p = (now - since) as f32 / HIGHLIGHT_MS;
+    if p >= 1.0 {
+        FLASH.with(|f| *f.borrow_mut() = None);
+        return 0.0;
+    }
+    crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    if p < 0.55 { 1.0 } else { 1.0 - t::cubic_bezier(0.0, 0.0, 0.58, 1.0, (p - 0.55) / 0.45) }
+}
+
+fn follow_jump(page_scroll: &gpui::ScrollHandle) {
+    let now = crate::now_ms();
+    if let Some((anchor, at)) = JUMP.with(|j| j.borrow().clone()) {
+        if let Some(row) = crate::probe::drawn_since(&format!("setting:{anchor}"), at) {
+            crate::call_motion::scroll_centre("settings-page", page_scroll, row);
+            FLASH.with(|f| *f.borrow_mut() = Some((anchor, now)));
+            JUMP.with(|j| *j.borrow_mut() = None);
+        } else if now - at > 2000 {
+            JUMP.with(|j| *j.borrow_mut() = None);
+        } else {
+            crate::wake();
+        }
+    }
+    crate::call_motion::step_scroll("settings-page", page_scroll);
+}
 const RAIL: f32 = 220.0;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;
 const NEUTRAL_A8_SOLID: u32 = 0x4e5565;
@@ -183,6 +219,7 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                     st.user_settings = Some(tab.clone());
                     st.user_settings_picked = Some(id);
                     st.user_settings_picked_query = Some(query_now.clone());
+                    JUMP.with(|j| *j.borrow_mut() = Some((id.to_string(), crate::now_ms())));
                     st.settings_drawer_open = false;
                     cx.notify();
                 }))
@@ -202,12 +239,21 @@ pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(text))
 }
 
+// The web's data-setting: where a search hit scrolls to, and what flashes when it gets there.
+pub(crate) fn anchored(title: &str, d: gpui::Div) -> gpui::Div {
+    let anchor = us::anchor_id(title);
+    let lit = flash(&anchor);
+    let glow = gpui::Rgba { a: rgba(ACCENT_A4).a * lit, ..rgba(ACCENT_A4) };
+    d.relative().child(crate::probe::probe(format!("setting:{anchor}"))).when(lit > 0.0, |d| {
+        // GPUI's shadow also fills under the element, so it stands in for the web's background and ring both.
+        d.rounded(px(t::radius_md())).shadow(vec![gpui::BoxShadow { color: glow.into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(8.0), inset: false }])
+    })
+}
+
 pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title.into())))
+    let title = title.into();
+    anchored(&title, div().flex().flex_col().gap_2())
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title)))
         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(description.into())))
 }
 
@@ -1288,6 +1334,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
     rail = if fits { rail.flex_none().w(px(RAIL)) } else { rail.flex_1() };
     let bar_room = |h: &gpui::ScrollHandle| if ui::overflows(h) { ui::SCROLLBAR } else { 0.0 };
     let (rail_scroll, page_scroll) = (&c.settings_rail_scroll, &c.settings_page_scroll);
+    follow_jump(page_scroll);
     {
         rail = rail.child(
             div()
