@@ -119,6 +119,9 @@ unsafe impl Send for Stream {}
 
 static STREAMS: Mutex<Option<HashMap<u64, Stream>>> = Mutex::new(None);
 
+// A restarted camera's new presenter can be live before the old one drops; only the last one may remove the layer.
+static PRESENTERS: Mutex<Option<HashMap<u64, usize>>> = Mutex::new(None);
+
 const SECOND: u64 = 1 << 48;
 
 const POPOUT: u64 = 1 << 49;
@@ -255,6 +258,7 @@ pub struct Presenter {
 
 impl Presenter {
     pub fn new(id: u64) -> Result<Presenter> {
+        *PRESENTERS.lock().unwrap().get_or_insert_with(Default::default).entry(id).or_default() += 1;
         Ok(Presenter { id, ahead_us: 0 })
     }
 
@@ -308,6 +312,14 @@ impl Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
+        if let Some(live) = PRESENTERS.lock().unwrap().as_mut() {
+            let n = live.entry(self.id).or_default();
+            *n = n.saturating_sub(1);
+            if *n > 0 {
+                return;
+            }
+            live.remove(&self.id);
+        }
         let mut streams = STREAMS.lock().unwrap();
         let Some(streams) = streams.as_mut() else { return };
         for id in [self.id, self.id | SECOND, self.id | POPOUT] {
@@ -323,6 +335,17 @@ impl Drop for Presenter {
 #[cfg(test)]
 mod tests {
     use super::cover;
+
+    #[test]
+    fn a_late_drop_leaves_the_newer_presenter_its_layer() {
+        let live = || super::PRESENTERS.lock().unwrap().as_ref().and_then(|m| m.get(&0xabc00).copied());
+        let old = super::Presenter::new(0xabc00).unwrap();
+        let new = super::Presenter::new(0xabc00).unwrap();
+        drop(old);
+        assert_eq!(live(), Some(1));
+        drop(new);
+        assert_eq!(live(), None);
+    }
 
     #[test]
     fn a_second_view_never_lands_on_another_stream() {
