@@ -71,10 +71,10 @@ struct Look {
 
 fn look(p: &Poster, seed: &str) -> Look {
     type Key = (Poster, String, bool);
-    static LAST: Mutex<Option<(Key, (String, Option<String>, Option<String>))>> = Mutex::new(None);
+    static HELD: Mutex<Vec<(Key, (String, Option<String>, Option<String>))>> = Mutex::new(Vec::new());
     let key = (p.clone(), seed.to_string(), t::is_light());
-    let mut last = LAST.lock().unwrap();
-    let held = match last.as_ref().filter(|(k, _)| *k == key) {
+    let mut last = HELD.lock().unwrap();
+    let held = match last.iter().find(|(k, _)| *k == key) {
         Some((_, held)) => held.clone(),
         None => {
             let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&p.style, "", None, &|_| None);
@@ -83,7 +83,10 @@ fn look(p: &Poster, seed: &str) -> Look {
             let vars = card_vars(&p.style, owl, &VarsOptions { appearance, seed: gryt_core::card_pattern::seed_from_id(seed), tile, mark: mark.as_ref() }).vars;
             let fill = ["--fc-bg", "--band-bg", "--base"].iter().find_map(|k| vars.get(*k)).cloned().unwrap_or_else(|| owl.to_string());
             let held = (fill, vars.get("--pat-img").cloned(), vars.get("--gryt-text").cloned());
-            *last = Some((key, held.clone()));
+            if last.len() >= 128 {
+                last.remove(0);
+            }
+            last.push((key, held.clone()));
             held
         }
     };
@@ -102,7 +105,7 @@ fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
     let inner = gryt_core::card_pattern::svg_from_url(url)?;
     let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'>{inner}</svg>");
     let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-    if held.len() >= 4 {
+    if held.len() >= 128 {
         held.remove(0);
     }
     held.push((key, image.clone()));
@@ -110,9 +113,9 @@ fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
 }
 
 // GPUI clips to rectangles only, so the pattern is drawn in 1px rows that follow the rounded corners.
-fn pattern_layer(url: &str, w: f32, h: f32, y: f32, ph: f32, from: f32) -> Option<AnyElement> {
+fn pattern_layer(url: &str, w: f32, h: f32, y: f32, ph: f32, from: f32, r: f32) -> Option<AnyElement> {
     let image = pattern_image(url, w, ph)?;
-    let r = radius().min(h / 2.0);
+    let r = r.min(h / 2.0);
     let rows = r.ceil() as usize;
     let inset = |i: usize| {
         let d = r - (i as f32 + 0.5);
@@ -151,6 +154,16 @@ fn ch(cx: &App) -> f32 {
 }
 
 pub fn draw(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
+    let gone = if gryt_core::spring::reduced() { 0.0 } else { progress() };
+    draw_as(view, c, "poster", gone, cx)
+}
+
+// The Look page's copy: its own probe, and at rest however far the chat is scrolled.
+pub fn preview(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
+    draw_as(view, c, "look", 0.0, cx)
+}
+
+fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Option<AnyElement> {
     let p = c.poster.as_ref()?;
     let name = crate::emoji::shortcodes(&c.name).into_owned();
     let topic = (!c.description.is_empty()).then(|| c.description.clone());
@@ -159,9 +172,8 @@ pub fn draw(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
     }
     let centred = p.layout == Layout::Centred;
     let look = look(p, &c.name);
-    let gone = if gryt_core::spring::reduced() { 0.0 } else { progress() };
     let lift = span(gone, 0.0, 0.7);
-    let size = crate::probe::bounds(&format!("poster:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+    let size = crate::probe::bounds(&format!("{key}:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
     let title = (view.window_width() as f32 * 0.06).clamp(36.0, 64.0);
     let words = div()
         .relative()
@@ -206,10 +218,10 @@ pub fn draw(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
             .min_h(px(MIN_H))
             .rounded(px(radius()))
             .overflow_hidden()
-            .child(crate::probe::probe(format!("poster:{}", c.id)))
+            .child(crate::probe::probe(format!("{key}:{}", c.id)))
             .children(until_sized(size))
             .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(radius()))))
-            .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern_layer(url, w, h, PAT_OVER * (gone - 1.0), h + PAT_OVER, 0.0)))
+            .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern_layer(url, w, h, PAT_OVER * (gone - 1.0), h + PAT_OVER, 0.0, radius())))
             .child(words)
             .into_any_element(),
     )
@@ -275,9 +287,27 @@ fn strip_back(look: &Look, w: f32, h: f32, gone: f32) -> Option<AnyElement> {
             .inset_0()
             .opacity(alpha)
             .child(fill)
-            .children(look.pattern.as_deref().and_then(|url| pattern_layer(url, w, h, drift, h + STRIP_OVER, from)))
+            .children(look.pattern.as_deref().and_then(|url| pattern_layer(url, w, h, drift, h + STRIP_OVER, from, radius())))
             .into_any_element(),
     )
+}
+
+// `PatternSwatch`: the pattern over a solid fill of the poster's first colour.
+pub fn swatch(c1: &str, pattern: Option<&str>, w: f32, h: f32) -> gpui::Div {
+    let style = gryt_core::card_style::normalize(&serde_json::json!({ "fill": "solid", "c1": c1, "pattern": pattern }));
+    let p = Poster { layout: Layout::Classic, c1: Some(c1.to_string()), style };
+    let look = look(&p, pattern.unwrap_or("none"));
+    let r = t::radius_md();
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(w))
+        .h(px(h))
+        .text_color(look.ink)
+        .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(r))))
+        .children(look.pattern.as_deref().and_then(|url| pattern_layer(url, w, h, 0.0, h, 0.0, r)))
 }
 
 fn quiet(p: &Poster, name: String, topic: Option<String>) -> AnyElement {

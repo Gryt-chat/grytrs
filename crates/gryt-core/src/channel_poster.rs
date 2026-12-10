@@ -40,6 +40,72 @@ pub fn colour(value: Option<&str>) -> Option<String> {
 }
 
 pub const OWL_FALLBACK: &str = "#7c5cff";
+pub const LAYOUTS: [(&str, &str); 4] = [("None", "none"), ("Classic", "classic"), ("Centred", "centred"), ("Quiet", "quiet")];
+pub const FILLS: [(&str, &str); 2] = [("Solid", "solid"), ("Gradient", "gradient")];
+pub const SECOND: &str = "#1a1d24";
+pub const COLOUR_NOTE: &str = "Colours this channel\u{2019}s icon in the list and its header. Everything else keeps each person\u{2019}s theme.";
+
+pub fn default_c1() -> &'static str {
+    crate::role_order::PRESETS[0].1
+}
+
+// What the editor holds and the server takes: `ChannelPoster` in Gryt's types.
+pub fn to_value(p: &Poster) -> Value {
+    let layout = match p.layout {
+        Layout::Classic => "classic",
+        Layout::Centred => "centred",
+        Layout::Quiet => "quiet",
+    };
+    let gradient = p.style.fill == crate::card_style::Fill::Gradient;
+    let mut v = json!({ "layout": layout, "fill": if gradient { "gradient" } else { "solid" } });
+    if let Some(c1) = &p.c1 {
+        v["c1"] = json!(c1);
+    }
+    if gradient {
+        v["c2"] = json!(p.style.c2);
+        v["angle"] = json!(p.style.angle);
+    }
+    if p.style.pattern != "none" {
+        v["pattern"] = json!(p.style.pattern);
+    }
+    v
+}
+
+// Gryt's `edit`: the patch over the poster, or over the default when there is none. A null drops the key.
+pub fn patched(poster: Option<&Value>, patch: Value) -> Value {
+    let mut v = poster.cloned().unwrap_or_else(|| json!({ "layout": "classic", "fill": "solid", "c1": default_c1() }));
+    if let (Some(map), Value::Object(patch)) = (v.as_object_mut(), patch) {
+        for (k, val) in patch {
+            if val.is_null() {
+                map.remove(&k);
+            } else {
+                map.insert(k, val);
+            }
+        }
+    }
+    v
+}
+
+pub fn with_fill(poster: &Value, gradient: bool) -> Value {
+    if gradient {
+        let c2 = poster.get("c2").and_then(Value::as_str).unwrap_or(SECOND).to_string();
+        patched(Some(poster), json!({ "fill": "gradient", "c2": c2 }))
+    } else {
+        patched(Some(poster), json!({ "fill": "solid", "c2": null }))
+    }
+}
+
+// Line patterns only: a base pattern replaces the fill, and the scatter ones need an owl, icon or emoji a poster doesn't store.
+pub fn swatch_patterns() -> Vec<(&'static str, Vec<&'static str>)> {
+    use crate::card_editor::{patterns, PatternKind, PATTERN_GROUPS};
+    let all = patterns();
+    PATTERN_GROUPS
+        .iter()
+        .map(|g| (*g, all.iter().filter(|p| p.2 == *g && matches!(p.3, PatternKind::Svg | PatternKind::Tile)).map(|p| p.0).collect::<Vec<_>>()))
+        .filter(|(_, ids)| !ids.is_empty())
+        .collect()
+}
+
 pub const LABEL_ALONE: &str = "Start of the channel";
 
 pub fn label(server: Option<&str>) -> String {
@@ -69,6 +135,31 @@ mod tests {
         assert_eq!(colour(Some("5B4FD6")).as_deref(), Some("#5b4fd6"));
         assert_eq!(colour(Some("#fff")), None);
         assert_eq!(colour(None), None);
+    }
+
+    #[test]
+    fn an_edit_starts_from_the_default_and_a_null_drops_the_key() {
+        let p = patched(None, json!({ "layout": "quiet" }));
+        assert_eq!(p, json!({ "layout": "quiet", "fill": "solid", "c1": "#df6862" }));
+        let g = with_fill(&p, true);
+        assert_eq!(g["c2"], json!(SECOND));
+        assert!(with_fill(&g, false).get("c2").is_none());
+    }
+
+    #[test]
+    fn a_parsed_poster_goes_back_to_what_it_came_from() {
+        let raw = json!({ "layout": "centred", "fill": "gradient", "c1": "#d6604f", "c2": "#4f8fd6", "angle": 135, "pattern": "dots" });
+        assert_eq!(to_value(&parse(Some(&raw)).unwrap()), raw);
+        let solid = json!({ "layout": "classic", "fill": "solid", "c1": "#5b4fd6" });
+        assert_eq!(to_value(&parse(Some(&solid)).unwrap()), solid);
+    }
+
+    #[test]
+    fn the_pattern_picker_has_line_patterns_only() {
+        let groups = swatch_patterns();
+        let ids: Vec<&str> = groups.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
+        assert!(ids.contains(&"contours") && ids.contains(&"dots"));
+        assert!(!ids.contains(&"gradient") && !ids.contains(&"my-owl") && !ids.contains(&"none"));
     }
 
     #[test]
