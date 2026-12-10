@@ -315,6 +315,25 @@ pub fn popup_mark() -> gpui::AnyElement {
     gpui::canvas(|b, _, _| LAYERS.with(|l| l.borrow_mut().push(b)), |_, _, _, _| {}).absolute().inset_0().into_any_element()
 }
 
+pub const COLLISION_PADDING: f32 = 8.0;
+
+// GPUI's snap margin only moves a popup that's already off the window, so this snaps a transparent 8px pad instead.
+pub fn edge_padded(at: gpui::Point<gpui::Pixels>, anchor: gpui::Anchor, popup: impl IntoElement) -> gpui::Anchored {
+    use gpui::Anchor::*;
+    let pad = px(COLLISION_PADDING);
+    let x = match anchor {
+        TopLeft | BottomLeft | LeftCenter => -pad,
+        TopRight | BottomRight | RightCenter => pad,
+        TopCenter | BottomCenter => px(0.0),
+    };
+    let y = match anchor {
+        TopLeft | TopRight | TopCenter => -pad,
+        BottomLeft | BottomRight | BottomCenter => pad,
+        LeftCenter | RightCenter => px(0.0),
+    };
+    gpui::anchored().position(at + gpui::point(x, y)).anchor(anchor).snap_to_window().child(div().p(pad).child(popup))
+}
+
 pub fn backdrop_fill(fill: u32) -> Unsettle {
     Unsettle(div().absolute().inset_0().bg(rgba(fill)).into_any_element())
 }

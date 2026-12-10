@@ -9465,7 +9465,7 @@ fn sidebar_row(
                 }),
             )
             .into_any_element();
-            if inset > 0.0 && !icons { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
+            if inset > 0.0 { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
         }
     }
 }
