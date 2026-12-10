@@ -336,9 +336,9 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
         }
         eprintln!("[SFU-Client] Connection closed");
         sfu.closed();
-        if state.upgrade().is_none() {
-            return;
-        }
+        let Some(st) = state.upgrade() else { return };
+        crate::voice::on_sfu_lost(&st);
+        drop(st);
         sfu.failed();
         tokio::time::sleep(RECONNECT_DELAY).await;
     }
