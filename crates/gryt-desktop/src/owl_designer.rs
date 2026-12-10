@@ -6,7 +6,7 @@ use gryt_core::owl::{self, encode_worn, Options, EAR_STYLES, PALETTE_NAMES, SCHE
 use gryt_core::owl_designer as od;
 
 use crate::local_store::{get_item, set_item};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client};
 
 struct Designer {
@@ -282,16 +282,8 @@ fn label(text: &'static str) -> gpui::Div {
 }
 
 fn backdrop(id: &'static str, popup: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
-    div()
-        .id(id)
-        .absolute()
-        .inset_0()
+    crate::ui::scrim(id)
         .occlude()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000099))
-        .backdrop_blur(px(t::BACKDROP_BLUR))
         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
             close();
             cx.notify();

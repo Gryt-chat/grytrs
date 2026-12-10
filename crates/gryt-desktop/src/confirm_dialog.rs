@@ -1,5 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, App, MouseButton, MouseDownEvent, SharedString, Window};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use crate::{theme as t, ui};
 
@@ -62,16 +62,8 @@ impl Confirm {
 }
 
 pub(crate) fn backdrop(id: &'static str, popup: gpui::Div) -> AnyElement {
-    div()
-        .id(id)
-        .absolute()
-        .inset_0()
+    crate::ui::scrim(id)
         .occlude()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000099))
-        .backdrop_blur(px(t::BACKDROP_BLUR))
         .child(popup)
         .into_any_element()
 }

@@ -611,3 +611,8 @@ pub fn tip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut gpui::Window, &m
     let text = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
+
+// Every modal's full-window layer: Gryt's `gryt-dialog-backdrop`, black at 60% with the backdrop blur.
+pub fn scrim(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).absolute().inset_0().flex().items_center().justify_center().bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR))
+}

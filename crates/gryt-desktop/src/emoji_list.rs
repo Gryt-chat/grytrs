@@ -1,5 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use crate::custom_emoji::Custom;
 use crate::theme as t;
@@ -307,15 +307,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         );
 
     Some(
-        div()
-            .id("emoji-confirm")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
+        crate::ui::scrim("emoji-confirm")
             .child(card)
             .into_any_element(),
     )

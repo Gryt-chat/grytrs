@@ -5,7 +5,7 @@ use gryt_core::theme::create::{create_gryt_theme, Appearance};
 use gryt_core::theme::document::{theme_to_options, GrytTheme};
 use gryt_core::theme::library as lib;
 
-use crate::theme::{self as t, rgb, rgba};
+use crate::theme::{self as t, rgb};
 use crate::{ui, Client};
 
 pub const TITLE: &str = "Import a theme";
@@ -258,16 +258,8 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(save_button),
         );
     Some(
-        div()
-            .id("theme-import-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::scrim("theme-import-backdrop")
             .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 close();
                 cx.notify();

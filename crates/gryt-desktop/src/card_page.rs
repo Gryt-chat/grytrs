@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 use gryt_core::banner_crop as bc;
 use gryt_core::picture_crop as bc_shape;
 use gryt_core::card_editor as ce;
@@ -1345,16 +1345,8 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .children(used_before(cx))
         .children(refusals(c));
     Some(
-        div()
-            .id("card-editor")
-            .absolute()
-            .inset_0()
+        crate::ui::scrim("card-editor")
             .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
             .child(
                 div()
                     .flex()

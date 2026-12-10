@@ -383,10 +383,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 )),
         );
     Some(
-        div()
-            .id("picture-crop-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::scrim("picture-crop-backdrop")
             .occlude()
             .track_focus(&focus)
             .on_key_down(cx.listener(|_, e: &gpui::KeyDownEvent, _, cx| {
@@ -409,11 +406,6 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
-            .backdrop_blur(px(t::BACKDROP_BLUR))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 *CROP.lock().expect("crop") = None;
                 cx.notify();
