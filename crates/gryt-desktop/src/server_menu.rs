@@ -65,29 +65,25 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
-                div()
-                    .absolute()
-                    .left(anchor.origin.x)
-                    .w(anchor.size.width)
-                    .top(anchor.bottom() - px(crate::titlebar::height()) + px(8.0))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("server-menu")
-                            .flex()
-                            .flex_col()
-                            .flex_none()
-                            .min_w(px(176.0))
-                            .p_2()
-                            .rounded(px(t::radius_popup()))
-                            .bg(rgb(t::SURFACE))
-                            .border_1()
-                            .border_color(rgb(t::BORDER))
-                            .text_color(rgb(t::TEXT))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .children(items),
-                    ),
+                crate::ui::edge_padded(
+                    gpui::point(anchor.center().x, anchor.bottom() + px(8.0)),
+                    gpui::Anchor::TopCenter,
+                    div()
+                        .id("server-menu")
+                        .child(crate::ui::popup_mark())
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .min_w(px(176.0))
+                        .p_2()
+                        .rounded(px(t::radius_popup()))
+                        .bg(rgb(t::SURFACE))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .text_color(rgb(t::TEXT))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(items),
+                ),
             )
             .into_any_element(),
     )

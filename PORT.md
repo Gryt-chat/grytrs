@@ -260,10 +260,14 @@ here, ahead of everything else, against the TSX.
       Checked with `width 961`, `width 960` (and a shot mid-glide), `width
       521` and `width 520` on the debug socket: the trigger probe went from
       198 by 56 to 28 by 32, centred on the column, and the menu still opens
-      from it. Two gaps left. The menu opens 2px from the window edge, where
-      Base UI would push it to 8. And Gryt keeps a folder child's 14px indent
-      in the icon column, which pushes its square off centre; this port
-      centres it, and I didn't copy that.
+      from it.
+      A channel in a folder keeps its 14px indent in the icon column, the
+      way Gryt's does, so its 40px square starts 20px into the 56px column
+      and the column cuts off its last 4px. The server menu opens 8px off
+      the window edge, as `@gryt/ui`'s `popupCollisionPadding` has it.
+      `ui::edge_padded` does that, and the account, rail and list menus use
+      it too. Still on GPUI's own snap: the row and user context menus, the
+      plus menu and the member card.
 - [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. The dot and the card both show the camera, through a second layer for the stream. Windows got its second layer in GRYT-2287.
 - [x] `MemberSidebar` — and `.member-row` in `style.css`
 - [x] `MemberIdentityCard` — and `memberCard.css`
