@@ -51,6 +51,14 @@ pub fn available(roles: &[RoleSummary], held: &[String]) -> Vec<RoleSummary> {
         .collect()
 }
 
+// Only roles below your own, highest first: the server refuses the rest.
+pub fn assignable(roles: &[RoleSummary], my_role: Option<&str>) -> Vec<RoleSummary> {
+    let mine = rank_of(roles, my_role);
+    let mut out: Vec<RoleSummary> = roles.iter().filter(|r| r.id != OWNER_ROLE && r.rank < mine).cloned().collect();
+    out.sort_by(|a, b| b.rank.cmp(&a.rank));
+    out
+}
+
 pub fn can_remove(role_id: &str, submitting: bool) -> bool {
     role_id != OWNER_ROLE && !submitting
 }
@@ -93,6 +101,16 @@ mod tests {
             role("mod", "Moderator", 60),
             role("member", "Member", 40),
         ]
+    }
+
+    #[test]
+    fn only_roles_below_your_own_can_be_given() {
+        let mut shuffled = roles();
+        shuffled.reverse();
+        let ids = |v: Vec<RoleSummary>| v.into_iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(ids(assignable(&shuffled, Some("owner"))), ["admin", "mod", "member"]);
+        assert_eq!(ids(assignable(&shuffled, Some("mod"))), ["member"]);
+        assert!(assignable(&shuffled, None).is_empty());
     }
 
     #[test]

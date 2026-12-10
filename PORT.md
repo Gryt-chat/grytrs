@@ -2301,8 +2301,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and a server's releases ahead. 4 tests.
       `vaultUpgradePrompt` draws nothing and only acts for a signed-in
       account, so there's nothing to port until accounts are.
-      Blocked in part. The terms dialog doesn't focus Not now when it
-      opens. Search isn't gated, the same as in Gryt.
+      Enter and Escape answer Not now on the terms dialog, as Gryt's
+      focused Not now does. Tab doesn't move to Agree. Search isn't gated,
+      the same as in Gryt.
 - [x] `whatsNew` and `WhatsNewDialog` as `whats_new.rs` in Core and in the
       desktop crate. The releases are the `app` and `server` lists from the
       `changelog.json` fetch the security notice already made. Core has the
@@ -3623,8 +3624,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       per person per server, the way `firstNoticeOf` does. The copy is in
       Core's `connection.rs`, with 1 test. Checked by stopping server B and
       waiting the tries out.
-      Blocked in part. Gryt also tries again when the app comes back into
-      view or the network returns, and the port has neither hook. The seen
+      Coming back to the window tries a server that gave up again, as
+      Gryt's focus handler does. The network returning doesn't, since the
+      port has no hook for it. The seen
       list for friend requests lives in memory. Gryt saves it with the
       friend book. A toast belongs to its server here, so a background
       server's toast shows when you open that server.
@@ -3710,15 +3712,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The volume is kept per person and sent to the voice engine as that
       person's gain. `node scripts/gq.mjs volume <id> <n>` sets one, and
       the menu was checked at 150%.
+      Pop out video, Disconnect from voice, server mute and deafen, Kick
+      and Ban came later, and voice tiles open it too. Roles is a submenu
+      of the roles below your own, highest first, with a tick on the ones
+      they hold. A click gives or takes away that one role, as
+      `server:roles:add` and `server:roles:remove`, and closes the menu.
+      Core's `server_roles::assignable` picks them, with 1 test. The popup flips to the other side
+      of the pointer at the window's edge, as Base UI's positioner does.
       Blocked in part. The engine knows people by their slot in the member
       list rather than by id, so a volume follows the slot if the list
-      reorders. Pop out video and
-      Disconnect from voice aren't there: the focused view pops out, the
-      menu doesn't yet, and the port sends no disconnect. The moderator section isn't there either: server
-      mute and deafen, the Roles submenu, Kick and Ban. Only the member
-      list opens it so far. Gryt also opens it from voice tiles and from a name in the
-      chat. The popup doesn't flip at the window's edge the way Base UI's
-      positioner does.
+      reorders. A name in the chat doesn't open it, since the name is a run
+      inside the message's first line.
 - [x] `ServerChip`, in the DM conversation header (#232).
 
 ## Core — the logic the client and the phone share

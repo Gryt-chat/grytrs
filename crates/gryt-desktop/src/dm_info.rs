@@ -197,7 +197,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                 .pb(px(10.0))
                 .pl(px(10.0))
                 .relative()
-                .children(crate::member_card::row_layers(m, "dm-mini-card".into(), true, t::radius_lg() - 1.0))
+                .children(crate::member_card::row_layers(m, "dm-mini-card", true, t::radius_lg() - 1.0))
                 .child(face_with_dot(view, m))
                 .child(
                     div()
