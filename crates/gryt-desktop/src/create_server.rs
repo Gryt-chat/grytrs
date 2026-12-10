@@ -46,6 +46,7 @@ pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
         s.step = Step::Host;
         s.draft = Draft::default();
     }
+    crate::reveal::forget("create-");
     crate::picture_crop::forget();
     std::thread::spawn(|| {
         *SUGGESTED.lock().expect("suggested") = Some(gryt_core::embedded_config::suggest_server_port());
@@ -201,6 +202,9 @@ fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'sta
 pub fn go(c: &mut Client, to: Step, cx: &mut Context<Client>) {
     if to == Step::Host {
         return enter(c, cx);
+    }
+    if to == Step::Join {
+        crate::reveal::forget("add-");
     }
     if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
         s.step = to;

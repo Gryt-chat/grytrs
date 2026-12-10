@@ -72,6 +72,9 @@ fn open_as(c: &mut Client, inline: bool, window: &mut Window, cx: &mut Context<C
         f.update(cx, |f, cx| f.clear(window, cx));
     }
     c.add_address.update(cx, |f, _| f.set_placeholder(a::EXAMPLES[0]));
+    for blocks in ["add-", "welcome-", "create-"] {
+        crate::reveal::forget(blocks);
+    }
     let opened = Instant::now();
     c.shared.lock().expect("ui state").add_server = Some(AddServer {
         host: String::new(),
