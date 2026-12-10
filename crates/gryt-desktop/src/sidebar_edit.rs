@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::rgb;
 
-use gryt_core::channel_kind::{self as kinds, Level};
+use gryt_core::channel_kind as kinds;
 use gryt_core::sidebar::Kind;
 
 use crate::theme as t;
@@ -231,90 +231,61 @@ pub fn edit(
     match item.kind {
         Kind::Channel => {
             let kind = view.edit_kind;
-            body.push(block("Name", false, fields.name.clone().into_any_element()));
-            body.push(block(
-                "Description",
-                true,
-                fields.description.clone().into_any_element(),
-            ));
-            body.push(block(
-                "Channel type",
-                false,
-                crate::create_channel::kind_picker(
-                    kind,
-                    "edit-kind",
-                    std::rc::Rc::new(|this, kind| this.set_edit_kind(kind)),
-                    cx,
-                ),
-            ));
-            if kind == kinds::Kind::Forum {
+            let page = shown(view.edit_page, kind);
+            if page == Page::Overview {
+                body.push(block("Name", false, fields.name.clone().into_any_element()));
                 body.push(block(
-                    "Tags",
-                    false,
-                    crate::forum_tags::field(view, crate::forum_tags::Owner::Edit, fields.tags, cx),
+                    "Description",
+                    true,
+                    fields.description.clone().into_any_element(),
                 ));
+                body.push(block(
+                    "Channel type",
+                    false,
+                    crate::create_channel::kind_picker(
+                        kind,
+                        "edit-kind",
+                        std::rc::Rc::new(|this, kind| this.set_edit_kind(kind)),
+                        cx,
+                    ),
+                ));
+                if kind == kinds::Kind::Forum {
+                    body.push(block(
+                        "Tags",
+                        false,
+                        crate::forum_tags::field(view, crate::forum_tags::Owner::Edit, fields.tags, cx),
+                    ));
+                }
             }
-            let level = view.edit_level;
-            body.push(
-                div()
+            if page == Page::Notifications {
+                body.push(levels(view, cx));
+            }
+            if page == Page::Permissions {
+                let mut who = div()
                     .flex()
                     .flex_col()
                     .gap_2()
                     .child(crate::create_channel::field_label(
-                        "Default notifications",
+                        "Who can use this channel",
                         false,
-                    ))
-                    .child(crate::create_channel::menu(
-                        "edit-level",
-                        kinds::LEVELS
-                            .iter()
-                            .find(|(_, l)| *l == level)
-                            .map(|(text, _)| (*text).to_string())
-                            .unwrap_or_default(),
-                        kinds::LEVELS
-                            .iter()
-                            .map(|(text, l)| ((*text).to_string(), Some(l.wire().to_string())))
-                            .collect(),
-                        view.edit_menu == Some(Menu::Level),
-                        std::rc::Rc::new(|this, open| this.open_edit_menu(Menu::Level, open)),
-                        std::rc::Rc::new(|this, value| this.pick_edit_option(Menu::Level, value)),
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(t::TEXT_XS))
-                            .text_color(rgb(t::MUTED))
-                            .child(
-                                "What members get from this channel until they pick their own level for it.",
-                            ),
-                    )
-                    .into_any_element(),
-            );
-
-            let mut who = div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(crate::create_channel::field_label(
-                    "Who can use this channel",
-                    false,
-                ));
-            if let Some((_, folder)) = &view.scope.folder {
-                if !view.scope.follows_folder {
-                    who = who.child(
-                        div()
-                            .text_size(px(t::TEXT_XS))
-                            .text_color(rgb(t::MUTED))
-                            .child(gryt_core::scope::folder_follow_note(folder.as_deref())),
-                    );
+                    ));
+                if let Some((_, folder)) = &view.scope.folder {
+                    if !view.scope.follows_folder {
+                        who = who.child(
+                            div()
+                                .text_size(px(t::TEXT_XS))
+                                .text_color(rgb(t::MUTED))
+                                .child(gryt_core::scope::folder_follow_note(folder.as_deref())),
+                        );
+                    }
                 }
+                body.push(
+                    who.children(crate::scope_picker::picker(view, &view.scope, false, cx))
+                        .into_any_element(),
+                );
             }
-            body.push(
-                who.children(crate::scope_picker::picker(view, &view.scope, false, cx))
-                    .into_any_element(),
-            );
 
-            if kind == kinds::Kind::Voice {
+            if page == Page::Voice {
                 body.push(toggle(
                     "esports",
                     "eSports Mode",
@@ -408,12 +379,211 @@ pub fn edit(
         }
     }
 
+    if item.kind == Kind::Channel {
+        let name = fields.name.read(cx).text().to_string();
+        return Some(paged(view, &name, body, cx));
+    }
     Some(shell(
         "sidebar-edit",
         gryt_core::sidebar::settings_title(Some(item.kind)).to_string(),
         body,
         cx,
     ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Overview,
+    Voice,
+    Notifications,
+    Permissions,
+}
+
+pub fn pages(kind: kinds::Kind) -> Vec<(Page, &'static str)> {
+    let mut all = vec![(Page::Overview, "Overview")];
+    if kind == kinds::Kind::Voice {
+        all.push((Page::Voice, "Voice"));
+    }
+    all.push((Page::Notifications, "Notifications"));
+    all.push((Page::Permissions, "Permissions"));
+    all
+}
+
+// A type change can take away the page you were on.
+pub fn shown(page: Page, kind: kinds::Kind) -> Page {
+    if pages(kind).iter().any(|(p, _)| *p == page) { page } else { Page::Overview }
+}
+
+fn kind_label(kind: kinds::Kind) -> &'static str {
+    match kind {
+        kinds::Kind::Chat => "Text channel",
+        kinds::Kind::Voice => "Voice channel",
+        kinds::Kind::Forum => "Forum",
+        kinds::Kind::Automated => "Automated channel",
+    }
+}
+
+fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let level = view.edit_level;
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(crate::create_channel::field_label(
+            "Default notifications",
+            false,
+        ))
+        .child(crate::create_channel::menu(
+            "edit-level",
+            kinds::LEVELS
+                .iter()
+                .find(|(_, l)| *l == level)
+                .map(|(text, _)| (*text).to_string())
+                .unwrap_or_default(),
+            kinds::LEVELS
+                .iter()
+                .map(|(text, l)| ((*text).to_string(), Some(l.wire().to_string())))
+                .collect(),
+            view.edit_menu == Some(Menu::Level),
+            std::rc::Rc::new(|this, open| this.open_edit_menu(Menu::Level, open)),
+            std::rc::Rc::new(|this, value| this.pick_edit_option(Menu::Level, value)),
+            cx,
+        ))
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(
+                    "What members get from this channel until they pick their own level for it.",
+                ),
+        )
+        .into_any_element()
+}
+
+// Gryt's channel dialog: 60rem wide, pages down the left from `sm` up and along the top below it.
+fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
+    let kind = view.edit_kind;
+    let page = shown(view.edit_page, kind);
+    let wide = view.window_width() >= 640;
+    let room = view.window_width() as f32 - 48.0;
+    let tall = if view.real_height > 0.0 { (view.real_height - 48.0).min(680.0) } else { 680.0 };
+    let all = pages(kind);
+    let title = all.iter().find(|(p, _)| *p == page).map_or("Overview", |(_, l)| *l);
+    let buttons = all.iter().enumerate().map(|(i, (p, label))| {
+        let on = *p == page;
+        let p = *p;
+        div()
+            .id(("edit-page", i as u64))
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(40.0))
+            .px_3()
+            .rounded(px(t::radius_sm()))
+            .cursor_pointer()
+            .text_size(px(t::TEXT_SM))
+            .map(|d| {
+                if on {
+                    d.bg(rgb(t::ACCENT_9))
+                        .text_color(rgb(t::ON_ACCENT))
+                        .font_family(t::font_body_bold())
+                        .font_weight(gpui::FontWeight::BOLD)
+                } else {
+                    d.text_color(rgb(t::NEUTRAL_11)).hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                }
+            })
+            .child(*label)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.shared.lock().expect("ui state").edit_page = p;
+                    cx.notify();
+                }),
+            )
+    });
+    let nav = div()
+        .id("edit-nav")
+        .flex()
+        .flex_none()
+        .gap_1()
+        .p_2()
+        .rounded(px(t::radius_xl() - 12.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .map(|d| if wide { d.flex_col().w(px(232.0)).py_4() } else { d.overflow_x_scroll() })
+        .when(wide, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w(px(0.0))
+                    .px_3()
+                    .pb_3()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(15.0))
+                            .font_family(t::font_body_extrabold())
+                            .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                            .child(if name.trim().is_empty() { "Channel".to_string() } else { name.to_string() }),
+                    )
+                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(kind_label(kind))),
+            )
+        })
+        .children(buttons);
+    let section = div()
+        .id("edit-section")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .min_w(px(0.0))
+        .gap_5()
+        .overflow_y_scroll()
+        .map(|d| if wide { d.px_6().py_5() } else { d.p_2() })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_BASE))
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    ui::icon_button(("sidebar-edit", 0u64), Tone::Ghost, Size::XSmall)
+                        .aria_label("Close")
+                        .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                this.close_sidebar_dialogs(window, cx);
+                                cx.notify();
+                            }),
+                        ),
+                ),
+        )
+        .children(body);
+    let card = div()
+        .id(("sidebar-edit", 2u64))
+        .flex()
+        .map(|d| if wide { d.flex_row() } else { d.flex_col() })
+        .gap_3()
+        .w(px(960.0))
+        .max_w(px(room))
+        .h(px(tall))
+        .p_3()
+        .rounded(px(t::radius_surface()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .child(nav)
+        .child(section);
+    crate::ui::scrim("sidebar-edit").child(card).into_any_element()
 }
 
 pub struct EditFields<'a> {
@@ -447,6 +617,15 @@ mod tests {
         assert_eq!(spacer_height("tall"), 0);
         assert_eq!(spacer_height(""), 0);
         assert_eq!(spacer_height("32px"), 32);
+    }
+
+    #[test]
+    fn voice_has_its_own_page_and_a_type_change_falls_back_to_overview() {
+        let voice: Vec<Page> = pages(kinds::Kind::Voice).into_iter().map(|(p, _)| p).collect();
+        assert_eq!(voice, [Page::Overview, Page::Voice, Page::Notifications, Page::Permissions]);
+        assert!(pages(kinds::Kind::Chat).iter().all(|(p, _)| *p != Page::Voice));
+        assert_eq!(shown(Page::Voice, kinds::Kind::Chat), Page::Overview);
+        assert_eq!(shown(Page::Permissions, kinds::Kind::Forum), Page::Permissions);
     }
 
     #[test]
