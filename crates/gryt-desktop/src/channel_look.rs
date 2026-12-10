@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::channel_poster as cp;
 use gryt_core::role_order::PRESETS;
@@ -8,17 +10,45 @@ use crate::sidebar_edit::Menu;
 use crate::theme::{self as t, rgb};
 use crate::{Client, Shared};
 
-// Each change writes at once, like the rest of the port's edit dialog: every control here is a click.
+static SAVES: AtomicU64 = AtomicU64::new(0);
+
+fn apply(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) -> Option<Command> {
+    let mut st = this.shared.lock().expect("ui state");
+    let st = &mut *st;
+    let item = st.edit_item.as_ref()?;
+    let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+    f(&mut st.edit_poster, &mut st.edit_colour);
+    Some(Command::SaveChannelLook { channel_id, poster: st.edit_poster.clone(), color: st.edit_colour.clone() })
+}
+
+// A click writes at once. A drag on the colour picker writes once it has been still for 400ms, as Gryt's debounce does.
 fn change(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) {
-    let command = {
-        let mut st = this.shared.lock().expect("ui state");
-        let st = &mut *st;
-        let Some(item) = st.edit_item.as_ref() else { return };
-        let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
-        f(&mut st.edit_poster, &mut st.edit_colour);
-        Command::SaveChannelLook { channel_id, poster: st.edit_poster.clone(), color: st.edit_colour.clone() }
-    };
-    let _ = this.commands.send(command);
+    SAVES.fetch_add(1, Ordering::Relaxed);
+    if let Some(command) = apply(this, f) {
+        let _ = this.commands.send(command);
+    }
+}
+
+fn change_later(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>), cx: &mut Context<Client>) {
+    let saves = SAVES.fetch_add(1, Ordering::Relaxed) + 1;
+    let Some(command) = apply(this, f) else { return };
+    let commands = this.commands.clone();
+    cx.spawn(async move |_, cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+        if SAVES.load(Ordering::Relaxed) == saves {
+            let _ = commands.send(command);
+        }
+    })
+    .detach();
+}
+
+fn custom(this: &mut Client, key: &'static str, hex: String, cx: &mut Context<Client>) {
+    match key {
+        "look-c1" => change_later(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex }))), cx),
+        "look-c2" => change_later(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex }))), cx),
+        _ => change_later(this, |_, colour| *colour = Some(hex), cx),
+    }
+    cx.notify();
 }
 
 fn edit(this: &mut Client, patch: Value) {
@@ -74,6 +104,30 @@ fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut
     for (i, (_, c)) in PRESETS.iter().enumerate() {
         row.push(dot(i + 1, Some(c), held.as_deref() == Some(c), cx));
     }
+    let shown = value.unwrap_or("#888888").to_string();
+    let any = div()
+        .flex_none()
+        .child(
+            div()
+                .id((key, 99u64))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(22.0))
+                .cursor_pointer()
+                .tooltip(crate::ui::tip("Any other colour"))
+                .child(div().w(px(18.0)).h(px(14.0)).border_1().border_color(gpui::rgb(0x777777)).bg(crate::member_card::css_colour(&shown).unwrap_or_else(|| gpui::rgb(0x888888))))
+                .on_mouse_down(MouseButton::Left, {
+                    let shown = shown.clone();
+                    move |_, window, cx| {
+                        cx.stop_propagation();
+                        crate::colour_picker::toggle(key, &shown, custom);
+                        window.refresh();
+                    }
+                }),
+        )
+        .children(crate::colour_picker::is_open(key).then(|| crate::colour_picker::popup(&shown, cx)).flatten());
+    row.push(any.into_any_element());
     div().flex().flex_wrap().items_center().gap_2().children(row).into_any_element()
 }
 
