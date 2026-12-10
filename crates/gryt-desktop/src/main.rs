@@ -8755,7 +8755,8 @@ impl Client {
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = {
             let mut st = self.shared.lock().expect("ui state");
-            let Some(m) = shown_message(&st, message_id) else {
+            // An edit goes out as plain chat:edit, so a sealed message has none.
+            let Some(m) = shown_message(&st, message_id).filter(|m| m.sealed.is_none()) else {
                 return;
             };
             st.editing = Some(message_id.to_string());
