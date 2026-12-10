@@ -4755,17 +4755,9 @@ impl Client {
         st.dm_hidden_expanded = !st.dm_hidden_expanded;
     }
 
-    pub fn say_not_ported(&self, what: &str) {
+    pub fn toast_bad(&self, key: &'static str, text: &str) {
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(
-            &mut st,
-            toasts::line(
-                "not-ported",
-                format!("{what} is its own row, not ported yet."),
-                toasts::Tone::Plain,
-                now_ms(),
-            ),
-        );
+        toasts::push(&mut st, toasts::line(key, text.to_string(), toasts::Tone::Bad, now_ms()));
     }
 
     pub fn hide_dm(&self, conversation_id: &str) {
