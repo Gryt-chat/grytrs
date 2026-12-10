@@ -11606,6 +11606,7 @@ fn parse() -> Result<Args, String> {
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
             "--register-protocol" => out.register_protocol = true,
+            login_item::AUTO_START_ARG => {}
             "--crashed" => crash::crashed(it.next().ok_or("--crashed wants a message")?),
             link if gryt_core::deep_link::in_args([link]).is_some() => out.link = Some(link.to_string()),
             flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
@@ -12609,6 +12610,7 @@ fn main() {
     }
     links::listen();
     tray::start();
+    login_item::sync();
     global_hotkeys::start();
     watched_programs::start();
     rich_presence::start();

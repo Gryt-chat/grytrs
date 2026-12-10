@@ -1,4 +1,6 @@
 const KEY: &str = "startWithWindows";
+const MINIMIZED_KEY: &str = "startMinimizedOnLogin";
+pub const AUTO_START_ARG: &str = "--gryt-autostart";
 
 #[cfg(target_os = "macos")]
 #[link(name = "ServiceManagement", kind = "framework")]
@@ -7,8 +9,8 @@ unsafe extern "C" {}
 pub fn supported() -> bool {
     #[cfg(target_os = "macos")]
     return objc2_foundation::NSBundle::mainBundle().bundlePath().to_string().ends_with(".app");
-    #[allow(unreachable_code)]
-    false
+    #[cfg(not(target_os = "macos"))]
+    cfg!(windows)
 }
 
 pub fn enabled() -> bool {
@@ -22,6 +24,76 @@ pub fn set(on: bool) {
     crate::tray::set_config(KEY, on);
     #[cfg(target_os = "macos")]
     mac::apply(on);
+    #[cfg(windows)]
+    win::apply(on);
+}
+
+pub fn sync() {
+    #[cfg(windows)]
+    std::thread::spawn(|| win::apply(enabled()));
+}
+
+pub fn start_minimized() -> bool {
+    cfg!(windows) && crate::tray::config_bool(MINIMIZED_KEY, false)
+}
+
+pub fn set_start_minimized(on: bool) {
+    crate::tray::set_config(MINIMIZED_KEY, on);
+}
+
+pub fn start_hidden() -> bool {
+    launched_at_login(std::env::args()) && start_minimized()
+}
+
+fn launched_at_login<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> bool {
+    args.into_iter().any(|a| a.as_ref() == AUTO_START_ARG)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn command_line(exe: &std::path::Path) -> String {
+    format!("\"{}\" {AUTO_START_ARG}", exe.display())
+}
+
+#[cfg(windows)]
+mod win {
+    const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+    fn reg(args: &[&str]) -> bool {
+        std::process::Command::new("reg").args(args).output().is_ok_and(|o| o.status.success())
+    }
+
+    pub fn apply(on: bool) {
+        let name = crate::APP_ID;
+        // Task Manager's off switch for the Run value lives here; a stale one would keep it from starting.
+        reg(&["delete", APPROVED, "/v", name, "/f"]);
+        if !on {
+            reg(&["delete", RUN, "/v", name, "/f"]);
+            return;
+        }
+        let Ok(exe) = std::env::current_exe() else { return };
+        let ok = reg(&["add", RUN, "/v", name, "/d", &super::command_line(&exe), "/f"]);
+        println!("login    run {ok}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_run_value_quotes_the_exe_and_adds_the_autostart_flag() {
+        let exe = std::path::Path::new(r"C:\Program Files\Gryt\gryt-desktop.exe");
+        assert_eq!(command_line(exe), r#""C:\Program Files\Gryt\gryt-desktop.exe" --gryt-autostart"#);
+    }
+
+    #[test]
+    fn only_the_autostart_flag_counts_as_a_login_launch() {
+        assert!(launched_at_login(["127.0.0.1:5199", "--gryt-autostart"]));
+        assert!(!launched_at_login(["127.0.0.1:5199", "--focus"]));
+        assert!(!launched_at_login(["--gryt-autostart=1"]));
+        assert!(!launched_at_login(Vec::<String>::new()));
+    }
 }
 
 #[cfg(target_os = "macos")]
