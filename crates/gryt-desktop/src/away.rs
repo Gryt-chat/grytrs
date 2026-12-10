@@ -11,7 +11,10 @@ pub fn focused() -> bool {
 
 pub fn start(focused: bool) -> bool {
     FOCUSED.store(focused, std::sync::atomic::Ordering::Relaxed);
-    let watch = AwayWatch::new(crate::now_ms(), focused);
+    let watch = match idle_ms() {
+        Some(_) => AwayWatch::with_system_idle(crate::now_ms(), focused),
+        None => AwayWatch::new(crate::now_ms(), focused),
+    };
     let away = watch.away();
     *WATCH.lock().expect("away") = Some(watch);
     away
@@ -22,7 +25,30 @@ pub fn current() -> bool {
 }
 
 fn with(f: impl FnOnce(&mut AwayWatch, i64) -> Option<bool>) -> Option<bool> {
-    WATCH.lock().expect("away").as_mut().and_then(|w| f(w, crate::now_ms()))
+    let idle = idle_ms();
+    WATCH.lock().expect("away").as_mut().and_then(|w| {
+        if let Some(ms) = idle {
+            w.system_idle(ms);
+        }
+        f(w, crate::now_ms())
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn idle_ms() -> Option<i64> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+    }
+    // SAFETY: a plain query; 0 is the combined session state and !0 any input event.
+    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(0, !0) };
+    seconds.is_finite().then(|| (seconds * 1000.0) as i64)
+}
+
+// shortcut: Windows (GetLastInputInfo) and Linux fall back to input in this window; port them per platform.
+#[cfg(not(target_os = "macos"))]
+fn idle_ms() -> Option<i64> {
+    None
 }
 
 pub fn focus(focused: bool) -> Option<bool> {

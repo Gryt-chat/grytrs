@@ -1,4 +1,4 @@
-pub const UNFOCUSED_MS: i64 = 60_000;
+pub const UNFOCUSED_MS: i64 = 5 * 60_000;
 pub const IDLE_MS: i64 = 5 * 60_000;
 pub const TICK_MS: i64 = 15_000;
 
@@ -22,12 +22,22 @@ pub fn is_away(a: &Activity, now: i64) -> bool {
 pub struct AwayWatch {
     activity: Activity,
     away: bool,
+    system_idle: Option<i64>,
 }
 
 impl AwayWatch {
     pub fn new(now: i64, focused: bool) -> Self {
         let activity = Activity { focused, blurred_at: if focused { None } else { Some(now) }, last_input: now };
-        Self { away: is_away(&activity, now), activity }
+        Self { away: is_away(&activity, now), activity, system_idle: None }
+    }
+
+    // Where the computer's idle time can be read, using another app counts as here.
+    pub fn with_system_idle(now: i64, focused: bool) -> Self {
+        Self { away: false, system_idle: Some(0), ..Self::new(now, focused) }
+    }
+
+    pub fn system_idle(&mut self, ms: i64) {
+        self.system_idle = Some(ms);
     }
 
     pub fn away(&self) -> bool {
@@ -35,7 +45,10 @@ impl AwayWatch {
     }
 
     fn check(&mut self, now: i64) -> Option<bool> {
-        let next = is_away(&self.activity, now);
+        let next = match self.system_idle {
+            Some(ms) => ms >= IDLE_MS,
+            None => is_away(&self.activity, now),
+        };
         (next != self.away).then(|| {
             self.away = next;
             next
