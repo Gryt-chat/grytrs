@@ -249,6 +249,8 @@ fn snapshot(st: &Shared) -> Value {
         "lightbox": st.lightbox,
         "editing": st.editing,
         "editLevel": st.edit_item.as_ref().map(|_| st.edit_level.wire()),
+        "away": crate::away::current(),
+        "systemIdleMs": crate::away::idle_ms(),
         "replyingTo": st.replying_to.as_ref().map(|m| m.message_id.clone()),
         "exhausted": st.exhausted,
         "window": st.present.is_some(),
