@@ -40,7 +40,7 @@ pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &m
                 cx.notify();
             }));
         layer = layer
-            .child(div().id("settings-scrim").absolute().inset_0().bg(gpui::rgba(0x08090c8c)).opacity(a).on_mouse_down(MouseButton::Left, shut))
+            .when(open, |l| l.child(div().id("settings-scrim").absolute().inset_0().bg(gpui::rgba(0x08090c8c)).on_mouse_down(MouseButton::Left, shut)))
             .child(
                 div()
                     .id("settings-drawer")

@@ -23,8 +23,9 @@ no overshoot when critically damped, velocity carried through a retarget and a r
 | `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | typing line, hover colours (`fade.rs`) |
 
 A TS spring with its own numbers keeps them (call bubbles 420/30, lightbox 380/36, rail drag
-400/30, voice panel 300/30 in `panel_motion.rs`, MobileSheet 400/36, VoiceSheetButton 400/24). A tween maps to the
-preset that settles in about its time: 0.36s height/width → `PANEL`, 0.15s colour → `QUICK`.
+400/30, voice panel 300/30 in `panel_motion.rs`, MobileSheet 400/36, VoiceSheetButton 400/24). A CSS transition on
+height, width or a transform runs as one (`transition.rs`), with the same duration and curve and
+CSS's reversing shortening. A 0.15s colour still maps to `QUICK`.
 Stay linear or constant: progress bars, spinners, the splash runner, ring sweep and deplete,
 the call timer.
 
@@ -72,8 +73,8 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | What | TS | Motion | Have |
 |---|---|---|---|
 | Message enters | `.gryt-message-enter` | 160ms `cubic-bezier(0.2,0.8,0.2,1)` | yes (`ui.rs`) |
-| Composer grows | `.chat-editor-textarea` | height 0.36s `(0.4,0,0.2,1)` | yes, `PANEL` |
-| Attachment preview height | `.chat-editor-file-preview` | height 0.36s, 70 focused / 36 not | yes, `PANEL` (`composer.rs`) |
+| Composer grows | `.chat-editor-textarea` | height 0.36s `(0.4,0,0.2,1)` | yes, the same transition (`transition.rs`); taffy's zero-width and unbounded probes don't move it |
+| Attachment preview height | `.chat-editor-file-preview` | height 0.36s, 70 focused / 36 not | yes, the same transition (`composer.rs`) |
 | Typing line | `TypingIndicator` | height+opacity 0.15s easeOut | yes, `QUICK` (`chat_motion.rs`) |
 | Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; drawn smaller round its middle, a leaving one shrinks to 0 so the rest close up |
 | Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
@@ -93,7 +94,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Channel/DM list and member list fold | `ServerSidebar`, `MemberSidebarPanel` | width spring 380/34 | yes, `PANEL`, keeps velocity now |
 | DM list width | `serverView` | width spring 380/34 | yes, the left `Fold` in `side_fold.rs` folds it as it does the channel list |
 | DM info panel | `serverView` | width + marginLeft spring 380/34 | yes, `PANEL` (`dm_info::slot`) |
-| Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, `PANEL` (`panel_motion.rs`) |
+| Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, the same transition (`panel_motion::expand`) |
 | Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | yes, 300/30 (`panel_motion.rs`), drawn at its full width in a clipped slot that also takes back the row's gaps |
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
 | Folder opens | `ChannelList` | rows fade 0.2s from y −8, rows below on a layout spring 350/30 | yes: `channel_motion.rs`. The web animates no height here; that 0.25s belongs to the voice members block |
@@ -121,7 +122,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 |---|---|---|---|
 | Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | yes: a dialog over another draws no scrim of its own, as Base UI does, and the one underneath gets black at 40% and a 3px backdrop blur over its box, 160ms ease (`ui::over_nested`) |
-| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, `PANEL` (`panel_motion::drawer`) |
+| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | yes, the same transition (`panel_motion::drawer`); the scrim comes and goes at once, as Gryt's has no transition |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, the same tween (`reveal::reveal_tween`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | yes: accent-a4 held to 55% of 1600 ms, then ease-out to clear, after the page glides the row to centre (`scroll_centre`) |
 | Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks, and the create step's error, on Motion's default for a block that names no transition, 0.3s `(0.25,0.1,0.35,1)` (`reveal::reveal_default`). The glide is on the empty Gryt's Welcome page, which the port doesn't have yet |

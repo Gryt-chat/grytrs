@@ -103,7 +103,7 @@ pub struct Composer {
     marked_range: Option<Range<usize>>,
     last_layout: Option<Laid>,
     scroll_y: Pixels,
-    grow: Option<(gryt_core::spring::Spring, std::time::Instant)>,
+    grow: Option<crate::transition::Transition>,
     last_bounds: Option<Bounds<Pixels>>,
     target: Arc<Mutex<crate::ActiveTarget>>,
     typing_sent: Option<std::time::Instant>,
@@ -1446,13 +1446,8 @@ fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<P
     Laid { text, rows, line_height }
 }
 
-fn grow(state: &mut Option<(gryt_core::spring::Spring, std::time::Instant)>, natural: f32) -> f32 {
-    let now = std::time::Instant::now();
-    let (spring, at) = state.get_or_insert_with(|| (gryt_core::spring::Spring::new(natural as f64, gryt_core::spring::PANEL), now));
-    spring.set_target(natural as f64);
-    spring.step(now.duration_since(*at).as_secs_f64());
-    *at = now;
-    spring.value as f32
+fn grow(state: &mut Option<crate::transition::Transition>, natural: f32) -> f32 {
+    state.get_or_insert_with(|| crate::transition::Transition::at(natural)).follow(natural, 360.0, crate::transition::STANDARD)
 }
 
 struct Line {
@@ -1522,7 +1517,9 @@ impl Element for Line {
             if rows > 0 {
                 return size(width.unwrap_or_default(), natural);
             }
-            size(width.unwrap_or_default(), px(composer.update(cx, |c, _| grow(&mut c.grow, f32::from(natural)))))
+            // Taffy also probes at width 0 and unbounded; only a real width may move the tween.
+            let real = width.is_some_and(|w| w > px(0.0));
+            size(width.unwrap_or_default(), px(composer.update(cx, |c, _| if real { grow(&mut c.grow, f32::from(natural)) } else { c.grow.map_or(f32::from(natural), |g| g.now()) })))
         });
         (id, ())
     }
@@ -1537,7 +1534,7 @@ impl Element for Line {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let composer = self.composer.read(cx);
-        if composer.grow.is_some_and(|(s, _)| !s.is_settled()) {
+        if composer.grow.is_some_and(|g| g.moving()) {
             window.request_animation_frame();
         }
         let content = composer.content.clone();
@@ -1897,7 +1894,7 @@ impl Composer {
         if self.staged.is_empty() {
             return None;
         }
-        let tall = 36.0 + 34.0 * crate::chat_motion::follow("staged-tall", has_focus, gryt_core::spring::PANEL);
+        let tall = 36.0 + 34.0 * crate::transition::css("staged-tall", if has_focus { 1.0 } else { 0.0 }, 360.0, crate::transition::STANDARD);
         let n = self.staged.len();
         let tiles: Vec<AnyElement> = self.staged.iter().enumerate().map(|(ix, f)| {
             let top = if f.mime.starts_with("image/") {

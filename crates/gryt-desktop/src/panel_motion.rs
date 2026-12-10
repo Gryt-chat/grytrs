@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use gryt_core::spring::{Preset, Spring, PANEL};
+use gryt_core::spring::{Preset, Spring};
 
 const VOICE: Preset = Preset { stiffness: 300.0, damping: 30.0, mass: 1.0 };
 
@@ -13,7 +13,6 @@ struct Voice {
 
 thread_local! {
     static VOICE_PANEL: RefCell<Voice> = RefCell::new(Voice { channel: None, full: 0.0, spring: Spring::new(0.0, VOICE), at: 0 });
-    static EXPAND: RefCell<(Spring, i64)> = RefCell::new((Spring::new(0.0, PANEL), 0));
 }
 
 fn step(spring: &mut Spring, at: &mut i64, now: i64) {
@@ -58,25 +57,9 @@ pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyEl
 }
 
 pub fn expand(expanded: bool) -> f32 {
-    let now = crate::now_ms();
-    EXPAND.with(|e| {
-        let (spring, at) = &mut *e.borrow_mut();
-        spring.set_target(if expanded { 1.0 } else { 0.0 });
-        step(spring, at, now);
-        spring.value as f32
-    })
-}
-
-thread_local! {
-    static DRAWER: RefCell<(Spring, i64)> = RefCell::new((Spring::new(0.0, PANEL), 0));
+    crate::transition::css("thread-expand", if expanded { 1.0 } else { 0.0 }, 360.0, crate::transition::STANDARD)
 }
 
 pub fn drawer(open: bool) -> f32 {
-    let now = crate::now_ms();
-    DRAWER.with(|e| {
-        let (spring, at) = &mut *e.borrow_mut();
-        spring.set_target(if open { 1.0 } else { 0.0 });
-        step(spring, at, now);
-        spring.value as f32
-    })
+    crate::transition::css("settings-drawer", if open { 1.0 } else { 0.0 }, 180.0, crate::transition::EASE_OUT)
 }
