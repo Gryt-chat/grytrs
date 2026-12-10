@@ -195,6 +195,73 @@ impl Client {
         });
     }
 
+    pub fn choose_icon(&self, cx: &mut Context<Client>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let _ = this.update(cx, |this, _| this.upload_icon(path));
+        })
+        .detach();
+    }
+
+    fn upload_icon(&self, path: std::path::PathBuf) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let mime = gryt_core::emoji_files::mime_of(&name);
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let (base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
+            let refused = so::refusal(!st.failed, !st.token.is_empty(), can_edit).or_else(|| {
+                if size > so::MAX_ICON_BYTES {
+                    Some(so::ICON_TOO_LARGE)
+                } else if mime == "application/octet-stream" {
+                    Some(so::ICON_FORMAT)
+                } else {
+                    None
+                }
+            });
+            if let Some(why) = refused {
+                toasts::push(&mut st, toasts::line("overview-icon", why, toasts::Tone::Bad, crate::now_ms()));
+                return;
+            }
+            if st.overview.uploading_icon || st.overview.clearing_icon {
+                return;
+            }
+            st.overview.uploading_icon = true;
+            (st.http_base(), st.token.clone())
+        };
+        let shared = self.shared.clone();
+        let commands = self.commands.clone();
+        std::thread::spawn(move || {
+            let sent = match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let boundary = gryt_core::http::boundary();
+                    let form = gryt_core::http::multipart(&[], "file", &name, mime, &bytes, &boundary);
+                    let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+                    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+                    rt.block_on(gryt_core::http::send("POST", &format!("{base}/api/server/icon"), 64 * 1024, Some(&token), Some(&body))).ok()
+                }
+                Err(_) => None,
+            };
+            let (text, tone) = match sent {
+                Some(r) if (200..300).contains(&r.status) => {
+                    let _ = commands.send(gryt_core::session::Command::GetServerSettings);
+                    (so::ICON_UPDATED.to_string(), toasts::Tone::Good)
+                }
+                Some(r) => (so::response_error(r.status, &String::from_utf8_lossy(&r.body)), toasts::Tone::Bad),
+                None => (so::UPLOAD_FAILED.to_string(), toasts::Tone::Bad),
+            };
+            let mut st = shared.lock().expect("ui state");
+            st.overview.uploading_icon = false;
+            if tone == toasts::Tone::Good {
+                st.overview.has_icon = true;
+            }
+            toasts::push(&mut st, toasts::line("overview-icon", &text, tone, crate::now_ms()));
+            crate::wake();
+        });
+    }
+
     pub fn save_overview_field(&self, which: &str, cx: &mut Context<Client>) {
         let Some(field) = self.overview_fields.get(which) else { return };
         let text = field.read(cx).text().to_string();
@@ -564,6 +631,7 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                 .gap_3()
                 .child(
                     div()
+                        .id("ov-icon-tile")
                         .flex()
                         .items_center()
                         .justify_center()
@@ -571,6 +639,9 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                         .size(px(64.0))
                         .rounded(px(t::radius_md()))
                         .bg(rgb(t::tile_colour(&s.display_name)))
+                        .when(can_edit, |d| {
+                            d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.choose_icon(cx)))
+                        })
                         .child(icons::icon(icons::CAMERA_FILL, 20.0, t::ON_ACCENT)),
                 )
                 .child(

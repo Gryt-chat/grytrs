@@ -598,8 +598,8 @@ here, ahead of everything else, against the TSX.
 - [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
       `compareVersions`. Gryt telling whoever manages the server that it is
       older than a published fix, read from the real `gryt.chat/changelog.json`.
-      Two gaps: the feed is fetched once at startup rather than every six
-      hours; and dismissals are in memory where the web client uses
+      The feed is asked for again once a copy is six hours old, when a screen
+      that reads it draws. One gap: dismissals are in memory where the web client uses
       `localStorage`, so they come back next run, which is how a device that
       cannot store them behaves there anyway. `hostedHere` is true for a
       server this app hosts (`embedded_server`), through `hostedServerAt`.
@@ -1795,9 +1795,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       need.", `manage_roles` alone opens Members, Role editor and Channel
       permissions across three groups, and a server that sent no list shows
       all fourteen — `findings/server-settings.md`.
-      One gap: the version lines draw the
-      server's own version only; the SFU and media worker come from
-      `useVersionStatus`, which asks a release feed this port does not call.
+      The version lines carry the server's own, the SFU's and the media
+      worker's, with an update chip on each that has one.
 - [x] `ServerSettingsModal`'s newer layout (GRYT-2442, part 1): nine tabs
       with no headings, Overview, Settings, Members, Invites, Roles, Emoji,
       Moderation, Integrations and Hosting, and the open tab's pages listed
@@ -1904,7 +1903,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       picker and text field (GRYT-2336). Clear icon shows only while
       `iconUrl` is set, confirms, then sends the DELETE and asks for the
       settings again. Checked on a Rust server: the file and the row went.
-      One gap: the icon is an upload with no file picker here.
+      Clicking the icon tile opens the platform picker and posts the file to
+      `/api/server/icon`, refusing a file over 25MB or not a PNG, JPEG, WebP, GIF
+      or AVIF by its extension, then asks for the settings again.
 - [x] `ServerRolesTab`, with `lib/memberFacts.ts` as `member_facts.rs` in
       Core. Who holds which role, and the facts every surface showing a
       member has to answer the same way.
@@ -2057,7 +2058,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       at once, but in GPUI a click on something that takes no focus
       doesn't leave it. `hook list` prints each name as the server last
       sent it. The channel picker is the shared `select` menu, and a pick
-      sends a `PATCH`. One gap: the avatar upload isn't ported.
+      sends a `PATCH`. Clicking the avatar opens the platform picker, uploads to
+      `/api/uploads/webhook-avatar` and patches `avatar_file_id` onto the hook.
 - [x] `ServerEmojisTab` in the dialog. The tab was already ported and hung
       off the side panel, because the settings dialog didn't exist yet. Now
       `emoji_upload::tab` draws the upload box, the queue, the importers
@@ -2206,9 +2208,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `User not found`, and six seconds later the toast said the server was
       too old. Gryt does the same, because the hook only listens for its
       two answers. See `findings/report-user.md`.
-      Two gaps. The field is one line where Gryt's wraps over three rows, and
-      nothing opens the dialog until the member card's Report button is
-      ported.
+      One gap. The field is one line where Gryt's wraps over three rows. The
+      member card's Report button and the user menu open the dialog.
 - [x] `reportDialog` as `bug_report.rs` in Core and in the desktop crate,
       with `buildReport` and `describeAttached` from `@gryt/core` and the
       status messages from `submit.ts`. Both kinds, the two folds, the log
