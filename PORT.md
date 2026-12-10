@@ -4030,9 +4030,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       used to highlight everything after it. `activeFilterToken` finds the
       `from:`, `in:`, `has:`, `before:` or `after:` being typed at the end of
       the box. Both match Gryt's own code for 400 cases in
-      `tests/message_search_fixtures.jsonl`. The date helpers read local
-      time, so they aren't here yet. The port's search box has no filter
-      chips to use the token.
+      `tests/message_search_fixtures.jsonl`. `parseSearchDate` is
+      `parse_search_date`, with today's local date passed in so core reads no
+      clock. The search box's `before:`/`after:` chips use it. `yesterday` is
+      the day before today. Gryt subtracts 24 hours, which lands a day early
+      in the first hour after a spring-forward. `groupByDay` stays in
+      `search_panel.rs`, which starts a new day header when the local date
+      changes.
 - [x] `lib/callMembers.ts`, as `call_members.rs`. The server leaves a DM
       call's id off the clients in it. `voice:call:members` only goes to the
       call's room, so hearing it proves who's in the call. This writes each
