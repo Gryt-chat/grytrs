@@ -2286,10 +2286,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     }
 
     Some(
-        div()
-            .id("menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("menu-backdrop")
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -2910,7 +2907,7 @@ fn row_inner(
                 .when(!short, |d| d.right_0())
                 .opacity(shown.clamp(0.0, 1.0))
                 .when(shown <= 0.0, |d| d.invisible())
-                .child(toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}"))))
+                .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
         })
         .children(reply_quote(&m, messages, &seen))
         .map(|d| {
@@ -4031,7 +4028,7 @@ fn format_bar(
             .left(px(crate::composer::PLUS_SIZE + crate::composer::PLUS_GAP + 1.0))
             .w(px(0.0))
             .h(px(0.0))
-            .child(bar)
+            .child(crate::ui::scaled(0.94 + 0.06 * v, bar))
             .into_any_element(),
     )
 }
