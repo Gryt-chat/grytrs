@@ -108,6 +108,11 @@ impl Client {
                     o.external_emojis = Some(next);
                     ("externalEmojis", next)
                 }
+                "ov-link" => {
+                    let next = !o.link_history.unwrap_or(false);
+                    o.link_history = Some(next);
+                    ("linkHistory", next)
+                }
                 _ => return None,
             })
         };
@@ -328,6 +333,13 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                         cx,
                     )),
             );
+        if let Some(on) = s.link_history {
+            page = page.child(
+                section(so::LINK_HISTORY)
+                    .child(switch_row("ov-link", on, so::LINK_HISTORY_SWITCH, can_edit, cx))
+                    .child(note(so::LINK_HISTORY_NOTE, t::MUTED)),
+            );
+        }
     }
     if shows("joining") {
         page = page
