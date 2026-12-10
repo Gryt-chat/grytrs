@@ -965,7 +965,10 @@ here, ahead of everything else, against the TSX.
       off the corner, the three-button action row on hover, and `LinkCard`
       over the preview cache this client already has.
       `IncomingCallCard` is the ring, bottom right over the toasts, with
-      Answer and Decline. `CallCapsuleFace` is the rail's in-call face: the
+      Answer and Decline. It is fed by `call:incoming` (titled from the
+      conversation, falling back to the caller), ended by `call:withdrawn`
+      or the server's `expires_at`, and Decline sends `call:decline`.
+      `call:ringing`, the outgoing half, still has no card. `CallCapsuleFace` is the rail's in-call face: the
       green double ring, the pill around it and the controls, and the card
       off it with the clock and the faces of up to five people.
       Checked on the dev server: a real `chat:new` from `gryt-connect` made a
@@ -1495,9 +1498,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a count, `contact messages everyone` letting the next one in with calls
       staying at friends, and the sixth new conversation in the window
       reading "in a burst" — `findings/contact-filter.md`.
-      One gap. Opening a row admits it and re-asks that server for its list,
-      which is right, but the ring half has no caller: `call:incoming` is a
-      debug verb here rather than an event.
+      Opening a row admits it and re-asks that server for its list. A real
+      `call:incoming` now goes through `judge_ring` before it rings, and a
+      held one lands in the filtered list as a call. Tests only: written
+      from reading, not built or run, and nothing was checked against a
+      server.
       What the guard knows and what it held back are saved under the web
       client's keys and shapes, `gryt_contact_knowledge` per host and
       `gryt_contact_filtered` across hosts (`contact_store.rs`). A later
