@@ -249,6 +249,21 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
+- [x] The channel column as icons (GRYT-2630), `useChannelIcons` and
+      `iconsOnly`. At 960px and under, outside mini mode, the column is 56px
+      of 40px squares with names in tooltips, which #926 had already done.
+      This row adds the two parts it didn't have. The header is Gryt's
+      icons branch: a 32px neutral `IconButton` with the initials in muted
+      text inside the surface's own 16px padding, so 66px tall rather than
+      50px. And the column glides between 200 and 56 on `SIDEBAR_SPRING`
+      while the rows switch at once, as the web's inner div does.
+      Checked with `width 961`, `width 960` (and a shot mid-glide), `width
+      521` and `width 520` on the debug socket: the trigger probe went from
+      198 by 56 to 28 by 32, centred on the column, and the menu still opens
+      from it. Two gaps left. The menu opens 2px from the window edge, where
+      Base UI would push it to 8. And Gryt keeps a folder child's 14px indent
+      in the icon column, which pushes its square off centre; this port
+      centres it, and I didn't copy that.
 - [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. The dot and the card both show the camera, through a second layer for the stream. Windows got its second layer in GRYT-2287.
 - [x] `MemberSidebar` — and `.member-row` in `style.css`
 - [x] `MemberIdentityCard` — and `memberCard.css`
