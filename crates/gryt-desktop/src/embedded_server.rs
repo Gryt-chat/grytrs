@@ -96,6 +96,75 @@ fn binary(name: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+fn pids_file() -> PathBuf {
+    root().join("children.pids")
+}
+
+fn remember(child: &Child, name: &str) {
+    let _ = std::fs::create_dir_all(root());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(pids_file()) {
+        let _ = writeln!(f, "{} {} {name}", std::process::id(), child.id());
+    }
+}
+
+fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(cmd, 0x0800_0000);
+    cmd.stdin(Stdio::null()).stderr(Stdio::null())
+}
+
+fn is(pid: u32, name: &str) -> bool {
+    #[cfg(windows)]
+    let out = quiet(Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])).output();
+    #[cfg(not(windows))]
+    let out = quiet(Command::new("ps").args(["-p", &pid.to_string(), "-o", "comm="])).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let image = text.trim().trim_start_matches('"').split('"').next().unwrap_or("");
+    std::path::Path::new(image).file_stem().is_some_and(|s| s == name)
+}
+
+fn end(pid: u32, name: &str) {
+    #[cfg(windows)]
+    let _ = quiet(Command::new("taskkill").args(["/PID", &pid.to_string(), "/F", "/T"])).status();
+    #[cfg(not(windows))]
+    {
+        let _ = quiet(Command::new("kill").arg(pid.to_string())).status();
+        for _ in 0..20 {
+            if !is(pid, name) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = quiet(Command::new("kill").args(["-9", &pid.to_string()])).status();
+    }
+}
+
+// A crashed or force-quit app leaves its server and SFU holding the ports the next start needs.
+fn stop_leftovers() {
+    let Ok(text) = std::fs::read_to_string(pids_file()) else { return };
+    let me = std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default();
+    let mut keep = String::new();
+    for line in text.lines() {
+        let mut p = line.split(' ');
+        let (Some(app), Some(child), Some(name)) = (p.next().and_then(|s| s.parse().ok()), p.next().and_then(|s| s.parse().ok()), p.next()) else { continue };
+        if app != std::process::id() && is(app, &me) {
+            keep.push_str(line);
+            keep.push('\n');
+        } else if is(child, name) {
+            println!("hosting  stopped a leftover {name} (pid {child})");
+            end(child, name);
+        }
+    }
+    let _ = std::fs::write(pids_file(), keep);
+}
+
+fn forget_mine() {
+    let Ok(text) = std::fs::read_to_string(pids_file()) else { return };
+    let mine = format!("{} ", std::process::id());
+    let keep: String = text.lines().filter(|l| !l.starts_with(&mine)).map(|l| format!("{l}\n")).collect();
+    let _ = std::fs::write(pids_file(), keep);
+}
+
 pub fn available() -> bool {
     binary("gryt-server").is_some() && binary("gryt-sfu").is_some()
 }
@@ -289,6 +358,7 @@ fn ensure_sfu(m: &mut Manager, c: &Config) -> Result<(), String> {
         cmd.env("STUN_SERVERS", stun);
     }
     let mut child = cmd.spawn().map_err(|e| format!("Failed to start SFU ({e})"))?;
+    remember(&child, "gryt-sfu");
     m.runs += 1;
     let run = m.runs;
     pipe(&mut child, None, Source::Sfu, move || sfu_exited(run));
@@ -331,6 +401,7 @@ fn spawn_server(m: &mut Manager, id: &str) -> Result<(), String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Failed to start server ({e})"))?;
+    remember(&child, "gryt-server");
     let (owner, run, port) = (id.to_string(), inst.run, inst.config.server_port);
     let watch = owner.clone();
     pipe(&mut child, Some(owner.clone()), Source::Server, move || server_exited(&owner, run));
@@ -521,6 +592,7 @@ pub fn stop_all() {
             stop_in(m, &id);
         }
     });
+    forget_mine();
 }
 
 pub fn dismiss_error(id: &str) {
@@ -553,6 +625,7 @@ pub fn auto_start_if_needed() {
     if !available() {
         return;
     }
+    stop_leftovers();
     let present = ec::list_server_ids(&root());
     let wanted: Vec<String> = auto_start_ids().into_iter().filter(|id| present.contains(id)).collect();
     if !wanted.is_empty() {
