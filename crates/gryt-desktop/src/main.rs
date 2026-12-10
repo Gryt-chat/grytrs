@@ -8814,25 +8814,6 @@ impl Client {
         }
     }
 
-    fn jump_to_unread(&self, above: bool) {
-        let target = {
-            let st = self.shared.lock().expect("ui state");
-            let mut waiting: Vec<String> = st
-                .channels
-                .iter()
-                .filter(|c| st.unread.get(&c.id).copied().unwrap_or(0) > 0)
-                .map(|c| c.id.clone())
-                .collect();
-            if above {
-                waiting.reverse();
-            }
-            waiting.into_iter().next()
-        };
-        if let Some(id) = target {
-            self.open_channel(&id);
-        }
-    }
-
     fn open_channel(&self, id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -9009,86 +8990,144 @@ impl Client {
     }
 }
 
+// Off-screen activity on one side: its mentions, and the row a click goes to, as UnreadScroller picks it.
 fn waiting(
     scroll: &gpui::ScrollHandle,
     view: &Shared,
     drawn: &[(usize, String)],
     above: bool,
-) -> Option<usize> {
+) -> Option<(usize, usize)> {
     let viewport = scroll.bounds();
-    let mut found: Option<usize> = None;
+    let mut off: Vec<(usize, usize)> = Vec::new();
     for (ix, id) in drawn.iter() {
         let mentions = view.mentions.get(id.as_str()).copied().unwrap_or(0);
         if view.unread.get(id.as_str()).copied().unwrap_or(0) == 0 && mentions == 0 {
             continue;
         }
-        let Some(row) = scroll.bounds_for_item(*ix) else { continue };
+        let Some(row) = list_row(*ix) else { continue };
         if row.size.height <= px(0.0) {
             continue;
         }
         let middle = row.origin.y + row.size.height / 2.0;
-        let off = if above {
-            middle < viewport.origin.y
-        } else {
-            middle > viewport.bottom()
-        };
-        if !off {
-            continue;
+        if if above { middle < viewport.origin.y } else { middle > viewport.bottom() } {
+            off.push((*ix, mentions));
         }
-        *found.get_or_insert(0) += mentions;
     }
-    found
+    if above {
+        off.reverse();
+    }
+    let total: usize = off.iter().map(|(_, m)| m).sum();
+    let target = off.iter().find(|(_, m)| total == 0 || *m > 0).or(off.first())?.0;
+    Some((total, target))
 }
 
-fn unread_pill(above: bool, mentions: usize, icons: bool, cx: &mut Context<Client>) -> gpui::AnyElement {
+#[derive(Clone, Copy)]
+struct ListGlide {
+    from: f32,
+    to: f32,
+    since: i64,
+    ms: f32,
+    last: f32,
+}
+
+thread_local! {
+    static LIST_GLIDE: std::cell::Cell<Option<ListGlide>> = const { std::cell::Cell::new(None) };
+    static LIST_ROWS: std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+// The rows sit in one wrapper inside the scroller, so the handle's bounds_for_item only knows the first.
+fn list_row(ix: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+    LIST_ROWS.with(|r| r.borrow().get(ix).copied())
+}
+
+// Chromium's smooth scrollIntoView, measured on Electron 40: sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1).
+fn glide_list_to(scroll: &gpui::ScrollHandle, ix: usize) {
+    let Some(row) = list_row(ix) else { return };
+    let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
+    let from = f32::from(scroll.offset().y);
+    let to = (from - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
+    let ms = (to - from).abs().sqrt() / 60.0 * 1000.0;
+    LIST_GLIDE.set(Some(ListGlide { from, to, since: now_ms(), ms, last: from }));
+    wake();
+}
+
+fn step_list_glide(scroll: &gpui::ScrollHandle) {
+    let Some(g) = LIST_GLIDE.get() else { return };
+    let at = scroll.offset();
+    if (f32::from(at.y) - g.last).abs() > 0.5 {
+        LIST_GLIDE.set(None);
+        return;
+    }
+    let now = now_ms();
+    let p = ((now - g.since) as f32 / g.ms.max(1.0)).clamp(0.0, 1.0);
+    let y = g.from + (g.to - g.from) * t::cubic_bezier(0.4, 0.0, 0.0, 1.0, p);
+    scroll.set_offset(gpui::point(at.x, px(y)));
+    if p < 1.0 {
+        LIST_GLIDE.set(Some(ListGlide { last: y, ..g }));
+        ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        LIST_GLIDE.set(None);
+    }
+}
+
+// CSS brightness(1.1), which the pill takes on hover.
+fn brighter(c: u32) -> u32 {
+    let ch = |s: u32| ((((c >> s) & 0xff) as f32 * 1.1).round() as u32).min(255);
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
     } else {
         "New activity".to_string()
     };
     let colour = if mentions > 0 { t::ACCENT_11 } else { t::UNREAD };
+    let group = if above { "unread-above" } else { "unread-below" };
     let arrow = icons::icon(
         if above { icons::ARROW_UP_BOLD } else { icons::ARROW_DOWN_BOLD },
         12.0,
         t::NEUTRAL_12,
     );
-    let body = div()
-        .font_family(t::font_body_semibold())
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(colour))
-        .child(label);
+    let body = if icons {
+        div().size(px(8.0)).rounded_full().bg(rgb(colour)).group_hover(group, move |d| d.bg(rgb(brighter(colour))))
+    } else {
+        div()
+            .font_family(t::font_body_semibold())
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(colour))
+            .group_hover(group, move |d| d.text_color(rgb(brighter(colour))))
+            .child(label)
+    };
     let pill = div()
-        .id(if above { "unread-above" } else { "unread-below" })
-        .absolute()
+        .id(group)
+        .group(group)
         .flex()
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .when(icons, |d| d.size(px(32.0)).left(px(12.0)).rounded_full())
+        .when(icons, |d| d.size(px(32.0)).rounded_full())
         .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded(px(t::radius_control())))
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
+        .hover(|d| d.bg(rgb(brighter(t::NEUTRAL_3))).border_color(rgb(brighter(t::NEUTRAL_6))))
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::NEUTRAL_12))
         .shadow_lg()
         .cursor_pointer();
-    let pill = if above { pill.top(px(8.0)) } else { pill.bottom(px(8.0)) };
-    let pill = if icons {
-        pill.child(arrow)
-    } else if above {
-        pill.child(arrow).child(body)
-    } else {
-        pill.child(body).child(arrow)
-    };
-    pill.on_mouse_down(
+    let pill = if above { pill.child(arrow).child(body) } else { pill.child(body).child(arrow) };
+    let pill = pill.on_mouse_down(
         MouseButton::Left,
-        cx.listener(move |this, _, _, cx| {
-            this.jump_to_unread(above);
+        cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation();
+            glide_list_to(&scroll, target);
             cx.notify();
         }),
-    )
-    .into_any_element()
+    );
+    let lane = div().absolute().left_0().right_0().flex().justify_center();
+    let lane = if above { lane.top(px(8.0)) } else { lane.bottom(px(8.0)) };
+    lane.child(pill).into_any_element()
 }
 
 fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
@@ -9384,8 +9423,9 @@ fn sidebar(
         .collect();
 
     let icons = view.channel_icons();
-    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, icons, cx));
-    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, icons, cx));
+    step_list_glide(&scroll);
+    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
+    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
@@ -9477,7 +9517,11 @@ fn sidebar(
         .items_center()
         .children(drawn_rows)
         .children(ghosts)
-        .on_children_prepainted(move |bounds, window, _| channel_motion::measured(&bounds[..shown.min(bounds.len())], window));
+        .on_children_prepainted(move |bounds, window, _| {
+            let rows = &bounds[..shown.min(bounds.len())];
+            LIST_ROWS.with(|r| *r.borrow_mut() = rows.to_vec());
+            channel_motion::measured(rows, window)
+        });
     div()
         .flex()
         .flex_col()

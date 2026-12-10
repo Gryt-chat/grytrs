@@ -84,7 +84,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Poll result bars | `.poll-bar` | width 300ms ease | yes, `glide`: a new count starts from the width shown, and a bar seen for the first time doesn't move, as a CSS transition doesn't on mount |
 | Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | no |
 | Lightbox | `react-motion-lightbox` | springs 380/36, flick | yes |
-| Spoiler/profanity reveal | `ProfanityBlur` | transition | no |
+| Spoiler/profanity reveal | `ProfanityBlur` | `filter 0.2s` on the blurred span | nothing to port: a click swaps the blurred span for another element, so the transition never runs |
 
 ### Lists and panels
 
@@ -98,9 +98,9 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
 | Folder opens | `ChannelList` | height+opacity 0.25s | no: its rows fade in and the ones below spring down (`channel_motion.rs`), but there's no height; `reveal.rs` doesn't fit a flat list |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
-| Filtered contacts | `FilteredContacts` | opacity 0.15s | no |
+| Filtered contacts | `FilteredContacts` | opacity 0.15s in and out, not on first mount | yes, `fade` on `easeInOut` (a Motion transition with only a duration uses it), drawn until it has faded out |
 | Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade.rs`: the server menu, folder names, the call's face strip, and every `ui::button` and `ui::icon_button` (`fade::over`). Next: the rows that use `group_hover` |
-| Unread scroller pill | `UnreadScroller` | transition | no |
+| Unread scroller pill | `UnreadScroller` | `transition-colors` on fixed colours, so nothing moves; a click is a smooth `scrollIntoView` | yes: the list glides on Chromium's curve, measured on Electron 40 as sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1) (`glide_list_to`) |
 
 ### Call
 
