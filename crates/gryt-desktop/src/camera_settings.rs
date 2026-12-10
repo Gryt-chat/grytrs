@@ -19,6 +19,17 @@ fn quality_label(q: &str) -> String {
     if q == "native" { "Native (camera default)".into() } else { sq::quality_label(q) }
 }
 
+// Gryt's settings preview words its errors apart from the call's (cameraSettings.tsx).
+fn page_error(e: &'static str) -> &'static str {
+    if e.starts_with("Camera access was denied") {
+        "Camera access was denied. Check your browser or system permissions."
+    } else if e.starts_with("No camera detected") {
+        e
+    } else {
+        "Failed to start camera preview. Please try again."
+    }
+}
+
 fn block(title: &'static str, control: AnyElement) -> AnyElement {
     div().flex().flex_col().gap_2().child(div().font_family(t::font_body_medium()).child(title)).child(control).into_any_element()
 }
@@ -124,7 +135,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .text_color(rgb(0xffffff))
             .child(format!("{}\u{d7}{}{}", m.width, m.height, if live { " sent" } else { "" }))
     });
-    let error = crate::camera_ui::preview_error();
+    let error = crate::camera_ui::preview_error().map(page_error);
     let preview = div()
         .relative()
         .w_full()
@@ -157,9 +168,15 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         }));
 
     let devices = crate::camera::devices();
-    let device_label = devices.iter().find(|(d, _)| *d == device).or(devices.first()).map_or("No cameras found".to_string(), |(_, n)| n.clone());
+    let device_label = devices.iter().find(|(d, _)| *d == device).map_or("Select a camera".to_string(), |(_, n)| n.clone());
     let device_options = devices.into_iter().map(|(d, n)| (n, d == device, store("cameraID", json!(d)))).collect();
     let max_height = crate::camera::capabilities(&device).ceiling.map(|m| m.height);
+    if let (Some(mh), Some((_, h))) = (max_height, sq::quality_box(&quality)) {
+        if f64::from(h) > mh {
+            crate::user_store_file::set("cameraQuality", json!("native"));
+            crate::camera_ui::restart();
+        }
+    }
     let quality_options = sq::camera_quality_order()
         .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
         .map(|q| (quality_label(q), q == quality, store("cameraQuality", json!(q))))
@@ -207,4 +224,16 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             cx,
         ))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_error;
+
+    #[test]
+    fn the_preview_words_its_errors_as_gryts_settings_page_does() {
+        assert_eq!(page_error("Camera access was denied. Check your permissions."), "Camera access was denied. Check your browser or system permissions.");
+        assert_eq!(page_error("No camera detected. Make sure one is connected."), "No camera detected. Make sure one is connected.");
+        assert_eq!(page_error("Failed to start camera — is it in use by another application?"), "Failed to start camera preview. Please try again.");
+    }
 }

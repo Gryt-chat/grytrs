@@ -246,6 +246,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
             let _: () = unsafe { msg_send![device_class, requestAccessForMediaType: AVMediaTypeVideo, completionHandler: &*block] };
             return Ok(());
         }
+        1 | 2 => return Err("Camera access was denied. Check your permissions."),
         _ => return Err("Failed to start camera. Please try again."),
     }
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
