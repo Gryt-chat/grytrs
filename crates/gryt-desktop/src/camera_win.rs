@@ -24,6 +24,12 @@ static KEYFRAME: AtomicBool = AtomicBool::new(false);
 static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SHOWN: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
+static KEYS: AtomicU64 = AtomicU64::new(0);
+static PACED: AtomicU64 = AtomicU64::new(0);
+static NATIVE_FPS: AtomicU64 = AtomicU64::new(0);
+static STAMP: AtomicU64 = AtomicU64::new(u64::MAX);
+const SMOOTH: Duration = Duration::from_millis(20);
+static OVERWRITTEN: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static TARGET: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
@@ -193,10 +199,12 @@ fn open(device: &str, quality: &str, fps: u32) -> Result<(IMFSourceReader, Devic
         }
         let fit = sq::quality_box(quality);
         let picked = sq::best_mode(&modes, fit, fps);
+        NATIVE_FPS.store(0, Ordering::Relaxed);
         if let Some(i) = picked {
             reader.SetCurrentMediaType(stream, None, &natives[i]).map_err(|_| FAILED)?;
             let sub = natives[i].GetGUID(&MF_MT_SUBTYPE).map(|g| format!("{g:?}")).unwrap_or_default();
             *NATIVE.lock().unwrap() = format!("{sub} {:?}", modes[i]);
+            NATIVE_FPS.store(modes[i].2.to_bits(), Ordering::Relaxed);
         }
         let native = picked.map_or((640, 480), |i| (modes[i].0, modes[i].1));
         let (w, h) = inside(native, fit);
@@ -222,6 +230,7 @@ fn read(reader: &IMFSourceReader, size: &mut (u32, u32)) -> windows::core::Resul
             *size = (w, h);
         }
         let Some(sample) = sample else { return Ok(None) };
+        STAMP.store(sample.GetSampleTime().map_or(u64::MAX, |t| t as u64 / 10), Ordering::Relaxed);
         let buffer = sample.ConvertToContiguousBuffer()?;
         let (w, h) = (size.0 as usize, size.1 as usize);
         let mut data = vec![0u8; w * h * 3 / 2];
@@ -368,6 +377,24 @@ fn synthetic(fps: u32) -> impl FnMut(&mut (u32, u32)) -> windows::core::Result<O
     }
 }
 
+// The smallest value seen in the last two windows, so one slow start or a clock step ages out.
+#[derive(Default)]
+struct MinWindow {
+    now: Option<i64>,
+    last: Option<i64>,
+    since: Option<Instant>,
+}
+
+impl MinWindow {
+    fn push(&mut self, v: i64, at: Instant) -> i64 {
+        if self.since.is_none_or(|s| at.duration_since(s) >= Duration::from_secs(2)) {
+            (self.last, self.now, self.since) = (self.now, None, Some(at));
+        }
+        self.now = Some(self.now.map_or(v, |n| n.min(v)));
+        self.last.map_or(self.now.unwrap(), |l| l.min(self.now.unwrap()))
+    }
+}
+
 fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::core::Result<Option<Nv12>>, presenter: &mut Option<crate::video_presenter::Presenter>, w: u32, h: u32, fps: u32, kbps: u32, flipped: bool) {
     if GENERATION.load(Ordering::Relaxed) != generation {
         return;
@@ -379,11 +406,14 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
     }
     // Reading and encoding on one thread falls behind the camera, and the reader then hands out a queued, stale frame.
     let newest: (Mutex<(Option<Nv12>, bool)>, std::sync::Condvar) = (Mutex::new((None, false)), std::sync::Condvar::new());
-    let every = Duration::from_secs_f64(0.9 / f64::from(fps.max(1)));
     std::thread::scope(|s| {
         s.spawn(|| work(generation, &newest, presenter, fps, kbps, flipped));
         let mut size = (w, h);
-        let mut last: Option<Instant> = None;
+        // Only a camera faster than the chosen rate needs thinning; at its own rate a late frame then an early one is jitter.
+        let mut pace = (f64::from_bits(NATIVE_FPS.load(Ordering::Relaxed)) > f64::from(fps) + 1.0).then(|| gryt_core::video_rate::FramePace::new(fps));
+        STAMP.store(u64::MAX, Ordering::Relaxed);
+        let epoch = Instant::now();
+        let mut lead = MinWindow::default();
         while GENERATION.load(Ordering::Relaxed) == generation {
             let was = size;
             let asked = Instant::now();
@@ -402,12 +432,22 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
                     break;
                 }
             };
-            let now = Instant::now();
-            if last.is_some_and(|l| now - l < every) {
+            // Media Foundation hands frames over late and then in pairs; release them on the camera's own clock instead.
+            let stamp = STAMP.load(Ordering::Relaxed);
+            if stamp != u64::MAX {
+                let now = Instant::now();
+                let ahead = now.duration_since(epoch).as_micros() as i64 - stamp as i64;
+                let base = lead.push(ahead, now);
+                let release = epoch + Duration::from_micros((stamp as i64 + base).max(0) as u64) + SMOOTH;
+                std::thread::sleep(release.saturating_duration_since(now));
+            }
+            if pace.as_mut().is_some_and(|p| !p.take(Instant::now())) {
+                PACED.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
-            last = Some(now);
-            newest.0.lock().unwrap().0 = Some(frame);
+            if newest.0.lock().unwrap().0.replace(frame).is_some() {
+                OVERWRITTEN.fetch_add(1, Ordering::Relaxed);
+            }
             newest.1.notify_one();
         }
         newest.0.lock().unwrap().1 = true;
@@ -510,6 +550,7 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
                     };
                     BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                     SENT.fetch_add(1, Ordering::Relaxed);
+                    KEYS.fetch_add(u64::from(e.keyframe), Ordering::Relaxed);
                     sent += e.data.len() as u64;
                     crate::video_receive::send(head, e.data);
                 }
@@ -575,6 +616,9 @@ pub fn stats() -> serde_json::Value {
         "size": *SIZE.lock().unwrap(),
         "ceiling": capabilities("").ceiling.map(|m| (m.width, m.height, m.fps)),
         "sent": sent,
+        "keys": KEYS.load(Ordering::Relaxed),
+        "paced": PACED.load(Ordering::Relaxed),
+        "overwritten": OVERWRITTEN.load(Ordering::Relaxed),
         "fps": sent as f64 / secs,
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
         "targetKbps": TARGET.load(Ordering::Relaxed) / 1000,
@@ -589,6 +633,15 @@ pub fn stats() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_start_ages_out_after_two_windows() {
+        let (t, mut w) = (Instant::now(), MinWindow::default());
+        assert_eq!(w.push(50, t), 50);
+        assert_eq!(w.push(10, t + Duration::from_millis(500)), 10);
+        assert_eq!(w.push(30, t + Duration::from_secs(2)), 10);
+        assert_eq!(w.push(40, t + Duration::from_secs(4)), 30);
+    }
 
     #[test]
     fn a_flip_mirrors_both_planes_and_keeps_chroma_pairs() {
