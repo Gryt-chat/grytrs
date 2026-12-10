@@ -28,6 +28,8 @@ pub mod events {
     pub const DM_OPEN: &str = "dm:open";
     pub const DM_OPENED: &str = "dm:opened";
     pub const DM_LEFT: &str = "dm:left";
+    pub const SERVER_LEAVE: &str = "server:leave";
+    pub const SERVER_LEFT: &str = "server:left";
     pub const DM_ERROR: &str = "dm:error";
     pub const SERVER_CLIENTS: &str = "server:clients";
     pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
