@@ -8,7 +8,7 @@ use gryt_core::webhooks as wh;
 
 use crate::composer::Composer;
 use crate::select::Pick;
-use crate::{icons, images, theme as t, ui, ChannelRow, Client, Shared};
+use crate::{icons, images, theme as t, toasts, ui, ChannelRow, Client, Shared};
 
 static PICKED_CHANNEL: Mutex<Option<(String, String)>> = Mutex::new(None);
 
@@ -133,7 +133,7 @@ fn card(
                 .w_full()
                 .items_start()
                 .gap_3()
-                .child(avatar(view, hook, &typed))
+                .child(avatar_button(&hook.webhook_id, avatar(view, hook, &typed), cx))
                 .child(
                     div()
                         .flex()
@@ -194,6 +194,77 @@ fn card(
                 ),
         )
         .into_any_element()
+}
+
+fn avatar_button(id: &str, face: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    let id = id.to_string();
+    div()
+        .id(gpui::SharedString::from(format!("webhook-avatar-{id}")))
+        .flex_none()
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| choose_avatar(id.clone(), cx)))
+        .child(face)
+        .into_any_element()
+}
+
+fn choose_avatar(id: String, cx: &mut Context<Client>) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else { return };
+        let Some(path) = paths.into_iter().next() else { return };
+        let _ = this.update(cx, |this, _| upload_avatar(this, id, path));
+    })
+    .detach();
+}
+
+fn upload_avatar(c: &Client, id: String, path: std::path::PathBuf) {
+    let (base, token) = {
+        let st = c.shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    let shared = c.shared.clone();
+    std::thread::spawn(move || {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let mime = gryt_core::emoji_files::mime_of(&name);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let uploaded = (|| -> Result<String, String> {
+            let bytes = std::fs::read(&path).map_err(|_| wh::AVATAR_FAILED.to_string())?;
+            if !matches!(mime, "image/png" | "image/jpeg" | "image/webp" | "image/gif") {
+                return Err(wh::AVATAR_FAILED.to_string());
+            }
+            let boundary = gryt_core::http::boundary();
+            let form = gryt_core::http::multipart(&[], "file", &name, mime, &bytes, &boundary);
+            let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+            let url = format!("{base}/api/uploads/webhook-avatar");
+            let r = rt.block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&token), Some(&body))).map_err(|_| wh::AVATAR_FAILED.to_string())?;
+            let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+            if r.status == 404 {
+                return Err(wh::AVATAR_NEEDS_UPDATE.to_string());
+            }
+            match data.get("fileId").and_then(|v| v.as_str()) {
+                Some(file_id) if (200..300).contains(&r.status) => Ok(file_id.to_string()),
+                _ => Err(data.get("message").and_then(|v| v.as_str()).filter(|m| !m.is_empty()).unwrap_or(wh::AVATAR_FAILED).to_string()),
+            }
+        })();
+        let answer = uploaded.map(|file_id| {
+            let patch = serde_json::json!({ "avatar_file_id": file_id }).to_string();
+            let url = format!("{base}/api/webhooks/{id}");
+            let sent = rt.block_on(gryt_core::http::send("PATCH", &url, 256 * 1024, Some(&token), Some(&gryt_core::http::Body::json(patch.as_bytes()))));
+            sent.ok().filter(|r| (200..300).contains(&r.status)).map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default())
+        });
+        let mut st = shared.lock().expect("ui state");
+        match answer {
+            Ok(saved) => {
+                let ok = saved.is_some();
+                crate::apply_webhook_answer(&mut st, crate::Hook::Saved(id), saved);
+                if ok {
+                    toasts::push(&mut st, toasts::line("webhooks", wh::AVATAR_UPDATED, toasts::Tone::Good, crate::now_ms()));
+                }
+            }
+            Err(why) => toasts::push(&mut st, toasts::line("webhooks", &why, toasts::Tone::Bad, crate::now_ms())),
+        }
+        crate::wake();
+    });
 }
 
 fn avatar(view: &Shared, hook: &wh::Webhook, name: &str) -> AnyElement {

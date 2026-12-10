@@ -27,13 +27,18 @@ pub fn releases() -> Option<Releases> {
     releases_held().lock().expect("releases").clone()
 }
 
+const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+static ASKED_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
 pub fn load() {
     {
-        let mut held = feed().lock().expect("changelog");
-        if held.is_some() {
+        let mut asked = ASKED_AT.lock().expect("changelog asked");
+        if asked.is_some_and(|at| at.elapsed() < MAX_AGE) {
             return;
         }
-        *held = Some(Vec::new());
+        *asked = Some(std::time::Instant::now());
+        feed().lock().expect("changelog").get_or_insert_with(Vec::new);
     }
     let into = feed().clone();
     std::thread::spawn(move || {
