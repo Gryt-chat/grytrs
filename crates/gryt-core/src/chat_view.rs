@@ -45,6 +45,13 @@ pub fn placeholder_for(s: &Placeholder) -> String {
     }
 }
 
+pub const VOICE_TEXT_NOTICE: &str =
+    "There\u{2019}s no text chat here right now. It\u{2019}s either switched off for this channel, or you need to join the call first.";
+
+pub fn voice_text_hidden(is_call_channel: bool, connected: bool, text_in_voice: bool) -> bool {
+    is_call_channel && !(connected && text_in_voice)
+}
+
 pub fn editor_disabled(s: &Placeholder, mls_held: bool) -> bool {
     s.offline_line.is_some() || s.voice_text_hidden || !s.may_send || !s.may_read || mls_held
 }
@@ -95,6 +102,14 @@ mod tests {
         assert!(editor_disabled(&Placeholder { may_read: false, ..base() }, false));
         assert!(editor_disabled(&Placeholder { may_send: false, ..base() }, false));
         assert!(editor_disabled(&base(), true));
+    }
+
+    #[test]
+    fn a_call_channels_chat_needs_the_call_and_the_setting() {
+        assert!(!voice_text_hidden(true, true, true));
+        assert!(voice_text_hidden(true, false, true));
+        assert!(voice_text_hidden(true, true, false));
+        assert!(!voice_text_hidden(false, false, false));
     }
 
     #[test]
