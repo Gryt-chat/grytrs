@@ -4751,8 +4751,8 @@ Still open from that pass:
   goes over the card's colour, unfaded. Its height follows what's on the
   card. So the layer measures itself and asks for one more frame when that
   changes, like when the drawer opens. Checked with `waves-1` covering Echo's
-  card. Not done: the icon pattern needs Gryt's icon set. A server emoji
-  draws the default ✨, where Gryt fetches the picture.
+  card. The icon pattern and server emoji draw now, see the Choose icon and
+  Choose emoji notes under Card settings.
 - [x] The message menu has Gryt's items and rules now. Quick reactions need
   `add_reactions`. Open thread or Start thread comes after Reply, and Report
   needs `report_messages`, sent as `chat:report` with a toast for either
