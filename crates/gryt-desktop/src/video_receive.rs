@@ -64,6 +64,8 @@ pub struct StreamStats {
     pub shown_ms: Option<f32>,
     pub freezes: u32,
     pub max_gap_ms: f32,
+    pub max_shown_gap_ms: f32,
+    pub hitches: u32,
     pub keys: u32,
 }
 
@@ -78,6 +80,8 @@ struct Tally {
     shown_us: i64,
     shown_n: u32,
     max_gap_us: u64,
+    max_shown_gap_us: u64,
+    hitches: u32,
     keys: u32,
 }
 
@@ -89,8 +93,13 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
 
 pub fn inbound() -> serde_json::Value {
     let stats = STATS.lock().unwrap();
-    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "kbps": st.kbps, "arrivalMs": st.arrival_ms, "shownMs": st.shown_ms, "freezes": st.freezes, "maxGapMs": st.max_gap_ms, "keys": st.keys, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
+    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "kbps": st.kbps, "arrivalMs": st.arrival_ms, "shownMs": st.shown_ms, "freezes": st.freezes, "maxGapMs": st.max_gap_ms, "maxShownGapMs": st.max_shown_gap_ms, "hitches": st.hitches, "keys": st.keys, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
     serde_json::Value::Object(streams.collect())
+}
+
+// Half a frame late at the rate the stream ran last second; 25 ms until a second has been seen.
+fn hitch_after(interval_us: u64) -> u64 {
+    if interval_us == 0 { 25_000 } else { interval_us * 3 / 2 }
 }
 
 fn age_us(stamp: u32) -> Option<i64> {
@@ -205,7 +214,7 @@ pub async fn run(offer: VideoOffer) {
         (Some(u), false) => eprintln!("video    session {} to {}", u.session, u.addrs.join(", ")),
         _ => eprintln!("video    over /video-ws"),
     }
-    let (frames, decode) = mpsc::channel::<Frame>();
+    let (frames, decode) = mpsc::channel::<(Frame, Instant)>();
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
@@ -243,7 +252,7 @@ pub async fn run(offer: VideoOffer) {
                         continue;
                     }
                     for f in asm.push(sender, &bytes, Instant::now()) {
-                        if frames.send(f).is_err() {
+                        if frames.send((f, Instant::now())).is_err() {
                             return;
                         }
                     }
@@ -294,15 +303,16 @@ pub async fn run(offer: VideoOffer) {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn decode_and_present(frames: mpsc::Receiver<Frame>) {
+fn decode_and_present(frames: mpsc::Receiver<(Frame, Instant)>) {
     for _ in frames {}
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-fn decode_and_present(frames: mpsc::Receiver<Frame>) {
+fn decode_and_present(frames: mpsc::Receiver<(Frame, Instant)>) {
     let mut streams: HashMap<u64, (Decoder, Presenter, Instant, u8)> = HashMap::new();
     let mut asked: HashMap<u64, Instant> = HashMap::new();
     let mut tallies: HashMap<u64, (Instant, Tally, Option<Instant>, u32)> = HashMap::new();
+    let mut playout: HashMap<u64, (gryt_core::video_rate::Playout, Option<Instant>, u64)> = HashMap::new();
     let mut hevc_errors = 0u32;
     loop {
         let frame = match frames.recv_timeout(Duration::from_millis(500)) {
@@ -310,7 +320,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        if let Some(f) = frame.filter(|f| crate::h264::decodes(f.codec)) {
+        if let Some((f, arrived)) = frame.filter(|(f, _)| crate::h264::decodes(f.codec)) {
             let id = id_of(&f);
             let fresh = streams.get(&id).is_none_or(|s| s.3 != f.codec);
             if fresh && !f.keyframe {
@@ -366,7 +376,8 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             *last = Some(came);
             tally.frames += 1;
             tally.bytes += f.data.len() as u64;
-            if let Some(a) = age_us(f.timestamp) {
+            let landed = age_us(f.timestamp).map(|a| a - arrived.elapsed().as_micros() as i64);
+            if let Some(a) = landed {
                 tally.arrival_us += a;
                 tally.arrival_n += 1;
             }
@@ -382,7 +393,18 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                     tally.decode_us += came.elapsed().as_micros() as u64;
                     if let Some(p) = pictures.last() {
                         size = Some(picture_size(p));
+                        #[cfg_attr(target_os = "macos", allow(unused_variables))]
+                        let (play, shown_at, interval_us) = playout.entry(id).or_default();
+                        #[cfg(not(target_os = "macos"))]
+                        if let Some(a) = landed {
+                            std::thread::sleep(play.hold(a, arrived.elapsed().as_micros() as i64, Instant::now()));
+                        }
                         let at = Instant::now();
+                        if let Some(prev) = shown_at.replace(at) {
+                            let gap = at.duration_since(prev).as_micros() as u64;
+                            tally.max_shown_gap_us = tally.max_shown_gap_us.max(gap);
+                            tally.hitches += u32::from(gap > hitch_after(*interval_us));
+                        }
                         #[cfg(windows)]
                         let shown = presenter.show(p);
                         #[cfg(not(windows))]
@@ -416,13 +438,16 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             if secs >= 1.0 {
                 let n = tally.frames.max(1) as f32;
                 entry.fps = tally.frames as f32 / secs;
+                if let Some(p) = playout.get_mut(&id) {
+                    p.2 = if entry.fps >= 1.0 { (1_000_000.0 / entry.fps) as u64 } else { 0 };
+                }
                 entry.kbps = tally.bytes as f32 * 8.0 / 1000.0 / secs;
                 entry.arrival_ms = (tally.arrival_n > 0).then(|| tally.arrival_us as f32 / tally.arrival_n as f32 / 1000.0);
                 entry.decode_ms = tally.decode_us as f32 / n / 1000.0;
                 entry.present_ms = tally.present_us as f32 / n / 1000.0;
                 entry.shown_ms = (tally.shown_n > 0).then(|| tally.shown_us as f32 / tally.shown_n as f32 / 1000.0);
                 entry.freezes = *freezes;
-                (entry.max_gap_ms, entry.keys) = (tally.max_gap_us as f32 / 1000.0, tally.keys);
+                (entry.max_gap_ms, entry.max_shown_gap_ms, entry.hitches, entry.keys) = (tally.max_gap_us as f32 / 1000.0, tally.max_shown_gap_us as f32 / 1000.0, tally.hitches, tally.keys);
                 (*since, *tally) = (came, Tally::default());
             }
         }
@@ -430,6 +455,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
         streams.retain(|_, (_, _, seen, _)| seen.elapsed() < QUIET);
         if streams.len() != before {
             tallies.retain(|id, _| streams.contains_key(id));
+            playout.retain(|id, _| streams.contains_key(id));
             if let Some(stats) = STATS.lock().unwrap().as_mut() {
                 stats.retain(|id, _| streams.contains_key(id));
             }
@@ -449,4 +475,14 @@ fn shown_changed<T>(streams: &HashMap<u64, T>) {
 
 pub fn shown() -> Vec<u64> {
     SHOWN.lock().unwrap().clone()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_hitch_is_a_frame_and_a_half_at_the_rate_seen_last() {
+        assert_eq!(super::hitch_after(0), 25_000);
+        assert_eq!(super::hitch_after(16_666), 24_999);
+        assert_eq!(super::hitch_after(40_000), 60_000);
+    }
 }

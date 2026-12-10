@@ -101,6 +101,48 @@ impl SenderDelay {
     }
 }
 
+// The smallest value seen in the last two windows, so one slow start or a clock step ages out.
+#[derive(Default)]
+pub struct MinWindow {
+    now: Option<i64>,
+    last: Option<i64>,
+    since: Option<Instant>,
+}
+
+impl MinWindow {
+    pub fn push(&mut self, v: i64, at: Instant) -> i64 {
+        if self.since.is_none_or(|s| at.duration_since(s) >= Duration::from_secs(2)) {
+            (self.last, self.now, self.since) = (self.now, None, Some(at));
+        }
+        self.now = Some(self.now.map_or(v, |n| n.min(v)));
+        self.last.map_or(self.now.unwrap(), |l| l.min(self.now.unwrap()))
+    }
+}
+
+const MAX_HOLD_US: i64 = 40_000;
+const RECENT: usize = 120;
+
+// Ages are taken on arrival: time a frame spent queued behind another stream's hold must not raise the target.
+#[derive(Default)]
+pub struct Playout {
+    quickest: MinWindow,
+    recent: std::collections::VecDeque<i64>,
+}
+
+impl Playout {
+    pub fn hold(&mut self, age_us: i64, waited_us: i64, at: Instant) -> Duration {
+        let base = self.quickest.push(age_us, at);
+        if self.recent.len() == RECENT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(age_us);
+        let mut spread: Vec<i64> = self.recent.iter().map(|a| a - base).collect();
+        spread.sort_unstable();
+        let margin = spread[spread.len() * 9 / 10].clamp(0, MAX_HOLD_US);
+        Duration::from_micros((base + margin - age_us - waited_us).clamp(0, MAX_HOLD_US) as u64)
+    }
+}
+
 // Paced by when the next frame is due, not by the gap since the last: a 340 fps source sends every other frame at a gap test.
 pub struct FramePace {
     interval: Duration,
@@ -263,6 +305,29 @@ impl RateControl {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_slow_start_ages_out_after_two_windows() {
+        let (t, mut w) = (std::time::Instant::now(), super::MinWindow::default());
+        assert_eq!(w.push(50, t), 50);
+        assert_eq!(w.push(10, t + std::time::Duration::from_millis(500)), 10);
+        assert_eq!(w.push(30, t + std::time::Duration::from_secs(2)), 10);
+        assert_eq!(w.push(40, t + std::time::Duration::from_secs(4)), 30);
+    }
+
+    #[test]
+    fn a_late_frame_shows_at_once_and_an_early_one_waits() {
+        let (t, mut p) = (std::time::Instant::now(), super::Playout::default());
+        let ms = std::time::Duration::from_millis;
+        for _ in 0..8 {
+            assert_eq!(p.hold(10_000, 0, t), ms(0));
+        }
+        assert_eq!(p.hold(30_000, 0, t), ms(0));
+        assert_eq!(p.hold(30_000, 0, t), ms(0));
+        assert_eq!(p.hold(10_000, 0, t), ms(20));
+        assert_eq!(p.hold(10_000, 15_000, t), ms(5));
+        assert_eq!(p.hold(90_000, 0, t), ms(0));
+    }
+
     use super::*;
 
     #[test]

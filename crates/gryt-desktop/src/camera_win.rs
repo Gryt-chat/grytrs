@@ -377,24 +377,6 @@ fn synthetic(fps: u32) -> impl FnMut(&mut (u32, u32)) -> windows::core::Result<O
     }
 }
 
-// The smallest value seen in the last two windows, so one slow start or a clock step ages out.
-#[derive(Default)]
-struct MinWindow {
-    now: Option<i64>,
-    last: Option<i64>,
-    since: Option<Instant>,
-}
-
-impl MinWindow {
-    fn push(&mut self, v: i64, at: Instant) -> i64 {
-        if self.since.is_none_or(|s| at.duration_since(s) >= Duration::from_secs(2)) {
-            (self.last, self.now, self.since) = (self.now, None, Some(at));
-        }
-        self.now = Some(self.now.map_or(v, |n| n.min(v)));
-        self.last.map_or(self.now.unwrap(), |l| l.min(self.now.unwrap()))
-    }
-}
-
 fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::core::Result<Option<Nv12>>, presenter: &mut Option<crate::video_presenter::Presenter>, w: u32, h: u32, fps: u32, kbps: u32, flipped: bool) {
     if GENERATION.load(Ordering::Relaxed) != generation {
         return;
@@ -413,7 +395,7 @@ fn capture(generation: u64, mut next: impl FnMut(&mut (u32, u32)) -> windows::co
         let mut pace = (f64::from_bits(NATIVE_FPS.load(Ordering::Relaxed)) > f64::from(fps) + 1.0).then(|| gryt_core::video_rate::FramePace::new(fps));
         STAMP.store(u64::MAX, Ordering::Relaxed);
         let epoch = Instant::now();
-        let mut lead = MinWindow::default();
+        let mut lead = gryt_core::video_rate::MinWindow::default();
         while GENERATION.load(Ordering::Relaxed) == generation {
             let was = size;
             let asked = Instant::now();
@@ -633,15 +615,6 @@ pub fn stats() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_slow_start_ages_out_after_two_windows() {
-        let (t, mut w) = (Instant::now(), MinWindow::default());
-        assert_eq!(w.push(50, t), 50);
-        assert_eq!(w.push(10, t + Duration::from_millis(500)), 10);
-        assert_eq!(w.push(30, t + Duration::from_secs(2)), 10);
-        assert_eq!(w.push(40, t + Duration::from_secs(4)), 30);
-    }
 
     #[test]
     fn a_flip_mirrors_both_planes_and_keeps_chroma_pairs() {
