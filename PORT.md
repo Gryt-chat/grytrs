@@ -443,9 +443,15 @@ here, ahead of everything else, against the TSX.
       its other caller, the member card's avatar, which is the case the store
       exists for: the card closes under the picture.
 - [x] `MediaContextMenu` — the right-click menu, over `@gryt/ui`'s
-      `ContextMenu`. Two gaps: the emoji submenu is a whole picker nested in the menu, so the
-      smiley opens this client's own picker; and there is no Report row,
-      because nothing here reports a message yet.
+      `ContextMenu`. The file rows come in Gryt's order: Copy Image with the
+      picture icon, Save As, Copy Link, a rule, then Open in Browser. A
+      sealed file stops after Save As, as Gryt's opened one does. Report
+      sits between Edit and Delete when the role has `report_messages`, the
+      same row the message menu has. Checked on a file's menu on a local
+      server, and pressing Report there got "Report submitted" back. Copy
+      Image wasn't seen, since nobody had posted a picture there. One gap:
+      the emoji submenu is a whole picker nested in the menu, so the smiley
+      opens this client's own picker.
 - [x] `LinkPreviewCard` — and `@gryt/core`'s `links/preview.ts` and
       `links/providers.ts`, which carry the card rule, the failure wording,
       the URL scan and the seventy-six sites we know by name. The provider
@@ -492,9 +498,19 @@ here, ahead of everything else, against the TSX.
       payload colour as one dot and never behind text, fields on
       `--gryt-surface-raised` with a non-inline one taking its own row, and
       `drawsMessageText`, so the summary the server writes for a client that
-      cannot draw cards is hidden by one that can. One gap: `url` makes the
-      whole card a link there and here the title is the click target, because
-      a card-wide handler would eat the author link and the picture.
+      cannot draw cards is hidden by one that can. With a `url` the whole
+      card is the link, as in Gryt: a pointer over all of it, the border
+      going to `neutral-8` on hover on the quick fade, and the title
+      underlined while the card's hovered. A link in the description, the
+      author's link and a picture keep their own click. The author's name
+      is a link when its `url` is http(s), and a picture opens the
+      lightbox. `url` counts only as Gryt's `openableUrl` has it: http or
+      https in any case, with no spaces. Hover on the card and on the
+      author was checked against a webhook's card on a local server. No
+      click was pressed, since it opens the browser, and the pictures
+      weren't drawn, since that server won't fetch from a local address.
+      Gaps: there's no text selection here for a click to skip, and no
+      `underline-offset-2`.
 - [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
       and `poll:updated` patching the row rather than resending the message.
       Who picked an option is a tooltip, as in Gryt, with you as You and
@@ -2510,7 +2526,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server, which answered "Invalid invite code." `node scripts/gq.mjs
       accept join` presses Join. Blocked in part.
       Signing in says it isn't ported, since there are no accounts. The code
-      field doesn't normalise as you type, only when it's read.
+      field normalises as you type, as Gryt runs `normalizeCode` on each
+      change: whitespace goes and it lowercases, and when that changes the
+      text the caret goes to the end, as a controlled input's does. It's
+      the same field as the add-server dialog's code, which Gryt normalises
+      the same way. Checked by typing a code with capitals and a space into
+      an invite from a local server, which came out "abcd".
 - [x] `discovery` and `useLanDiscovery`, with the raw mDNS browse from
       `electron/lanDiscovery.ts`, as `lan_discovery.rs` in Core and
       `discovery.rs` in the desktop crate. Core builds the `_gryt._tcp` PTR
@@ -3740,7 +3761,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       moved to Core's `confirm_phrase.rs` with 2 tests. A click outside does
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
-      The backdrop is blurred (`backdrop_blur`).
+      The backdrop is AlertDialog's: black at 60% behind a 3px blur, its
+      `bg-black/60` and `--gryt-backdrop-blur`, through `ui::scrim`, the one
+      every modal uses. Checked with the kick confirmation on a local
+      server, where the page behind came out dimmed and blurred.
 - [x] A crash, in `crash.rs`, as the desktop app has it: Electron's
       `render-process-gone` dialog rather than the web `CrashScreen`. In
       GPUI a panic ends the process, so a panic on the main thread opens
@@ -4854,7 +4878,8 @@ Still open from that pass:
   `edit_own_messages`, and deleting your own needs `delete_own_messages`. The
   emoji are plain text at 14px, the picker button carries Base UI's submenu
   caret, and items are 36px tall. Every label lands within 1px of Gryt's.
-  Report hasn't been tried against a server yet.
+  Report was tried once on a local server, on a file's menu, and got
+  "Report submitted" back.
 - [x] `cdp.mjs rclick x,y` right-clicks for real. Gryt leaves the reaction
   row out of a menu opened by a synthetic event, since that's how the hover
   bar's ••• opens it, so a dispatched `contextmenu` shows the wrong menu.

@@ -65,7 +65,10 @@ fn block(
                 .max_w(px(420.0))
                 .cursor_pointer()
                 .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::radius_md())))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&src))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&src);
+                })
                 .into_any_element();
         }
         _ => {}
@@ -373,6 +376,7 @@ fn line_text(
             .on_click(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
                 move |hit, window, cx| {
+                    cx.stop_propagation();
                     let Some(url) = targets.get(hit) else { return };
                     if let Some(n) = url.strip_prefix("blur:") {
                         let _ = actions.send(crate::debug::Request::Reveal {
@@ -1643,8 +1647,10 @@ fn card_colour(colour: Option<&str>) -> Option<u32> {
 
 fn openable(url: Option<&str>) -> Option<String> {
     let url = url?.trim();
-    (url.starts_with("http://") || url.starts_with("https://"))
-        .then(|| url.to_string())
+    let rest = ["http://", "https://"]
+        .iter()
+        .find_map(|p| url.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &url[p.len()..]))?;
+    (!rest.is_empty() && !rest.chars().any(char::is_whitespace)).then(|| url.to_string())
 }
 
 fn card_dot(colour: u32) -> AnyElement {
@@ -1679,9 +1685,9 @@ fn webhook_card(
         .and_then(|url| images::cache().get(&url));
 
     let mut head = div().flex().min_w(px(0.0)).gap_3();
-    if let Some(thumb) = thumbnail {
+    if let (Some(thumb), Some(file)) = (thumbnail, card.thumbnail_file_id.clone()) {
         head = head.child(
-            div()
+            card_picture(file, cx)
                 .flex_none()
                 .size(px(40.0))
                 .rounded(px(t::radius_sm()))
@@ -1697,6 +1703,26 @@ fn webhook_card(
         .justify_center()
         .gap(px(2.0));
     if let Some(author) = &card.author {
+        let name = div()
+            .id(("card-author", (ix * 8 + n) as u64))
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::MUTED))
+            .child(author.name.clone());
+        let name = match openable(author.url.as_deref()) {
+            Some(url) => name
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .active(|s| s.opacity(0.8))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                }),
+            None => name,
+        };
         lines = lines.child(
             div()
                 .flex()
@@ -1704,20 +1730,10 @@ fn webhook_card(
                 .items_center()
                 .gap_2()
                 .child(card_dot(colour))
-                .child(
-                    div()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
-                        .child(author.name.clone()),
-                ),
+                .child(name),
         );
     }
     if let Some(title) = card.title.clone() {
-        let open = card_url.clone();
         lines = lines.child(
             div()
                 .id(("card-title", (ix * 8 + n) as u64))
@@ -1730,21 +1746,17 @@ fn webhook_card(
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(if card_url.is_some() { t::ACCENT_11 } else { t::TEXT }))
-                .when(card_url.is_some(), |d| d.cursor_pointer())
+                .when(card_url.is_some(), |d| {
+                    d.group_hover(CARD_GROUP, |s| s.underline()).active(|s| s.opacity(0.8))
+                })
                 .children(card.author.is_none().then(|| card_dot(colour)))
-                .child(div().min_w(px(0.0)).child(title))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |_, _, _, cx| {
-                        if let Some(url) = &open {
-                            cx.open_url(url);
-                        }
-                    }),
-                ),
+                .child(div().min_w(px(0.0)).child(title)),
         );
     }
 
     let mut body = div()
+        .id(("webhook-card", (ix * 8 + n) as u64))
+        .group(CARD_GROUP)
         .flex()
         .flex_col()
         .w_full()
@@ -1814,9 +1826,9 @@ fn webhook_card(
         );
     }
 
-    if let Some(picture) = picture {
+    if let (Some(picture), Some(file)) = (picture, card.image_file_id.clone()) {
         body = body.child(
-            div()
+            card_picture(file, cx)
                 .w_full()
                 .max_h(px(288.0))
                 .overflow_hidden()
@@ -1852,7 +1864,29 @@ fn webhook_card(
         );
     }
 
-    body.into_any_element()
+    match card_url {
+        Some(url) => crate::fade::fill(
+            body.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)),
+            rgb(t::BG),
+            rgb(t::BG),
+        )
+        .border(rgb(t::BORDER), rgb(t::NEUTRAL_8))
+        .into_any_element(),
+        None => body.into_any_element(),
+    }
+}
+
+const CARD_GROUP: &str = "webhook-card";
+
+fn card_picture(file: String, cx: &mut Context<Client>) -> gpui::Div {
+    div().on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.open_lightbox(vec![file.clone()], 0);
+            cx.notify();
+        }),
+    )
 }
 
 fn card_time(iso: &str) -> Option<String> {
@@ -2195,33 +2229,11 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     let mut items: Vec<AnyElement> = Vec::new();
 
     if let Some(url) = url.clone() {
-        let save = url.clone();
-        items.push(menu_item(
-            "menu-save",
-            icons::CLOUD_ARROW_DOWN_FILL,
-            "Save As".into(),
-            t::TEXT,
-            move |_, _, cx| crate::sealed_files::open_url(cx, &save),
-            cx,
-        ));
-        let copy = url.clone();
-        if !copy.starts_with(crate::sealed_files::PREFIX) {
-            items.push(menu_item(
-                "menu-copy-link",
-                icons::COPY_FILL,
-                "Copy Link".into(),
-                t::TEXT,
-                move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
-                },
-                cx,
-            ));
-        }
         let picture = menu.file.as_deref().and_then(|f| m.files().iter().find(|a| a.file_id == f)).is_some_and(|a| a.is_image());
         if let Some(image) = picture.then(|| images::cache().get(&url)).flatten() {
             items.push(menu_item(
                 "menu-copy-image",
-                icons::COPY_FILL,
+                icons::IMAGE_FILL,
                 "Copy Image".into(),
                 t::TEXT,
                 move |_, _, cx| {
@@ -2232,15 +2244,37 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                 cx,
             ));
         }
-        items.push(menu_rule());
+        let save = url.clone();
         items.push(menu_item(
-            "menu-open",
-            icons::ARROW_SQUARE_OUT_FILL,
-            "Open in Browser".into(),
+            "menu-save",
+            icons::CLOUD_ARROW_DOWN_FILL,
+            "Save As".into(),
             t::TEXT,
-            move |_, _, cx| crate::sealed_files::open_url(cx, &url),
+            move |_, _, cx| crate::sealed_files::open_url(cx, &save),
             cx,
         ));
+        if !url.starts_with(crate::sealed_files::PREFIX) {
+            let copy = url.clone();
+            items.push(menu_item(
+                "menu-copy-link",
+                icons::COPY_FILL,
+                "Copy Link".into(),
+                t::TEXT,
+                move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+                },
+                cx,
+            ));
+            items.push(menu_rule());
+            items.push(menu_item(
+                "menu-open",
+                icons::ARROW_SQUARE_OUT_FILL,
+                "Open in Browser".into(),
+                t::TEXT,
+                move |_, _, cx| crate::sealed_files::open_url(cx, &url),
+                cx,
+            ));
+        }
         items.push(menu_rule());
     }
 

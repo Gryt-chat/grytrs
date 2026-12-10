@@ -13349,6 +13349,13 @@ fn main() {
                     }
                     this.typed_into(&f, |st| &mut st.invite_draft.custom_code, cx);
                 }));
+                _overview_blur.push(cx.observe(&invite_code, |_: &mut Client, f, cx| {
+                    let typed = f.read(cx).text().to_string();
+                    let clean = gryt_core::invites::normalize_code(&typed);
+                    if clean != typed {
+                        f.update(cx, |f, cx| f.set_text_quietly(clean, cx));
+                    }
+                }));
                 for which in 0..2u8 {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
