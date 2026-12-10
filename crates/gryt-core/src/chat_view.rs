@@ -143,3 +143,4 @@ pub const FAILED_LINE: &str = "Failed to send";
 pub const DISCORD_TAG: &str = "Discord";
 pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
 pub const DISCORD_ENDS: &str = "Discord history ends here";
+pub const ENCRYPTED_FROM: &str = "Encrypted from here on";
