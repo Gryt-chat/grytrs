@@ -3599,8 +3599,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       cancels any `ConfirmDialog` and the dismiss-embed dialog (the topmost
       drawn). `confirm_dialog::escape_closes` gives the same Escape to the
       add-server, create channel, group, compare codes, device switch,
-      Discord link and invite dialogs. The other hand-built dialogs don't
-      take Escape yet.
+      Discord link, invite, Server Doctor, friend confirm and request, new
+      message, poll, server settings, What's new, report user, bug report
+      and theme import dialogs.
 - [x] `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, on
       `ConfirmDialog`. The member menu has Gryt's moderation items after the
       volume now. Disconnect from voice sits on its own, then Server mute and

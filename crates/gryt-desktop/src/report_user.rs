@@ -11,6 +11,7 @@ pub fn dialog(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let draft = view.report_user.as_ref()?;
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_report_user(window, cx));
     let reason = field.read(cx).text().to_string();
     let can_submit = ru::can_submit(&reason);
     let already = ru::is_blocked(&view.blocked, &draft.target.server_user_id);
