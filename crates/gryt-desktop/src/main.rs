@@ -9506,6 +9506,16 @@ fn sidebar(
         view.server.clone()
     };
     let initials = t::initials(&name);
+    let toggle_server_menu = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+        let open = !this.shared.lock().expect("ui state").server_menu;
+        this.close_row_menu();
+        if open {
+            this.shared.lock().expect("ui state").server_menu = true;
+        } else {
+            this.close_server_menu();
+        }
+        cx.notify();
+    };
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
@@ -9595,7 +9605,25 @@ fn sidebar(
         .h_full()
         .items_center()
         .gap_4()
-        .child(
+        .child(if icons {
+            ui::surface(false)
+                .w_full()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .items_center()
+                .child(
+                    ui::icon_button(server_menu::TRIGGER, ui::Tone::Neutral, ui::Size::XSmall)
+                        .relative()
+                        .w_auto()
+                        .px_1()
+                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(px(t::TEXT_BASE))
+                        .child(probe::probe(server_menu::TRIGGER))
+                        .child(initials)
+                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu)),
+                )
+        } else {
             ui::surface(false)
                 .p_0()
                 .w_full()
@@ -9607,35 +9635,14 @@ fn sidebar(
                         .relative()
                         .flex()
                         .w_full()
-                        .when(icons, |d| d.p_3().justify_center())
-                        .when(!icons, |d| d.p_4())
+                        .p_4()
                         .items_center()
                         .gap_2()
                         .rounded(px(t::radius_lg()))
                         .cursor_pointer()
                         .child(probe::probe(server_menu::TRIGGER))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                let open = !this.shared.lock().expect("ui state").server_menu;
-                                this.close_row_menu();
-                                if open {
-                                    this.shared.lock().expect("ui state").server_menu = true;
-                                } else {
-                                    this.close_server_menu();
-                                }
-                                cx.notify();
-                            }),
-                        )
-                        .children(icons.then(|| {
-                            div()
-                                .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_size(px(t::TEXT_BASE))
-                                .line_height(px(24.0))
-                                .text_color(rgb(t::TEXT))
-                                .child(initials)
-                        }))
-                        .children((!icons).then(|| {
+                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu))
+                        .child(
                             div()
                                 .flex()
                                 .flex_col()
@@ -9662,17 +9669,17 @@ fn sidebar(
                                         .text_color(rgb(t::WARNING_11))
                                         .child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9)))
                                         .child(status)
-                                }))
-                        }))
-                        .children((!icons).then(|| {
+                                })),
+                        )
+                        .child(
                             div()
                                 .flex_none()
                                 .text_color(rgb(t::MUTED))
                                 .opacity(0.7)
-                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED))
-                        })),
-                ),
-        )
+                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED)),
+                        ),
+                )
+        })
         .child(
             div()
                 .relative()
@@ -11309,7 +11316,7 @@ impl Render for Client {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.list_width()))
                         };
                         side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx)
                     })
