@@ -402,8 +402,17 @@ fn set_sound(track: u8, on: bool) {
 }
 
 fn announce(c: &mut Client) {
-    let shares = shares().into_iter().map(|s| (format!("gryt-video:{}", s.track), s.name)).collect();
+    let shares = screen_shares();
     let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares });
+}
+
+fn screen_shares() -> Vec<(String, String)> {
+    shares().into_iter().map(|s| (format!("gryt-video:{}", s.track), s.name)).collect()
+}
+
+pub fn screen_state() -> Option<gryt_core::session::Command> {
+    let shares = screen_shares();
+    (!shares.is_empty()).then_some(gryt_core::session::Command::ScreenState { shares })
 }
 
 fn stop_one(c: &mut Client, track: u8) {
