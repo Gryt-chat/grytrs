@@ -14,6 +14,7 @@ use crate::{toasts, Shared};
 static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair)>>> = LazyLock::new(Default::default);
 static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SEALED_V1: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static OLDER: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub struct Held {
@@ -69,6 +70,34 @@ pub fn set_sealed_v1(host: &str, conversation_id: &str, on: bool) -> bool {
     } else {
         set.remove(&key)
     }
+}
+
+pub fn open_group(st: &Shared) -> Option<String> {
+    match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+        (crate::Panel::Messages, Some(c), true) if group(&st.host, c).is_some() => Some(c.clone()),
+        _ => None,
+    }
+}
+
+pub fn older(host: &str, conversation_id: &str) -> (bool, bool) {
+    OLDER.lock().expect("group older").get(&format!("{host}/{conversation_id}")).copied().unwrap_or_default()
+}
+
+pub fn load_older(st: &Shared, conversation_id: &str) -> Option<Command> {
+    let key = format!("{}/{conversation_id}", st.host);
+    let mut all = OLDER.lock().expect("group older");
+    let (loading, exhausted) = all.get(&key).copied().unwrap_or_default();
+    let rows = st.state.cache.get(conversation_id).map(Vec::as_slice).unwrap_or_default();
+    let before = gryt_core::chat_view::older_cursor(rows, loading, exhausted)?;
+    all.insert(key, (true, false));
+    Some(Command::FetchBefore { conversation_id: conversation_id.to_string(), limit: crate::PAGE, before })
+}
+
+pub fn paged(host: &str, of: &gryt_core::protocol::PageOf, got: usize) -> bool {
+    let Some(id) = of.conversation_id.as_str().filter(|id| group(host, id).is_some()) else { return false };
+    let more = gryt_core::chat_view::has_older(of, got, crate::PAGE as usize);
+    OLDER.lock().expect("group older").insert(format!("{host}/{id}"), (false, !more));
+    true
 }
 
 pub fn decision(st: &Shared, c: &gryt_core::dm::Conversation) -> SealDecision {
