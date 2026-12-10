@@ -4305,7 +4305,8 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       can't capture under the pixman renderer (it wants a dmabuf format).
       A GStreamer BGRx stream on PipeWire was captured, scaled and encoded
       (`a_pipewire_node_captures_and_encodes`). A full share from KDE or
-      GNOME to a viewer hasn't run yet. Not yet: packaging and CI.
+      GNOME to a viewer hasn't run yet. `scripts/bundle-linux.sh` makes a
+      tarball. Not yet: CI, and an AppImage or Flatpak.
       Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's

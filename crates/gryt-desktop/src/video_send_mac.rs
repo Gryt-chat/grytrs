@@ -231,6 +231,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
 pub fn stop() {
     for (track, running) in RUNNING.lock().unwrap().drain(..) {
         HEVC_OK[track as usize].store(false, Ordering::Relaxed);
+        crate::share_health::clear(track);
         let _ = running.stop.try_send(());
     }
     crate::voice::command("share off".into());
@@ -244,6 +245,7 @@ pub fn stop_track(track: u8) {
     let mut running = RUNNING.lock().unwrap();
     if let Some(at) = running.iter().position(|(t, _)| *t == track) {
         HEVC_OK[track as usize].store(false, Ordering::Relaxed);
+        crate::share_health::clear(track);
         let _ = running.remove(at).1.stop.try_send(());
     }
 }
