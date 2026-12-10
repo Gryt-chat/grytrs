@@ -20,6 +20,10 @@ pub const CLEAR_ICON_TITLE: &str = "Clear server icon?";
 pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You can upload a new one at any time.";
 pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";
+pub const ICON_UPDATED: &str = "Icon updated";
+pub const ICON_TOO_LARGE: &str = "Icon too large (max 25MB).";
+pub const ICON_FORMAT: &str = "Unsupported icon format. Use PNG, JPEG, WebP, GIF, or AVIF.";
+pub const UPLOAD_FAILED: &str = "Icon upload failed";
 
 pub fn response_error(status: u16, raw: &str) -> String {
     let data: Value = serde_json::from_str(raw).unwrap_or(Value::Null);

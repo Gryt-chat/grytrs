@@ -126,6 +126,7 @@ pub const LOAD_FAILED: &str = "Failed to load webhooks";
 pub const SAVE_FAILED: &str = "Failed to save webhook";
 pub const AVATAR_UPDATED: &str = "Avatar updated";
 pub const AVATAR_FAILED: &str = "Failed to upload avatar";
+pub const AVATAR_NEEDS_UPDATE: &str = "This server needs an update before you can change a webhook's avatar.";
 pub const COPIED: &str = "Webhook URL copied";
 pub const COPY_FAILED: &str = "Failed to copy";
 
