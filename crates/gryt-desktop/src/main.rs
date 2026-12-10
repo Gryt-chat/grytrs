@@ -38,21 +38,23 @@ mod frame_timing;
 mod video_presenter;
 mod video_receive;
 #[cfg_attr(target_os = "macos", path = "video_send_mac.rs")]
-#[cfg_attr(not(any(windows, target_os = "macos")), path = "video_send_off.rs")]
+#[cfg_attr(target_os = "linux", path = "video_send_linux.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "video_send_off.rs")]
 mod video_send;
 #[cfg(target_os = "linux")]
 #[path = "pipewire_linux.rs"]
 mod pipewire;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod share_health;
 #[cfg(windows)]
 mod amf;
 #[cfg(windows)]
 mod screen_capture;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "capture_sources_mac.rs")]
+#[cfg_attr(target_os = "linux", path = "capture_sources_linux.rs")]
 mod capture_sources;
-#[cfg_attr(not(any(windows, target_os = "macos")), path = "share_ui_off.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
 mod banner;
 mod search_panel;

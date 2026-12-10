@@ -4297,8 +4297,16 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       Docker with `GRYT_RS_SYNTH_CAMERA=1` the sender's own tile and the
       other client's tile both moved, and the SFU stopped getting frames
       once the other client left. Only libx264 has run, and no real camera.
-      Not yet: screen share, packaging and CI. Nothing has run on a real
-      Linux desktop yet.
+      Screen share goes through the ScreenCast portal, whose own dialog
+      picks the screens or windows, and reads each stream from PipeWire.
+      It's scaled and encoded as the camera is, and the size drops with
+      the bitrate through `AutoSize`. No share audio and no thumbnails.
+      In Docker the portal calls ran up to xdg-desktop-portal-wlr, which
+      can't capture under the pixman renderer (it wants a dmabuf format).
+      A GStreamer BGRx stream on PipeWire was captured, scaled and encoded
+      (`a_pipewire_node_captures_and_encodes`). A full share from KDE or
+      GNOME to a viewer hasn't run yet. Not yet: packaging and CI.
+      Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
       packets and probes to the others and never back to them. So the old
