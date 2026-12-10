@@ -86,10 +86,7 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
         cx.notify();
     };
     Some(
-        div()
-            .id("rail-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("rail-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
@@ -99,6 +96,7 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
                     .child(
                         div()
                             .id("rail-menu")
+                            .child(crate::ui::popup_mark())
                             .flex()
                             .flex_col()
                             .min_w(px(176.0))

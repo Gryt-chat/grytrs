@@ -246,10 +246,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
     };
     let bottom = f32::from(at.origin.y) - crate::titlebar::height() - 12.0;
     Some(
-        div()
-            .id("device-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("device-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 st.device_menu = None;

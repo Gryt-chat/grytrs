@@ -60,10 +60,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         cx.notify();
     };
     Some(
-        div()
-            .id("server-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("server-menu-backdrop")
             .on_mouse_down(MouseButton::Left, cx.listener(dismiss))
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(

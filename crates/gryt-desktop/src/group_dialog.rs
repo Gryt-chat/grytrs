@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::group_dialog as gd;
 
@@ -134,14 +134,11 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     );
 
     Some(
-        div()
-            .id("group-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("group-backdrop")
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x06070ab8))
+            .child(crate::ui::backdrop_fill(0x06070ab8))
             .child(card)
             .into_any_element(),
     )

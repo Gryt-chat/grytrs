@@ -249,10 +249,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
 
     Some(
-        div()
-            .id("row-menu-backdrop")
-            .absolute()
-            .inset_0()
+        crate::ui::backdrop("row-menu-backdrop")
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
