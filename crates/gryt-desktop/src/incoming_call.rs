@@ -9,6 +9,7 @@ pub struct Ringing {
     pub from_id: String,
     pub from_nickname: String,
     pub title: String,
+    pub expires_at: i64,
 }
 
 const AVATAR: f32 = 36.0;
