@@ -66,6 +66,7 @@ mod sound_settings;
 mod app_menu;
 mod press_scale;
 mod os_notify;
+mod channel_look;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -729,6 +730,8 @@ pub struct Shared {
     pub edit_level: gryt_core::channel_kind::Level,
     pub edit_menu: Option<sidebar_edit::Menu>,
     pub edit_page: sidebar_edit::Page,
+    pub edit_poster: Option<serde_json::Value>,
+    pub edit_colour: Option<String>,
     pub edit_ptt: bool,
     pub edit_rnnoise: bool,
     pub edit_esports: bool,
@@ -8034,6 +8037,8 @@ impl Client {
             st.edit_tags = channel.as_ref().map(|c| c.forum_tags.clone()).unwrap_or_default();
             st.edit_menu = None;
             st.edit_page = sidebar_edit::Page::Overview;
+            st.edit_poster = channel.as_ref().and_then(|c| c.poster.as_ref()).map(gryt_core::channel_poster::to_value);
+            st.edit_colour = channel.as_ref().and_then(|c| c.colour.clone());
             st.edit_item = Some(item.clone());
         }
         {
@@ -8158,6 +8163,11 @@ impl Client {
 
     pub fn pick_edit_option(&mut self, which: sidebar_edit::Menu, value: Option<String>) {
         use gryt_core::channel_kind::Level;
+        if matches!(which, sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill) {
+            channel_look::pick(self, which, value);
+            self.shared.lock().expect("ui state").edit_menu = None;
+            return;
+        }
         let mut st = self.shared.lock().expect("ui state");
         match which {
             sidebar_edit::Menu::Level => {
@@ -8170,6 +8180,7 @@ impl Client {
             sidebar_edit::Menu::Bitrate => {
                 st.edit_bitrate = value.and_then(|v| v.parse().ok())
             }
+            sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill => {}
         }
         st.edit_menu = None;
     }

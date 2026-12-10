@@ -814,7 +814,17 @@ here, ahead of everything else, against the TSX.
       the view timeline, so the strip wipes in as the poster leaves and the
       poster's words lift away. Checked by scrolling Random on a local
       server: hidden at the top, half in at 45%, whole at the bottom.
-- [ ] `ChannelLookField`, the poster and colour editor in channel settings.
+- [x] `ChannelLookField`, the poster and colour editor in channel settings,
+      on its own Look page for any channel that isn't voice. Poster and Fill
+      menus, the ten colour presets for each colour, Channel colour with No
+      colour, and the line patterns by group over the poster's first colour,
+      with the poster drawn on top. Each click writes `server:channels:look`
+      straight away rather than after Gryt's 400ms. Checked on a local
+      server: Amber, Quiet, Teal, Classic, Gradient and Dots each reached the
+      database, and the pattern survived the trip through Quiet.
+- [ ] The "Any other colour" swatch at the end of each row. Gryt's is
+      `<input type="color">`. The port's picker lives in `theme_editor.rs`
+      and needs pulling out before it can sit here.
 
 ## Client — voice and video
 
