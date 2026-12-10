@@ -176,6 +176,43 @@ mod platform {
         if count > 0 {
             window.request_attention();
         }
+        #[cfg(target_os = "linux")]
+        launcher_entry(count);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn launcher_entry(count: u32) {
+        use std::sync::mpsc::{channel, Sender};
+        use std::sync::OnceLock;
+        static SEND: OnceLock<Sender<u32>> = OnceLock::new();
+        let send = SEND.get_or_init(|| {
+            let (send, wanted) = channel::<u32>();
+            std::thread::spawn(move || {
+                let conn = match futures_lite::future::block_on(zbus::Connection::session()) {
+                    Ok(c) => c,
+                    Err(e) => return eprintln!("notify   no session bus for the badge: {e}"),
+                };
+                let uri = format!("application://{}.desktop", crate::APP_ID);
+                while let Ok(mut count) = wanted.recv() {
+                    while let Ok(newer) = wanted.try_recv() {
+                        count = newer;
+                    }
+                    let shown = count > 0;
+                    let props = std::collections::HashMap::from([
+                        ("count", zbus::zvariant::Value::from(i64::from(count))),
+                        ("count-visible", zbus::zvariant::Value::from(shown)),
+                        ("urgent", zbus::zvariant::Value::from(shown)),
+                    ]);
+                    let body = (uri.as_str(), props);
+                    let sent = conn.emit_signal(None::<()>, "/com/canonical/unity/launcherentry/gryt", "com.canonical.Unity.LauncherEntry", "Update", &body);
+                    if let Err(e) = futures_lite::future::block_on(sent) {
+                        eprintln!("notify   the badge didn't go out: {e}");
+                    }
+                }
+            });
+            send
+        });
+        let _ = send.send(count);
     }
 
     pub fn show(note: &super::Note, cx: &mut App) {
