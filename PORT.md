@@ -637,7 +637,10 @@ here, ahead of everything else, against the TSX.
       blank: one with no name draws as "Folder" and is a row nobody can tell
       apart.
       The edit dialog draws one form per kind, and the title says which.
-      A channel gets Name, Description, the kind picker, Default
+      A channel's is Gryt's paged one: Overview, Voice for a voice channel,
+      Notifications and Permissions down the left, or along the top in a
+      window under 640px. A type change that takes your page away goes back
+      to Overview. A channel gets Name, Description, the kind picker, Default
       notifications, and for voice: eSports Mode, Require Push to Talk,
       Disable Noise Reduction, Max Bitrate and Enable Text Chat. eSports Mode
       turns the first two on and locks the third, as it does there. A spacer

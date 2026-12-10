@@ -728,6 +728,7 @@ pub struct Shared {
     pub edit_kind: gryt_core::channel_kind::Kind,
     pub edit_level: gryt_core::channel_kind::Level,
     pub edit_menu: Option<sidebar_edit::Menu>,
+    pub edit_page: sidebar_edit::Page,
     pub edit_ptt: bool,
     pub edit_rnnoise: bool,
     pub edit_esports: bool,
@@ -8032,6 +8033,7 @@ impl Client {
             st.edit_bitrate = channel.as_ref().and_then(|c| c.max_bitrate);
             st.edit_tags = channel.as_ref().map(|c| c.forum_tags.clone()).unwrap_or_default();
             st.edit_menu = None;
+            st.edit_page = sidebar_edit::Page::Overview;
             st.edit_item = Some(item.clone());
         }
         {
