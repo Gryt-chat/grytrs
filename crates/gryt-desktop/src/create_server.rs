@@ -207,7 +207,7 @@ pub fn go(c: &mut Client, to: Step, cx: &mut Context<Client>) {
     }
 }
 
-fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), external: bool) -> gpui::Stateful<gpui::Div> {
+pub fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'static str), external: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
@@ -230,16 +230,32 @@ fn entry(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'st
                 .child(div().flex().flex_none().items_center().justify_center().size(px(32.0)).rounded(px(t::radius_md())).bg(rgba(t::ACCENT_A3)).child(icons::icon(icon, 17.0, t::ACCENT_11)))
                 .children(external.then(|| icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))),
         )
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_11)).child(hint))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(hint))
 }
 
 fn or_rule() -> AnyElement {
-    let line = || div().h(px(1.0)).flex_1().bg(rgb(t::BORDER));
-    div().flex().items_center().gap_3().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_11)).child(line()).child("OR").child(line()).into_any_element()
+    rule("or")
 }
 
-fn community_chip(cx: &mut Context<Client>) -> AnyElement {
+// Gryt's `OrRule`: uppercase, 0.08em apart.
+pub fn rule(label: &str) -> AnyElement {
+    let line = || div().h(px(1.0)).flex_1().bg(rgb(t::BORDER));
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
+        .letter_spacing(px(t::TEXT_XS * 0.08))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(line())
+        .child(label.to_uppercase())
+        .child(line())
+        .into_any_element()
+}
+
+pub fn community_chip(cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .justify_center()

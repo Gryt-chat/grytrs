@@ -4495,8 +4495,9 @@ and every one of them is silent rather than an error.
       `serverSchemeOverrides` (`server_scheme.rs`, #325). The joined servers
       are kept under `servers` in the user store, named as they come up and
       dropped when removed. A launch with none on the command line opens
-      them, and with none at all it shows `mainApp`'s Nothing here yet with
-      Add a server. Checked: a fresh profile opened on Nothing here yet, an
+      them, and with none at all it shows Gryt's Welcome page (`welcome.rs`):
+      the join form on the page, the two ways to start your own, and the
+      community chip. Checked: a fresh profile opened on the Welcome page, an
       added server was saved with its name, and the next bare launch joined
       it again.
 
