@@ -2270,9 +2270,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked against the dev server, which names no plugins, then with four
       fake ones and two fake panels on Bokhylla, where the member list is
       short enough to see them. See `findings/server-plugins.md`.
-      Two gaps. The server header menu that opens the dialog isn't ported.
-      Addons fill the panels too, as wasm (ADDONS.md), and the list is read
-      again on every `server:details`.
+      The server menu's Plugins entry opens it. One gap: addons fill the
+      panels too, as wasm (ADDONS.md), and the list is read again on every
+      `server:details`.
 - [x] `EmoteImport`, `EmoteRow` — the same row as the ticked one under
       emoji, which has the details.
 - [x] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt` as
@@ -3971,8 +3971,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       forum on Nothing, the rail read 2 in the accent (2 unread, 1 mention).
       Back on Default it read 6, the global level at Nothing left it at 6,
       and the server at Nothing took it to 0. A new direct message didn't
-      move it. One gap: a channel row doesn't add its threads' replies to
-      its own badge, which Gryt's does.
+      move it. A channel row adds its threads' replies to its own badge, in
+      the open channel too, and draws none when muted.
 - [x] mentions: parsing, rendering and counting. Parsing and the pills were
       ported with `mentionTokens.ts` and the composer, and counting is the
       row above.

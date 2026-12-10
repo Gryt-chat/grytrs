@@ -90,6 +90,13 @@ pub fn rail_totals<'a>(
     (waiting, named)
 }
 
+pub fn row_waiting(selected: bool, silent: bool, unread: usize, threads: usize) -> usize {
+    if silent {
+        return 0;
+    }
+    (if selected { 0 } else { unread }) + threads
+}
+
 pub fn indicator_title(count: usize, mentions: usize) -> String {
     if mentions > 0 { format!("{count} unread, {mentions} naming you") } else { format!("{count} unread") }
 }
@@ -126,6 +133,13 @@ mod tests {
         assert_eq!(map, counts(&[("a", 2)]));
         clear_mentions(&mut map, "a", 0);
         assert!(map.is_empty());
+    }
+
+    #[test]
+    fn a_row_adds_thread_replies_even_in_the_open_channel_and_none_when_muted() {
+        assert_eq!(row_waiting(false, false, 3, 2), 5);
+        assert_eq!(row_waiting(true, false, 3, 2), 2);
+        assert_eq!(row_waiting(false, true, 3, 2), 0);
     }
 
     #[test]

@@ -9316,6 +9316,7 @@ fn sidebar_row(
     channels: &[ChannelRow],
     open: &Option<String>,
     unread: &std::collections::HashMap<String, usize>,
+    thread_unread: &std::collections::HashMap<String, usize>,
     mentions: &gryt_core::unread::Counts,
     muted: &[String],
     in_voice: &Option<String>,
@@ -9446,7 +9447,7 @@ fn sidebar_row(
             let voice = c.kind == "voice";
             let text_in_voice = c.text_in_voice;
             let silent = muted.contains(&c.id);
-            let waiting = if selected || silent { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
+            let waiting = gryt_core::unread::row_waiting(selected, silent, unread.get(&c.id).copied().unwrap_or(0), thread_unread.get(&c.id).copied().unwrap_or(0));
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
@@ -9584,6 +9585,7 @@ fn sidebar(
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
+    let thread_unread: std::collections::HashMap<String, usize> = view.thread_unread_in().into_iter().map(|(c, n)| (c.to_string(), n)).collect();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
     let in_voice = view.in_voice.clone();
@@ -9615,7 +9617,7 @@ fn sidebar(
     let motion = channel_motion::plan(&entries);
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx);
         let voice_channel = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c && ch.kind == "voice"));
         let drawn = match voice_channel {
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
@@ -9670,7 +9672,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx))
                 .into_any_element()
         })
         .collect();
