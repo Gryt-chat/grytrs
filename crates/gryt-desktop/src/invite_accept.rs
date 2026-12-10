@@ -240,7 +240,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             cx.listener(move |this, _, _, cx| {
                                 this.shared.lock().expect("ui state").leave_server = None;
                                 if leaving {
-                                    this.say_not_ported("Leaving a server");
+                                    this.leave_server(&host);
                                 } else {
                                     this.remove_servers(std::slice::from_ref(&host));
                                 }

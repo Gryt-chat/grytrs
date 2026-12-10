@@ -662,6 +662,9 @@ pub struct Shared {
     pub update_toast: Option<gryt_core::update_toast::Shown>,
     pub invite: Option<invite_accept::Invite>,
     pub leave_server: Option<(String, bool)>,
+    // `server:leave` sent: the try and when it went; `left` once the server says it's done.
+    pub leaving: Option<(u32, i64)>,
+    pub left: bool,
     pub voice_fullscreen: bool,
     pub merge_confirm: Option<(String, Vec<String>)>,
     pub awaiting_approval: bool,
@@ -1766,6 +1769,14 @@ impl Client {
                         "" => Some(String::new()),
                         tab => Some(tab.to_string()),
                     };
+                }
+                R::LeaveServer(rest) if rest.trim() == "confirm" => {
+                    let open = self.shared.lock().expect("ui state").leave_server.take();
+                    match open {
+                        Some((host, true)) => self.leave_server(&host),
+                        Some((host, false)) => self.remove_servers(&[host]),
+                        None => {}
+                    }
                 }
                 R::LeaveServer(rest) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
@@ -4566,6 +4577,44 @@ impl Client {
         if let Some(ix) = showing.and_then(|h| self.servers.iter().position(|s| s.host == h)) {
             self.switch_to(ix);
         }
+    }
+
+    pub fn leave_server(&self, host: &str) {
+        let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
+        server.shared.lock().expect("ui state").leaving = Some((1, now_ms()));
+        let _ = server.commands.send(Command::LeaveServer);
+    }
+
+    // As the web's leaveServer: off the sidebar on `server:left`, or after five tries six seconds apart.
+    fn settle_leaves(&mut self) -> bool {
+        let now = now_ms();
+        let mut gone = Vec::new();
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
+            let host = server.host.clone();
+            if st.left {
+                gone.push((host.clone(), toasts::Tone::Good, format!("Left {host}")));
+            } else if let Some((n, at)) = st.leaving
+                && now - at > 6000
+            {
+                if n >= 5 {
+                    gone.push((host.clone(), toasts::Tone::Bad, format!("{host} didn't answer, so it may still list you as a member. It's off your sidebar.")));
+                } else {
+                    st.leaving = Some((n + 1, now));
+                    let _ = server.commands.send(Command::LeaveServer);
+                }
+            }
+        }
+        if gone.is_empty() {
+            return false;
+        }
+        let hosts: Vec<String> = gone.iter().map(|(h, _, _)| h.clone()).collect();
+        self.remove_servers(&hosts);
+        let mut st = self.shared.lock().expect("ui state");
+        for (host, tone, text) in gone {
+            toasts::push(&mut st, toasts::line(&format!("leave-{host}"), text, tone, now));
+        }
+        true
     }
 
     fn remove_servers(&mut self, hosts: &[String]) {
@@ -9745,6 +9794,9 @@ fn start_engine_drain(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
         let alive = this.update(cx, |client, cx| {
+            if client.settle_leaves() {
+                cx.notify();
+            }
             let in_call = client.servers.iter().any(|s| {
                 let st = s.shared.lock().expect("ui state");
                 st.in_voice.is_some() || st.hung_up.is_some()
@@ -11967,6 +12019,14 @@ fn spawn_session(
                             if let Some(read) = read {
                                 let _ = auto_tx.send(read);
                             }
+                        }
+                        Event::LeftServer => st.left = st.leaving.is_some(),
+                        Event::Refused(_, refusal)
+                            if st.leaving.is_some() && (refusal.plain || refusal.error.as_deref().is_some_and(|e| ["owner_cannot_leave", "leave_failed", "not_registered"].contains(&e))) =>
+                        {
+                            st.leaving = None;
+                            let text = refusal.message.clone().or_else(|| refusal.error.clone().filter(|_| refusal.plain)).unwrap_or_else(|| "The server refused.".into());
+                            toasts::push(&mut st, toasts::line("leave-refused", text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::Refused(why, refusal) => {
                             st.replace_since = None;

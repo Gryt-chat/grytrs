@@ -309,6 +309,10 @@ async fn main() {
             println!("dm       left {id}");
             true
         }
+        Event::LeftServer => {
+            println!("server   left");
+            false
+        }
         Event::MemberRoles(list) => {
             println!("roles    {} members", list.len());
             true
