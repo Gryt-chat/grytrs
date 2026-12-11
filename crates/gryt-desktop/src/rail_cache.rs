@@ -22,7 +22,7 @@ pub struct Inputs<'a> {
 pub fn key(i: &Inputs) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for item in i.items {
-        (&item.host, &item.name, item.unread, item.mentions, item.failed, item.awaiting, item.link as u8, item.starting, item.call).hash(&mut h);
+        (&item.host, &item.name, item.unread, item.mentions, item.failed, item.awaiting, item.link as u8, item.starting, item.call, item.icon.as_ref().map(|i| std::sync::Arc::as_ptr(i) as usize)).hash(&mut h);
     }
     (i.items.len(), i.active, i.dms_open, i.discovery, i.zoom.to_bits(), i.dragging, crate::theme::generation(), crate::theme::is_light()).hash(&mut h);
     h.finish()

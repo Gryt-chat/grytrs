@@ -126,6 +126,121 @@ pub fn start_inline(c: &Client) {
 }
 
 static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SCAN_SEEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static SCAN_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn unscanned(st: &Shared) -> bool {
+    use crate::linking::NewDevice as N;
+    st.linking.inline && matches!(st.linking.link, None | Some(N::Opening | N::Showing { .. } | N::Ended(_)))
+}
+
+fn start_scan(c: &Client) {
+    {
+        let mut st = c.shared.lock().expect("ui state");
+        if st.linking.link.is_some() || guests_here() {
+            return;
+        }
+        st.linking.link = Some(crate::linking::NewDevice::Opening);
+    }
+    SCAN_OWNS.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::pairing_run::start_link(c);
+    c.shared.lock().expect("ui state").linking.inline = true;
+}
+
+/// ScanToSignIn's stopInline: a code nobody scanned goes once the account page isn't drawn.
+pub fn drop_unseen_scan(c: &Client) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !SCAN_OWNS.load(Relaxed) || crate::now_ms() - SCAN_SEEN.load(Relaxed) < 1000 {
+        return;
+    }
+    SCAN_OWNS.store(false, Relaxed);
+    let mut st = c.shared.lock().expect("ui state");
+    if unscanned(&st) && st.pairing.sign_in.is_none() {
+        crate::pairing_run::stop_link("cancelled");
+        st.linking.link = None;
+        st.linking.inline = false;
+        drop(st);
+        crate::wake();
+    }
+}
+
+/// Gryt's ScanToSignIn, under Sign in on the signed-out account page.
+pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    use crate::linking::NewDevice as N;
+    use gryt_core::user_settings as us;
+    let st = c.shared.lock().expect("ui state").clone();
+    if guests_here() {
+        return button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small, us::SIGN_IN_PHONE, |c| {
+            c.shared.lock().expect("ui state").linking.link = Some(N::Warn);
+        }, cx)
+        .into_any_element();
+    }
+    SCAN_SEEN.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
+    if st.linking.link.is_none() {
+        let me = cx.entity();
+        cx.defer(move |cx| me.update(cx, |c, cx| {
+            start_scan(c);
+            cx.notify();
+        }));
+    }
+    let link = st.linking.link.as_ref().filter(|_| st.linking.inline);
+    if let Some(N::Ended(_)) = link {
+        return div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_size(px(t::TEXT_SM)).child(us::SCAN_FAILED))
+            .child(div().child(button("account-scan-retry", ui::Tone::Neutral, ui::Size::Small, "Try again", |c| {
+                let mut st = c.shared.lock().expect("ui state");
+                st.linking.link = None;
+                st.linking.inline = false;
+            }, cx)))
+            .into_any_element();
+    }
+    let showing = match link {
+        Some(N::Showing { qr, code, .. }) => Some((qr.clone(), code.clone())),
+        _ => None,
+    };
+    let code_box = match &showing {
+        Some((qr, _)) => div().flex_none().size(px(128.0)).child(crate::linking::qr_code_sized(&p::link_url(qr), 128.0)),
+        None => div()
+            .flex_none()
+            .size(px(128.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(t::radius_md()))
+            .bg(rgb(t::SURFACE_RAISED))
+            .child(ui::spinner("account-scan-spinner", 16.0)),
+    };
+    let no_camera = showing.map(|(_, code)| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(4.0))
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::MUTED))
+            .child(us::SCAN_NO_CAMERA.0)
+            .child(div().font_family(t::font_mono()).text_color(rgb(t::TEXT)).child(code))
+            .child(us::SCAN_NO_CAMERA.1)
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap_4()
+        .child(code_box)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w(px(0.0))
+                .gap_1()
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(us::SIGN_IN_PHONE))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::SCAN_TEXT))
+                .children(no_camera),
+        )
+        .into_any_element()
+}
 
 fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     use crate::linking::NewDevice as N;
