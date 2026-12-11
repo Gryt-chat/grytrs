@@ -810,6 +810,7 @@ pub struct Shared {
     pub mic_raw_db: f32,
     pub gate_level: Option<f32>,
     pub meter_shown: f32,
+    pub mic_spectrum: Vec<u8>,
     pub senders_seen: u64,
     pub to_present: bool,
     pub rail_servers: Vec<(String, String)>,
@@ -1129,6 +1130,7 @@ struct Client {
     audio_devices_asked: bool,
     pub(crate) test_mic: bool,
     monitor_sent: u8,
+    spectrum_sent: &'static str,
     output_gain: f32,
     bitrate: i32,
     gains: std::collections::HashMap<u32, f32>,
@@ -3581,6 +3583,16 @@ impl Client {
                 st.meter_shown = 0.0;
             }
         }
+        let spectrum = match (on_audio, self.esports_mode) {
+            (false, _) => "spectrum 0",
+            (true, false) => "spectrum 256 0.8",
+            (true, true) => "spectrum 128 0.3",
+        };
+        if spectrum != self.spectrum_sent {
+            self.spectrum_sent = spectrum;
+            self.engine.send(spectrum);
+            self.shared.lock().expect("ui state").mic_spectrum.clear();
+        }
         self.audio_devices_asked = on_audio;
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
@@ -3612,6 +3624,7 @@ impl Client {
                 st.mic_db = r.mic_db;
                 st.mic_raw_db = r.raw_db.unwrap_or(r.mic_db);
                 st.gate_level = r.gate_level;
+                st.mic_spectrum = r.spectrum.clone();
                 if let Some(g) = r.gate_level {
                     st.meter_shown = gryt_core::audio_levels::smooth(st.meter_shown, g);
                 }
@@ -4068,6 +4081,7 @@ impl Client {
         self.engine = engine;
         self.routed = false;
         self.monitor_sent = 0;
+        self.spectrum_sent = "spectrum 0";
         if let (true, Some(start)) = (in_call, voice::last_start()) {
             self.engine.send(&start);
             self.engine.sending(SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed));
@@ -13912,6 +13926,7 @@ fn main() {
                     audio_devices_asked: false,
                     test_mic: false,
                     monitor_sent: 0,
+                    spectrum_sent: "spectrum 0",
                     output_gain: user_store_file::switches().2,
                     bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),

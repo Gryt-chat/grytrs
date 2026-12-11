@@ -16,6 +16,7 @@ pub struct Report {
     pub concealed: HashMap<u32, f32>,
     pub raw_db: Option<f32>,
     pub gate_level: Option<f32>,
+    pub spectrum: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +75,7 @@ pub fn parse(line: &str) -> Option<Line> {
             Some(("c", v)) => r.concealed = pairs(v),
             Some(("w", v)) => r.raw_db = v.parse().ok(),
             Some(("g", v)) => r.gate_level = v.parse().ok(),
+            Some(("f", v)) => r.spectrum = (0..v.len() / 2).filter_map(|i| u8::from_str_radix(v.get(2 * i..2 * i + 2)?, 16).ok()).collect(),
             _ => {}
         }
     }
@@ -174,6 +176,18 @@ mod tests {
         assert!(r.buffered.is_empty());
         assert!(r.speaking.is_empty());
         assert!(r.rtt.is_empty());
+    }
+
+    #[test]
+    fn parses_the_spectrum() {
+        let Some(Line::Report(r)) = parse("r -1 -40.0 0 l= b= s= t= w=-40.0 g=12.0 c= f=00ff7f0a") else {
+            panic!("not a report");
+        };
+        assert_eq!(r.spectrum, vec![0, 255, 127, 10]);
+        let Some(Line::Report(r)) = parse("r -1 -40.0 0 l= b= s= t= w=-40.0 g=12.0 c=") else {
+            panic!("not a report");
+        };
+        assert!(r.spectrum.is_empty());
     }
 
     #[test]
