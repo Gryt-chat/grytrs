@@ -222,6 +222,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                     .child(ui::switch("mic-noise-switch", rnnoise))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         this.rnnoise = !this.rnnoise;
+                        this.apply_audio();
                         cx.notify();
                     }))
                     .into_any_element(),
