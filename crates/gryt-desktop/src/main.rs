@@ -1063,6 +1063,10 @@ struct Client {
     search_scroll: gpui::ScrollHandle,
     search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
     listed: (Option<String>, usize, String, String, u64),
+    listed_ids: Vec<String>,
+    listed_host: String,
+    scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels)>,
+    scroll_restore: Option<(String, gpui::Pixels)>,
     centre_on: Option<(usize, u8)>,
     jump_search: Option<(String, Option<String>, u32, i64)>,
     window_tried: Option<String>,
@@ -3922,7 +3926,10 @@ impl Client {
         }
         let (was_open, was_len, was_first, was_last, _) = self.listed.clone();
         if was_open != view.open {
+            self.keep_scroll(was_open.as_deref());
             self.messages.reset(len);
+            let key = view.open.as_deref().map(|open| scroll_key(&view.host, open));
+            self.scroll_restore = key.and_then(|k| self.scroll_kept.remove(&k)).filter(|_| view.pending_jump.is_none());
         } else if len > was_len && first == was_first {
             self.messages.splice(was_len..was_len, len - was_len);
         } else if len > was_len && last == was_last {
@@ -3931,6 +3938,34 @@ impl Client {
             self.messages.splice(0..was_len, len);
         }
         self.listed = now;
+        self.listed_ids = view.messages.iter().map(|m| m.message_id.clone()).collect();
+        self.listed_host = view.host.clone();
+        self.restore_scroll();
+    }
+
+    fn keep_scroll(&mut self, open: Option<&str>) {
+        let Some(open) = open else { return };
+        let key = scroll_key(&self.listed_host, open);
+        let top = self.messages.logical_scroll_top();
+        match self.listed_ids.get(top.item_ix) {
+            Some(id) => {
+                self.scroll_kept.insert(key, (id.clone(), top.offset_in_item));
+            }
+            _ => {
+                self.scroll_kept.remove(&key);
+            }
+        }
+    }
+
+    fn restore_scroll(&mut self) {
+        let Some((id, offset)) = self.scroll_restore.clone() else { return };
+        if self.listed_ids.is_empty() {
+            return;
+        }
+        if let Some(ix) = self.listed_ids.iter().position(|m| *m == id) {
+            self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: offset });
+        }
+        self.scroll_restore = None;
     }
 
     fn step_channel(&self, by: i32) {
@@ -14205,6 +14240,10 @@ fn main() {
                     search_scroll: gpui::ScrollHandle::new(),
                     search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
+                    listed_ids: Vec::new(),
+                    listed_host: String::new(),
+                    scroll_kept: std::collections::HashMap::new(),
+                    scroll_restore: None,
                     centre_on: None,
                     jump_search: None,
                     window_tried: None,
@@ -14515,4 +14554,8 @@ mod retarget_tests {
         assert_eq!(retarget(&levels, Some(8)), 0.0);
         assert_eq!(retarget(&levels, Some(7)), unit(-20.0));
     }
+}
+
+fn scroll_key(host: &str, open: &str) -> String {
+    format!("{host}\u{1f}{open}")
 }
