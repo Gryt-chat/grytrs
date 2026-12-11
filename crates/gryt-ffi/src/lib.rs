@@ -824,7 +824,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             for out in out.into_iter().chain(unread).chain(side).chain(rights).chain(held) {
                 push(&events, out);
             }
-            true
+            !at.refused
         }));
     });
     Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis, dm_reactions }
