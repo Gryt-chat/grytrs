@@ -124,7 +124,6 @@ fn rail(
         .id("server-settings-rail")
         .flex()
         .flex_col()
-        .gap_1()
         .overflow_y_scroll()
         .when(drawer, |d| d.flex_1().min_h_0())
         .when(!drawer, |d| d.flex_none().min_w(px(RAIL)));
@@ -202,6 +201,7 @@ fn rail(
             .py_3()
             .font_family(t::font_mono())
             .text_size(px(t::TEXT_XS))
+            .line_height(px(16.0))
             .text_color(rgb(t::MUTED))
             .children(version_lines(view, cx)),
     )
@@ -273,6 +273,7 @@ fn tone_chip(text: String, border: u32, fill: u32, ink: u32) -> gpui::Div {
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
         .child(text)
 }
 

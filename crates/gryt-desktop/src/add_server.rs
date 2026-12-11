@@ -586,7 +586,7 @@ fn scrolling(view: &Shared, body: AnyElement) -> AnyElement {
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let already_member = joined(c, &s.host);
     let mut body = div().flex().flex_col().gap_4().child(div().relative().child(c.add_address.clone()).child(crate::tour::anchor("join-address")));
-    if let Some(info) = official.filter(|_| s.host.is_empty()) {
+    if let Some(info) = official.filter(|_| s.host.is_empty() && (s.inline || !crate::embedded_server::available())) {
         body = body.child(div().relative().child(official_offer(info, cx)).child(crate::tour::anchor("official-server")));
     }
     // A build with no server bundled has no Create step, so the join step offers the other ways.

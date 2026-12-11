@@ -180,6 +180,7 @@ pub fn new_folder(
     if !view.folder_open {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_sidebar_dialogs(window, cx));
     let ready = !name.read(cx).text().trim().is_empty();
     Some(shell(
         "new-folder",
@@ -229,6 +230,15 @@ pub fn edit(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let item = view.edit_item.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| {
+        let mut st = c.shared.lock().expect("ui state");
+        if st.edit_menu.is_some() || st.scope_menu {
+            (st.edit_menu, st.scope_menu) = (None, false);
+        } else {
+            drop(st);
+            c.close_sidebar_dialogs(window, cx);
+        }
+    });
     let mut body: Vec<AnyElement> = Vec::new();
 
     match item.kind {
