@@ -318,8 +318,10 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     std::thread::spawn(move || {
         let done = (|| -> Result<bool, String> {
             let query = wait_for_callback(listener)?;
+            oidc::check_state(&query, &pkce.state)?;
             match (action, oidc::action_status(&query).as_deref()) {
                 (Some(_), Some("cancelled")) => Ok(false),
+                (Some(_), Some("error")) => Err("That didn't go through. Try again.".into()),
                 (Some("delete_account"), Some("success")) => {
                     crate::guest_claim::clear_decisions();
                     save(None).map(|()| true)

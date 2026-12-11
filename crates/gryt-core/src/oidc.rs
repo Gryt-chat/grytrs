@@ -94,15 +94,22 @@ pub fn logout_body(refresh_token: &str) -> String {
     query(&[("client_id", CLIENT_ID), ("refresh_token", refresh_token)])
 }
 
+pub fn check_state(query_string: &str, expected_state: &str) -> Result<(), String> {
+    let states: Vec<String> = query_string.trim_start_matches('?').split('&').filter_map(|p| p.strip_prefix("state=")).map(form_decode).collect();
+    match states.as_slice() {
+        [state] if state == expected_state => Ok(()),
+        _ => Err("The sign-in didn't match the one this app started. Try again.".into()),
+    }
+}
+
 pub fn callback_code(query_string: &str, expected_state: &str) -> Result<String, String> {
+    check_state(query_string, expected_state)?;
     let mut code = None;
-    let mut state = None;
     let mut error = None;
     for pair in query_string.trim_start_matches('?').split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         match k {
             "code" => code = Some(form_decode(v)),
-            "state" => state = Some(form_decode(v)),
             "error_description" => error = Some(form_decode(v)),
             "error" if error.is_none() => error = Some(form_decode(v)),
             _ => {}
@@ -110,9 +117,6 @@ pub fn callback_code(query_string: &str, expected_state: &str) -> Result<String,
     }
     if let Some(e) = error {
         return Err(e);
-    }
-    if state.as_deref() != Some(expected_state) {
-        return Err("The sign-in didn't match the one this app started. Try again.".into());
     }
     code.filter(|c| !c.is_empty()).ok_or_else(|| "The sign-in came back without a code. Try again.".into())
 }
@@ -215,6 +219,10 @@ mod tests {
         assert!(callback_code("code=abc&state=other", "s").is_err());
         assert_eq!(callback_code("error=access_denied&error_description=No+thanks&state=s", "s"), Err("No thanks".into()));
         assert!(callback_code("state=s", "s").is_err());
+        assert!(callback_code("error=access_denied&error_description=Call+us&state=other", "s").unwrap_err().contains("didn't match"));
+        assert!(check_state("kc_action_status=success&state=s", "s").is_ok());
+        assert!(check_state("kc_action_status=success", "s").is_err());
+        assert!(check_state("state=s&state=t", "s").is_err());
     }
 
     #[test]
