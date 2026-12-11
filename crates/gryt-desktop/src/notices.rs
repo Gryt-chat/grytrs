@@ -170,6 +170,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .min_w(px(0.0))
                     .gap_1()
                     .text_size(px(t::TEXT_SM))
+                    .line_height(px(20.0))
                     .child(div().min_w(px(0.0)).child(text))
                     .child(
                         div()
@@ -194,7 +195,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(px(24.0))
+                    .size(px(32.0))
                     .rounded(px(t::radius_control()))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
