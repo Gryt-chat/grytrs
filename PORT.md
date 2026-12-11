@@ -544,8 +544,8 @@ here, ahead of everything else, against the TSX.
       waiting at the end, three switches, the role pills and the duration
       pills. The options move by their grip through `drag_list.rs`. The role
       pills come from the server's registry, by name with the role's colour,
-      as `PollDialog` does. One gap: the `Switch` is drawn here rather than
-      taken from `@gryt/ui`, because nothing else in this client has one yet.
+      as `PollDialog` does. The switches are `ui::switch`, the port's `Switch`, which
+      the invite, bot and sidebar dialogs use too.
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
       `mentionTokens.ts`, which is byte for byte the same in client and mobile.
@@ -4259,9 +4259,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       two more tries, after 2s and 8s. Each wait gets up to a quarter on top
       so a screenful of cards spreads out. It matches Gryt's own code for 400
       failures in `tests/preview_retry_fixtures.jsonl`, with the clock and
-      the jitter pinned. There's one gap. V8 reads junk like `abc 12` in
-      `Retry-After` as a date in 2001 and waits 0, and the port takes it as
-      no hint.
+      the jitter pinned. V8 reads junk like `abc 12` in `Retry-After` as a
+      date in 2001 and waits 0. The port takes it as no hint on purpose, so a
+      garbled header falls back to the doubling wait instead of none.
 - [x] The desktop's `previews.rs` uses `preview_retry` now. A 4xx is
       remembered as a refusal. A 429 backs off for up to eight tries, and
       a 5xx or a request with no answer in 25 seconds gets two more, after
