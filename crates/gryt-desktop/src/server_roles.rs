@@ -200,16 +200,13 @@ fn row(
                                 .child(emoji::shortcodes(&m.name).to_string()),
                         )
                         .children(tier.map(|tier| {
-                            chip(
-                                tier.label(),
-                                if tier.amber() { t::WARNING_9 } else { t::MUTED },
-                            )
+                            if tier.amber() { crate::server_settings::warning_chip(tier.label().into()) } else { crate::server_settings::neutral_chip(tier.label().into()) }
                         })),
                 )
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::NEUTRAL_10))
+                        .text_color(rgb(t::MUTED))
                         .child(m.id.clone()),
                 )
                 .children(joined_with(view, &m.id, cx)),
@@ -376,19 +373,6 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
     )
 }
 
-fn chip(label: &str, colour: u32) -> AnyElement {
-    div()
-        .flex_none()
-        .rounded(px(t::radius_full()))
-        .border_1()
-        .border_color(rgb(colour))
-        .px_2()
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(colour))
-        .child(label.to_string())
-        .into_any_element()
-}
-
 fn give_id(member: &str) -> &'static str {
     static IDS: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
     IDS.lock()
@@ -404,13 +388,17 @@ fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) ->
         .flex()
         .flex_none()
         .items_center()
-        .gap_1()
-        .rounded(px(t::radius_full()))
-        .px_2()
-        .py(px(2.0))
-        .bg(rgb(if owner { t::ACCENT_9 } else { t::NEUTRAL_4 }))
+        .gap(px(6.0))
+        .rounded(px(t::radius_control()))
+        .px_3()
+        .py_1()
+        .border_1()
+        .border_color(rgb(if owner { t::ACCENT_6 } else { t::BORDER }))
+        .bg(rgb(if owner { t::ACCENT_3 } else { t::SURFACE_RAISED }))
         .text_size(px(t::TEXT_XS))
-        .text_color(rgb(if owner { t::ON_ACCENT } else { t::TEXT }))
+        .font_family(t::font_body_medium())
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(if owner { t::ACCENT_11 } else { t::TEXT }))
         .child(label.to_string())
         .children((!owner).then(|| {
             div()
