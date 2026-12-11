@@ -2528,9 +2528,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       steps land, then the goodbye closes it.
       Blocked in part. The scrim is four panes, so its corners are square.
       The owl ducks behind the ring and drops its bubble and controls while a
-      masked field is focused, as `usePasswordFocused` does, and the paws have no
-      inner shadow. A target below the fold isn't scrolled to. The owner tour
-      (`ownerTourSteps`) isn't ported.
+      masked field is focused, as `usePasswordFocused` does. The paws throw the
+      web's shadow 4 units up, at one drawn pixel since 4 units are under half a
+      pixel at 96px, without the 1.5 blur. A target below the fold is scrolled to
+      once per step by the least scroll (`scroll_nearest`), on the settings pages,
+      the add-server dialog and Welcome, which call `tour::follow`. The owner tour
+      (`ownerTourSteps`) is in: four steps over server settings, with `server-name`,
+      `server-join`, `server-uploads` and the Roles tab as anchors. It starts once per
+      device for the owner of the server in view, kept as `gryt.hasSeenOwnerTour` in
+      the local store, and from Show me around on the server's profile page. The
+      web's one Overview tab is Settings pages here, so the steps open Profile,
+      Joining and Uploads.
 - [x] `termsPrompt` as `terms.rs` in Core and in the desktop crate, with
       `@gryt/core`'s `termsAgreement` from the published 0.32.0. Sending
       from the composer waits on it, the way `ChatEditor` does: the draft

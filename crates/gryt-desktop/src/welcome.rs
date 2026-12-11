@@ -232,7 +232,9 @@ pub fn page(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(glide("welcome-form", typing, form(s, c, cx)))
         .children(own);
     let page = div().id("welcome").flex().flex_1().min_w_0().items_center().justify_center().p_4().child(column);
-    if gliding() { page.overflow_hidden() } else { page.overflow_y_scroll() }.into_any_element()
+    let pane = crate::tour::pane("welcome");
+    crate::tour::follow(&pane);
+    if gliding() { page.overflow_hidden() } else { page.overflow_y_scroll().track_scroll(&pane) }.into_any_element()
 }
 
 thread_local! {

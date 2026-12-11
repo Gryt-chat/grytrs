@@ -565,8 +565,16 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
                 .child(div().text_size(px(t::TEXT_XL)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title))
                 .child(div().text_size(px(t::TEXT_SM)).text_center().child(description)),
         )
-        .child(body);
+        .child(scrolling(view, body));
     Some(backdrop("add-server", p))
+}
+
+// A window too short for the step scrolls it, so the tour can bring a target into view.
+fn scrolling(view: &Shared, body: AnyElement) -> AnyElement {
+    let pane = crate::tour::pane("add-server");
+    crate::tour::follow(&pane);
+    let room = view.real_height - 220.0;
+    div().id("add-server-body").when(view.real_height > 0.0, |d| d.max_h(px(room.max(160.0)))).overflow_y_scroll().track_scroll(&pane).child(body).into_any_element()
 }
 
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {

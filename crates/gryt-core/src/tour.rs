@@ -6,6 +6,7 @@ pub enum Enter {
     Reset,
     Settings(&'static str),
     CloseAddServer,
+    ServerSettings(&'static str, &'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,6 +68,36 @@ pub const STEPS: [Step; 6] = [
     },
 ];
 
+pub const OWNER_STEPS: [Step; 4] = [
+    Step {
+        enter: Some(Enter::ServerSettings("settings", "profile")),
+        ..step("owner-name", "server-name", "This is your server", "Give it a name, an icon and a line about what it's for. It's the first thing people see when they join.")
+    },
+    Step {
+        enter: Some(Enter::ServerSettings("settings", "joining")),
+        ..step("owner-join", "server-join", "Decide who gets in", "With an invite, after you let them in, or anyone who has the address. You can change it whenever.")
+    },
+    Step {
+        via: &["server-settings-roles"],
+        enter: Some(Enter::ServerSettings("roles", "")),
+        ..step("owner-roles", "server-settings-roles", "Roles decide who can do what", "Give your moderators what they need here, and keep the rest for yourself.")
+    },
+    Step {
+        mood: Mood::Wink,
+        enter: Some(Enter::ServerSettings("settings", "uploads")),
+        ..step("owner-uploads", "server-uploads", "Pictures and videos", "How big uploads may be, and how videos in chat are stored. Higher quality fills your storage faster.")
+    },
+];
+
+pub fn steps(owner: bool) -> &'static [Step] {
+    if owner { &OWNER_STEPS } else { &STEPS }
+}
+
+pub const OWNER_HELLO: &str = "Your own server! Let me show you around.";
+pub const OWNER_BYE: &str = "That's the tour. Have fun with your server!";
+pub const OWNER_SEEN_KEY: &str = "gryt.hasSeenOwnerTour";
+pub const SHOW_ME_AROUND: &str = "Show me around";
+
 pub const HELLO: &str = "Hi! Let me show you around.";
 pub const BYE: &str = "Goodbye! Enjoy Gryt!";
 pub const HALO: f32 = 8.0;
@@ -84,8 +115,8 @@ pub const BACK: &str = "Back";
 pub const NEXT: &str = "Next";
 pub const DONE: &str = "Done";
 
-pub fn step_label(index: usize) -> String {
-    format!("{}/{}", index + 1, STEPS.len())
+pub fn step_label(index: usize, of: usize) -> String {
+    format!("{}/{}", index + 1, of)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,6 +190,13 @@ mod tests {
         let h = home_for(Some(field), 1280.0, 800.0);
         assert!(!h.mirrored && (h.x - (600.0 - 140.0 * OWL_K)).abs() < 0.01 && h.y == 800.0 - OWL_SIZE / 2.0 - OWL_EDGE);
         assert_eq!(home_for(None, 1280.0, 800.0), Home { x: 640.0, y: 400.0, mirrored: false });
+    }
+
+    #[test]
+    fn the_owner_tour_has_four_steps_and_the_first_tour_six() {
+        assert_eq!((steps(true).len(), steps(false).len()), (4, 6));
+        assert_eq!(step_label(1, steps(true).len()), "2/4");
+        assert!(OWNER_STEPS.iter().all(|s| !s.target.is_empty()));
     }
 
     #[test]

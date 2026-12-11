@@ -149,6 +149,7 @@ fn rail(
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
                 .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
+                .when(tab.value == "roles", |d| d.relative().child(crate::tour::anchor("server-settings-roles")))
                 .hover(|d| d.text_color(rgb(t::TEXT)))
                 .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::TEXT } else { t::MUTED }))
                 .child(tab.label)
@@ -280,6 +281,7 @@ fn page(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let known = view.permissions_known;
+    crate::tour::follow(scroll);
     let mut page = div()
         .id("server-settings-page")
         .track_scroll(scroll)
