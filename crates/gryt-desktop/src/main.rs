@@ -747,7 +747,6 @@ pub struct Shared {
     pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
     pub dm_peer_in_clear: Option<String>,
-    pub dm_key_warnings_off: bool,
     pub pretend_width: Option<i64>,
     pub real_width: Option<i64>,
     pub real_height: f32,
@@ -2631,17 +2630,9 @@ impl Client {
                     _ => println!("group    usage: open <id>|name <text>|add <id>|leave|close"),
                 },
                 R::Seal(rest) => {
-                    use gryt_core::dm_privacy::{Blocked, Decision, Fix};
+                    use gryt_core::dm_privacy::{Blocked, Decision};
                     let parts: Vec<&str> = rest.split_whitespace().collect();
                     match parts[..] {
-                        ["warn", fix, ref names @ ..] => {
-                            let names: Vec<String> =
-                                names.iter().map(|n| (*n).to_string()).collect();
-                            self.show_key_warning(
-                                &names,
-                                if fix == "set-up" { Fix::SetUp } else { Fix::None },
-                            );
-                        }
                         ["send-anyway"] => {
                             let held = self.shared.lock().expect("ui state").group_plaintext.take();
                             if let Some(held) = held {
@@ -3747,8 +3738,7 @@ impl Client {
             return ix;
         }
         let contact_prefs = local_store::contact_prefs();
-        let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
-        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, dm_key_warnings_off, ..Default::default() }));
+        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, ..Default::default() }));
         server_notice::restore(&shared);
         let (tx, rx) = unbounded_channel();
         spawn_session(
@@ -4870,8 +4860,7 @@ impl Client {
             signed_out_store(|stored| gryt_core::signed_out::clear_signed_out(stored, host));
         }
         if self.servers.is_empty() {
-            let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
-            let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off, ..Default::default() }));
+            let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), ..Default::default() }));
             let (tx, _) = unbounded_channel();
             self.active = 0;
             self.shared = shared.clone();
@@ -5380,36 +5369,6 @@ impl Client {
         if st.dm_open.as_deref() == Some(conversation_id) {
             st.dm_open = None;
         }
-    }
-
-    pub fn show_key_warning(
-        &self,
-        server_names: &[String],
-        fix: gryt_core::dm_privacy::Fix,
-    ) {
-        let mut st = self.shared.lock().expect("ui state");
-        if st.dm_key_warnings_off {
-            return;
-        }
-        let text = gryt_core::dm_privacy::warning_body(fix, server_names);
-        toasts::push(
-            &mut st,
-            toasts::Toast {
-                id: "dm-key".into(),
-                text,
-                action: Some((
-                    gryt_core::dm_privacy::NEVER_AGAIN.to_string(),
-                    toasts::Action::SilenceKeyWarnings,
-                )),
-                until: i64::MAX,
-                tone: toasts::Tone::Bad,
-                stacked: true,
-                close: false,
-                second: None,
-                place: None,
-                icon: None,
-            },
-        );
     }
 
     pub fn open_server_settings(&mut self, tab: &str, cx: &mut Context<Self>) {
@@ -7600,10 +7559,6 @@ impl Client {
             toasts::Action::OpenFriendRequest { host, server_user_id } => {
                 st.friend_request_open =
                     Some((host.clone(), server_user_id.clone()));
-            }
-            toasts::Action::SilenceKeyWarnings => {
-                st.dm_key_warnings_off = true;
-                local_store::set_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY, "1".into());
             }
             toasts::Action::SendHistory { host, conversation_id, to, name } => {
                 let to_server = |s: &Server| s.host == *host;
@@ -13691,7 +13646,6 @@ fn main() {
     for (ix, host) in args.hosts.iter().enumerate() {
         let shared = Arc::new(Mutex::new(Shared {
             contact_prefs: contact_prefs.clone(),
-            dm_key_warnings_off: local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1"),
             status: "starting".into(),
             left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
             right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
@@ -13720,8 +13674,7 @@ fn main() {
     let (shared, tx) = match servers.first() {
         Some(first) => (first.shared.clone(), first.commands.clone()),
         None => {
-            let off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
-            (Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off: off, contact_prefs, ..Default::default() })), unbounded_channel().0)
+            (Arc::new(Mutex::new(Shared { status: "no servers".into(), contact_prefs, ..Default::default() })), unbounded_channel().0)
         }
     };
     let target = Arc::new(Mutex::new(ActiveTarget {

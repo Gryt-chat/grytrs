@@ -82,49 +82,9 @@ pub fn doc_link(shape: Shape) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fix {
-    SetUp,
-    None,
-}
-
-pub fn servers_have(names: &[String]) -> String {
-    match names.len() {
-        0 => "This server has".into(),
-        1 => format!("{} has", names[0]),
-        2 => format!("{} and {} have", names[0], names[1]),
-        n => format!(
-            "{}, {} and {} more server{} have",
-            names[0],
-            names[1],
-            n - 2,
-            if n > 3 { "s" } else { "" }
-        ),
-    }
-}
-
-pub fn warning_body(fix: Fix, server_names: &[String]) -> String {
-    let who = servers_have(server_names);
-    match fix {
-        Fix::SetUp => format!(
-            "{who} a different key for you than this device has. Approve this device from one that has your key, and they\u{2019}ll match."
-        ),
-        Fix::None => format!(
-            "{who} a message key this device didn\u{2019}t publish. If you haven\u{2019}t signed in on another device, treat direct messages there as readable by the server."
-        ),
-    }
-}
-
-pub const DISMISS: &str = "Dismiss";
-pub const NEVER_AGAIN: &str = "Don\u{2019}t warn me again";
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn names(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
 
     #[test]
     fn keys_still_being_fetched_read_as_unencrypted() {
@@ -191,32 +151,5 @@ mod tests {
         assert_eq!(plaintext_reason(Decision::Seal, &[Blocked::Changed]), None);
         assert_eq!(plaintext_reason(Decision::Unknown, &[Blocked::Changed]), None);
         assert_eq!(plaintext_reason(Decision::Plaintext, &[]), None);
-    }
-
-    #[test]
-    fn the_server_list_counts_and_pluralises() {
-        assert_eq!(servers_have(&names(&[])), "This server has");
-        assert_eq!(servers_have(&names(&["Gryt Chat"])), "Gryt Chat has");
-        assert_eq!(
-            servers_have(&names(&["Gryt Chat", "Home"])),
-            "Gryt Chat and Home have"
-        );
-        assert_eq!(
-            servers_have(&names(&["Gryt Chat", "Home", "Work"])),
-            "Gryt Chat, Home and 1 more server have"
-        );
-        assert_eq!(
-            servers_have(&names(&["Gryt Chat", "Home", "Work", "Lab"])),
-            "Gryt Chat, Home and 2 more servers have"
-        );
-    }
-
-    #[test]
-    fn the_two_warnings_say_different_things_to_do() {
-        let one = names(&["Gryt Chat"]);
-        assert!(warning_body(Fix::SetUp, &one).contains("Approve this device"));
-        assert!(warning_body(Fix::None, &one).contains("treat direct messages there as readable"));
-        assert!(warning_body(Fix::SetUp, &one).starts_with("Gryt Chat has"));
-        assert!(warning_body(Fix::None, &one).starts_with("Gryt Chat has"));
     }
 }

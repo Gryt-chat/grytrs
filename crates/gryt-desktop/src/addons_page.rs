@@ -115,7 +115,7 @@ fn chip(label: String, border: u32, bg: u32, ink: u32) -> AnyElement {
         .border_color(rgb(border))
         .bg(rgb(bg))
         .text_color(rgb(ink))
-        .text_size(px(t::TEXT_XS))
+        .text_size(px(t::TEXT_XS)).line_height(px(16.0))
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(label)
@@ -137,7 +137,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
         };
         div()
             .flex()
-            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
+            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
     });
     let rows = declared.iter().map(|&c| {
         let on = granted.contains(&c);
@@ -148,9 +148,9 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .items_center()
             .justify_between()
             .gap_2()
-            .text_size(px(t::TEXT_SM))
+            .text_size(px(t::TEXT_SM)).line_height(px(20.0))
             .cursor_pointer()
-            .child(div().flex_1().min_w(px(0.0)).child(format!("{} ", ad::capability_label(c))).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("({:?})", ad::capability_risk(c)).to_lowercase())))
+            .child(div().flex_1().min_w(px(0.0)).child(format!("{} ", ad::capability_label(c))).child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("({:?})", ad::capability_risk(c)).to_lowercase())))
             .child(ui::switch(gpui::SharedString::from(format!("addon-cap-switch-{id}-{c}")), on).flex_none())
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 let next: Vec<&str> = if on { granted.iter().copied().filter(|g| *g != c).collect() } else { granted.iter().copied().chain([c]).collect() };
@@ -165,9 +165,9 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .flex_col()
             .gap_1()
             .children(risk)
-            .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
             .children(rows)
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ASKS_NOTE))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ASKS_NOTE))
             .into_any_element(),
     )
 }
@@ -216,7 +216,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                                         .items_center()
                                         .gap_2()
                                         .child(chip(if theme { "Theme" } else { "Plugin" }.into(), t::BORDER, t::SURFACE_RAISED, t::TEXT))
-                                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("v{}", addon.text("version").unwrap_or_default())))
+                                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("v{}", addon.text("version").unwrap_or_default())))
                                         .children((!theme && addon.manifest.get("requiresReloadOnDisable").and_then(Value::as_bool) == Some(true)).then(|| chip("Reload on disable".into(), t::WARNING_6, t::WARNING_3, t::WARNING_11))),
                                 )
                                 .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
@@ -228,8 +228,8 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                             cx.notify();
                         }))),
                 )
-                .children(addon.text("description").map(|d| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).line_clamp(2).child(d.to_string())))
-                .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("by {a}"))))
+                .children(addon.text("description").map(|d| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).line_clamp(2).child(d.to_string())))
+                .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("by {a}"))))
                 .children(capabilities(addon, &id, cx)),
         )
         .into_any_element()
@@ -244,8 +244,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .items_center()
             .gap_2()
             .py(px(48.0))
-            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(EMPTY))
-            .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(EMPTY))
+            .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
             .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(HOW).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(HOW_URL)))
             .into_any_element()
     } else {

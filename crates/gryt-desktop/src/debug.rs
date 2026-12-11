@@ -371,7 +371,6 @@ fn snapshot(st: &Shared) -> Value {
             "decision": format!("{:?}", st.dm_seal),
             "blocked": st.dm_blocked.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(),
             "peerInClear": st.dm_peer_in_clear,
-            "warningsOff": st.dm_key_warnings_off,
             "plaintextPrompt": st.group_plaintext.as_ref().map(|h| crate::group_dm::plaintext_description(&st, h)),
         }),
         "friends": json!({

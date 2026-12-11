@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -10,8 +9,8 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, images, Client, Shared};
 
-fn trusted() -> &'static Mutex<HashSet<String>> {
-    static TRUSTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+fn trusted() -> &'static Mutex<Vec<String>> {
+    static TRUSTED: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
     TRUSTED.get_or_init(|| {
         let default: Vec<serde_json::Value> = gryt_core::embeds::DEFAULT_TRUSTED.iter().map(|h| (*h).into()).collect();
         let stored = crate::user_store_file::read().get(TRUSTED_KEY, default.into());
@@ -21,10 +20,8 @@ fn trusted() -> &'static Mutex<HashSet<String>> {
 
 const TRUSTED_KEY: &str = "trustedEmbedHosts";
 
-fn save_trusted(list: &HashSet<String>) {
-    let mut sorted: Vec<&String> = list.iter().collect();
-    sorted.sort();
-    crate::user_store_file::set(TRUSTED_KEY, serde_json::json!(sorted));
+fn save_trusted(list: &[String]) {
+    crate::user_store_file::set(TRUSTED_KEY, serde_json::json!(list));
 }
 
 const DISMISSED_KEY: &str = "gryt:dismissed-embeds";
@@ -62,26 +59,27 @@ pub fn clear_dismissed_for(message_id: &str) {
 
 pub fn trust(host: &str) {
     let mut list = trusted().lock().expect("trusted hosts");
-    if list.insert(host.to_string()) {
+    if !list.iter().any(|h| h == host) {
+        list.push(host.to_string());
         save_trusted(&list);
     }
 }
 
 pub fn trusted_list() -> Vec<String> {
-    let mut list: Vec<String> = trusted().lock().expect("trusted hosts").iter().cloned().collect();
-    list.sort();
-    list
+    trusted().lock().expect("trusted hosts").clone()
 }
 
 pub fn forget(host: &str) {
     let mut list = trusted().lock().expect("trusted hosts");
-    if list.remove(host) {
+    let before = list.len();
+    list.retain(|h| h != host);
+    if list.len() != before {
         save_trusted(&list);
     }
 }
 
 pub fn is_trusted(host: &str) -> bool {
-    trusted().lock().expect("trusted hosts").contains(host)
+    trusted().lock().expect("trusted hosts").iter().any(|h| h == host)
 }
 
 pub fn remote_images_ok(url: &str) -> bool {
