@@ -389,13 +389,17 @@ where
 {
     let mut buf = [0u8; 16 * 1024];
     let mut sized: Option<(usize, u64)> = None;
-    let mut window = (tokio::time::Instant::now(), 0usize);
+    let mut window: Option<(tokio::time::Instant, usize)> = None;
+    let mut in_body = false;
     loop {
-        if window.0.elapsed() >= idle {
-            if into.len() - window.1 < MIN_PER_WINDOW {
+        if let Some((_, had)) = window.filter(|(since, _)| since.elapsed() >= idle) {
+            if complete(into) {
+                return Ok(());
+            }
+            if into.len() - had < MIN_PER_WINDOW {
                 return Err(err("too slow"));
             }
-            window = (tokio::time::Instant::now(), into.len());
+            window = Some((tokio::time::Instant::now(), into.len()));
         }
         let Ok(read) = tokio::time::timeout(idle, stream.read(&mut buf)).await else {
             return if complete(into) { Ok(()) } else { Err(err("timed out")) };
@@ -412,6 +416,11 @@ where
             return Err(err(format!("response is larger than {cap} bytes")));
         }
         into.extend_from_slice(&buf[..n]);
+        let body_at = body_start(into).filter(|&at| into.len() > at);
+        if window.is_none() || (!in_body && body_at.is_some()) {
+            in_body = body_at.is_some();
+            window = Some((tokio::time::Instant::now(), body_at.unwrap_or(0)));
+        }
         if let Some(reading) = reading {
             sized = sized.or_else(|| body_size(into));
             if let Some((start, total)) = sized {
@@ -419,6 +428,10 @@ where
             }
         }
     }
+}
+
+fn body_start(raw: &[u8]) -> Option<usize> {
+    raw.windows(4).position(|w| w == b"\r\n\r\n").map(|at| at + 4)
 }
 
 fn body_size(raw: &[u8]) -> Option<(usize, u64)> {
@@ -565,6 +578,19 @@ mod tests {
         let mut raw = Vec::new();
         let trickle = tokio::time::timeout(bounded, read_capped(&mut near, &mut raw, 1 << 20, None, Duration::from_millis(50))).await.expect("bounded");
         assert_eq!(trickle.unwrap_err().to_string(), "too slow");
+
+        let (mut near, mut far) = tokio::io::duplex(256);
+        tokio::spawn(async move {
+            for part in [&b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"[..], b"o", b"k"] {
+                tokio::io::AsyncWriteExt::write_all(&mut far, part).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(60)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let mut raw = Vec::new();
+        let small = tokio::time::timeout(bounded, read_capped(&mut near, &mut raw, 1024, None, Duration::from_millis(100))).await.expect("bounded");
+        assert!(small.is_ok(), "a short reply that finished slowly is still a reply: {small:?}");
+        assert_eq!(parse(raw).unwrap().body, b"ok");
     }
 
     #[test]
