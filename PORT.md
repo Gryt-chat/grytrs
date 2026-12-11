@@ -1265,8 +1265,9 @@ here, ahead of everything else, against the TSX.
       running call. The pick is stored as `micID` and `outputDeviceID`, by
       the device's name, since the engine has no browser device ids. The
       level bar reads the mic before the gate and the mute, so it moves
-      while muted, as Gryt's does. Noise suppression is a setting only, since the engine has
-      no noise reduction. Checked in a call on server A: both menus drew,
+      while muted, as Gryt's does. Noise suppression sends `denoise 1` or
+      `denoise 0` to the helper, which runs DeepFilterNet in a helper built
+      with it (Gryt-chat/voice#178); untested in a call. Checked in a call on server A: both menus drew,
       the list showed every capture device, and picking another mic moved
       the call without the engine restarting. voice#139 merged on 2026-11-18,
       so the menus fill once the engine in use has it.
@@ -3320,9 +3321,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's Audio Spectrum (Raw Input): 32 bars from the engine's
       AnalyserNode-style spectrum, 256 points at 0.8 smoothing, or 128 at
       0.3 in eSports, from Gryt-chat/voice#177. Untested on a real mic and
-      in a call. Not here: pushing the key itself. Noise reduction is a
-      setting only: the engine's capture path is the C helper, which has no
-      RNNoise yet. Push to talk works now. The key is a fourth binding
+      in a call. Not here: pushing the key itself. Noise reduction sends
+      `denoise` to the helper, off in eSports, from the stored
+      `rnnoiseEnabled`; untested in a call. Push to talk works now. The key is a fourth binding
       on the background hook, and it only counts while push to talk is on.
       Holding it opens the mic and letting go closes it. Mute wins over a
       held key. Switching to push to talk starts closed. With no key bound,
