@@ -203,6 +203,9 @@ pub fn is_x(url: &str) -> bool {
 pub const PAGE_HOST: &str = "localhost";
 const WIDTH: u32 = 420;
 const PORTRAIT: (u32, u32) = (325, 578);
+// Gryt's @media (min-width: 1500px) sizes, for a window at least that wide.
+pub const LARGE_WIDTH: u32 = 620;
+const LARGE_PORTRAIT: (u32, u32) = (400, 711);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Player {
@@ -230,11 +233,13 @@ fn x_status_id(url: &str) -> Option<String> {
     parts.get(at + 1).filter(|id| digits(id)).map(|id| id.to_string())
 }
 
-pub fn player(url: &str, light: bool) -> Option<Player> {
+pub fn player(url: &str, light: bool, large: bool) -> Option<Player> {
     let framed = |src: String, width: u32, height: u32| Some(Player { src, width, height });
-    let video = (WIDTH, 236);
+    let width = if large { LARGE_WIDTH } else { WIDTH };
+    let portrait = if large { LARGE_PORTRAIT } else { PORTRAIT };
+    let video = (width, (width as f32 * 9.0 / 16.0).round() as u32);
     if let Some(id) = youtube(url).filter(|id| safe(id)) {
-        let (w, h) = if parts(url).contains(&"shorts") { PORTRAIT } else { video };
+        let (w, h) = if parts(url).contains(&"shorts") { portrait } else { video };
         return framed(format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1"), w, h);
     }
     if let Some(id) = vimeo(url) {
@@ -251,21 +256,21 @@ pub fn player(url: &str, light: bool) -> Option<Player> {
     }
     if soundcloud(url) {
         let src = format!("https://w.soundcloud.com/player/?url={}&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&visual=false", uri_component(url));
-        return framed(src, WIDTH, 166);
+        return framed(src, width, 166);
     }
     if let Some(sp) = spotify(url).filter(|sp| safe(sp.src.rsplit('/').next().unwrap_or(""))) {
-        return framed(sp.src, WIDTH, sp.height);
+        return framed(sp.src, width, sp.height);
     }
     if let Some(id) = tiktok(url) {
-        return framed(format!("https://www.tiktok.com/player/v1/{id}?autoplay=1"), PORTRAIT.0, PORTRAIT.1);
+        return framed(format!("https://www.tiktok.com/player/v1/{id}?autoplay=1"), portrait.0, portrait.1);
     }
     if let Some(src) = instagram(url).filter(|src| src.split('/').filter(|p| !p.is_empty()).skip(3).take(1).all(safe)) {
-        return framed(src, WIDTH, 480);
+        return framed(src, width, if large { 620 } else { 480 });
     }
     if is_x(url) {
         let id = x_status_id(url)?;
         let theme = if light { "light" } else { "dark" };
-        return framed(format!("https://platform.twitter.com/embed/Tweet.html?id={id}&theme={theme}&dnt=true"), WIDTH, 460);
+        return framed(format!("https://platform.twitter.com/embed/Tweet.html?id={id}&theme={theme}&dnt=true"), width, if large { 580 } else { 460 });
     }
     None
 }
@@ -284,7 +289,7 @@ pub fn x_event(message: &str) -> Option<XEvent> {
         "twttr.private.resize" => {
             let size = call.get("params")?.get(0)?;
             let (w, h) = (size.get("width")?.as_f64()?, size.get("height")?.as_f64()?);
-            (w > 0.0 && h > 0.0).then(|| XEvent::Resize((w.ceil() as u32).min(WIDTH), (h.ceil() as u32).min(1600)))
+            (w > 0.0 && h > 0.0).then(|| XEvent::Resize((w.ceil() as u32).min(LARGE_WIDTH), (h.ceil() as u32).min(1600)))
         }
         _ => None,
     }
@@ -410,10 +415,18 @@ mod tests {
 
     #[test]
     fn a_youtube_short_plays_in_a_portrait_card() {
-        let size = |url: &str| player(url, false).map(|p| (p.width, p.height));
+        let size = |url: &str| player(url, false, false).map(|p| (p.width, p.height));
         assert_eq!(size("https://www.youtube.com/shorts/Xb2kQ9mT4aZ"), Some(PORTRAIT));
         assert_eq!(size("https://www.youtube.com/watch?v=Xb2kQ9mT4aZ"), Some((WIDTH, 236)));
         assert_eq!(size("https://youtu.be/Xb2kQ9mT4aZ"), Some((WIDTH, 236)));
+    }
+
+    #[test]
+    fn a_wide_window_gets_gryts_larger_players() {
+        let size = |url: &str| player(url, false, true).map(|p| (p.width, p.height));
+        assert_eq!(size("https://youtu.be/Xb2kQ9mT4aZ"), Some((620, 349)));
+        assert_eq!(size("https://www.youtube.com/shorts/Xb2kQ9mT4aZ"), Some((400, 711)));
+        assert_eq!(size("https://x.com/a/status/123"), Some((620, 580)));
     }
 
     #[test]
@@ -564,7 +577,7 @@ mod tests {
     }
 
     fn src(url: &str) -> Option<(String, u32, u32)> {
-        player(url, false).map(|p| (p.src, p.width, p.height))
+        player(url, false, false).map(|p| (p.src, p.width, p.height))
     }
 
     #[test]
@@ -582,7 +595,7 @@ mod tests {
         assert_eq!(src("https://www.twitch.tv/videos/123"), framed("https://player.twitch.tv/?video=v123&parent=localhost&autoplay=true", 420, 236));
         assert_eq!(src("https://clips.twitch.tv/FunnySlug-x"), framed("https://clips.twitch.tv/embed?clip=FunnySlug-x&parent=localhost&autoplay=true", 420, 236));
         assert_eq!(src("https://x.com/a/status/1234567890"), framed("https://platform.twitter.com/embed/Tweet.html?id=1234567890&theme=dark&dnt=true", 420, 460));
-        assert_eq!(player("https://x.com/a/status/1", true).map(|p| p.src.contains("theme=light")), Some(true));
+        assert_eq!(player("https://x.com/a/status/1", true, false).map(|p| p.src.contains("theme=light")), Some(true));
         assert_eq!(src("https://x.com/a"), None);
         assert_eq!(src("https://example.com/"), None);
     }
@@ -591,7 +604,7 @@ mod tests {
     fn the_x_widget_messages_size_the_box_or_say_nothing_was_found() {
         let msg = r#"{"twttr.embed":{"method":"twttr.private.resize","params":[{"width":348.5,"height":212.2}]}}"#;
         assert_eq!(x_event(msg), Some(XEvent::Resize(349, 213)));
-        assert_eq!(x_event(&msg.replace("348.5", "900")), Some(XEvent::Resize(420, 213)));
+        assert_eq!(x_event(&msg.replace("348.5", "900")), Some(XEvent::Resize(LARGE_WIDTH, 213)));
         assert_eq!(x_event(r#"{"twttr.embed":{"method":"twttr.private.no_results"}}"#), Some(XEvent::NoResults));
         assert_eq!(x_event("not json"), None);
     }

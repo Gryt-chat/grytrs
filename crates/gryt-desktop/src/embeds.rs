@@ -133,11 +133,12 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
         })
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
-    let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { 236.0 };
-    let live = crate::webview::player(url).filter(|_| crate::webview::supported());
-    let (width, tall) = live.as_ref().map_or((420.0, tall), |p| {
+    let large = crate::chat::large(view);
+    let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { (max_width(large) * 9.0 / 16.0).round() };
+    let live = crate::webview::player(url, large).filter(|_| crate::webview::supported());
+    let (width, tall) = live.as_ref().map_or((max_width(large), tall), |p| {
         let (w, h) = crate::webview::size(key, p);
-        (w as f32, h as f32)
+        ((w.min(p.width)) as f32, h as f32)
     });
     let frame = live.clone().filter(|_| crate::webview::playing(key));
     let open = url.to_string();
@@ -145,7 +146,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
     let frame_key = key.to_string();
     let plays_here = live.is_some();
     if let Some(src) = frame {
-        return container()
+        return container(large)
             .id(("embed-player", n as u64))
             .w(px(width))
             .max_w_full()
@@ -155,13 +156,13 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
             .child(div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))
             .into_any_element();
     }
-    let subtitle = if plays_here { provider.name.clone() } else { format!("{} \u{b7} Opens in your browser", provider.name) };
-    container()
+    let subtitle = format!("{} \u{b7} Opens in your browser", provider.name);
+    let overlay_title = plays_here.then(|| title.clone());
+    container(large)
         .id(("embed-player", n as u64))
         .cursor_pointer()
         .bg(rgb(t::NEUTRAL_2))
-        .border_1()
-        .border_color(rgb(t::NEUTRAL_5))
+        .when(!plays_here, |d| d.border_1().border_color(rgb(t::NEUTRAL_5)))
         .child(
             div()
                 .relative()
@@ -188,32 +189,53 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                                 .bg(rgba(0x000000a6))
                                 .child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff)),
                         ),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px(px(14.0))
-                .py(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(14.0))
-                        .font_family(t::font_body_semibold())
-                        .text_color(rgb(t::NEUTRAL_12))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(crate::ui::lift(title)),
                 )
-                .child(
+                // Gryt shows the provider's own player here, which puts the title over the top of the picture.
+                .children(overlay_title.map(|title| {
+                    let fade = gpui::linear_gradient(180.0, gpui::linear_color_stop(rgba(0x000000a6), 0.0), gpui::linear_color_stop(rgba(0x00000000), 1.0));
                     div()
-                        .text_size(px(12.5))
-                        .text_color(rgb(t::NEUTRAL_11))
-                        .child(crate::ui::lift(subtitle)),
-                ),
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .px(px(14.0))
+                        .pt(px(12.0))
+                        .pb(px(24.0))
+                        .bg(fade)
+                        .text_size(px(14.0))
+                        .line_height(px(20.0))
+                        .font_family(t::font_body_semibold())
+                        .text_color(rgb(0xffffff))
+                        .truncate()
+                        .child(crate::ui::lift(title))
+                })),
         )
+        .when(!plays_here, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .font_family(t::font_body_semibold())
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(crate::ui::lift(title)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(rgb(t::NEUTRAL_11))
+                            .child(crate::ui::lift(subtitle)),
+                    ),
+            )
+        })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |_, _, _, cx| {
@@ -228,23 +250,28 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
         .into_any_element()
 }
 
-fn container() -> gpui::Div {
+pub fn max_width(large: bool) -> f32 {
+    if large { gryt_core::embeds::LARGE_WIDTH as f32 } else { 420.0 }
+}
+
+fn container(large: bool) -> gpui::Div {
     div()
         .relative()
-        .max_w(px(420.0))
+        .max_w(px(max_width(large)))
         .overflow_hidden()
         .rounded(px(t::radius_md()))
 }
 
-pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
+pub fn image(n: usize, url: &str, large: bool, cx: &mut Context<Client>) -> AnyElement {
     let picture = images::cache().get(url);
     let open = url.to_string();
-    container()
+    let tallest = if large { 500.0 } else { 350.0 };
+    container(large)
         .child(
             div()
                 .id(("embed-image", n as u64))
                 .w_full()
-                .max_h(px(350.0))
+                .max_h(px(tallest))
                 .when(picture.is_none(), |d| d.h(px(160.0)))
                 .bg(rgb(t::NEUTRAL_3))
                 .rounded(px(t::radius_md()))
@@ -253,7 +280,7 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
                 .children(picture.map(|image| {
                     gpui::img(image)
                         .w_full()
-                        .max_h(px(350.0))
+                        .max_h(px(tallest))
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
                 .on_mouse_down(
@@ -264,11 +291,11 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client>) -> AnyElement {
+pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut Context<Client>) -> AnyElement {
     let load = url.to_string();
     let host = provider.host.clone();
     let trusting = provider.host.clone();
-    container()
+    container(large)
         .child(
             div()
                 .flex()
