@@ -98,6 +98,29 @@ fn ipv4_octets(name: &str) -> Option<[u32; 4]> {
     out.iter().all(|n| *n <= 255).then_some(out)
 }
 
+// The resolver reads 134744072, 0x8.8.8.8, 010.0.0.1 and 8.8.8 as addresses too, so they're judged as such.
+fn inet_aton(name: &str) -> Option<[u32; 4]> {
+    let number = |p: &str| match p.strip_prefix("0x") {
+        Some(hex) if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) => u32::from_str_radix(hex, 16).ok(),
+        Some(_) => None,
+        None if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) => None,
+        None if p.len() > 1 && p.starts_with('0') => u32::from_str_radix(&p[1..], 8).ok(),
+        None => p.parse().ok(),
+    };
+    let parts: Vec<u32> = name.split('.').map(number).collect::<Option<_>>()?;
+    let (&last, head) = parts.split_last()?;
+    if parts.len() > 4 || head.iter().any(|&p| p > 255) || u64::from(last) >= 1u64 << (8 * (5 - parts.len())) {
+        return None;
+    }
+    let mut out = [0u32; 4];
+    out[..head.len()].copy_from_slice(head);
+    let rest = 4 - head.len();
+    for (i, slot) in out[head.len()..].iter_mut().enumerate() {
+        *slot = (last >> (8 * (rest - 1 - i))) & 0xff;
+    }
+    Some(out)
+}
+
 fn is_public_ipv4(octets: [u32; 4]) -> bool {
     let [a, b, ..] = octets;
     if a == 0 || a == 10 || a == 127 || a >= 224 {
@@ -120,19 +143,16 @@ pub fn is_public_host(host: &str) -> bool {
     if name.is_empty() {
         return false;
     }
-    if let Some(v4) = ipv4_octets(&name) {
+    if let Some(v4) = inet_aton(&name) {
         return is_public_ipv4(v4);
     }
     if name.contains(':') {
-        if let Some(mapped) = name.strip_prefix("::ffff:") {
-            return ipv4_octets(mapped).is_some_and(is_public_ipv4);
+        let Ok(ip) = name.split('%').next().unwrap_or_default().parse::<std::net::Ipv6Addr>() else { return true };
+        if let Some(v4) = ip.to_ipv4_mapped() {
+            return is_public_ipv4(v4.octets().map(u32::from));
         }
-        if name == "::" || name == "::1" {
-            return false;
-        }
-        let private = name.starts_with("fc") || name.starts_with("fd");
-        let link_local = ["fe8", "fe9", "fea", "feb"].iter().any(|p| name.starts_with(p));
-        return !private && !link_local;
+        let first = ip.segments()[0];
+        return !(ip.is_unspecified() || ip.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80);
     }
     let tld_digits = name
         .rsplit_once('.')
@@ -625,6 +645,18 @@ mod tests {
     fn a_mapped_ipv4_is_judged_as_ipv4() {
         assert!(is_public_host("[::ffff:8.8.8.8]"));
         assert!(!is_public_host("[::ffff:192.168.1.1]"));
+        assert!(is_public_host("[::ffff:808:808]") && is_public_host("[fc::1]"));
+        assert!(!is_public_host("[::ffff:c0a8:101]") && !is_public_host("[fe80::1%en0]"));
+    }
+
+    #[test]
+    fn other_spellings_of_an_address_are_judged_as_the_address() {
+        for public in ["134744072", "0x8080808", "0x8.0x8.0x8.0x8", "8.8.8", "8.526344", "010.010.010.010:5000", "0X8.8.8.8"] {
+            assert!(is_public_host(public), "{public}");
+        }
+        for private in ["167772161", "0xa000001", "012.0.0.1", "10.1", "127.1", "0x7f.1", "192.168.257"] {
+            assert!(!is_public_host(private), "{private}");
+        }
     }
 
     #[test]
