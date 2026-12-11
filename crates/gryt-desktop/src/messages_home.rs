@@ -307,6 +307,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
         .cursor_pointer()
         .text_color(rgb(t::TEXT))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .child(crate::probe::probe(format!("home-card:{}", f.server_user_id)))
         .child(face(view, f, 44.0, t::NEUTRAL_3))
         .child(
             div()
@@ -350,7 +351,8 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
             MouseButton::Left,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 let (host, server_user_id, name, member) = menu.clone();
-                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Home { member } });
+                let at = crate::probe::bounds(&format!("home-card:{server_user_id}")).map_or(e.position, |b| b.top_right() + gpui::point(px(8.0), px(0.0)));
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at, kind: crate::friend_menu::Kind::Home { member } });
                 cx.notify();
             }),
         )

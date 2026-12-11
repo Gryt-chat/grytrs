@@ -1753,7 +1753,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       nothing on the debug socket shuts an open DM. The card opens a menu
       with Message, Call and Open card (Open card only for a member of the
       server you're viewing), as Gryt's does. It's the friend row menu's
-      popup, placed at the pointer rather than to the card's right.
+      popup, opened 8px to the card's right with their tops lined up.
 - [x] `FriendButton`, `FriendRequestDialog` and `friendButtonSteps.ts`, as
       `friend_button.rs` in Core and in the client. GRYT-1573, on top of
       GRYT-1471.
