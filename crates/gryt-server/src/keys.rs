@@ -306,12 +306,12 @@ mod tests {
         let (scope, s) = ("srv:pop", (1..=32u8).collect::<Vec<u8>>());
         let identity = seed::local_identity(&s, scope).unwrap();
         let (dm, person) = (seed::dm_key_pair(&s, scope).unwrap(), person_key::derive(&s, scope).unwrap());
-        let dm_v2 = dm_binding::sign_proven(&identity, &dm, scope, "u1", 1).unwrap();
+        let dm_v2 = dm_binding::sign_proven(&identity, &dm, scope, "u1", None, 1).unwrap();
         assert!(super::dm_binding_fits_member(&dm_v2, "u1"));
         assert!(!super::dm_binding_fits_member(&dm_v2, "u2"));
         assert!(super::dm_binding_fits_member(&dm_binding::sign(&identity, &dm.public_key, scope, 1), "u2"));
 
-        let person_v2 = person_key::sign_proven_binding(&identity, &person, scope, "u1", 1).unwrap();
+        let person_v2 = person_key::sign_proven_binding(&identity, &person, scope, "u1", None, 1).unwrap();
         assert_eq!(super::check_person_binding(&person_v2, Some(&dm_v2), "u1"), Ok(()));
         assert_eq!(super::check_person_binding(&person_v2, Some(&dm_v2), "u2").unwrap_err().0, "wrong_member");
         assert_eq!(super::check_person_binding(&person_key::sign_binding(&identity, &person.public_key, scope, 1), Some(&dm_v2), "u2"), Ok(()));

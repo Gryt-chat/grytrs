@@ -131,6 +131,12 @@ fn message(o: &Outboxed) -> Content {
 
 pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
 
+pub fn note_account_sign_in(store: &dyn Storage, now: i64) -> Result<(), String> {
+    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    member_keys::note_account_sign_in(&mut ids, now);
+    store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)
+}
+
 pub fn key(scope: &str, kind: &str) -> String {
     let safe: String = scope.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     format!("mls/{safe}.{kind}")
@@ -577,11 +583,11 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (other_identity, publish_refused) = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
         Err(e) => (None, Some(e)),
-        Ok(sub) => {
+        Ok(member) => {
             store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
             // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
-            let other_identity = match member_keys::publish(wire, &identity, seed, scope, sub, device_name, now).await {
-                Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, sub, device_name, now).await.err().map(|_| sealed.is_some()),
+            let other_identity = match member_keys::publish(wire, &identity, seed, scope, &member, device_name, now).await {
+                Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, &member, device_name, now).await.err().map(|_| sealed.is_some()),
                 r => r.map(|()| None).map_err(|e| e.to_string())?,
             };
             (other_identity, None)
