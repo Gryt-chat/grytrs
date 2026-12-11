@@ -49,7 +49,15 @@ static PROBES: LazyLock<std::sync::Mutex<std::sync::mpsc::Sender<(String, String
     let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
     std::thread::spawn(move || {
         for (id, url) in rx {
-            let seconds = Player::duration_of(&url).unwrap_or(0.0);
+            if url.strip_prefix(crate::sealed_files::PREFIX).is_some_and(crate::sealed_files::waiting_for_address) {
+                LISTED.lock().expect("listed").remove(&id);
+                continue;
+            }
+            let source = match url.strip_prefix(crate::sealed_files::PREFIX) {
+                Some(file_id) => crate::sealed_files::to_temp(file_id).map(|p| p.to_string_lossy().into_owned()),
+                None => Some(url),
+            };
+            let seconds = source.and_then(|s| Player::duration_of(&s)).unwrap_or(0.0);
             LISTED.lock().expect("listed").insert(id, seconds);
             crate::wake();
         }
@@ -59,9 +67,6 @@ static PROBES: LazyLock<std::sync::Mutex<std::sync::mpsc::Sender<(String, String
 
 // Gryt's <audio preload="metadata"> shows the length before play; one header read at a time, nothing left open.
 fn listed_duration(id: &str, url: &str) -> f64 {
-    if url.starts_with(crate::sealed_files::PREFIX) {
-        return 0.0;
-    }
     let mut listed = LISTED.lock().expect("listed");
     if let Some(seconds) = listed.get(id) {
         return *seconds;
