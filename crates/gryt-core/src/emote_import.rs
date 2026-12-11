@@ -30,6 +30,21 @@ fn bttv_id(url: &str, kind: &str) -> Option<String> {
     (20..=30).contains(&id.len()).then_some(id)
 }
 
+fn run_after(url: &str, marker: &str, ok: impl Fn(char) -> bool, len: std::ops::RangeInclusive<usize>) -> Option<String> {
+    let at = url.find(marker)? + marker.len();
+    let run: String = url[at..].chars().take_while(|c| ok(*c)).collect();
+    len.contains(&run.len()).then_some(run)
+}
+
+fn twitch_channel(url: &str) -> Option<String> {
+    run_after(url, "twitch.tv/", |c| c.is_ascii_alphanumeric() || c == '_', 3..=25)
+}
+
+// Newer BetterTTV accounts have short mixed-case ids, and their user pages need a BetterTTV sign-in.
+fn bttv_signed_in_user(url: &str) -> bool {
+    run_after(url, "betterttv.com/users/", |c| c.is_ascii_alphanumeric(), 8..=19).is_some()
+}
+
 fn emojigg_slug(url: &str, kind: &str, strict: bool) -> Option<String> {
     let marker = format!("emoji.gg/{kind}/");
     let at = url.find(&marker)? + marker.len();
@@ -58,6 +73,13 @@ pub fn listing_for(url: &str) -> Option<Listing> {
         return Some(Listing {
             source: Source::Bttv,
             path: format!("/api/emojis/bttv/user/{id}"),
+            title: None,
+        });
+    }
+    if let Some(channel) = twitch_channel(url) {
+        return Some(Listing {
+            source: Source::Bttv,
+            path: format!("/api/emojis/bttv/twitch/{channel}"),
             title: None,
         });
     }
@@ -224,7 +246,16 @@ pub fn check_name(
 }
 
 pub const UNRECOGNISED: &str =
-    "Link not recognised. Paste a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
+    "Link not recognised. Paste a Twitch channel, a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
+pub const SIGNED_IN_ONLY: &str =
+    "BetterTTV only shows this user page to people signed in to BetterTTV. Paste the channel's Twitch link instead, like twitch.tv/forsen.";
+pub const SOURCES: &str = "A Twitch channel (its BetterTTV emotes), a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
+pub const LINK_PLACEHOLDER: &str = "https://twitch.tv/... or https://emoji.gg/pack/...";
+
+// Why a link that `listing_for` turned down can't be used.
+pub fn problem_for(url: &str) -> &'static str {
+    if bttv_signed_in_user(url) { SIGNED_IN_ONLY } else { UNRECOGNISED }
+}
 
 #[cfg(test)]
 mod tests {
@@ -259,6 +290,22 @@ mod tests {
             listing_for("https://emoji.gg/user/Some One").expect("a user").path,
             "/api/emojis/emojigg/user/Some%20One"
         );
+    }
+
+    #[test]
+    fn a_twitch_channel_asks_for_its_betterttv_emotes() {
+        let l = listing_for("https://www.twitch.tv/forsen?x=1").expect("a channel");
+        assert_eq!((l.source, l.path.as_str()), (Source::Bttv, "/api/emojis/bttv/twitch/forsen"));
+        assert_eq!(listing_for("https://twitch.tv/ab"), None, "too short");
+        assert_eq!(listing_for(&format!("https://twitch.tv/{}", "a".repeat(26))), None, "too long");
+    }
+
+    #[test]
+    fn a_new_style_betterttv_user_says_why_it_cannot_be_read() {
+        let url = "https://betterttv.com/users/AbC12xyZ9";
+        assert_eq!(listing_for(url), None);
+        assert_eq!(problem_for(url), SIGNED_IN_ONLY);
+        assert_eq!(problem_for("https://example.com"), UNRECOGNISED);
     }
 
     #[test]
