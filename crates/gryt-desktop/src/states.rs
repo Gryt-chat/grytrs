@@ -94,7 +94,7 @@ pub const LOADING_TIMEOUT_MS: i64 = 10_000;
 
 fn timed_out(cx: &mut Context<Client>) -> gpui::Div {
     card()
-        .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
+        .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, (t::WARNING_9 << 8) | 0x12))
         .child(
             div()
                 .flex()
@@ -150,7 +150,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     if let Some(title) = sign_in_heading(&error) {
         let mut inner = card()
-            .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
+            .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, (t::WARNING_9 << 8) | 0x12))
             .child(
                 div()
                     .flex()
