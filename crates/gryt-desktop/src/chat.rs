@@ -1040,6 +1040,7 @@ fn emoji_cell(
                     this.react(&on, &src);
                 }
                 this.toggle_picker("", window, cx);
+                this.close_menu();
                 cx.notify();
             }),
         )
@@ -2217,7 +2218,7 @@ fn menu_rule() -> AnyElement {
         .into_any_element()
 }
 
-pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let menu = view.menu.clone()?;
     let m = view
         .messages
@@ -2232,8 +2233,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
 
     let id = m.message_id.clone();
     let body = m.body().to_string();
-    let (reply_id, edit_id, pin_id, delete_id, picker_id) =
-        (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let (reply_id, edit_id, pin_id, delete_id) = (id.clone(), id.clone(), id.clone(), id.clone());
 
     let mut items: Vec<AnyElement> = Vec::new();
 
@@ -2401,6 +2401,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .flex()
                     .flex_col()
                     .min_w(px(180.0))
+                    .child(crate::probe::probe(MENU_PANEL))
                     .p_2()
                     .rounded(px(t::radius_popup()))
                     .bg(rgb(t::SURFACE))
@@ -2449,14 +2450,14 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                                    .when(menu.emoji, |d| d.bg(rgb(t::SURFACE_RAISED)))
                                     .gap_2()
                                     .child(icons::icon(icons::SMILEY_WINK_FILL, 16.0, t::NEUTRAL_10))
                                     .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _, window, cx| {
-                                            this.close_menu();
-                                            this.toggle_picker(&picker_id, window, cx);
+                                            this.toggle_menu_picker(window, cx);
                                             cx.notify();
                                         }),
                                     ),
@@ -2465,7 +2466,37 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .child(menu_rule()))
                     .children(items),
             )
+            .children(menu.emoji.then(|| nested_picker(view, &id, search, scroll, cx)).flatten())
             .into_any_element(),
+    )
+}
+
+const MENU_PANEL: &str = "menu-panel";
+const PICKER_WIDTH: f32 = 440.0;
+
+fn nested_picker(view: &Shared, id: &str, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let panel = crate::probe::bounds(MENU_PANEL)?;
+    let room = view.window_width() as f32 - f32::from(panel.right());
+    let (at, anchor) = if room >= PICKER_WIDTH + 12.0 {
+        (gpui::point(panel.right() + px(4.0), panel.top()), gpui::Anchor::TopLeft)
+    } else {
+        (gpui::point(panel.left() - px(4.0), panel.top()), gpui::Anchor::TopRight)
+    };
+    Some(
+        gpui::deferred(
+            gpui::anchored()
+                .position(at)
+                .anchor(anchor)
+                .snap_to_window_with_margin(px(8.0))
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(picker(id, view, search, scroll, cx))
+                        .child(crate::ui::popup_mark()),
+                ),
+        )
+        .with_priority(2)
+        .into_any_element(),
     )
 }
 
