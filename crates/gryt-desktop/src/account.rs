@@ -356,7 +356,7 @@ fn log_out(refresh_token: &str) {
 
 fn forget() -> Result<(), String> {
     crate::guest_claim::clear_decisions();
-    crate::mls_desktop::forget_own_ids(None);
+    crate::mls_desktop::forget_own_ids();
     set_pending(None);
     save(None)
 }
