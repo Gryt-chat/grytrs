@@ -1065,8 +1065,8 @@ struct Client {
     listed: (Option<String>, usize, String, String, u64),
     listed_ids: Vec<String>,
     listed_host: String,
-    scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels)>,
-    scroll_restore: Option<(String, gpui::Pixels)>,
+    scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels, Option<String>)>,
+    scroll_restore: Option<(String, gpui::Pixels, Option<String>)>,
     centre_on: Option<(usize, u8)>,
     jump_search: Option<(String, Option<String>, u32, i64)>,
     window_tried: Option<String>,
@@ -3950,7 +3950,7 @@ impl Client {
         let top = self.messages.logical_scroll_top();
         match self.listed_ids.get(top.item_ix) {
             Some(id) => {
-                self.scroll_kept.insert(key, (id.clone(), top.offset_in_item));
+                self.scroll_kept.insert(key, (id.clone(), top.offset_in_item, self.listed_ids.last().cloned()));
             }
             _ => {
                 self.scroll_kept.remove(&key);
@@ -3959,8 +3959,13 @@ impl Client {
     }
 
     fn restore_scroll(&mut self) {
-        let Some((id, offset)) = self.scroll_restore.clone() else { return };
+        let Some((id, offset, last)) = self.scroll_restore.clone() else { return };
         if self.listed_ids.is_empty() {
+            return;
+        }
+        // New messages since you left: open at the bottom, as Gryt always does.
+        if self.listed_ids.last() != last.as_ref() {
+            self.scroll_restore = None;
             return;
         }
         if let Some(ix) = self.listed_ids.iter().position(|m| *m == id) {
@@ -10817,6 +10822,14 @@ fn settle_new_message(st: &mut Shared) {
     st.unread.remove(&id);
 }
 
+fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Client>) -> Vec<gpui::AnyElement> {
+    let banners: Vec<gpui::AnyElement> = notices::banner(view, cx).into_iter().chain(plan_mode::banner(view, cx)).collect();
+    if banners.is_empty() {
+        return row;
+    }
+    vec![div().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).gap_4().children(banners).child(div().flex().flex_1().min_h(px(0.0)).when(!view.tiny(), |d| d.gap_4()).children(row)).into_any_element()]
+}
+
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
@@ -11249,8 +11262,10 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .rounded(px(t::radius_md()))
                                         .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
-                                        .border_1()
-                                        .border_color(rgb(t::BORDER))
+                                        .when(selected && gryt_core::server_ring::ring(item.link, item.starting) == gryt_core::server_ring::Ring::None, |d| d.shadow(vec![
+                                            gpui::BoxShadow { color: rgb(t::NEUTRAL_1).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
+                                            gpui::BoxShadow { color: rgb(t::ACCENT_9).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false },
+                                        ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
                                         .child(
@@ -12074,7 +12089,7 @@ impl Render for Client {
             .when(!view.tiny(), |d| d.child(rail))
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![welcome::page(&view, self, cx)] } else { match states::pane(&view, cx) {
                 Some(state) => vec![state],
-                None => (!view.tiny()).then(|| {
+                None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
                         } else {
@@ -12142,10 +12157,18 @@ impl Render for Client {
                         .into_any_element(),
                 ])
                 .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
-                .collect(),
+                .collect();
+                with_banners(&view, row, cx) }
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
+                let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
+                    if st.picking_for.is_none() && !on_row && st.card.take().is_some() {
+                        cx.notify();
+                    }
+                })).child(card);
                 let beside_friend = view.card.as_deref().and_then(|id| probe::drawn_since(&format!("friend-row:{id}"), now_ms() - 250));
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     _ if beside_friend.is_some() => {
@@ -12336,7 +12359,14 @@ impl Render for Client {
                 this.away_flip(away::input());
                 this.voice_activity();
                 if e.keystroke.key == "escape" {
-                    tour::escape(&mut this.shared.lock().expect("ui state"));
+                    let mut st = this.shared.lock().expect("ui state");
+                    tour::escape(&mut st);
+                    if st.picking_for.take().is_some() || (!st.card_menu && st.card.take().is_some()) {
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                 }
                 if display::zoom_key(e) {
                     cx.stop_propagation();
@@ -12345,6 +12375,11 @@ impl Render for Client {
             }))
             .capture_action(cx.listener(|this, _: &composer::Submit, _, cx| this.terms_not_now(cx)))
             .capture_action(cx.listener(|this, _: &composer::Cancel, _, cx| {
+                if this.shared.lock().expect("ui state").picking_for.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 this.terms_not_now(cx);
                 if voice_view::leave_focus() {
                     cx.notify();
