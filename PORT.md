@@ -2528,8 +2528,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's alert. Checked with a wrong code against an invite-only
       server, which answered "Invalid invite code." `node scripts/gq.mjs
       accept join` presses Join. Sign in starts the account sign-in
-      (`account.rs`), but the dialog still passes `signed_in: Some(false)`,
-      so a signed-in account is asked to sign in too. The code
+      (`account.rs`), and the dialog passes whether an account session is
+      stored, so a signed-in account isn't asked to sign in. The code
       field normalises as you type, as Gryt runs `normalizeCode` on each
       change: whitespace goes and it lowercases, and when that changes the
       text the caret goes to the end, as a controlled input's does. It's
@@ -3386,8 +3386,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       warnings is the switch, stored under `gryt_dm_key_warnings_off` as
       Gryt does. The toast's Don't warn me writes it too, so it lasts past a
       restart. The 24 words are the recovery key section
-      (`recovery_key.rs`). Not on the page yet: Message history on this
-      device. Persist server access tokens is left out,
+      (`recovery_key.rs`). Message history on this device shows the one
+      line (the archive is always sealed with the identity seed here, so
+      only the keychain line of Gryt's three) and, when the archive won't
+      open, Try again and the confirmed Clear. Opening… shows until the
+      DM engine is up. Persist server access tokens is left out,
       since the port keeps tokens in memory and signs in again each launch.
       Passkeys show for an account, with rename and remove against
       Keycloak's account API, and Add passkey runs the
