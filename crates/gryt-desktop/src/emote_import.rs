@@ -10,6 +10,7 @@ use crate::{icons, images, Client, Shared};
 
 pub const START_FIELDS: usize = 64;
 pub const CONCURRENCY: usize = 3;
+pub static IMPORTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
