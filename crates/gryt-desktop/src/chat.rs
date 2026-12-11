@@ -2287,6 +2287,16 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         items.push(menu_rule());
     }
 
+    if let Some(selected) = crate::text_select::copied_in(&id) {
+        items.push(menu_item(
+            "menu-copy-selection",
+            icons::COPY_FILL,
+            "Copy".into(),
+            t::TEXT,
+            move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(selected.clone())),
+            cx,
+        ));
+    }
     if !body.is_empty() {
         items.push(menu_item(
             "menu-copy",

@@ -1,41 +1,89 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 
-use gpui::{px, AnyElement, Bounds, DispatchPhase, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+use gpui::{px, AnyElement, Bounds, DispatchPhase, FocusHandle, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+
+type Pos = (u64, usize);
 
 struct Sel {
     message: String,
-    line: u64,
-    text: String,
-    anchor: usize,
-    head: usize,
+    anchor: Pos,
+    head: Pos,
     down: bool,
 }
 
 thread_local! {
     static SEL: RefCell<Option<Sel>> = const { RefCell::new(None) };
+    static LINES: RefCell<HashMap<(String, u64), gpui::TextLayout>> = RefCell::new(HashMap::new());
+    static FOCUS: RefCell<Option<FocusHandle>> = const { RefCell::new(None) };
 }
 
-fn range_of(message: &str, line: u64) -> Option<Range<usize>> {
+pub fn focus_handle(cx: &mut gpui::App) -> FocusHandle {
+    FOCUS.with(|f| f.borrow_mut().get_or_insert_with(|| cx.focus_handle()).clone())
+}
+
+fn span(s: &Sel) -> (Pos, Pos) {
+    if s.anchor <= s.head { (s.anchor, s.head) } else { (s.head, s.anchor) }
+}
+
+fn range_of(message: &str, line: u64, len: usize) -> Option<Range<usize>> {
     SEL.with(|s| {
         let s = s.borrow();
-        let s = s.as_ref().filter(|s| s.message == message && s.line == line)?;
-        let (a, b) = (s.anchor.min(s.head), s.anchor.max(s.head));
-        (a < b).then_some(a..b)
+        let s = s.as_ref().filter(|s| s.message == message)?;
+        let (a, b) = span(s);
+        if line < a.0 || line > b.0 {
+            return None;
+        }
+        let start = if line == a.0 { a.1 } else { 0 };
+        let end = if line == b.0 { b.1.min(len) } else { len };
+        (start < end).then_some(start..end)
     })
+}
+
+pub fn copied_in(message: &str) -> Option<String> {
+    let (a, b) = SEL.with(|s| s.borrow().as_ref().filter(|s| s.message == message).map(span))?;
+    let mut lines: Vec<(u64, gpui::TextLayout)> = LINES.with(|l| l.borrow().iter().filter(|((m, id), _)| m == message && *id >= a.0 && *id <= b.0).map(|((_, id), t)| (*id, t.clone())).collect());
+    lines.sort_by_key(|(id, _)| *id);
+    let parts: Vec<String> = lines
+        .iter()
+        .filter_map(|(id, layout)| {
+            let text = layout.text();
+            let range = range_of(message, *id, text.len())?;
+            text.get(range).map(str::to_string)
+        })
+        .collect();
+    let joined = parts.join("\n");
+    (!joined.is_empty()).then_some(joined)
 }
 
 pub fn copied() -> Option<String> {
-    SEL.with(|s| {
-        let s = s.borrow();
-        let s = s.as_ref()?;
-        let (a, b) = (s.anchor.min(s.head), s.anchor.max(s.head));
-        s.text.get(a..b).filter(|t| !t.is_empty()).map(str::to_string)
+    let message = SEL.with(|s| s.borrow().as_ref().map(|s| s.message.clone()))?;
+    copied_in(&message)
+}
+
+fn nearest(message: &str, position: gpui::Point<gpui::Pixels>) -> Option<Pos> {
+    let y = f32::from(position.y);
+    LINES.with(|l| {
+        l.borrow()
+            .iter()
+            .filter(|((m, _), _)| m == message)
+            .map(|((_, id), layout)| {
+                let b = layout.bounds();
+                let off = if y < f32::from(b.top()) { f32::from(b.top()) - y } else if y > f32::from(b.bottom()) { y - f32::from(b.bottom()) } else { 0.0 };
+                (off, *id, layout.index_for_position(position).unwrap_or_else(|i| i))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, id, at)| (id, at))
     })
 }
 
-fn owns(message: &str, line: u64) -> bool {
-    SEL.with(|s| s.borrow().as_ref().is_some_and(|s| s.message == message && s.line == line))
+fn word(text: &str, i: usize) -> (usize, usize) {
+    let w = |c: char| c.is_alphanumeric() || c == '_';
+    let i = i.min(text.len());
+    let start = text[..i].char_indices().rev().take_while(|(_, c)| w(*c)).last().map_or(i, |(k, _)| k);
+    let end = text[i..].char_indices().find(|(_, c)| !w(*c)).map_or(text.len(), |(k, _)| i + k);
+    (start, end)
 }
 
 pub struct Selectable {
@@ -77,9 +125,16 @@ impl gpui::Element for Selectable {
     }
 
     fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
-        if let Some(range) = range_of(&self.message, self.line) {
+        LINES.with(|l| {
+            let mut l = l.borrow_mut();
+            if l.len() > 4000 {
+                l.clear();
+            }
+            l.insert((self.message.clone(), self.line), self.layout.clone());
+        });
+        let text = self.layout.text();
+        if let Some(range) = range_of(&self.message, self.line, text.len()) {
             let layout = &self.layout;
-            let text = layout.text();
             let left = f32::from(layout.bounds().left());
             let height = layout.line_height();
             let stops: Vec<(usize, f32, f32)> = (range.start..=range.end.min(text.len()))
@@ -95,35 +150,42 @@ impl gpui::Element for Selectable {
 
         let (message, line) = (self.message.clone(), self.line);
         let layout = self.layout.clone();
-        let at = move |layout: &gpui::TextLayout, position| layout.index_for_position(position).unwrap_or_else(|i| i);
         window.on_mouse_event({
             let (message, layout) = (message.clone(), layout.clone());
-            move |e: &MouseDownEvent, phase, window, _| {
+            move |e: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
                     return;
                 }
                 if layout.bounds().contains(&e.position) {
-                    let i = at(&layout, e.position);
-                    SEL.with(|s| *s.borrow_mut() = Some(Sel { message: message.clone(), line, text: layout.text(), anchor: i, head: i, down: true }));
+                    let text = layout.text();
+                    let i = layout.index_for_position(e.position).unwrap_or_else(|i| i);
+                    let (a, b) = match e.click_count {
+                        1 => (i, i),
+                        2 => word(&text, i),
+                        _ => (0, text.len()),
+                    };
+                    LINES.with(|l| l.borrow_mut().retain(|(m, _), _| *m == message));
+                    SEL.with(|s| *s.borrow_mut() = Some(Sel { message: message.clone(), anchor: (line, a), head: (line, b), down: e.click_count == 1 }));
+                    window.focus(&focus_handle(cx), cx);
                     window.refresh();
-                } else if owns(&message, line) {
+                } else if SEL.with(|s| s.borrow().as_ref().is_some_and(|s| s.message == message && s.anchor.0 == line)) {
                     SEL.with(|s| *s.borrow_mut() = None);
                     window.refresh();
                 }
             }
         });
         window.on_mouse_event({
-            let (message, layout) = (message.clone(), layout.clone());
+            let message = message.clone();
             move |e: &MouseMoveEvent, phase, window, _| {
                 if phase != DispatchPhase::Bubble || !e.dragging() {
                     return;
                 }
+                let down = SEL.with(|s| s.borrow().as_ref().is_some_and(|s| s.down && s.message == message));
+                let Some(head) = down.then(|| nearest(&message, e.position)).flatten() else { return };
                 let moved = SEL.with(|s| match s.borrow_mut().as_mut() {
-                    Some(s) if s.down && s.message == message && s.line == line => {
-                        let i = at(&layout, e.position);
-                        let changed = s.head != i;
-                        s.head = i;
-                        changed
+                    Some(s) if s.head != head => {
+                        s.head = head;
+                        true
                     }
                     _ => false,
                 });
