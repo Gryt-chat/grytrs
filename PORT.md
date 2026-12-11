@@ -754,9 +754,9 @@ here, ahead of everything else, against the TSX.
       who may use a folder — are their own component and their own pair of
       events, and belong with server administration. The Tags block is
       `ForumTagsField`.
-      There is no 600ms debounce, on purpose: a change writes when it happens
-      and the text fields write on the way out. One write either way; what
-      differs is four rapid changes, which only the permission matrix makes.
+      The permission matrix writes 600ms after the last click, as Gryt does,
+      and when the dialog closes or another scope is picked first. The text
+      fields write on the way out.
 - [x] `ScopePicker`, `ChannelPermissionMatrix`, and `permissions/channelRules.ts`
       and `permissions/folderRules.ts` from `@gryt/core` in `scope.rs`. Both
       `SidebarEditDialog` blocks are drawn now.
