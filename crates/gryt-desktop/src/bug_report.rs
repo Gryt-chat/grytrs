@@ -249,7 +249,7 @@ fn body(
                         )
                         .child(
                             ui::button("bug-report-send", ui::Tone::Primary, ui::Size::Small)
-                                .when(!ready, |d| d.opacity(0.4))
+                                .map(|b| if !ready { crate::ui::off(b) } else { b })
                                 .gap(px(6.0))
                                 .child(icons::icon(icons::ARROW_CIRCLE_UP_FILL, 14.0, t::ON_ACCENT))
                                 .child(if form.sending { br::SENDING } else { copy.send })

@@ -300,7 +300,7 @@ pub fn pane(
                 .child(div().flex_1().min_w(px(0.0)).child(url.clone()))
                 .child(
                     ui::button("emote-fetch", Tone::Neutral, Size::XSmall)
-                        .when(fetching || busy || empty, |d| d.opacity(0.4))
+                        .map(|b| if fetching || busy || empty { crate::ui::off(b) } else { b })
                         .child(if fetching { "Fetching..." } else { "Fetch" })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -363,7 +363,7 @@ pub fn pane(
                         .gap_2()
                         .child(
                             ui::button("emote-all", Tone::Ghost, Size::XSmall)
-                                .when(busy, |d| d.opacity(0.4))
+                                .map(|b| if busy { crate::ui::off(b) } else { b })
                                 .child(crate::ui::lift("Select all"))
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -377,7 +377,7 @@ pub fn pane(
                         )
                         .child(
                             ui::button("emote-none", Tone::Ghost, Size::XSmall)
-                                .when(busy, |d| d.opacity(0.4))
+                                .map(|b| if busy { crate::ui::off(b) } else { b })
                                 .child(crate::ui::lift("Deselect all"))
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -430,7 +430,7 @@ pub fn pane(
                     .gap_2()
                     .child(
                         ui::button("emote-clear", Tone::Neutral, Size::XSmall)
-                            .when(busy, |d| d.opacity(0.4))
+                            .map(|b| if busy { crate::ui::off(b) } else { b })
                             .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
                             .child(crate::ui::lift("Clear"))
                             .on_mouse_down(
@@ -445,7 +445,7 @@ pub fn pane(
                     )
                     .child(
                         ui::button("emote-import", Tone::Primary, Size::XSmall)
-                            .when(busy || valid == 0, |d| d.opacity(0.4))
+                            .map(|b| if busy || valid == 0 { crate::ui::off(b) } else { b })
                             .child(icons::icon(
                                 icons::DOWNLOAD_SIMPLE_FILL,
                                 14.0,
