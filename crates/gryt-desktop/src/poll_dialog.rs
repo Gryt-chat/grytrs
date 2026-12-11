@@ -128,15 +128,15 @@ fn toggle(
         .into_any_element()
 }
 
-pub fn pickable_roles(view: &Shared) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for m in &view.members {
-        if m.role.is_empty() || m.role == "owner" || out.contains(&m.role) {
-            continue;
-        }
-        out.push(m.role.clone());
-    }
-    out
+pub fn pickable_roles(view: &Shared) -> Vec<(String, String, Option<u32>)> {
+    view.roles
+        .iter()
+        .filter(|r| r.id != "owner")
+        .map(|r| {
+            let swatch = r.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok());
+            (r.id.clone(), r.name.clone(), swatch)
+        })
+        .collect()
 }
 
 pub fn rows_shown(options: &[String]) -> usize {
@@ -356,14 +356,13 @@ pub fn dialog(
                 .flex()
                 .flex_wrap()
                 .gap(px(6.0))
-                .children(roles.iter().enumerate().map(|(i, role)| {
-                    let on = draft.roles.contains(role);
-                    let role = role.clone();
+                .children(roles.into_iter().enumerate().map(|(i, (role, name, swatch))| {
+                    let on = draft.roles.contains(&role);
                     pill(
                         ("poll-role", i as u64),
-                        role.clone(),
+                        name,
                         on,
-                        Some(t::tile_colour(&role)),
+                        swatch,
                         cx,
                         move |this| {
                             let mut st = this.shared.lock().expect("ui state");

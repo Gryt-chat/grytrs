@@ -425,6 +425,13 @@ impl Composer {
                 tag: None,
             });
         }
+        out.extend(st.mention_roles().into_iter().map(|r| Candidate {
+            name: r.name.clone(),
+            id: r.id.clone(),
+            kind: Kind::Role,
+            hint: Some("Role".into()),
+            tag: None,
+        }));
         out
     }
 

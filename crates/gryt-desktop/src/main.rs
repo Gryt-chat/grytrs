@@ -849,6 +849,15 @@ impl Shared {
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
     }
 
+    pub fn mention_roles(&self) -> Vec<&gryt_core::protocol::Role> {
+        let dm = self.panel == Panel::Messages && self.dm_open.is_some() && self.mls.is_some();
+        if dm || !gryt_core::permissions::knows(&self.catalogue, "mention_everyone") {
+            return Vec::new();
+        }
+        let all = self.may_here("mention_everyone");
+        self.roles.iter().filter(|r| all || r.mentionable).collect()
+    }
+
     pub fn may_mention_everyone(&self) -> bool {
         let dm = self.panel == Panel::Messages && self.dm_open.is_some() && self.mls.is_some();
         !dm && gryt_core::permissions::knows(&self.catalogue, "mention_everyone") && self.may_here("mention_everyone")
@@ -6430,7 +6439,15 @@ impl Client {
     pub fn commit_role_auto(&self) {
         let typed = {
             let st = self.shared.lock().expect("ui state");
-            st.role_editing.as_ref().and_then(|id| st.role_auto.get(id).cloned())
+            let id = st.role_editing.as_ref();
+            let held = id.and_then(|id| st.role_defs.iter().find(|d| &d.id == id));
+            let typed = id.and_then(|id| st.role_auto.get(id).cloned());
+            typed.filter(|(days, messages)| {
+                held.is_some_and(|d| {
+                    d.auto_grant_after_days != gryt_core::role_settings::parse_count(days)
+                        || d.auto_grant_after_messages != gryt_core::role_settings::parse_count(messages)
+                })
+            })
         };
         let Some((days, messages)) = typed else { return };
         self.save_role_def(move |d| {
@@ -13605,6 +13622,14 @@ fn main() {
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
                         f
                     },
+                    role_auto: [0, 1].map(|_| {
+                        cx.new(|cx| {
+                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::role_settings::COUNT_PLACEHOLDER);
+                            f.roomy = true;
+                            f.height = Some(30.0);
+                            f
+                        })
+                    }),
                     roles_query: cx.new(|cx| {
                         let mut f = composer::Composer::bare(cx, target.clone(), "");
                         f.roomy = true;
@@ -13686,6 +13711,12 @@ fn main() {
                     })
                     .collect();
                 _overview_blur.push(role_blur);
+                for which in 0..2u8 {
+                    let field = &overview_fields.role_auto[which as usize];
+                    let focus = field.read(cx).focus_handle.clone();
+                    _overview_blur.push(cx.on_blur(&focus, window, |this: &mut Client, _, _| this.commit_role_auto()));
+                    _overview_blur.push(cx.observe(field, move |this: &mut Client, _, cx| this.role_auto_typed(which, cx)));
+                }
                 let typed: [(&gpui::Entity<composer::Composer>, fn(&mut Shared) -> &mut String); 7] = [
                     (&overview_fields.roles_query, |st| &mut st.roles_query),
                     (&overview_fields.grid_query, |st| &mut st.grid_query),
