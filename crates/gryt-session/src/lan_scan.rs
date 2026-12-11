@@ -1,6 +1,6 @@
 use gryt_core::lan_discovery::{self as ld, Change, Found, LanServer};
 use std::collections::HashSet;
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -12,6 +12,12 @@ struct State {
     seen: HashSet<String>,
     fresh: HashSet<String>,
     rescan: bool,
+}
+
+struct Browse {
+    sock: UdpSocket,
+    targets: Vec<SocketAddr>,
+    sender_is_host: bool,
 }
 
 pub struct LanScan {
@@ -57,6 +63,11 @@ fn mdns_socket() -> std::io::Result<UdpSocket> {
 
 #[cfg(unix)]
 fn mdns_socket() -> std::io::Result<UdpSocket> {
+    mdns_socket_in(false)
+}
+
+#[cfg(unix)]
+fn mdns_socket_in(v6: bool) -> std::io::Result<UdpSocket> {
     use std::os::fd::FromRawFd;
     unsafe extern "C" {
         fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
@@ -68,22 +79,28 @@ fn mdns_socket() -> std::io::Result<UdpSocket> {
     const OPTIONS: [(i32, i32); 2] = [(0xffff, 4), (0xffff, 0x200)];
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     const OPTIONS: [(i32, i32); 2] = [(1, 2), (1, 15)];
-    let mut addr = [0u8; 16];
+    let bsd = cfg!(any(target_os = "macos", target_os = "ios"));
+    let (domain, len): (i32, u32) = match (v6, bsd) {
+        (false, _) => (2, 16),
+        (true, true) => (30, 28),
+        (true, false) => (10, 28),
+    };
+    let mut addr = [0u8; 28];
     addr[2..4].copy_from_slice(&ld::MDNS_PORT.to_be_bytes());
-    // The BSD sockaddr_in starts with a length byte, Linux's with the family as a u16.
-    if cfg!(any(target_os = "macos", target_os = "ios")) {
-        (addr[0], addr[1]) = (16, 2);
+    // The BSD sockaddr starts with a length byte, Linux's with the family as a u16.
+    if bsd {
+        (addr[0], addr[1]) = (len as u8, domain as u8);
     } else {
-        addr[0] = 2;
+        addr[0] = domain as u8;
     }
     let one: i32 = 1;
     // SAFETY: libc calls on a descriptor owned here until handed to std, and closed on every other path.
     unsafe {
-        let s = socket(2, 2, 0);
+        let s = socket(domain, 2, 0);
         if s < 0 {
             return Err(std::io::Error::last_os_error());
         }
-        if OPTIONS.iter().any(|&(level, name)| setsockopt(s, level, name, &one, 4) != 0) || bind(s, addr.as_ptr(), 16) != 0 {
+        if OPTIONS.iter().any(|&(level, name)| setsockopt(s, level, name, &one, 4) != 0) || bind(s, addr.as_ptr(), len) != 0 {
             let e = std::io::Error::last_os_error();
             close(s);
             return Err(e);
@@ -99,11 +116,17 @@ impl LanScan {
         let _ = sock.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED);
         let _ = sock.set_multicast_ttl_v4(255);
         let _ = sock.set_multicast_loop_v4(true);
-        Self::run(sock, SocketAddrV4::new(group, ld::MDNS_PORT), seen, on_change)
+        #[allow(unused_mut)]
+        let mut browses = vec![Browse { sock, targets: vec![SocketAddr::from((group, ld::MDNS_PORT))], sender_is_host: true }];
+        #[cfg(target_os = "macos")]
+        browses.extend(ipv6_browse());
+        Self::run(browses, seen, on_change)
     }
 
-    fn run(sock: UdpSocket, target: SocketAddrV4, seen: HashSet<String>, on_change: impl Fn(&[Change]) + Send + 'static) -> std::io::Result<Self> {
-        sock.set_read_timeout(Some(Duration::from_millis(500)))?;
+    fn run(browses: Vec<Browse>, seen: HashSet<String>, on_change: impl Fn(&[Change]) + Send + 'static) -> std::io::Result<Self> {
+        for b in &browses {
+            b.sock.set_read_timeout(Some(Duration::from_millis(500 / browses.len() as u64)))?;
+        }
         let state = Arc::new(Mutex::new(State { seen, ..State::default() }));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -115,14 +138,21 @@ impl LanScan {
                 while !stop.load(Ordering::SeqCst) {
                     let rescan = std::mem::take(&mut state.lock().expect("scan").rescan);
                     if rescan || last.elapsed().as_millis() as u64 >= ld::QUERY_INTERVAL_MS {
-                        let _ = sock.send_to(&query, target);
+                        for b in &browses {
+                            for t in &b.targets {
+                                let _ = b.sock.send_to(&query, t);
+                            }
+                        }
                         last = Instant::now();
                     }
-                    if let Ok((n, from)) = sock.recv_from(&mut buf) {
-                        let ip = from.ip().to_string();
-                        let changes = ld::handle_response(&buf[..n], Some(&ip), &mut state.lock().expect("scan").found);
-                        if !changes.is_empty() {
-                            on_change(&changes);
+                    for b in &browses {
+                        if let Ok((n, from)) = b.sock.recv_from(&mut buf) {
+                            // An IPv6 answer carries AAAA records only, so the SRV target name stands in.
+                            let ip = b.sender_is_host.then(|| from.ip().to_string());
+                            let changes = ld::handle_response(&buf[..n], ip.as_deref(), &mut state.lock().expect("scan").found);
+                            if !changes.is_empty() {
+                                on_change(&changes);
+                            }
                         }
                     }
                 }
@@ -164,6 +194,23 @@ impl LanScan {
         }
         grew.then(|| st.seen.clone())
     }
+}
+
+// Gryt browses both families on macOS, where dns-sd would; some networks carry mDNS over IPv6 only.
+#[cfg(target_os = "macos")]
+fn ipv6_browse() -> Option<Browse> {
+    let interfaces = gryt_core::lan_discovery::link_local_interfaces();
+    if interfaces.is_empty() {
+        return None;
+    }
+    let sock = mdns_socket_in(true).ok()?;
+    let group = std::net::Ipv6Addr::from(ld::MDNS_ADDR_V6);
+    for &i in &interfaces {
+        let _ = sock.join_multicast_v6(&group, i);
+    }
+    let _ = sock.set_multicast_loop_v6(true);
+    let targets = interfaces.iter().map(|&i| SocketAddr::V6(std::net::SocketAddrV6::new(group, ld::MDNS_PORT, 0, i))).collect();
+    Some(Browse { sock, targets, sender_is_host: false })
 }
 
 impl Drop for LanScan {
@@ -211,7 +258,7 @@ mod tests {
         b
     }
 
-    fn responder(answer: Vec<u8>) -> SocketAddrV4 {
+    fn responder(answer: Vec<u8>) -> std::net::SocketAddrV4 {
         let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
         let std::net::SocketAddr::V4(addr) = sock.local_addr().expect("addr") else { unreachable!() };
         std::thread::spawn(move || {
@@ -223,10 +270,11 @@ mod tests {
         addr
     }
 
-    fn scan(target: SocketAddrV4, seen: HashSet<String>) -> (LanScan, mpsc::Receiver<Vec<Change>>) {
+    fn scan(target: std::net::SocketAddrV4, seen: HashSet<String>) -> (LanScan, mpsc::Receiver<Vec<Change>>) {
         let (tx, rx) = mpsc::channel();
         let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
-        let scan = LanScan::run(sock, target, seen, move |c| drop(tx.send(c.to_vec()))).expect("scan");
+        let browse = Browse { sock, targets: vec![SocketAddr::V4(target)], sender_is_host: true };
+        let scan = LanScan::run(vec![browse], seen, move |c| drop(tx.send(c.to_vec()))).expect("scan");
         (scan, rx)
     }
 
