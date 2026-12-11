@@ -165,7 +165,7 @@ fn button(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     ui::button(id, tone, ui::Size::Small)
-        .when(!enabled, |d| d.opacity(0.4))
+        .map(|b| if !enabled { crate::ui::off(b) } else { b })
         .child(crate::ui::lift(label.into()))
         .on_mouse_down(
             MouseButton::Left,

@@ -366,7 +366,7 @@ pub fn pane(
                 )
                 .child(
                     ui::button("emoji-choose", Tone::Neutral, Size::XSmall)
-                        .when(busy, |d| d.opacity(0.4))
+                        .map(|b| if busy { crate::ui::off(b) } else { b })
                         .child(crate::ui::lift("Choose files"))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -412,7 +412,7 @@ pub fn pane(
                     .gap_2()
                     .child(
                         ui::button("emoji-clear", Tone::Neutral, Size::XSmall)
-                            .when(busy, |d| d.opacity(0.4))
+                            .map(|b| if busy { crate::ui::off(b) } else { b })
                             .child(crate::ui::lift("Clear all"))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -426,7 +426,7 @@ pub fn pane(
                     )
                     .child(
                         ui::button("emoji-upload-all", Tone::Primary, Size::XSmall)
-                            .when(busy || count == 0, |d| d.opacity(0.4))
+                            .map(|b| if busy || count == 0 { crate::ui::off(b) } else { b })
                             .child(if busy {
                                 "Uploading...".to_string()
                             } else {

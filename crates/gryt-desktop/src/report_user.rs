@@ -109,7 +109,7 @@ pub fn dialog(
                             )
                             .child(
                                 ui::button("report-user-yes", ui::Tone::Primary, ui::Size::Small)
-                                    .when(!can_submit, |d| d.opacity(0.4))
+                                    .map(|b| if !can_submit { crate::ui::off(b) } else { b })
                                     .child(crate::ui::lift(ru::CONFIRM))
                                     .on_mouse_down(
                                         MouseButton::Left,
