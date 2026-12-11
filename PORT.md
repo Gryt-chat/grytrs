@@ -281,7 +281,8 @@ here, ahead of everything else, against the TSX.
       paste keeps its newlines. Up, Down, Home and End move by row when no
       suggestion list is open. Its height springs the way the 0.36s
       transition moves (`MOTION.md`), and so do the staged files folding to
-      36px. Not here: scrolling the box with the wheel.
+      36px. Once the text is taller than that, the wheel scrolls the box, and
+      it stays where the wheel left it until the caret moves or the text changes.
 - [x] `VoiceParticipantCard`, `lib/voiceLayout.ts` — the tile grid
 - [x] `SearchPanel`
 - [x] `PinsButton` — the popover under the pin button, `w-80` with its
@@ -643,8 +644,7 @@ here, ahead of everything else, against the TSX.
       Roles are offered from the registry where `mention_everyone` is known:
       all of them for somebody who holds it, otherwise the mentionable ones,
       and a pick writes `[@name](role:id)`. A role's disc takes the role's
-      colour. One gap: a member with no avatar gets their initial rather
-      than a generated face.
+      colour, and a member with no avatar gets their generated face.
 - [x] system rows — `MessageRow`'s joined and left lines
 - [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
       `compareVersions`. Gryt telling whoever manages the server that it is
@@ -674,8 +674,8 @@ here, ahead of everything else, against the TSX.
       is up, every advertised SFU address one at a time, and the WebSocket
       upgrade to the first that answered. `media` and `call` report as
       skipped with the reason — this client's voice is a separate engine
-      process which owns the only peer connection. The spinner is a still
-      mark, though `ui::spinner` turns now.
+      process which owns the only peer connection. The running check turns
+      `ui::spinner`.
 - [x] `LocalHistoryProblem` (client-rs#221): an archive that won't open is
       left alone, with Try again and a confirmed Clear, and DMs wait.
 - [x] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,

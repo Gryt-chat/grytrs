@@ -3926,6 +3926,7 @@ fn mention_suggestions(
                                     .size_full()
                                     .object_fit(gpui::ObjectFit::Cover)
                                     .into_any_element(),
+                                None if hit.kind == gryt_core::mention_bar::Kind::Member => crate::ui::owl_fill_for(&hit.name, view.worn_of(&hit.id)),
                                 None => hit.glyph().into_any_element(),
                             }),
                     )
