@@ -7769,6 +7769,7 @@ impl Client {
 
     pub fn import_emotes(&mut self, cx: &mut Context<Self>) {
         self.read_import_fields(cx);
+        emote_import::IMPORTED.store(0, std::sync::atomic::Ordering::Relaxed);
         for _ in 0..emote_import::CONCURRENCY {
             let next = {
                 let st = self.shared.lock().expect("ui state");
@@ -7815,7 +7816,16 @@ impl Client {
                 row.selected = !ok;
                 row.progress = 0;
             }
+            if ok {
+                emote_import::IMPORTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             st.importing = emote_import::in_flight(&st.import_emotes) || emote_import::next_to_import(&st.import_emotes, false).is_some();
+            if !st.importing {
+                let n = emote_import::IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
+                if n > 0 {
+                    toasts::push(&mut st, toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), toasts::Tone::Good, now_ms()));
+                }
+            }
             drop(st);
             if ok {
                 custom_emoji::cache().refresh(&base);
@@ -7860,12 +7870,21 @@ impl Client {
         let (zips, mut paths): (Vec<_>, Vec<_>) = paths
             .into_iter()
             .partition(|p| gryt_core::emoji_files::is_zip(&p.to_string_lossy()));
-        let mut zip_skipped = 0;
+        let (mut zip_non_image, mut zip_dropped) = (0, 0);
         let mut zip_notes: Vec<String> = Vec::new();
+        let mut said: Vec<(String, String, toasts::Tone)> = Vec::new();
         for zip in zips {
             let unpacked = emoji_upload::unpack_zip(&zip, max);
-            zip_skipped += unpacked.skipped;
-            zip_notes.extend(unpacked.note);
+            zip_non_image += unpacked.non_image;
+            zip_dropped += unpacked.dropped;
+            let id = format!("emoji-zip-{}", unpacked.label);
+            match unpacked.note {
+                Some(note) => {
+                    said.push((id, note.clone(), toasts::Tone::Bad));
+                    zip_notes.push(note);
+                }
+                None => said.push((id, format!("Extracted {} image(s) from \"{}\".", unpacked.paths.len(), unpacked.label), toasts::Tone::Good)),
+            }
             paths.extend(unpacked.paths);
         }
         let sized: Vec<(String, u64)> = paths
@@ -7877,8 +7896,15 @@ impl Client {
             })
             .collect();
         let (taken, mut skipped) = gryt_core::emoji_files::sort_selection(&sized, max);
-        skipped.unsupported += zip_skipped;
+        let skipped_toast = emoji_upload::skipped_line(&skipped, zip_non_image, zip_dropped, max);
+        skipped.unsupported += zip_non_image + zip_dropped;
         let mut st = self.shared.lock().expect("ui state");
+        for (id, text, tone) in said {
+            toasts::push(&mut st, toasts::line(&id, text, tone, now_ms()));
+        }
+        if let Some(text) = skipped_toast {
+            toasts::push(&mut st, toasts::line("emoji-skipped", text, toasts::Tone::Bad, now_ms()));
+        }
         let notes: Vec<String> = skipped.line().into_iter().chain(zip_notes).collect();
         st.emoji_skipped = (!notes.is_empty()).then(|| notes.join(" "));
         let existing: Vec<String> = custom_emoji::cache()
@@ -7944,6 +7970,9 @@ impl Client {
                 return;
             };
             st.pending_emojis.remove(at);
+            if st.pending_emojis.is_empty() {
+                emoji_upload::sweep_unpacked();
+            }
             let existing: Vec<String> = custom_emoji::cache()
                 .get(&st.http_base())
                 .into_iter()
@@ -7960,6 +7989,7 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.pending_emojis.clear();
             st.emoji_skipped = None;
+            emoji_upload::sweep_unpacked();
         }
         self.sync_emoji_fields(&[], cx);
         cx.notify();
@@ -7967,6 +7997,7 @@ impl Client {
 
     pub fn upload_all_emoji(&mut self, cx: &mut Context<Self>) {
         self.read_emoji_fields(cx);
+        emoji_upload::QUEUED.store(0, std::sync::atomic::Ordering::Relaxed);
         for _ in 0..emoji_upload::CONCURRENCY {
             let next = {
                 let st = self.shared.lock().expect("ui state");
@@ -8013,7 +8044,16 @@ impl Client {
                 };
                 item.progress = if ok { 100 } else { 0 };
             }
+            if ok && batch {
+                emoji_upload::QUEUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             st.uploading = emoji_upload::in_flight(&st.pending_emojis) || (batch && emoji_upload::next_to_send(&st.pending_emojis).is_some());
+            if batch && !st.uploading {
+                let n = emoji_upload::QUEUED.swap(0, std::sync::atomic::Ordering::Relaxed);
+                if n > 0 {
+                    toasts::push(&mut st, toasts::line("emoji-batch", format!("Queued {n} emoji(s) for processing."), toasts::Tone::Good, now_ms()));
+                }
+            }
             drop(st);
             if ok {
                 custom_emoji::cache().refresh(&base);

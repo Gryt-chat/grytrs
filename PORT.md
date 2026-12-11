@@ -372,9 +372,10 @@ here, ahead of everything else, against the TSX.
       sat one refresh behind, because staging answers with a job rather than
       an emoji.
       A zip is unpacked with Core's `images_from_zip` into a temp folder and
-      its pictures join the list, and Upload all runs six at once as Gryt
-      does. Each upload toasts "queued for processing" or the server's refusal.
-      One gap: the
+      its pictures join the list. The folder goes when the list empties or is
+      cleared. Upload all runs six at once as Gryt does, and toasts how many
+      were queued. A zip, the skipped files and each upload toast as Gryt's
+      do. One gap: the
       processing queue card wants `server:emojiQueue:state`, which is a row
       of its own below.
 - [x] the emoji processing queue card — both events are on the session now.
