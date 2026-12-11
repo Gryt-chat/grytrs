@@ -2839,6 +2839,12 @@ fn row_inner(
             (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, true)))
         })
         .collect();
+    let dm = gryt_core::notification_prefs::is_dm_conversation(&m.conversation_id);
+    let held_roles = if dm {
+        Vec::new()
+    } else {
+        gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref())
+    };
     let server_base = view.http_base();
     let ctx = markdown::Ctx {
         me: &view.me,
@@ -2848,6 +2854,8 @@ fn row_inner(
         server_base: &server_base,
         members: &view.members,
         roles: &roles,
+        held: &held_roles,
+        dm,
     };
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
