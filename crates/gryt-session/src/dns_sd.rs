@@ -23,6 +23,7 @@ unsafe extern "C" {
 }
 
 const FLAG_ADD: u32 = 0x2;
+const LOCAL_ONLY: u32 = u32::MAX;
 const RESOLVE_FOR: Duration = Duration::from_secs(10);
 
 pub enum Event {
@@ -33,7 +34,7 @@ pub enum Event {
 enum Raw {
     Added { name: CString, regtype: CString, domain: CString },
     Removed(String),
-    Resolved { name: String, host: String, port: u16, txt: Vec<u8> },
+    Resolved { name: String, host: String, port: u16, txt: Vec<u8>, local: bool },
 }
 
 type Ctx = (String, *mut Vec<Raw>);
@@ -82,7 +83,7 @@ extern "C" fn on_browse(_: Ref, flags: u32, _: u32, err: i32, name: *const c_cha
 }
 
 #[allow(clippy::too_many_arguments)]
-extern "C" fn on_resolve(_: Ref, _: u32, _: u32, err: i32, _: *const c_char, host: *const c_char, port: u16, txt_len: u16, txt: *const u8, ctx: *mut c_void) {
+extern "C" fn on_resolve(_: Ref, _: u32, iface: u32, err: i32, _: *const c_char, host: *const c_char, port: u16, txt_len: u16, txt: *const u8, ctx: *mut c_void) {
     let Some(host) = text(host).filter(|_| err == 0) else { return };
     // SAFETY: ctx is the Resolve's boxed name, alive until its ref is deallocated; the TXT bytes live for the callback.
     let (name, raw, txt) = unsafe {
@@ -90,7 +91,12 @@ extern "C" fn on_resolve(_: Ref, _: u32, _: u32, err: i32, _: *const c_char, hos
         (name, &mut **raw, if txt.is_null() { &[][..] } else { std::slice::from_raw_parts(txt, txt_len as usize) })
     };
     let host = host.to_string_lossy().trim_end_matches('.').to_string();
-    raw.push(Raw::Resolved { name: name.clone(), host, port: u16::from_be(port), txt: txt.to_vec() });
+    raw.push(Raw::Resolved { name: name.clone(), host, port: u16::from_be(port), txt: txt.to_vec(), local: iface == LOCAL_ONLY });
+}
+
+fn found(name: String, host: String, port: u16, txt: &[u8], local: bool) -> Option<LanServer> {
+    let kv = ld::txt_pairs(txt);
+    ld::trusted_host(&host, local).then(|| LanServer { name, host, port, version: kv.get("version").cloned(), server_id: kv.get("server_id").cloned() })
 }
 
 impl Browser {
@@ -133,10 +139,9 @@ impl Browser {
             match raw {
                 Raw::Added { name, regtype, domain } => self.resolve(name, &regtype, &domain),
                 Raw::Removed(name) => out.push(Event::Gone(name)),
-                Raw::Resolved { name, host, port, txt } => {
-                    let kv = ld::txt_pairs(&txt);
+                Raw::Resolved { name, host, port, txt, local } => {
                     self.finish(|r| r.name() == name);
-                    out.push(Event::Found(LanServer { name, host, port, version: kv.get("version").cloned(), server_id: kv.get("server_id").cloned() }));
+                    out.extend(found(name, host, port, &txt, local).map(Event::Found));
                 }
             }
         }
@@ -183,5 +188,18 @@ impl Drop for Browser {
             DNSServiceRefDeallocate(self.browse);
             drop(Box::from_raw(self.raw));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_loopback_target_counts_only_from_this_machine() {
+        assert!(found("Box".into(), "127.0.0.1".into(), 5000, b"", false).is_none());
+        assert!(found("Box".into(), "localhost".into(), 5000, b"", false).is_none());
+        assert_eq!(found("Box".into(), "127.0.0.1".into(), 5000, b"", true).unwrap().host, "127.0.0.1");
+        assert_eq!(found("Box".into(), "box.local".into(), 5000, b"\x0eversion=1.12.7", false).unwrap().version.as_deref(), Some("1.12.7"));
     }
 }
