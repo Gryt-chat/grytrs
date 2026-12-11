@@ -328,7 +328,7 @@ fn decide(
 ) -> AnyElement {
     let mut button = ui::button(id, tone, ui::Size::Small).child(label);
     if busy {
-        return button.opacity(0.5).into_any_element();
+        return ui::off(button).into_any_element();
     }
     button = button.on_mouse_down(
         MouseButton::Left,
@@ -425,7 +425,7 @@ fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -
             }),
         );
     } else {
-        button = button.opacity(0.5);
+        button = ui::off(button);
     }
 
     ui::surface(false)
