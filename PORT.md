@@ -3620,7 +3620,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       once nobody's in a call and the window is behind something. The app
       restarts in under a second, and "Gryt updated to vX" with What's new
       shows when the window is next looked at. `GRYT_RS_UPDATE_FEED` points
-      it at a stand-in; `scripts/update-manifest.sh` writes the manifest.
+      it at a stand-in, in any build; `scripts/update-manifest.sh` writes the manifest and its
+      `.sig`. Only a manifest signed with a key in `update_sign::KEYS` is installed.
       The restart comes back to the same window frame (windowed, maximized
       or fullscreen) and server, with each server's last channel as before.
       Settings > About > Updates is `updates_page.rs` (GRYT-2439): the
