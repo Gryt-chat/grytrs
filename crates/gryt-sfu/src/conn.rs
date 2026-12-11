@@ -50,6 +50,11 @@ impl Conn {
     pub fn close(&self) {
         let _ = self.tx.send(Out::Drop);
     }
+
+    #[cfg(test)]
+    pub(crate) fn detached(id: &str) -> Conn {
+        Conn { id: id.into(), tx: mpsc::unbounded_channel().0, binary_queued: Arc::default() }
+    }
 }
 
 pub enum Ended {

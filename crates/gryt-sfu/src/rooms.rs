@@ -260,6 +260,14 @@ impl Manager {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.may_share(capability))
     }
 
+    pub fn withheld(&self, room_id: &str, to: &str, from: &str, audio: bool) -> bool {
+        let s = self.state.lock().unwrap();
+        let Some(room) = s.rooms.get(room_id) else { return false };
+        let user = |client: &str| room.peers.iter().find(|(c, _)| c == client).map(|(_, p)| p.user_id.as_str());
+        let Some(to) = user(to) else { return false };
+        (audio && room.deafened.contains(to)) || user(from).is_some_and(|f| room.hidden.get(to).is_some_and(|h| h.contains(f)))
+    }
+
     pub fn still_here(&self, room_id: &str) -> bool {
         let mut s = self.state.lock().unwrap();
         let is_call = s.rooms.get(room_id).is_some_and(|r| is_call_room(room_id, &r.server_id));
@@ -313,6 +321,20 @@ impl Manager {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn withheld_follows_deafen_and_hidden_peers() {
+        let m = super::Manager::new(false, None);
+        m.register_server("s", "secret", "r").unwrap();
+        for (client, user) in [("ca", "ua"), ("cb", "ub")] {
+            m.add_peer("r", client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
+        }
+        assert!(!m.withheld("r", "ca", "cb", true));
+        m.set_deafened("r", "ua", true);
+        assert!(m.withheld("r", "ca", "cb", true) && !m.withheld("r", "ca", "cb", false) && !m.withheld("r", "cb", "ca", true));
+        m.set_hidden("r", "ub", vec!["ua".into()]);
+        assert!(m.withheld("r", "cb", "ca", false) && !m.withheld("r", "ca", "cb", false) && !m.withheld("r", "cb", "virtual:1", true));
+    }
+
     #[test]
     fn call_rooms_are_dm_calls() {
         let id = "a".repeat(32);
