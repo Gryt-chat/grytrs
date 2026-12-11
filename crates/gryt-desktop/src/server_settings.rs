@@ -392,7 +392,7 @@ pub fn open_button(cx: &mut Context<Client>) -> AnyElement {
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
-                this.open_server_settings("overview");
+                this.open_server_settings("overview", cx);
                 cx.notify();
             }),
         )

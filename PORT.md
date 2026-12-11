@@ -375,9 +375,8 @@ here, ahead of everything else, against the TSX.
       its pictures join the list. The folder goes when the list empties or is
       cleared. Upload all runs six at once as Gryt does, and toasts how many
       were queued. A zip, the skipped files and each upload toast as Gryt's
-      do. One gap: the
-      processing queue card wants `server:emojiQueue:state`, which is a row
-      of its own below.
+      do. The queue card below is asked for when the tab opens, as it is for
+      the side panel.
 - [x] the emoji processing queue card — both events are on the session now.
       The amber box at warning-9 over 13% and 5%, "Processing N emoji(s)…",
       and a row per job with its shortcode and a chip. `queued` and

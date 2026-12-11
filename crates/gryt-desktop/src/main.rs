@@ -2567,7 +2567,7 @@ impl Client {
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["at", tab, page] => {
-                        self.open_server_settings(tab);
+                        self.open_server_settings(tab, cx);
                         self.set_server_settings_tab(tab, page, cx);
                     }
                     ["unknown"] => {
@@ -2576,14 +2576,14 @@ impl Client {
                         st.permissions_known = false;
                     }
                     [tab] => {
-                        self.open_server_settings(tab);
+                        self.open_server_settings(tab, cx);
                         let (tab, page) = {
                             let st = self.shared.lock().expect("ui state");
                             (st.server_settings_tab.clone(), st.server_settings_page.clone())
                         };
                         self.set_server_settings_tab(&tab, &page, cx);
                     }
-                    [] => self.open_server_settings("overview"),
+                    [] => self.open_server_settings("overview", cx),
                     _ => println!("settings usage: [tab]|close|perms <names>|unknown|storage free|age <days>|size <bytes>|where <id|all>|yes|no"),
                 },
                 R::Group(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
@@ -5320,7 +5320,7 @@ impl Client {
         );
     }
 
-    pub fn open_server_settings(&self, tab: &str) {
+    pub fn open_server_settings(&mut self, tab: &str, cx: &mut Context<Self>) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
         let (tab, page) = gryt_core::server_settings::moved(tab);
@@ -5332,10 +5332,13 @@ impl Client {
             st.version_checking = self.commands.send(Command::CheckVersion).is_ok();
         }
         let home = tab == "overview";
+        let shown = server_settings::shown(&st);
         drop(st);
         self.ask_cloud_usage();
-        if home {
-            self.ask_home();
+        match shown {
+            Some(shown) => self.load_settings_tab(shown, cx),
+            None if home => self.ask_home(),
+            None => {}
         }
     }
 
@@ -5385,6 +5388,7 @@ impl Client {
         };
         match tab {
             "bans" => send(self, Command::ListBans),
+            "emojis" => send(self, Command::EmojiQueue),
             "audit" => send(self, Command::ListAudit),
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
@@ -11485,7 +11489,7 @@ impl Render for Client {
         self.tick();
         let tour_settings = self.shared.lock().expect("ui state").tour_settings.take();
         if let Some((tab, page)) = tour_settings {
-            self.open_server_settings(&tab);
+            self.open_server_settings(&tab, cx);
             self.set_server_settings_tab(&tab, &page, cx);
         }
         let press = self.shared.lock().expect("ui state").tour.as_mut().and_then(|t| t.press.take());
