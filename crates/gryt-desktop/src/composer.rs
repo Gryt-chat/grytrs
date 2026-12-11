@@ -1638,6 +1638,9 @@ impl Element for Line {
             .filter(|r| r.len > 0)
             .collect();
 
+        if composer.masked && composer.focus_handle.is_focused(window) {
+            crate::tour::note_password_focused();
+        }
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
         let mut laid = shape(display, &runs, font_size, wrap, line_height, window);
