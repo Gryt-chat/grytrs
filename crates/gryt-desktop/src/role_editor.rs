@@ -16,6 +16,7 @@ impl Client {
                 return;
             }
             let taken: Vec<Option<String>> = st.roles.iter().map(|r| r.color.clone()).collect();
+            st.role_auto.remove(ro::NEW_ROLE);
             st.role_new = Some(gryt_core::invites::Definition {
                 id: ro::NEW_ROLE.into(),
                 rank: ro::NEW_RANK,
@@ -25,7 +26,7 @@ impl Client {
             });
             st.role_editing = Some(ro::NEW_ROLE.into());
         }
-        self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly("", cx));
+        self.show_role_name(cx);
     }
 
     pub fn commit_role_name(&self, cx: &mut Context<Client>) {
@@ -80,6 +81,9 @@ impl Client {
             }
             def.id = id.clone();
             def.name = name;
+            let (days, messages) = st.role_auto.remove(ro::NEW_ROLE).unwrap_or_default();
+            def.auto_grant_after_days = gryt_core::role_settings::parse_count(&days);
+            def.auto_grant_after_messages = gryt_core::role_settings::parse_count(&messages);
             st.role_editing = Some(id);
             st.role_new = None;
             st.role_saves += 1;
@@ -134,7 +138,7 @@ impl Client {
     pub fn role_auto_typed(&self, which: u8, cx: &mut Context<Client>) {
         let text = self.overview_fields.role_auto[which as usize].read(cx).text().to_string();
         let mut st = self.shared.lock().expect("ui state");
-        let Some(id) = st.role_editing.clone().filter(|id| id != ro::NEW_ROLE) else { return };
+        let Some(id) = st.role_editing.clone() else { return };
         let held = st.role_auto.entry(id).or_default();
         *(if which == 0 { &mut held.0 } else { &mut held.1 }) = text;
     }
@@ -143,6 +147,7 @@ impl Client {
         {
             let mut st = self.shared.lock().expect("ui state");
             st.role_new = None;
+            st.role_auto.remove(ro::NEW_ROLE);
             st.role_editing = st.roles.iter().find(|r| r.id != ro::OWNER_ROLE).map(|r| r.id.clone());
         }
         self.show_role_name(cx);
@@ -347,7 +352,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
             .into_any_element();
     };
     if id == ro::NEW_ROLE {
-        return creating(page, view, name, cx);
+        return creating(page, view, name, auto, cx);
     }
     let Some(role) = view.roles.iter().find(|r| r.id == id) else {
         return page.into_any_element();
@@ -417,7 +422,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
     .into_any_element()
 }
 
-fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Composer>, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> AnyElement {
     let typed = name.read(cx).text().to_string();
     let colour = view.role_new.as_ref().and_then(|d| d.color.clone());
     page.child(
@@ -462,12 +467,14 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
     )
     .child(label("Colour"))
     .child(swatches(colour.as_deref(), cx))
+    .children(settings(view, ro::NEW_ROLE, false, auto, cx))
     .into_any_element()
 }
 
 fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::role_settings as rs;
-    let Some(def) = view.role_defs.iter().find(|d| d.id == id) else {
+    let held = if id == ro::NEW_ROLE { view.role_new.as_ref() } else { view.role_defs.iter().find(|d| d.id == id) };
+    let Some(def) = held else {
         return Vec::new();
     };
     let mut out = Vec::new();
