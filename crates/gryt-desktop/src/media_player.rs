@@ -14,7 +14,11 @@ use crate::mf_player::{Player, Status};
 use crate::theme::{rgb, rgba};
 use crate::{icons, now_ms, theme as t, ui, Client};
 
-const WIDTH: f32 = 480.0;
+// Gryt's .chat-video-player: 480 wide and at most 480 tall, or 700 and 620 from 1500px.
+fn video_box(large: bool, ratio: f32) -> (f32, f32) {
+    let (w, tallest) = if large { (700.0, 620.0) } else { (480.0, 480.0) };
+    (w, (w / ratio).min(tallest))
+}
 
 #[derive(Default)]
 struct Media {
@@ -473,22 +477,22 @@ fn toggle_full(file: &Attachment, url: &str, window: &mut gpui::Window) {
 
 pub fn fullscreen(cx: &mut Context<Client>) -> Option<AnyElement> {
     let (file, url) = FULL.with_borrow(Clone::clone)?;
-    Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, None, cx)).into_any_element())
+    Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, None, false, cx)).into_any_element())
 }
 
-pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Context<Client>) -> AnyElement {
+pub fn video(file: &Attachment, url: String, poster: Option<String>, large: bool, cx: &mut Context<Client>) -> AnyElement {
     if FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == file.file_id)) {
-        let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
-        return div().w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())).bg(rgb(0x000000)).into_any_element();
+        let (w, h) = video_box(large, vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0));
+        return div().w(px(w)).max_w_full().h(px(h)).rounded(px(t::radius_md())).bg(rgb(0x000000)).into_any_element();
     }
-    player(file, url, poster, None, cx)
+    player(file, url, poster, None, large, cx)
 }
 
 pub fn sized(file: &Attachment, url: String, poster: Option<String>, (w, h): (f32, f32), cx: &mut Context<Client>) -> AnyElement {
-    player(file, url, poster, Some((w, h)), cx)
+    player(file, url, poster, Some((w, h)), false, cx)
 }
 
-fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(f32, f32)>, cx: &mut Context<Client>) -> AnyElement {
+fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(f32, f32)>, large: bool, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
     let full = size.is_none() && FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == id));
     let tag = match (full, size) {
@@ -524,7 +528,10 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
         .bg(rgb(0x000000))
         .when(full, |d| d.size_full())
         .when_some(size, |d, (w, h)| d.w(px(w)).h(px(h)).rounded(px(12.0)))
-        .when(!full && size.is_none(), |d| d.w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())))
+        .when(!full && size.is_none(), |d| {
+            let (w, h) = video_box(large, ratio);
+            d.w(px(w)).max_w_full().h(px(h)).rounded(px(t::radius_md()))
+        })
         .track_focus(&focus)
         .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, window, cx| {
             let k = e.keystroke.key.as_str();
@@ -913,7 +920,7 @@ fn set_rate(id: &str, rate: f64) {
     });
 }
 
-pub fn audio(file: &Attachment, url: String, cx: &mut Context<Client>) -> AnyElement {
+pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
     let s = look(&id);
     let (seek_k, seek_thumb, vol_k, vol_on, level_thumb, rate, repeat) = MEDIA.with_borrow(|all| {
@@ -1080,9 +1087,9 @@ pub fn audio(file: &Attachment, url: String, cx: &mut Context<Client>) -> AnyEle
     div()
         .flex()
         .flex_col()
-        .w(px(480.0))
+        .w(px(if large { 620.0 } else { 480.0 }))
         .max_w_full()
-        .min_w(px(260.0))
+        .min_w(px(if large { 320.0 } else { 260.0 }))
         .children(vp::media_label(Some(file.name()), file.size).map(|l| div().mb(px(4.0)).truncate().text_size(px(12.0)).text_color(rgb(t::NEUTRAL_11)).child(l)))
         .child(capsule)
         .children(if open { more_menu(&id, &url, rate, repeat, cx) } else { None })

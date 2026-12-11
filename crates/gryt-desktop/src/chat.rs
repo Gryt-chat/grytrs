@@ -43,6 +43,7 @@ fn block(
     message: &str,
     colour: u32,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    large: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let em = crate::display::chat_font();
@@ -61,10 +62,11 @@ fn block(
         Kind::Image => {
             let src = blk.line.text.clone();
             let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
+            let (w, h) = if large { (620.0, 480.0) } else { (420.0, 300.0) };
             return div()
-                .max_w(px(420.0))
+                .max_w(px(w))
                 .cursor_pointer()
-                .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::radius_md())))
+                .child(img(image).max_w(px(w)).max_h(px(h)).rounded(px(t::radius_md())))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
                     cx.open_url(&src);
@@ -515,8 +517,8 @@ pub(crate) fn file_card(
         .gap_3()
         .px(px(14.0))
         .py(px(10.0))
-        .min_w(px(220.0))
-        .max_w(px(340.0))
+        .min_w(px(if large(view) { 280.0 } else { 220.0 }))
+        .max_w(px(if large(view) { 480.0 } else { 340.0 }))
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
@@ -587,8 +589,13 @@ pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
     }
 }
 
+// Gryt's @media (min-width: 1500px), which makes pictures, players and file cards bigger.
+pub fn large(view: &Shared) -> bool {
+    view.window_width() >= 1500
+}
+
 fn image_cap(view: &Shared) -> f32 {
-    if view.window_width() >= 1500 { 620.0 } else { 480.0 }
+    if large(view) { 620.0 } else { 480.0 }
 }
 
 fn single_image(
@@ -763,10 +770,10 @@ fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Cl
         let url = view.file_url(&f.file_id, false)?;
         if mime.starts_with("video/") {
             let poster = f.has_thumbnail.then(|| view.file_url(&f.file_id, true)).flatten();
-            return Some(crate::media_player::video(f, url, poster, cx));
+            return Some(crate::media_player::video(f, url, poster, large(view), cx));
         }
         if mime.starts_with("audio/") {
-            return Some(crate::media_player::audio(f, url, cx));
+            return Some(crate::media_player::audio(f, url, large(view), cx));
         }
     }
     let _ = (f, view, cx);
@@ -1801,7 +1808,7 @@ fn webhook_card(
                     markdown::parse_with(&description, &markdown::Ctx { server_base: &view.http_base(), ..Default::default() })
                         .iter()
                         .enumerate()
-                        .map(|(b, blk)| block((crate::text_select::card_line(n, crate::text_select::CARD_BODY) / 64) as usize, b, blk, message, t::NEUTRAL_12, actions, cx))
+                        .map(|(b, blk)| block((crate::text_select::card_line(n, crate::text_select::CARD_BODY) / 64) as usize, b, blk, message, t::NEUTRAL_12, actions, large(view), cx))
                         .collect::<Vec<_>>(),
                 ),
         );
@@ -1942,19 +1949,19 @@ fn embed(
     let here = view.host.to_lowercase();
     let provider = asks_first(kind, url, &here);
     let player = matches!(kind, Embed::YouTube | Embed::Vimeo | Embed::Twitch | Embed::SoundCloud | Embed::Spotify | Embed::TikTok | Embed::Instagram | Embed::X);
-    let live = crate::webview::supported() && crate::webview::player(url).is_some();
+    let live = crate::webview::supported() && crate::webview::player(url, large(view)).is_some();
     let key = gryt_core::embeds::dismissal_key(&m.message_id, url);
     if crate::webview::not_found(&key) {
         return None;
     }
     let card = match provider {
-        Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, cx),
+        Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         Some(provider) if player => crate::embeds::player(n, &key, url, &provider, own, view, cx),
         _ if kind != Embed::Image => link_card(ix, n, url, view, cx)?,
-        Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, cx),
-        _ => crate::embeds::image(n, url, cx),
+        Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
+        _ => crate::embeds::image(n, url, large(view), cx),
     };
-    Some(div().relative().max_w(px(420.0)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
+    Some(div().relative().max_w(px(crate::embeds::max_width(large(view)))).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
 fn link_card(
@@ -2076,7 +2083,7 @@ fn link_card(
         inner = inner.child(
             div()
                 .w_full()
-                .max_h(px(200.0))
+                .max_h(px(if large(view) { 300.0 } else { 200.0 }))
                 .overflow_hidden()
                 .flex()
                 .items_center()
@@ -2089,7 +2096,7 @@ fn link_card(
     let open = url.to_string();
     let card = crate::fade::fill(div().id(("link-card", (ix * 8 + n) as u64)), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_3))
             .border(rgb(t::NEUTRAL_5), rgb(t::NEUTRAL_7))
-            .max_w(px(420.0))
+            .max_w(px(crate::embeds::max_width(large(view))))
             .overflow_hidden()
             .rounded(px(t::radius_md()))
             .flex()
@@ -2164,7 +2171,7 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
             .bg(rgba(0xffffff17))
     };
     div()
-        .max_w(px(420.0))
+        .max_w(px(crate::embeds::max_width(large(view))))
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .flex()
@@ -2914,7 +2921,7 @@ fn row_inner(
             .zip(markdown::gaps(&blocks))
             .enumerate()
             .map(|(b, (blk, gap))| {
-                let drawn = block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, cx);
+                let drawn = block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, large(view), cx);
                 if gap > 0.0 { div().mt(px(em * gap)).child(drawn).into_any_element() } else { drawn }
             })
             .collect()

@@ -88,8 +88,8 @@ pub fn supported() -> bool {
     *OK.get_or_init(|| wry::webview_version().is_ok())
 }
 
-pub fn player(url: &str) -> Option<Player> {
-    gryt_core::embeds::player(url, crate::theme::is_light())
+pub fn player(url: &str, large: bool) -> Option<Player> {
+    gryt_core::embeds::player(url, crate::theme::is_light(), large)
 }
 
 pub fn size(key: &str, player: &Player) -> (u32, u32) {
