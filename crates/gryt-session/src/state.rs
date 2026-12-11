@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet};
 use gryt_core::held_presence::{HeldPresence, Roster};
 use gryt_core::message_merge::merge_messages;
 use gryt_core::protocol::{AttachmentsSettled, Channel, ScopeState, SearchHit, SearchKind, SearchRequest, SearchResults, ForumTopics, Member, MemberRoles, Message, PageOf, Pinned, Pins, PollUpdate, PublicClient, Role, ServerInfo, Thread, ThreadHistory, Typing};
+
+const PINS_WAIT_MS: i64 = 6_000;
 use gryt_core::session::{Command, Revocation, Session};
 use gryt_core::server_plugins::Announced;
 
@@ -47,6 +49,9 @@ pub struct ServerState {
     // Channels whose notification level is Nothing; their counts never reach a pill.
     pub muted: HashSet<String>,
     pub pins: Vec<Message>,
+    pub pins_loaded: bool,
+    pub pins_asked: Option<i64>,
+    pub pins_failed: bool,
     pub dm_messages: HashMap<String, Vec<Message>>,
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
     pub dm_device_removed: bool,
@@ -764,10 +769,28 @@ impl ServerState {
     pub fn apply_pins(&mut self, ps: Pins) -> Option<Pins> {
         if self.open.as_deref() == Some(ps.conversation_id.as_str()) {
             self.pins = ps.items;
+            self.pins_loaded = true;
+            self.pins_asked = None;
+            self.pins_failed = false;
             None
         } else {
             Some(ps)
         }
+    }
+
+    pub fn ask_pins(&mut self, now: i64) {
+        self.pins_asked = Some(now);
+        self.pins_failed = false;
+    }
+
+    pub fn pins_refused(&mut self) {
+        if self.pins_asked.take().is_some() {
+            self.pins_failed = true;
+        }
+    }
+
+    pub fn pins_stalled(&self, now: i64) -> bool {
+        !self.pins_loaded && (self.pins_failed || self.pins_asked.is_some_and(|at| now - at >= PINS_WAIT_MS))
     }
 
     pub fn apply_pinned(&mut self, ps: &Pinned) -> bool {
@@ -1251,6 +1274,7 @@ impl ServerState {
     }
 
     pub fn switch_open(&mut self, next: Option<String>, now: f64) -> bool {
+        (self.pins_loaded, self.pins_asked, self.pins_failed) = (false, None, false);
         if let Some(old) = self.open.take() {
             let shown = std::mem::take(&mut self.messages);
             let (list, ended) = self.present.take().unwrap_or((shown, self.exhausted));
@@ -1730,6 +1754,21 @@ mod tests {
         assert!(st.thread.is_some());
         st.apply_thread_summary("deleted", &serde_json::json!({ "conversation_id": "c", "thread_id": "t", "root_message_id": "m1" }));
         assert!(st.thread.is_none());
+    }
+
+    #[test]
+    fn the_pin_list_loads_stalls_after_six_seconds_or_on_an_error_and_resets_with_the_channel() {
+        let mut st = ServerState { open: Some("c".into()), ..Default::default() };
+        st.ask_pins(1_000);
+        assert!(!st.pins_stalled(6_999) && st.pins_stalled(7_000));
+        st.ask_pins(8_000);
+        st.pins_refused();
+        assert!(st.pins_stalled(8_001));
+        st.ask_pins(9_000);
+        assert!(st.apply_pins(Pins { conversation_id: "c".into(), items: vec![] }).is_none());
+        assert!(!st.pins_stalled(99_000) && st.pins_loaded);
+        st.switch_open(Some("d".into()), 0.0);
+        assert!(!st.pins_loaded);
     }
 
     #[test]

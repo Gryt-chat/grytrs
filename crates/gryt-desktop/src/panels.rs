@@ -108,12 +108,32 @@ pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElemen
 }
 
 fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let note = || div().px_3().py_4().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_10));
+    if !view.pins_loaded {
+        if !view.pins_stalled(crate::now_ms()) {
+            return note().child("Loading\u{2026}").into_any_element();
+        }
+        return note()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().flex_1().child("Couldn\u{2019}t load the pinned messages."))
+            .child(
+                div()
+                    .id("pins-retry")
+                    .cursor_pointer()
+                    .underline()
+                    .text_color(rgb(t::ACCENT_11))
+                    .child("Try again")
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.retry_pins();
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
+    }
     if view.pins.is_empty() {
-        return div()
-            .px_3()
-            .py_4()
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(t::NEUTRAL_10))
+        return note()
             .child("Nothing pinned yet. Right-click a message and pick Pin Message.")
             .into_any_element();
     }
