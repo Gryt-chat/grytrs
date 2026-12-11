@@ -33,6 +33,15 @@ pub enum Action {
 }
 
 pub const IDENTITY_TIMEOUT_MS: u64 = 5000;
+const MAX_HELD_EVENTS: usize = 256;
+
+#[derive(Debug, Default)]
+enum Gate {
+    #[default]
+    Open,
+    Holding(Vec<(String, Vec<Value>)>),
+    Shut,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Revocation {
@@ -471,7 +480,7 @@ pub struct Session {
     answered_as_guest: bool,
     identity_claim: Option<Value>,
     identify_nonce: Option<String>,
-    held_until_proved: Option<Vec<(String, Vec<Value>)>>,
+    gate: Gate,
 }
 
 impl Session {
@@ -493,7 +502,7 @@ impl Session {
             answered_as_guest: false,
             identity_claim: None,
             identify_nonce: None,
-            held_until_proved: None,
+            gate: Gate::Open,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -554,9 +563,15 @@ impl Session {
     }
 
     fn settle_identity(&mut self, proof: Option<&str>, vouches: Vec<String>) -> Vec<Action> {
-        use crate::server_pins::{help_url, log_line, refusal_message, Decision, Failure, Thrown};
-        let Some(held) = self.held_until_proved.take() else { return Vec::new() };
-        let Some(pins) = self.pins.clone() else { return self.send_join() };
+        use crate::server_pins::{log_line, Decision, Failure, Thrown};
+        let held = match std::mem::take(&mut self.gate) {
+            Gate::Holding(held) => held,
+            other => {
+                self.gate = other;
+                return Vec::new();
+            }
+        };
+        let Some(pins) = self.pins.clone() else { return Vec::new() };
         let nonce = self.identify_nonce.take().unwrap_or_default();
         let now = now_ms();
         let mut p = pins.lock().unwrap_or_else(|e| e.into_inner());
@@ -571,20 +586,29 @@ impl Session {
         }
         out.extend(log_line(&self.host, &decision).map(|l| Action::Event(Event::IdentityLog(l))));
         if let Decision::Block(failure) = &decision {
-            self.state = State::Failed;
-            out.push(Action::Event(Event::IdentityRefused {
-                reason: failure.reason(),
-                message: refusal_message(failure, &p),
-                help_url: help_url(failure),
-            }));
+            out.push(self.refuse_identity(failure, &p));
             return out;
         }
         drop(p);
         out.extend(self.send_join());
         for (name, data) in held {
+            if self.state == State::Failed {
+                break;
+            }
             out.extend(self.on_event(&name, data));
         }
         out
+    }
+
+    fn refuse_identity(&mut self, failure: &crate::server_pins::Failure, pins: &crate::server_pins::Pins) -> Action {
+        use crate::server_pins::{help_url, refusal_message};
+        self.state = State::Failed;
+        self.gate = Gate::Shut;
+        Action::Event(Event::IdentityRefused {
+            reason: failure.reason(),
+            message: refusal_message(failure, pins),
+            help_url: help_url(failure),
+        })
     }
 
     pub fn with_signed_out(mut self, signed_out: bool) -> Self {
@@ -685,10 +709,11 @@ impl Session {
             Packet::Connect(ack) => {
                 self.sid = ack.as_ref().and_then(|a| a.get("sid")).and_then(Value::as_str).map(String::from);
                 if self.pins.is_none() {
+                    self.gate = Gate::Open;
                     return self.send_join();
                 }
                 self.state = State::Identifying;
-                self.held_until_proved = Some(Vec::new());
+                self.gate = Gate::Holding(Vec::new());
                 let nonce = crate::server_pins::client_nonce();
                 self.identify_nonce = Some(nonce.clone());
                 vec![
@@ -698,12 +723,12 @@ impl Session {
             }
             Packet::Disconnect | Packet::Close => {
                 self.state = State::Failed;
-                self.held_until_proved = None;
+                self.shut_if_holding();
                 Vec::new()
             }
             Packet::ConnectError(v) => {
                 self.state = State::Failed;
-                self.held_until_proved = None;
+                self.shut_if_holding();
                 let why = v.as_ref().map(Refusal::from_value).unwrap_or_default();
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
@@ -714,9 +739,19 @@ impl Session {
         }
     }
 
+    fn shut_if_holding(&mut self) {
+        if matches!(self.gate, Gate::Holding(_)) {
+            self.gate = Gate::Shut;
+        }
+    }
+
     fn send_join(&mut self) -> Vec<Action> {
         self.state = State::Joining;
         vec![Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))]
+    }
+
+    fn join_if_open(&self) -> Option<Action> {
+        matches!(self.gate, Gate::Open).then(|| Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))
     }
 
     fn join_payload(&self) -> Value {
@@ -835,7 +870,7 @@ impl Session {
             Command::CardStyle(style) => self.emit(events::PROFILE_UPDATE, json!({ "cardStyle": style })),
             Command::ProfileUpdate(payload) => self.emit(events::PROFILE_UPDATE, payload),
             Command::AvatarUpdated => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[]))),
-            Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
+            Command::Rejoin => self.join_if_open(),
             Command::Close => Some(Action::Event(Event::Closed)),
             Command::ServerMute { target_server_user_id, muted } => {
                 self.emit("server:mute", json!({ "targetServerUserId": target_server_user_id, "muted": muted }))
@@ -874,7 +909,7 @@ impl Session {
             Command::Unban { gryt_user_id } => self.emit("server:unban", json!({ "grytUserId": gryt_user_id })),
             Command::ResumeHere => {
                 self.signed_out = false;
-                Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))
+                self.join_if_open()
             }
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
@@ -1475,9 +1510,19 @@ impl Session {
     }
 
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
-        if let Some(held) = self.held_until_proved.as_mut().filter(|_| name != events::IDENTITY) {
-            held.push((name.to_string(), data));
-            return Vec::new();
+        match &mut self.gate {
+            Gate::Shut => return Vec::new(),
+            Gate::Holding(held) if name != events::IDENTITY => {
+                held.push((name.to_string(), data));
+                if held.len() <= MAX_HELD_EVENTS {
+                    return Vec::new();
+                }
+                let failure = crate::server_pins::Failure::Malformed("Too many events before the identity proof".into());
+                let pins = self.pins.clone().unwrap_or_default();
+                let p = pins.lock().unwrap_or_else(|e| e.into_inner());
+                return vec![self.refuse_identity(&failure, &p)];
+            }
+            _ => {}
         }
         let mut rest = data.into_iter();
         let first = rest.next().unwrap_or(Value::Null);
@@ -2486,6 +2531,69 @@ mod tests {
         assert!(events(&out).iter().any(|e| matches!(e, Event::IdentityRefused { reason, .. } if *reason == "proof_withdrawn")));
         assert_eq!(s.state(), State::Failed);
         assert!(s.access_token().is_none());
+        assert!(s.on_timer().is_empty());
+    }
+
+    fn pinned_and_connected() -> Session {
+        let (mut s, pins) = guarded();
+        pins.lock().unwrap().save_pin("k1", json!({}), "chat.example.com", None, 0);
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        s
+    }
+
+    fn refused(out: &[Action]) -> bool {
+        events(out).iter().any(|e| matches!(e, Event::IdentityRefused { .. }))
+    }
+
+    #[test]
+    fn nothing_from_the_server_runs_after_a_refusal() {
+        let refusals: [fn(&mut Session) -> Vec<Action>; 2] = [
+            |s| s.on_frame(r#"42["server:identity",{"error":"identity_unavailable"}]"#),
+            |s| s.on_timer(),
+        ];
+        for refuse in refusals {
+            let mut s = pinned_and_connected();
+            assert!(refused(&refuse(&mut s)));
+            assert!(s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#).is_empty());
+            assert!(s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#).is_empty());
+            assert!(s.on_frame(r#"42["server:identity",{"error":"x"}]"#).is_empty());
+            assert!(s.on_timer().is_empty());
+            assert_eq!(s.state(), State::Failed);
+            assert!(s.access_token().is_none());
+            assert!(s.apply(Command::Rejoin).is_none());
+        }
+    }
+
+    #[test]
+    fn a_held_challenge_is_dropped_when_the_proof_is_refused() {
+        let mut s = pinned_and_connected();
+        s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        let out = s.on_frame(r#"42["server:identity",{"error":"identity_unavailable"}]"#);
+        assert!(refused(&out));
+        assert!(sent(&out).is_empty(), "{out:?}");
+        assert_eq!(s.state(), State::Failed);
+    }
+
+    #[test]
+    fn a_rejoin_waits_for_the_proof() {
+        let (mut s, _) = guarded();
+        s.start();
+        let connected = s.on_frame(r#"40{"sid":"a"}"#);
+        assert!(s.apply(Command::Rejoin).is_none());
+        assert!(s.apply(Command::ResumeHere).is_none());
+        s.on_frame(&identity_frame(&connected));
+        assert!(matches!(s.apply(Command::Rejoin), Some(Action::Send(f)) if f.starts_with(r#"42["server:join","#)));
+    }
+
+    #[test]
+    fn too_many_events_before_the_proof_is_a_refusal() {
+        let mut s = pinned_and_connected();
+        for _ in 0..MAX_HELD_EVENTS {
+            assert!(s.on_frame(r#"42["chat:typing",{}]"#).is_empty());
+        }
+        assert!(refused(&s.on_frame(r#"42["chat:typing",{}]"#)));
+        assert_eq!(s.state(), State::Failed);
         assert!(s.on_timer().is_empty());
     }
 
