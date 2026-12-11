@@ -698,9 +698,12 @@ pub fn take_one(
         Some(&body),
         Some(&watch),
     )) {
-        Ok(r) if (200..300).contains(&r.status) => true,
+        Ok(r) if (200..300).contains(&r.status) => {
+            crate::emoji_upload::say(shared, name, format!(":{name}: queued for processing."), crate::toasts::Tone::Good);
+            true
+        }
         Ok(r) => {
-            fail(shared, at, format!("Staging answered {}", r.status));
+            fail(shared, at, crate::emoji_upload::refused(r.status, &r.body));
             false
         }
         Err(e) => {
@@ -713,7 +716,9 @@ pub fn take_one(
 fn fail(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, at: usize, why: String) {
     eprintln!("emote    {why}");
     let mut st = shared.lock().expect("ui state");
-    if let Some(row) = st.import_emotes.get_mut(at) {
-        row.last_error = Some(why);
-    }
+    let Some(row) = st.import_emotes.get_mut(at) else { return };
+    let name = row.name.clone();
+    row.last_error = Some(why.clone());
+    drop(st);
+    crate::emoji_upload::say(shared, &name, format!(":{name}: \u{2014} {why}"), crate::toasts::Tone::Bad);
 }
