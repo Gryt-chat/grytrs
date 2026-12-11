@@ -156,6 +156,7 @@ impl Element for Fade {
                 if s.spring.is_settled() {
                     s.at = now;
                 }
+                s.spring.preset = crate::theme::timed(QUICK);
                 s.spring.set_target(if on { 1.0 } else { 0.0 });
                 s.spring.step((now - s.at).max(0) as f64 / 1000.0);
                 s.at = now;
