@@ -5131,6 +5131,20 @@ Still open from that pass:
   from a 1500px window as the CSS has it. Measured on a Retina Mac at
   1600x900 against Gryt in a browser: the lines over 400px of list differ by at most
   0.6px, which is device-pixel snapping.
+  The drift that grows going up was those 2px margins. At 125% GPUI snaps
+  each one to 2 device pixels where Gryt has 2.5, so a follow-on row came
+  out 0.8px taller and a group start 0.4px, and 60 rows up a message sat
+  38px above Gryt's. A group start is 87.5 device pixels there, so no one
+  row can match it. The box's bottom margin now takes what the rows below
+  it leave over, so the halves add up the way Chromium's do. Measured in a
+  text channel on a local server, 80 messages from two people, at 1600x900
+  against Gryt in a browser at the same zoom: rows 1, 10, 30 and 60 from the
+  bottom were 0, 6, 18.8 and 38px off at 125%, and are now 0, 0.4, 0.4 and
+  0.4. All 80 rows are within half a device pixel at 125% and 175%, and
+  exact at 100% before and after. Compact rows take the same correction but
+  weren't measured. Bubbles have no 2px margins and are unchanged. 110%
+  wasn't measured and probably still drifts, since 8px padding and 24px
+  lines don't land on whole pixels there either.
 - [x] The hover toolbar showed wherever the real pointer was over the port's
   window, so a capture could carry it. `compare.sh` now moves the pointer
   off the window through the debug socket first, and GPUI drops the hover.

@@ -171,6 +171,8 @@ what it paints. So any length of 2, 6, 10 or 14px drifts by 0.4 at 125%.
 Two places this shows against Gryt. The composer's 10px padding gives a box
 0.8px shorter than Gryt's. A message row loses 0.4px to the box's -2px margin
 underneath it. Gryt's row is 58.8px, which is 73.5 device pixels, so no whole
-number of device pixels matches it, and the difference adds up going up the
-list. Borders are the exception: Chromium snaps a 1px border to one device
-pixel too, so those agree.
+number of device pixels matches it, and the difference added up going up the
+list. `chat::box_bottom` now gives each row's bottom margin what the rows
+below it left over, so tops stay within half a device pixel of Gryt's.
+Borders are the exception: Chromium snaps a 1px border to one device pixel
+too, so those agree.

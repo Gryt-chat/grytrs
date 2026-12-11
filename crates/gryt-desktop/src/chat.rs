@@ -2677,6 +2677,54 @@ fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
     Some(gryt_core::role_color::readable(rgb, true))
 }
 
+fn starts_group(messages: &[Message], ix: usize) -> bool {
+    let Some(m) = messages.get(ix) else { return false };
+    !ix.checked_sub(1).and_then(|p| messages.get(p)).is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none())
+}
+
+static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn twos(messages: &[Message], ix: usize, compact: bool) -> f32 {
+    match (messages[ix].is_system_line(), starts_group(messages, ix), compact) {
+        (true, ..) => 0.0,
+        (false, false, _) => -4.0,
+        (false, true, false) => -2.0,
+        (false, true, true) => 2.0,
+    }
+}
+
+thread_local! {
+    static BELOW: std::cell::RefCell<(u64, Vec<f32>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+}
+
+// GPUI snaps 2px margins to whole device pixels, so rows drift at 125%; this margin carries the remainder.
+fn box_bottom(messages: &[Message], ix: usize, compact: bool) -> f32 {
+    let scale = f32::from_bits(SCALE.load(std::sync::atomic::Ordering::Relaxed));
+    if scale <= 0.0 {
+        return -2.0;
+    }
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (messages.len(), compact, messages.first().map(|m| &m.message_id), messages.last().map(|m| &m.message_id)).hash(&mut h);
+        h.finish()
+    };
+    let below = BELOW.with_borrow_mut(|(at, sums)| {
+        if *at != key || sums.len() != messages.len() {
+            *sums = vec![0.0; messages.len()];
+            for i in (0..messages.len().saturating_sub(1)).rev() {
+                sums[i] = sums[i + 1] + twos(messages, i + 1, compact);
+            }
+            *at = key;
+        }
+        sums[ix]
+    }) * scale;
+    let snap = |l: f32| ((l * scale).abs() - 0.5).ceil().copysign(l);
+    let want = (below + twos(messages, ix, compact) * scale).round() - below.round();
+    let above = snap(-2.0) + if starts_group(messages, ix) { snap(if compact { 6.0 } else { 2.0 }) } else { 0.0 };
+    (want - above) / scale
+}
+
 fn row_inner(
     messages: &[Message],
     ix: usize,
@@ -2685,10 +2733,7 @@ fn row_inner(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let first_in_group = !ix
-        .checked_sub(1)
-        .and_then(|p| messages.get(p))
-        .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
+    let first_in_group = starts_group(messages, ix);
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let look = crate::message_style::style();
@@ -2992,7 +3037,8 @@ fn row_inner(
         })
         .when(!bubbles, |d| {
             d.max_w_full()
-                .my(px(-2.0))
+                .mt(px(-2.0))
+                .mb(px(box_bottom(messages, ix, compact)))
                 .p_2()
                 .rounded(px(t::radius_md() + 8.0))
                 .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
@@ -4522,7 +4568,8 @@ pub fn pane(
                 .child(
                     gpui::list(
                         list,
-                        cx.processor(|this, ix: usize, _window, cx| {
+                        cx.processor(|this, ix: usize, window, cx| {
+                            SCALE.store(window.scale_factor().to_bits(), std::sync::atomic::Ordering::Relaxed);
                             let view = crate::shown(this.shared.lock().expect("ui state").clone());
                             let actions = this.actions.clone();
                             let drawn = row(ix, &view, &actions, cx);
