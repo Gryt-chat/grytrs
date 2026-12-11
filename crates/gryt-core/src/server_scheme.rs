@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn names_and_addresses_get_their_rule() {
-        for host in ["box.local", "box.local:5000", "localhost:5001", "a.localhost", "127.0.0.1", "192.168.1.42:5001", "10.0.0.2", "[fe80::1]:5000", "[::1]"] {
+        for host in ["box.local", "box.local.", "box.local.:5000", "localhost.", "localhost.:5001", "a.localhost.", "box.local:5000", "localhost:5001", "a.localhost", "127.0.0.1", "192.168.1.42:5001", "10.0.0.2", "[fe80::1]:5000", "[::1]"] {
             assert_eq!(plain(host), Plain::Direct, "{host}");
         }
         for host in ["8.8.8.8:5000", "[2001:db8::1]:443"] {

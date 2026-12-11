@@ -280,8 +280,8 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
     let servers = command["servers"].as_array().into_iter().flatten().filter_map(|s| {
         let host = s["host"].as_str()?.to_string();
         let scope = gryt_core::seed::identity_scope_for(&host, pins.origin_key_id(&host).as_deref());
-        let scheme = if s["secure"].as_bool().unwrap_or(true) { "https" } else { "http" };
-        Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: s["nickname"].as_str().map(Into::into), scheme: Some(scheme.into()) })
+        let scheme = s["secure"].as_bool().map(|secure| if secure { "https" } else { "http" }.to_string());
+        Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: s["nickname"].as_str().map(Into::into), scheme })
     });
     let mut peer = std::collections::BTreeMap::<String, std::collections::BTreeMap<String, Value>>::new();
     for (key, pin) in load_peer_pins(store) {
