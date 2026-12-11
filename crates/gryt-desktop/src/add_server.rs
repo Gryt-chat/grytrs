@@ -442,6 +442,10 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
     }
     let (_keep, mut commands) = tokio::sync::mpsc::unbounded_channel();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    let secure = secure || {
+        use gryt_core::server_scheme as ss;
+        rt.block_on(ss::pick(host, || crate::local_store::get_item(ss::KEY), |v| crate::local_store::set_item(ss::KEY, v)))
+    };
     let mut outcome = None;
     let ran = rt.block_on(async {
         tokio::time::timeout(

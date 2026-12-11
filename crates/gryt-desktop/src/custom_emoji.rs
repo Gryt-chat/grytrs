@@ -32,7 +32,7 @@ pub fn data_url(base: &str, id: &str) -> Option<String> {
             Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
         })();
         if got.is_none() {
-            eprintln!("emoji    no picture for {url}");
+            eprintln!("emoji    no picture for {}", url.split('?').next().unwrap_or_default());
         }
         PICTURES.lock().expect("emoji pictures").get_or_insert_with(HashMap::new).insert(url, got.map_or(Picture::Failed, Picture::Got));
         crate::wake();
