@@ -200,6 +200,102 @@ pub fn is_x(url: &str) -> bool {
     matches!(host(url).as_str(), "x.com" | "twitter.com")
 }
 
+pub const PAGE_HOST: &str = "localhost";
+const WIDTH: u32 = 420;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hosting {
+    Direct,
+    Page,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Player {
+    pub src: String,
+    pub hosting: Hosting,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn safe(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn uri_component(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn x_status_id(url: &str) -> Option<String> {
+    let parts = parts(url);
+    let at = parts.iter().position(|p| *p == "status" || *p == "statuses")?;
+    parts.get(at + 1).filter(|id| digits(id)).map(|id| id.to_string())
+}
+
+pub fn player(url: &str, light: bool) -> Option<Player> {
+    let direct = |src: String, width: u32, height: u32| Some(Player { src, hosting: Hosting::Direct, width, height });
+    let paged = |src: String, width: u32, height: u32| Some(Player { src, hosting: Hosting::Page, width, height });
+    let video = (WIDTH, 236);
+    if let Some(id) = youtube(url).filter(|id| safe(id)) {
+        return direct(format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1"), video.0, video.1);
+    }
+    if let Some(id) = vimeo(url) {
+        return direct(format!("https://player.vimeo.com/video/{id}?autoplay=1"), video.0, video.1);
+    }
+    if let Some(t) = twitch(url) {
+        let src = match &t {
+            Twitch::Clip(v) if safe(v) => format!("https://clips.twitch.tv/embed?clip={v}&parent={PAGE_HOST}&autoplay=true"),
+            Twitch::Video(v) if safe(v) => format!("https://player.twitch.tv/?video={v}&parent={PAGE_HOST}&autoplay=true"),
+            Twitch::Channel(v) if safe(v) => format!("https://player.twitch.tv/?channel={v}&parent={PAGE_HOST}&autoplay=true"),
+            _ => return None,
+        };
+        return paged(src, video.0, video.1);
+    }
+    if soundcloud(url) {
+        let src = format!("https://w.soundcloud.com/player/?url={}&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&visual=false", uri_component(url));
+        return direct(src, WIDTH, 166);
+    }
+    if let Some(sp) = spotify(url).filter(|sp| safe(sp.src.rsplit('/').next().unwrap_or(""))) {
+        return direct(sp.src, WIDTH, sp.height);
+    }
+    if let Some(id) = tiktok(url) {
+        return direct(format!("https://www.tiktok.com/player/v1/{id}?autoplay=1"), 325, 578);
+    }
+    if let Some(src) = instagram(url).filter(|src| src.split('/').filter(|p| !p.is_empty()).skip(3).take(1).all(safe)) {
+        return direct(src, WIDTH, 480);
+    }
+    if is_x(url) {
+        let id = x_status_id(url)?;
+        let theme = if light { "light" } else { "dark" };
+        return paged(format!("https://platform.twitter.com/embed/Tweet.html?id={id}&theme={theme}&dnt=true"), WIDTH, 460);
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XEvent {
+    Resize(u32, u32),
+    NoResults,
+}
+
+pub fn x_event(message: &str) -> Option<XEvent> {
+    let value: serde_json::Value = serde_json::from_str(message).ok()?;
+    let call = value.get("twttr.embed")?;
+    match call.get("method")?.as_str()? {
+        "twttr.private.no_results" => Some(XEvent::NoResults),
+        "twttr.private.resize" => {
+            let size = call.get("params")?.get(0)?;
+            let (w, h) = (size.get("width")?.as_f64()?, size.get("height")?.as_f64()?);
+            (w > 0.0 && h > 0.0).then(|| XEvent::Resize((w.ceil() as u32).min(WIDTH), (h.ceil() as u32).min(1600)))
+        }
+        _ => None,
+    }
+}
+
 pub fn embed_type(url: &str) -> Embed {
     if twitch(url).is_some() {
         return Embed::Twitch;
@@ -463,5 +559,39 @@ mod tests {
             None,
             "our own server unfurls it"
         );
+    }
+
+    fn src(url: &str) -> Option<(String, Hosting, u32, u32)> {
+        player(url, false).map(|p| (p.src, p.hosting, p.width, p.height))
+    }
+
+    #[test]
+    fn each_provider_gets_its_src_and_gryts_box() {
+        let direct = |s: &str, w, h| Some((s.to_string(), Hosting::Direct, w, h));
+        let paged = |s: &str, w, h| Some((s.to_string(), Hosting::Page, w, h));
+        assert_eq!(src("https://youtu.be/a-b_C1"), direct("https://www.youtube-nocookie.com/embed/a-b_C1?autoplay=1", 420, 236));
+        assert_eq!(src("https://www.youtube.com/watch?v=x%22%3E"), None);
+        assert_eq!(src("https://vimeo.com/76979871"), direct("https://player.vimeo.com/video/76979871?autoplay=1", 420, 236));
+        assert_eq!(src("https://soundcloud.com/a/b?c=1"), direct("https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fa%2Fb%3Fc%3D1&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&visual=false", 420, 166));
+        assert_eq!(src("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x"), direct("https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC", 420, 152));
+        assert_eq!(src("https://open.spotify.com/album/abc"), direct("https://open.spotify.com/embed/album/abc", 420, 352));
+        assert_eq!(src("https://www.tiktok.com/@a/video/7234567890123456789"), direct("https://www.tiktok.com/player/v1/7234567890123456789?autoplay=1", 325, 578));
+        assert_eq!(src("https://www.instagram.com/reel/Cx-9_aB/"), direct("https://www.instagram.com/reel/Cx-9_aB/embed/", 420, 480));
+        assert_eq!(src("https://www.twitch.tv/some_channel"), paged("https://player.twitch.tv/?channel=some_channel&parent=localhost&autoplay=true", 420, 236));
+        assert_eq!(src("https://www.twitch.tv/videos/123"), paged("https://player.twitch.tv/?video=v123&parent=localhost&autoplay=true", 420, 236));
+        assert_eq!(src("https://clips.twitch.tv/FunnySlug-x"), paged("https://clips.twitch.tv/embed?clip=FunnySlug-x&parent=localhost&autoplay=true", 420, 236));
+        assert_eq!(src("https://x.com/a/status/1234567890"), paged("https://platform.twitter.com/embed/Tweet.html?id=1234567890&theme=dark&dnt=true", 420, 460));
+        assert_eq!(player("https://x.com/a/status/1", true).map(|p| p.src.contains("theme=light")), Some(true));
+        assert_eq!(src("https://x.com/a"), None);
+        assert_eq!(src("https://example.com/"), None);
+    }
+
+    #[test]
+    fn the_x_widget_messages_size_the_box_or_say_nothing_was_found() {
+        let msg = r#"{"twttr.embed":{"method":"twttr.private.resize","params":[{"width":348.5,"height":212.2}]}}"#;
+        assert_eq!(x_event(msg), Some(XEvent::Resize(349, 213)));
+        assert_eq!(x_event(&msg.replace("348.5", "900")), Some(XEvent::Resize(420, 213)));
+        assert_eq!(x_event(r#"{"twttr.embed":{"method":"twttr.private.no_results"}}"#), Some(XEvent::NoResults));
+        assert_eq!(x_event("not json"), None);
     }
 }
