@@ -110,6 +110,7 @@ pub fn field_label(text: &str, optional: bool) -> AnyElement {
         .items_center()
         .gap_1()
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::TEXT))
