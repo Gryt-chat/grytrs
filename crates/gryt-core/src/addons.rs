@@ -52,6 +52,16 @@ pub fn grant_key(addon_id: &str) -> String {
     format!("{GRANT_PREFIX}{addon_id}")
 }
 
+pub fn fingerprint(manifest: &Value, module: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new().chain_update(manifest.to_string()).chain_update([0]).chain_update(module).finalize();
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn pinned_grant_key(addon_id: &str, fingerprint: &str) -> String {
+    format!("{}@{fingerprint}", grant_key(addon_id))
+}
+
 pub fn granted_capabilities(stored: Option<&str>) -> Vec<&'static str> {
     match stored.filter(|s| !s.is_empty()).map(serde_json::from_str::<Value>) {
         Some(Ok(v)) => declared_capabilities(&v),
@@ -174,6 +184,16 @@ mod tests {
         let card = addon_card("spot ify!", &json!({ "type": "listening", "name": "Spotify", "details": "Song", "state": "Band", "startedAt": 5 }), 9).unwrap();
         assert_eq!((card.app_id.as_str(), card.kind, card.since), ("addon:spotify", Some(CardType::Listening), 5));
         assert_eq!((card.name.as_deref(), card.details.as_deref(), card.state.as_deref()), (Some("Spotify"), Some("Song"), Some("Band")));
+    }
+
+    #[test]
+    fn grants_are_pinned_to_the_manifest_and_module() {
+        let m = json!({ "id": "a", "main": "a.wasm" });
+        let key = pinned_grant_key("a", &fingerprint(&m, b"one"));
+        assert!(key.starts_with("addons.capabilities.a@"));
+        assert_eq!(key, pinned_grant_key("a", &fingerprint(&m, b"one")));
+        assert_ne!(key, pinned_grant_key("a", &fingerprint(&m, b"two")));
+        assert_ne!(key, pinned_grant_key("a", &fingerprint(&json!({ "id": "a", "main": "b.wasm" }), b"one")));
     }
 
     #[test]

@@ -57,7 +57,7 @@ fn theme() -> Value {
 
 pub fn start() {
     let world = World { version: env!("CARGO_PKG_VERSION").into(), theme: theme(), ..Default::default() };
-    let grants: host::Grants = Arc::new(|id| crate::local_store::get_item(&ad::grant_key(id)));
+    let grants: host::Grants = Arc::new(|key| crate::local_store::get_item(key));
     let (tx, effects) = channel();
     let world = Arc::new(Mutex::new(world));
     let commands = host::spawn(world.clone(), grants, tx, crate::wake);
