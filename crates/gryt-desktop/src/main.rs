@@ -573,6 +573,7 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
+    pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,

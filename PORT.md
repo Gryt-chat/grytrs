@@ -1594,13 +1594,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in voice and playing, the reencrypt line at 418 of 2093, the group
       board reading "4 with you" off three members, and the panel replacing
       the member list when the Messages column is closed.
-      Three gaps. `MemberIdentityCard` is the full card and has its own
-      row, so Full card opens the popover this client already draws.
-      `DiscordImportCard` is the Discord import's row.
-      And Shared files reads this device's MLS archive, which this port has
-      none of, so it says what the real client says on a device with no
-      archive — `findings/direct-messages.md` has why that is right rather
-      than a stub.
+      Full card opens `MemberIdentityCard` in place of the row, inline, and
+      closing the panel puts the row back. `DiscordImportCard` is the
+      import's row there. One gap. Shared files lists the attachments of the
+      messages this session has loaded, where Gryt reads every file in this
+      device's MLS archive (`useSharedFiles`). The archive read has no
+      session command for files yet, so older attachments are missing.
 - [x] `FilteredContacts`, with `contactFilter.ts`, `contactFilterStore.ts`
       and `contactPrefs.ts` as `contact_filter.rs` and `contact_prefs.rs` in
       Core. Three files PORT.md never listed, and the strip is useless
