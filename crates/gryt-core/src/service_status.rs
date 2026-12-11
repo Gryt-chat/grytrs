@@ -51,6 +51,18 @@ pub fn pick_announcement(raw: &serde_json::Value) -> Option<Announcement> {
         .reduce(|newest, a| if a.timestamp > newest.timestamp { a } else { newest })
 }
 
+pub fn nm_online(state: u32) -> bool {
+    !matches!(state, 10 | 20 | 30)
+}
+
+pub fn nlm_online(connectivity: i32) -> bool {
+    connectivity & !0x3 != 0
+}
+
+pub fn reachability_online(flags: u32) -> bool {
+    flags & 0x2 != 0 && flags & 0x4 == 0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
     Reachable,
@@ -164,6 +176,13 @@ mod tests {
         assert_eq!(classify_reach(false, false, false), Reach::Offline);
         assert_eq!(classify_reach(false, false, true), Reach::Unreachable);
         assert!(!content(&Banner::Offline).3);
+    }
+
+    #[test]
+    fn each_os_state_says_whether_the_machine_is_online() {
+        assert_eq!([0, 10, 20, 30, 40, 50, 60, 70].map(nm_online), [true, false, false, false, true, true, true, true]);
+        assert_eq!([0, 1, 2, 3, 0x10, 0x20, 0x40, 0x400].map(nlm_online), [false, false, false, false, true, true, true, true]);
+        assert_eq!([0, 0x2, 0x6, 0x3].map(reachability_online), [false, true, false, true]);
     }
 
     #[test]
