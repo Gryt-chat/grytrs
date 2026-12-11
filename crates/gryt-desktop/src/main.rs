@@ -9164,7 +9164,9 @@ impl Client {
             st.editing = None;
             st.picking_for = None;
         }
-        window.focus(&self.composer.read(cx).focus_handle.clone(), cx);
+        // After the event: the format bar blurs the composer on any mouse-down outside it.
+        let handle = self.composer.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&handle, cx));
     }
 
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
