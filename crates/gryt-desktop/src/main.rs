@@ -11089,6 +11089,13 @@ impl Render for Client {
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
         whats_new::at_launch(self);
+        if self.call_server().0.lock().expect("ui state").in_voice.is_none() {
+            let mut st = self.shared.lock().expect("ui state");
+            if matches!(st.device_menu, Some(call_devices::Menu::Mic | call_devices::Menu::Speaker)) {
+                st.device_menu = None;
+                st.device_select_open = false;
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
             if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
