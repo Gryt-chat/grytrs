@@ -1785,7 +1785,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in stays listed whatever `contact:reachable` says (GRYT-1815) — a rule
       turned on after joining would otherwise drop them out of their own
       group's list. An emptied name unnames the group rather than doing
-      nothing.
+      nothing. The name is a real field. It saves on Enter, on leaving the
+      field, and when the dialog closes, by Done or Escape.
       Unknown reads as unencrypted on purpose, which is the one line in the
       notice that is a security decision rather than copy: of the two ways to
       be wrong while the keys are fetched, understating the protection costs
