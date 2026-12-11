@@ -128,6 +128,8 @@ fn message(o: &Outboxed) -> Content {
     Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }
 }
 
+pub const OWN_IDS_KEY: &str = "mls/own-ids.json";
+
 pub fn key(scope: &str, kind: &str) -> String {
     let safe: String = scope.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     format!("mls/{safe}.{kind}")
@@ -569,8 +571,11 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     let identity = crate::storage::identity_for(&**store, seed, scope)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
-    let other_identity = match member_keys::publish(wire, &identity, seed, scope, device_name, now).await {
-        Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, device_name, now).await.err().map(|_| sealed.is_some()),
+    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let sub = member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me)?;
+    store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
+    let other_identity = match member_keys::publish(wire, &identity, seed, scope, sub, device_name, now).await {
+        Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, sub, device_name, now).await.err().map(|_| sealed.is_some()),
         r => r.map(|()| None).map_err(|e| e.to_string())?,
     };
     let seen_key = key(scope, "seen");
@@ -580,6 +585,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
         scope: scope.into(),
         me: me.into(),
         own_person_key: gryt_core::person_key::derive(seed, scope)?.public_key,
+        require_proof: false,
         members: Mutex::new(HashMap::new()),
         seen: Mutex::new(store.get(&seen_key).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
         save_seen: Some(Box::new(move |seen| {

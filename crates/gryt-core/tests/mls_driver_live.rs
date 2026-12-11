@@ -165,7 +165,7 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
     let mut people = Vec::new();
     for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
         let identity = gryt_core::seed::local_identity(seed, &c.scope).unwrap();
-        gryt_core::member_keys::publish(&c.wire, &identity, seed, &c.scope, "Mac", 1_790_000_000).await.unwrap();
+        gryt_core::member_keys::publish(&c.wire, &identity, seed, &c.scope, Some(&c.me), "Mac", 1_790_000_000).await.unwrap();
     }
     let (a_me, b_me) = (a.me.clone(), b.me.clone());
     for (seed, c, peer) in [(&seed_a, &mut a, &b_me), (&seed_b, &mut b, &a_me)] {
@@ -183,6 +183,7 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
             scope: c.scope.clone(),
             me: c.me.clone(),
             own_person_key: gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key,
+            require_proof: false,
             members: Mutex::new(HashMap::new()),
             seen: Mutex::new(Default::default()),
             save_seen: None,

@@ -78,8 +78,9 @@ fn the_seal_or_send_plain_decision_matches() {
         identity_thumbprint: String::new(),
         scope: String::new(),
         signed_at: 0.0,
+        proven: false,
     };
-    let pin = PeerPin { thumbprint: String::new(), dm_public_key: String::new(), person_public_key: None, first_seen_at: 0, last_seen_at: 0, compared_at: None };
+    let pin = PeerPin { thumbprint: String::new(), dm_public_key: String::new(), person_public_key: None, first_seen_at: 0, last_seen_at: 0, compared_at: None, dm_proven_at: None, person_proven_at: None };
     for r in rows("decide") {
         let decisions: Vec<(String, Option<Decision>)> = r["members"]
             .as_array()

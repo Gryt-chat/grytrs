@@ -1,8 +1,11 @@
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
+use rand_core::{OsRng, RngCore};
 use serde_json::Value;
 
+use crate::binding_pop;
 use crate::identity::{b64url, Identity, PublicJwk};
+use crate::seed::DmKeyPair;
 
 pub const ISSUER: &str = "gryt:dm-key";
 
@@ -12,11 +15,24 @@ pub struct Verified {
     pub identity_thumbprint: String,
     pub scope: String,
     pub signed_at: f64,
+    pub proven: bool,
 }
 
 pub fn sign(identity: &Identity, dm_public_key: &[u8; 32], scope: &str, now: i64) -> String {
+    signed(identity, dm_public_key, scope, now, "")
+}
+
+pub fn sign_proven(identity: &Identity, dm: &DmKeyPair, scope: &str, sub: &str, now: i64) -> Result<String, String> {
+    let message = binding_pop::message(binding_pop::DM_POP_CONTEXT, scope, sub, &identity.public_jwk().thumbprint(), now as f64)?;
+    let mut random = [0u8; 64];
+    OsRng.fill_bytes(&mut random);
+    let pop = binding_pop::xeddsa_sign(&dm.private_key, &message, &random);
+    Ok(signed(identity, &dm.public_key, scope, now, &format!(r#","sub":{},"pop":"{}""#, Value::from(sub), b64url(&pop))))
+}
+
+fn signed(identity: &Identity, dm_public_key: &[u8; 32], scope: &str, now: i64, proof: &str) -> String {
     let header = format!(r#"{{"alg":"ES256","typ":"JWT","jwk":{}}}"#, identity.public_jwk().to_json());
-    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"dm":"{}","iat":{now}}}"#, serde_json::Value::from(scope), b64url(dm_public_key));
+    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"dm":"{}","iat":{now}{proof}}}"#, serde_json::Value::from(scope), b64url(dm_public_key));
     let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.as_bytes()));
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
@@ -27,7 +43,7 @@ pub fn es256_valid(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool 
     VerifyingKey::from_sec1_bytes(public_key).ok().zip(Signature::from_slice(signature).ok()).is_some_and(|(key, sig)| key.verify(message, &sig).is_ok())
 }
 
-pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
+pub fn verify(binding: &str, expected_scope: &str, member: Option<&str>) -> Result<Verified, String> {
     let parts: Vec<&str> = binding.split('.').collect();
     if parts.len() != 3 {
         return Err("A DM key binding is a compact JWT with three parts.".into());
@@ -79,5 +95,6 @@ pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
     let dm_public_key: [u8; 32] =
         dm.as_slice().try_into().map_err(|_| format!("A DM public key is 32 bytes, and this one is {}.", dm.len()))?;
     let thumbprint = PublicJwk { crv: "P-256".into(), kty: "EC".into(), x: x.into(), y: y.into() }.thumbprint();
-    Ok(Verified { dm_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at })
+    let proven = binding_pop::check(&payload, binding_pop::DM_POP_CONTEXT, &thumbprint, member, |m, s| binding_pop::xeddsa_verify(&dm_public_key, m, s))?;
+    Ok(Verified { dm_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at, proven })
 }
