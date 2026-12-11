@@ -65,17 +65,17 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .cursor_pointer()
             .shadow(vec![
                 gpui::BoxShadow {
-                    color: rgb(t::SUCCESS_3).into(),
-                    offset: gpui::point(px(0.0), px(0.0)),
-                    blur_radius: px(0.0),
-                    spread_radius: px(2.0),
-                    inset: false,
-                },
-                gpui::BoxShadow {
                     color: rgb(t::SUCCESS_9).into(),
                     offset: gpui::point(px(0.0), px(0.0)),
                     blur_radius: px(0.0),
                     spread_radius: px(4.0),
+                    inset: false,
+                },
+                gpui::BoxShadow {
+                    color: rgb(t::SUCCESS_3).into(),
+                    offset: gpui::point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(2.0),
                     inset: false,
                 },
             ])
