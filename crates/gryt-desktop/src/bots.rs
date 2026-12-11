@@ -372,7 +372,7 @@ fn permission_row(
                     div()
                         .w_full()
                         .text_size(px(t::TEXT_XS))
-                        .line_height(px(t::TEXT_XS * 1.4))
+                        .line_height(px(16.0))
                         .text_color(rgb(t::MUTED))
                         .child(description.to_string())
                 })),
@@ -568,17 +568,19 @@ fn heading(text: &str) -> AnyElement {
     div()
         .w_full()
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text.to_string())
         .into_any_element()
 }
 
+// Tailwind's text-xs and text-sm line heights, which Gryt's page uses.
 fn body(text: &str, size: f32, colour: u32) -> AnyElement {
     div()
         .w_full()
         .text_size(px(size))
-        .line_height(px(size * 1.5))
+        .line_height(px(if size <= t::TEXT_XS { 16.0 } else { 20.0 }))
         .text_color(rgb(colour))
         .child(text.to_string())
         .into_any_element()

@@ -38,10 +38,11 @@ pub fn dialog(
     let hosted = view.cloud_usage.is_some() || crate::embedded_server::hosted_at(&view.host).is_some();
 
     let w = ss::width(view.window_width() as f32);
-    let h = ss::height(832.0);
+    let window_h = Some(view.real_height).filter(|h| *h > 0.0).unwrap_or(900.0);
+    let h = ss::height(window_h).min(window_h - crate::titlebar::height() - 48.0);
 
     let drawer = !rail_fits(view.window_width());
-    let title = div().text_size(px(18.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ss::TITLE);
+    let title = div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ss::TITLE);
     let tabs = ss::visible(known, &has, hosted);
     let open = ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, known, &has);
     let mut card = div()
@@ -105,11 +106,7 @@ pub fn dialog(
     }
 
     Some(
-        crate::ui::backdrop("server-settings-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("server-settings-backdrop")
             .child(card)
             .into_any_element(),
     )
@@ -130,7 +127,7 @@ fn rail(
         .gap_1()
         .overflow_y_scroll()
         .when(drawer, |d| d.flex_1().min_h_0())
-        .when(!drawer, |d| d.flex_none().w(px(RAIL)));
+        .when(!drawer, |d| d.flex_none().min_w(px(RAIL)));
     let mut list = div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3));
     let has = |p: &str| holds(view, p);
 
@@ -213,7 +210,8 @@ fn rail(
 
 fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let status = view.version_status.as_ref();
-    let line = |label: String, chip: Option<String>| div().flex().items_center().gap_2().child(div().opacity(0.5).child(label)).children(chip.map(warning_chip));
+    let chip = |text: String| warning_chip(text).font_family(t::font_mono());
+    let line = |label: String, version: Option<String>| div().flex().items_center().gap_2().child(div().opacity(0.5).child(label)).children(version.map(chip));
     let mut out = Vec::new();
     if let Some(version) = view.version.as_deref().filter(|v| !v.is_empty()) {
         let server = status.filter(|s| s.server.update_available).map(|s| gryt_core::whats_new::chip(&s.server.latest));
@@ -221,7 +219,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().opacity(0.5).min_w_0().truncate().child(format!("Server v{version}")))
+            .child(div().opacity(0.5).child(format!("Server v{version}")))
             .when(view.version_checking, |d| d.child(ui::spinner("server-version-spinner", 16.0)));
         if let Some(chip) = server {
             row = row.child(
@@ -229,7 +227,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
                     .id("server-version-chip")
                     .flex_none()
                     .cursor_pointer()
-                    .child(warning_chip(chip))
+                    .child(warning_chip(chip).font_family(t::font_mono()))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         this.open_server_notes();
                         cx.notify();
@@ -298,6 +296,7 @@ fn page(
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(0.0))
+        .pl_4()
         .overflow_y_scroll();
 
     if !known {
@@ -381,7 +380,7 @@ pub fn shown(view: &Shared) -> Option<&'static str> {
 }
 
 pub fn page_width(view: &Shared) -> f32 {
-    ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 16.0
+    ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 2.0 * 16.0
 }
 
 pub fn rail_fits(window_width: i64) -> bool {
