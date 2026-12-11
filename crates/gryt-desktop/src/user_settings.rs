@@ -46,6 +46,7 @@ fn follow_jump(page_scroll: &gpui::ScrollHandle) {
         }
     }
     crate::call_motion::step_scroll("settings-page", page_scroll);
+    crate::tour::follow(page_scroll);
 }
 const RAIL: f32 = 220.0;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;

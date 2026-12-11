@@ -573,6 +573,7 @@ pub fn paint(p: &Props, bounds: Bounds<Pixels>, now: i64, window: &mut Window) {
             now: now as f64,
             talking: now < owl.talk_until,
             still,
+            px: tr::OWL_SIZE as f64,
         };
         let place = Place { centre, k: tr::OWL_SIZE / VIEWBOX * scale, lean: owl.lean };
         for shape in go::scene(&pose) {

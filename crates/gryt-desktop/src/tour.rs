@@ -34,6 +34,7 @@ pub struct State {
     entered_at: i64,
     acted: bool,
     walking: bool,
+    pub owner: bool,
     pub press: Option<(f32, f32)>,
 }
 
@@ -64,6 +65,31 @@ fn password_focused() -> bool {
     at > 0 && (FRAME.load(std::sync::atomic::Ordering::Relaxed) + 1).saturating_sub(at) <= 1
 }
 
+thread_local! {
+    static PANES: std::cell::RefCell<HashMap<&'static str, gpui::ScrollHandle>> = std::cell::RefCell::new(HashMap::new());
+}
+
+// One scroll handle per dialog that can hold a target, kept across frames so `follow` can reach it.
+pub fn pane(key: &'static str) -> gpui::ScrollHandle {
+    PANES.with(|p| p.borrow_mut().entry(key).or_insert_with(gpui::ScrollHandle::new).clone())
+}
+
+static WANT_VISIBLE: Mutex<Option<&'static str>> = Mutex::new(None);
+
+// Called where a page scrolls: brings the step's target into the pane once, as `scrollIntoView` does.
+pub fn follow(pane: &gpui::ScrollHandle) {
+    let want = *WANT_VISIBLE.lock().expect("tour scroll");
+    if let Some(b) = want.and_then(drawn) {
+        let view = pane.bounds();
+        let x = b.origin.x + b.size.width / 2.0;
+        if x >= view.origin.x && x <= view.origin.x + view.size.width {
+            crate::call_motion::scroll_nearest("tour-scroll", pane, b, 0.0);
+            *WANT_VISIBLE.lock().expect("tour scroll") = None;
+        }
+    }
+    crate::call_motion::step_scroll("tour-scroll", pane);
+}
+
 fn drawn(name: &str) -> Option<Bounds<Pixels>> {
     let held = ANCHORS.lock().expect("tour anchors");
     let (b, at) = held.as_ref()?.get(name)?;
@@ -78,7 +104,25 @@ fn pause(ms: i64) -> i64 {
     if gryt_core::spring::reduced() { 0 } else { ms }
 }
 
+impl State {
+    fn steps(&self) -> &'static [tr::Step] {
+        tr::steps(self.owner)
+    }
+}
+
 pub fn start(st: &mut Shared) {
+    begin_tour(st, false);
+}
+
+pub fn start_owner(st: &mut Shared) {
+    begin_tour(st, true);
+}
+
+fn mark_owner_seen() {
+    crate::local_store::set_item(tr::OWNER_SEEN_KEY, "true".into());
+}
+
+fn begin_tour(st: &mut Shared, owner: bool) {
     owl::reset();
     st.user_settings = None;
     st.add_server = None;
@@ -98,13 +142,14 @@ pub fn start(st: &mut Shared) {
         entered_at: now,
         acted: false,
         walking: true,
+        owner,
         press: None,
     });
 }
 
 pub fn go_to(tour: &mut State, index: usize) {
     let now = crate::now_ms();
-    tour.index = index.min(tr::STEPS.len() - 1);
+    tour.index = index.min(tour.steps().len() - 1);
     tour.entered_at = now;
     tour.acted = false;
     tour.walking = true;
@@ -123,7 +168,7 @@ fn goodbye(tour: &mut State) {
 }
 
 fn forward(tour: &mut State) {
-    if tour.index + 1 >= tr::STEPS.len() {
+    if tour.index + 1 >= tour.steps().len() {
         goodbye(tour);
     } else {
         let next = tour.index + 1;
@@ -135,6 +180,9 @@ pub fn escape(st: &mut Shared) {
     let Some(tour) = st.tour.as_mut() else { return };
     // A second Escape doesn't wait for the goodbye.
     if tour.bye_at.is_some() {
+        if tour.owner {
+            mark_owner_seen();
+        }
         st.tour = None;
     } else {
         goodbye(tour);
@@ -149,21 +197,34 @@ fn enter(st: &mut Shared, what: Enter) {
         }
         Enter::Settings(tab) => st.user_settings = Some(tab.to_string()),
         Enter::CloseAddServer => st.add_server = None,
+        Enter::ServerSettings(tab, page) => st.tour_settings = Some((tab.to_string(), page.to_string())),
     }
 }
 
 pub fn tick(st: &mut Shared) {
     FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let now = crate::now_ms();
+    if st.tour.is_none() && !st.owner_tour_checked && st.is_owner && !st.host.is_empty() {
+        st.owner_tour_checked = true;
+        if crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref() != Some("true") {
+            start_owner(st);
+        }
+    }
     let Some(mut tour) = st.tour.take() else { return };
     if let Some(at) = tour.bye_at {
         let wait = if gryt_core::spring::reduced() { 1500 } else { tr::BYE_MS };
         tour.gone = now >= at + wait;
         if now >= at + wait + 450 {
+            if tour.owner {
+                mark_owner_seen();
+            }
             return;
         }
     }
-    let step = tr::STEPS[tour.index];
+    let step = tour.steps()[tour.index];
+    if matches!(tour.phase, Phase::Fly(_)) {
+        tour.hop = rect(step.target).or(tour.hop);
+    }
     loop {
         let next = match tour.phase.clone() {
             Phase::Hello(until) if now >= until => {
@@ -206,6 +267,7 @@ pub fn tick(st: &mut Shared) {
             Phase::Seek(deadline) => match rect(step.target) {
                 Some(r) => {
                     tour.hop = Some(r);
+                    *WANT_VISIBLE.lock().expect("tour scroll") = Some(step.target);
                     Some(Phase::Fly(now + pause(tr::FLY_MS)))
                 }
                 None if now >= deadline => Some(Phase::Fly(now)),
@@ -213,6 +275,7 @@ pub fn tick(st: &mut Shared) {
             },
             Phase::Fly(until) if now >= until => {
                 tour.hop = None;
+                *WANT_VISIBLE.lock().expect("tour scroll") = None;
                 tour.focus_shown = true;
                 Some(Phase::Shown)
             }
@@ -266,8 +329,8 @@ fn act(cx: &mut Context<Client>, f: fn(&mut State)) -> impl Fn(&gpui::MouseDownE
     })
 }
 
-fn pill(index: usize, cx: &mut Context<Client>) -> AnyElement {
-    let last = index + 1 == tr::STEPS.len();
+fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
+    let last = index + 1 == of;
     div()
         .id("tour-controls")
         .occlude()
@@ -280,7 +343,7 @@ fn pill(index: usize, cx: &mut Context<Client>) -> AnyElement {
         .pr_1()
         .pl_3()
         .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.35), offset: gpui::point(px(0.0), px(10.0)), blur_radius: px(30.0), spread_radius: px(0.0), inset: false }])
-        .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index)))
+        .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index, of)))
         .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
         .when(index > 0, |d| {
             d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr::BACK).on_mouse_down(
@@ -327,13 +390,14 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let (w, h) = size;
     let bye = tour.bye_at.is_some();
     let reduced = gryt_core::spring::reduced();
-    let shown = tr::STEPS[tour.shown];
+    let shown = tour.steps()[tour.shown];
+    let (hello, goodbye_line) = if tour.owner { (tr::OWNER_HELLO, tr::OWNER_BYE) } else { (tr::HELLO, tr::BYE) };
     let lit = if tour.focus_shown && !bye { tour.rect } else { None };
     let line = |id: &str, title: &str, body: Option<&str>| Line { id: id.into(), title: title.into(), body: body.map(str::to_string) };
     let said = if bye {
-        Some(line("bye", tr::BYE, None))
+        Some(line("bye", goodbye_line, None))
     } else if tour.waving {
-        Some(line("hello", tr::HELLO, None))
+        Some(line("hello", hello, None))
     } else {
         lit.map(|_| line(shown.id, shown.title, Some(shown.body)))
     };
@@ -383,7 +447,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
         });
     }
     if lit.is_some() && !props_hiding {
-        let p = div().absolute().left(px(left)).child(pill(tour.index, cx));
+        let p = div().absolute().left(px(left)).child(pill(tour.index, tour.steps().len(), cx));
         layer = layer.child(if controls_below { p.top(px(f.pos.1 + half + tr::OWL_GAP)) } else { p.bottom(px(h - (f.pos.1 - half - tr::OWL_GAP))) });
     }
     Some(layer.into_any_element())
@@ -417,5 +481,8 @@ mod tests {
         assert!(matches!(tour.phase, Phase::Fade(_)) && !tour.waving && tour.walking);
         go_to(tour, 99);
         assert_eq!(tour.index, tr::STEPS.len() - 1);
+        tour.owner = true;
+        go_to(tour, 99);
+        assert_eq!(tour.index, tr::OWNER_STEPS.len() - 1);
     }
 }

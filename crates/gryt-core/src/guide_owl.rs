@@ -111,6 +111,8 @@ pub struct Pose {
     pub talking: bool,
     #[serde(default)]
     pub still: bool,
+    #[serde(default)]
+    pub px: f64,
 }
 
 type M = [f64; 6];
@@ -149,6 +151,11 @@ fn stroke(path: Value, colour: &str, width: f64, m: M, clip: bool) -> Value {
     json!({ "path": path, "stroke": colour, "width": width, "opacity": 1.0, "t": m, "clip": clip })
 }
 
+// The web's 4 units are under half a pixel at 96px, so a drawn size gets a one pixel shadow instead.
+fn shadow_units(px: f64) -> f64 {
+    if px > 0.0 { VIEWBOX / px } else { 4.0 }
+}
+
 // What mobile Owl draws for a pose, back to front, in viewBox units. A named path comes from paths().
 pub fn scene(p: &Pose) -> Vec<Value> {
     let dy = if p.rise >= 0.0 { -61.0 * p.rise } else { -323.0 * p.rise };
@@ -181,12 +188,23 @@ pub fn scene(p: &Pose) -> Vec<Value> {
     s.push(stroke(json!("ring"), "#16162F", 64.0, I, false));
     if p.paws > 0.01 {
         let paws = tr(0.0, (1.0 - p.paws) * 90.0);
-        s.push(fill(json!("paw_l"), "#7C6EC3", p.paws * if p.left { 1.0 - out } else { 1.0 }, paws, false));
-        s.push(fill(json!("paw_r"), "#7C6EC3", p.paws * if p.left { 1.0 } else { 1.0 - out }, paws, false));
-        if p.arm > 0.01 {
+        let lift = mul(paws, tr(0.0, -shadow_units(p.px)));
+        let (left_a, right_a) = (p.paws * if p.left { 1.0 - out } else { 1.0 }, p.paws * if p.left { 1.0 } else { 1.0 - out });
+        let arm = (p.arm > 0.01).then(|| {
             let mirror = if p.left { mul(tr(VIEWBOX, 0.0), sc(-1.0, 1.0)) } else { I };
-            let arm = mul(paws, mul(mirror, mul(tr(70.0 * p.shift * if p.left { -1.0 } else { 1.0 }, dy), rot(turn, PIVOT.0, PIVOT.1))));
-            s.push(fill(json!("arm"), "#7C6EC3", p.paws * (p.arm * 3.0).min(1.0), arm, false));
+            let turned = mul(mirror, mul(tr(70.0 * p.shift * if p.left { -1.0 } else { 1.0 }, dy), rot(turn, PIVOT.0, PIVOT.1)));
+            (turned, p.paws * (p.arm * 3.0).min(1.0))
+        });
+        // The 4px shadow above the edge that the web's paw filter draws, under all three shapes.
+        s.push(fill(json!("paw_l"), "#2E2D5F", 0.4 * left_a, lift, false));
+        s.push(fill(json!("paw_r"), "#2E2D5F", 0.4 * right_a, lift, false));
+        if let Some((turned, a)) = arm {
+            s.push(fill(json!("arm"), "#2E2D5F", 0.4 * a, mul(lift, turned), false));
+        }
+        s.push(fill(json!("paw_l"), "#7C6EC3", left_a, paws, false));
+        s.push(fill(json!("paw_r"), "#7C6EC3", right_a, paws, false));
+        if let Some((turned, a)) = arm {
+            s.push(fill(json!("arm"), "#7C6EC3", a, mul(paws, turned), false));
         }
     }
     s
@@ -213,6 +231,17 @@ mod tests {
         assert_eq!(shapes.iter().filter(|s| s["stroke"] == "#2E2D5F").count(), 2);
         assert!(!shapes.iter().any(|s| s["path"] == "arm"));
         assert!(scene(&Pose { paws: 1.0, arm: 1.0, ..Default::default() }).iter().any(|s| s["path"] == "arm"));
+    }
+
+    #[test]
+    fn the_paws_sit_on_a_shadow_four_units_up() {
+        let shapes = scene(&Pose { paws: 1.0, ..Default::default() });
+        let shadow = shapes.iter().find(|s| s["path"] == "paw_l" && s["fill"] == "#2E2D5F").expect("shadow");
+        assert_eq!((shadow["t"][5].as_f64(), shadow["opacity"].as_f64()), (Some(-4.0), Some(0.4)));
+        assert!(!scene(&Pose::default()).iter().any(|s| s["path"] == "paw_l"));
+        let sized = scene(&Pose { paws: 1.0, px: 96.0, ..Default::default() });
+        let drawn = sized.iter().find(|s| s["path"] == "paw_l" && s["fill"] == "#2E2D5F").expect("shadow");
+        assert!((drawn["t"][5].as_f64().unwrap() + VIEWBOX / 96.0).abs() < 1e-9);
     }
 
     #[test]

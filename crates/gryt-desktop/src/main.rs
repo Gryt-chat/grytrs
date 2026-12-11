@@ -683,6 +683,8 @@ pub struct Shared {
     pub linking: linking::State,
     pub first_run: first_run::State,
     pub tour: Option<tour::State>,
+    pub tour_settings: Option<(String, String)>,
+    pub owner_tour_checked: bool,
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
     pub service_banner: Option<gryt_core::service_status::Banner>,
@@ -11388,6 +11390,11 @@ impl Render for Client {
             st.real_height = f32::from(window.viewport_size().height);
         }
         self.tick();
+        let tour_settings = self.shared.lock().expect("ui state").tour_settings.take();
+        if let Some((tab, page)) = tour_settings {
+            self.open_server_settings(&tab);
+            self.set_server_settings_tab(&tab, &page, cx);
+        }
         let press = self.shared.lock().expect("ui state").tour.as_mut().and_then(|t| t.press.take());
         if let Some((x, y)) = press {
             let (position, button) = (gpui::point(px(x), px(y)), gpui::MouseButton::Left);
