@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gryt_core::addons as ad;
+use gryt_core::profile_settings::ACTIVITY_MAX;
 use gryt_core::server_plugins::{Panel, read_panel};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, bail};
@@ -16,6 +17,13 @@ pub const MODULE_BYTES: u64 = 32 << 20;
 pub const REQUEST_BYTES: u32 = 1 << 20;
 pub const MIN_TIMER_MS: u64 = 1_000;
 pub const MAX_TIMERS: usize = 16;
+pub const MAX_SUBS: usize = 256;
+pub const MAX_EFFECTS: usize = 32;
+pub const SEND_BYTES: usize = 8 << 10;
+pub const HOST_CALL_FUEL: u64 = 10_000;
+pub const CALL_MS: u64 = 2_000;
+const TICK_MS: u64 = 100;
+pub const ERROR_BYTES: usize = 1 << 20;
 
 const METHODS: [(&str, &str); 12] = [
     ("setActivity", "status"),
@@ -69,6 +77,7 @@ pub struct Ctx {
     grants: Grants,
     world: Arc<Mutex<World>>,
     pub subs: Vec<Sub>,
+    listeners: usize,
     pub effects: Vec<Effect>,
     pub timers: Vec<(Instant, usize)>,
     limits: StoreLimits,
@@ -84,6 +93,23 @@ fn topic(id: &str, v: Option<&Value>) -> Result<String, String> {
     } else {
         Err(format!("[gryt] \"{id}\" used an invalid topic. A topic is up to 64 letters, digits, dot, dash, colon or underscore, starting with a letter or digit."))
     }
+}
+
+fn listen(ctx: &mut Ctx, sub: Sub) -> Result<(), String> {
+    if ctx.listeners >= MAX_SUBS {
+        return Err(format!("\"{}\" has {MAX_SUBS} handlers already.", ctx.id));
+    }
+    ctx.listeners += 1;
+    ctx.subs.push(sub);
+    Ok(())
+}
+
+fn queue(ctx: &mut Ctx, effect: Effect) -> Result<(), String> {
+    if ctx.effects.len() >= MAX_EFFECTS {
+        return Err(format!("\"{}\" has {MAX_EFFECTS} requests waiting already.", ctx.id));
+    }
+    ctx.effects.push(effect);
+    Ok(())
 }
 
 fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
@@ -114,7 +140,7 @@ fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 Some("cleanup") => "cleanup",
                 other => return Err(format!("\"{id}\" listened for {}, which Gryt does not have.", other.unwrap_or_default())),
             };
-            ctx.subs.push(Sub::Event(event));
+            listen(ctx, Sub::Event(event))?;
             return Ok(Value::Null);
         }
         "timer" => {
@@ -139,28 +165,33 @@ fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
     let w = ctx.world.clone();
     let world = || w.lock().expect("addon world").clone();
     match method {
-        "setActivity" => ctx.effects.push(Effect::Status(str_of("activity").unwrap_or_default().to_string())),
+        "setActivity" => queue(ctx, Effect::Status(str_of("activity").unwrap_or_default().chars().take(ACTIVITY_MAX).collect()))?,
         "messaging.send" => {
             let topic = topic(&id, req.get("topic"))?;
             let host = str_of("host").map(str::to_string);
-            ctx.effects.push(Effect::Send { topic, data: req.get("data").cloned().unwrap_or(Value::Null), host });
+            let data = req.get("data").cloned().unwrap_or(Value::Null);
+            if data.to_string().len() > SEND_BYTES {
+                return Err(format!("\"{id}\" sent a message over {SEND_BYTES} bytes."));
+            }
+            queue(ctx, Effect::Send { topic, data, host })?;
         }
         "messaging.subscribe" => {
             let topic = topic(&id, req.get("topic"))?;
-            ctx.subs.push(Sub::Topic(topic));
+            listen(ctx, Sub::Topic(topic))?;
         }
         "messaging.servers" => return Ok(json!(world().servers.iter().filter(|(_, ids)| ids.contains(&id)).map(|(h, _)| h).collect::<Vec<_>>())),
         "ui.panel" => {
             let panel = read_panel(req.get("panel").unwrap_or(&Value::Null)).map_err(|r| format!("\"{id}\" sent something that is not a panel: {r}"))?;
-            ctx.effects.push(Effect::Panel(ctx.name.clone(), panel));
+            let name = ctx.name.clone();
+            queue(ctx, Effect::Panel(name, panel))?;
         }
-        "ui.clear" => ctx.effects.push(Effect::ClearPanel),
+        "ui.clear" => queue(ctx, Effect::ClearPanel)?,
         "processes.running" => return Ok(json!(world().running)),
-        "processes.subscribe" => ctx.subs.push(Sub::Processes),
+        "processes.subscribe" => listen(ctx, Sub::Processes)?,
         "media.current" => return Ok(world().media),
-        "media.subscribe" => ctx.subs.push(Sub::Media),
-        "activity.set" => ctx.effects.push(Effect::Card(req.get("card").cloned().filter(|c| !c.is_null()))),
-        _ => ctx.effects.push(Effect::Card(None)),
+        "media.subscribe" => listen(ctx, Sub::Media)?,
+        "activity.set" => queue(ctx, Effect::Card(req.get("card").cloned().filter(|c| !c.is_null())))?,
+        _ => queue(ctx, Effect::Card(None))?,
     }
     Ok(Value::Null)
 }
@@ -174,14 +205,31 @@ fn memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
 
 pub fn engine() -> (Engine, Linker<Ctx>) {
     let mut config = wasmtime::Config::new();
-    config.consume_fuel(true);
+    config.consume_fuel(true).epoch_interruption(true);
     let engine = Engine::new(&config).expect("wasmtime engine");
+    let clock = engine.weak();
+    std::thread::Builder::new()
+        .name("addon-clock".into())
+        .spawn(move || {
+            while let Some(engine) = clock.upgrade() {
+                engine.increment_epoch();
+                drop(engine);
+                std::thread::sleep(Duration::from_millis(TICK_MS));
+            }
+        })
+        .expect("addon clock");
     let mut linker = Linker::new(&engine);
     linker
         .func_wrap("gryt", "call", |mut caller: Caller<'_, Ctx>, ptr: u32, len: u32| -> wasmtime::Result<u32> {
             if len > REQUEST_BYTES {
                 bail!("\"{}\" sent a request over {REQUEST_BYTES} bytes", caller.data().id);
             }
+            let fuel = caller.get_fuel()?;
+            let cost = HOST_CALL_FUEL + u64::from(len);
+            if fuel < cost {
+                return Err(wasmtime::Trap::OutOfFuel.into());
+            }
+            caller.set_fuel(fuel - cost)?;
             let mut buf = vec![0; len as usize];
             memory(&mut caller)?.read(&caller, ptr as usize, &mut buf)?;
             let Ok(req) = serde_json::from_slice::<Value>(&buf) else {
@@ -243,6 +291,7 @@ impl Addon {
             grants,
             world,
             subs: vec![],
+            listeners: 0,
             effects: vec![],
             timers: vec![],
             limits,
@@ -251,7 +300,7 @@ impl Addon {
         };
         let mut store = Store::new(engine, ctx);
         store.limiter(|c| &mut c.limits);
-        store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        arm(&mut store).map_err(|e| e.to_string())?;
         let instance = linker.instantiate(&mut store, &module).map_err(|e| text(&e))?;
         Ok(Addon { store, instance })
     }
@@ -259,7 +308,7 @@ impl Addon {
     pub fn activate(&mut self) -> Outcome {
         let Some(f) = self.instance.get_func(&mut self.store, "gryt_activate") else { return Outcome::Ok };
         let r = f.typed::<(), u64>(&self.store).and_then(|f| {
-            self.store.set_fuel(FUEL_PER_CALL)?;
+            arm(&mut self.store)?;
             f.call(&mut self.store, ())
         });
         self.finish(r)
@@ -295,7 +344,7 @@ impl Addon {
         let r = (|| {
             let alloc = self.instance.get_typed_func::<u32, u32>(&mut self.store, "gryt_alloc")?;
             let deliver = self.instance.get_typed_func::<(u32, u32), u64>(&mut self.store, "gryt_deliver")?;
-            self.store.set_fuel(FUEL_PER_CALL)?;
+            arm(&mut self.store)?;
             let len = bytes.len() as u32;
             let ptr = alloc.call(&mut self.store, len)?;
             let mem = self.instance.get_memory(&mut self.store, "memory").ok_or_else(|| wasmtime::format_err!("the addon exports no memory"))?;
@@ -310,11 +359,11 @@ impl Addon {
         match r {
             Ok(0) => Outcome::Ok,
             Ok(packed) => {
-                let mut buf = vec![0; (packed & 0xffff_ffff) as usize];
                 let Some(mem) = self.instance.get_memory(&mut self.store, "memory") else { return Outcome::Trapped("the addon failed and exports no memory".into()) };
-                match mem.read(&self.store, (packed >> 32) as usize, &mut buf) {
-                    Ok(()) => Outcome::Failed(String::from_utf8_lossy(&buf).into_owned()),
-                    Err(e) => Outcome::Trapped(e.to_string()),
+                let (ptr, len) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
+                match mem.data(&self.store).get(ptr..ptr.saturating_add(len)) {
+                    Some(error) => Outcome::Failed(String::from_utf8_lossy(&error[..len.min(ERROR_BYTES)]).into_owned()),
+                    None => Outcome::Trapped("the addon failed with an error outside its memory".into()),
                 }
             }
             Err(e) => Outcome::Trapped(panic.unwrap_or_else(|| text(&e))),
@@ -322,9 +371,15 @@ impl Addon {
     }
 }
 
+fn arm(store: &mut Store<Ctx>) -> wasmtime::Result<()> {
+    store.set_epoch_deadline(CALL_MS / TICK_MS);
+    store.set_fuel(FUEL_PER_CALL)
+}
+
 fn text(e: &wasmtime::Error) -> String {
     match e.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
+        Some(wasmtime::Trap::Interrupt) => format!("it ran for over {CALL_MS} ms"),
         Some(t) => t.to_string(),
         None => e.root_cause().to_string(),
     }
@@ -486,10 +541,10 @@ mod tests {
         let mut data = String::new();
         let mut body = String::new();
         let mut at = 0;
-        for r in reqs {
+        for (i, r) in reqs.iter().enumerate() {
             data.push_str(&format!("(data (i32.const {at}) {:?})", r));
-            body.push_str(&format!("(drop (call $call (i32.const {at}) (i32.const {}))) (call $take (i32.const {}))", r.len(), 65536 + at));
-            at += 1024;
+            body.push_str(&format!("(drop (call $call (i32.const {at}) (i32.const {}))) (call $take (i32.const {}))", r.len(), 65536 + i * 1024));
+            at += r.len().max(1024);
         }
         format!(
             r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (import "gryt" "take" (func $take (param i32)))
@@ -566,6 +621,69 @@ mod tests {
         let first = a.store.data().timers[0].0;
         assert!(first >= Instant::now() + Duration::from_millis(MIN_TIMER_MS - 100));
         assert_eq!(a.store.data().subs.last(), Some(&Sub::Event("cleanup")));
+    }
+
+    #[test]
+    fn handlers_and_waiting_requests_have_a_cap() {
+        let on = r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (memory (export "memory") 1)
+            (data (i32.const 0) "{\"op\":\"on\",\"event\":\"cleanup\"}") (func (export "gryt_activate") (result i64) (local $i i32)
+            (loop (drop (call $call (i32.const 0) (i32.const 29))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br_if 0 (i32.lt_u (local.get $i) (i32.const 300))))
+            (i64.const 0)))"#;
+        let mut a = addon(&[], &[], on).unwrap();
+        assert_eq!(a.activate(), Outcome::Ok);
+        assert_eq!(a.store.data().subs.len(), MAX_SUBS);
+
+        let reqs = vec![r#"{"op":"setActivity","activity":"x"}"#; MAX_EFFECTS + 1];
+        let (got, a) = run(&["status"], &["status"], &reqs);
+        assert_eq!(got[MAX_EFFECTS]["error"], format!("\"a\" has {MAX_EFFECTS} requests waiting already."));
+        assert_eq!(a.store.data().effects.len(), MAX_EFFECTS);
+    }
+
+    #[test]
+    fn a_status_is_cut_and_a_large_message_refused() {
+        let status = format!(r#"{{"op":"setActivity","activity":"{}"}}"#, "x".repeat(200));
+        let send = format!(r#"{{"op":"messaging.send","topic":"t","data":"{}"}}"#, "x".repeat(SEND_BYTES));
+        let (got, a) = run(&["status", "messaging"], &["status", "messaging"], &[&status, &send]);
+        assert_eq!(got[1]["error"], format!("\"a\" sent a message over {SEND_BYTES} bytes."));
+        assert_eq!(a.store.data().effects, [Effect::Status("x".repeat(ACTIVITY_MAX))]);
+    }
+
+    #[test]
+    fn a_host_call_costs_fuel() {
+        let (_, a) = run(&[], &[], &[r#"{"op":"info"}"#]);
+        assert!(a.store.get_fuel().unwrap() < FUEL_PER_CALL - HOST_CALL_FUEL);
+    }
+
+    #[test]
+    fn a_call_stops_at_the_deadline() {
+        let spin = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
+        let mut a = addon(&[], &[], spin).unwrap();
+        let engine = a.store.engine().clone();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = done.clone();
+        let ticker = std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                engine.increment_epoch();
+                std::thread::yield_now();
+            }
+        });
+        let outcome = a.activate();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        ticker.join().unwrap();
+        assert_eq!(outcome, Outcome::Trapped(format!("it ran for over {CALL_MS} ms")));
+    }
+
+    #[test]
+    fn an_error_is_read_within_memory_and_cut() {
+        let wat = |pages: u32, packed: u64| {
+            format!(r#"(module (memory (export "memory") {pages}) (func (export "gryt_alloc") (param i32) (result i32) (i32.const 0))
+                (func (export "gryt_deliver") (param i32 i32) (result i64) (i64.const {packed})))"#)
+        };
+        let mut a = addon(&[], &[], &wat(1, 0x10_ffff_ffff)).unwrap();
+        assert_eq!(a.deliver_to(0, "x", &Value::Null), Outcome::Trapped("the addon failed with an error outside its memory".into()));
+        let mut a = addon(&[], &[], &wat(32, 0x10_0018_0000)).unwrap();
+        let Outcome::Failed(e) = a.deliver_to(0, "x", &Value::Null) else { panic!() };
+        assert_eq!(e.len(), ERROR_BYTES);
     }
 
     #[test]

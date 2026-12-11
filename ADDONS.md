@@ -97,11 +97,19 @@ These are the review points, and the numbers match PLUGINS.md:
 - **No WASI.** The only imports are `gryt.call` and `gryt.take`, so an addon
   has no files, no network, no clock and no randomness beyond the ops above.
   A module importing anything else fails to start.
-- **Fuel.** 100,000,000 units per call in (`activate`, each delivery). Running
-  out traps, and the addon stops.
+- **Fuel.** 100,000,000 units per call in (`activate`, each delivery). Each
+  `gryt.call` costs 10,000 units plus one per request byte. Running out traps,
+  and the addon stops.
+- **Time.** A call in that runs past 2 seconds traps, the same way.
 - **Memory.** 64 MiB, one memory, one table of at most 10,000 entries.
 - **Size.** A `.wasm` over 32 MiB is refused before it's compiled.
-- **Requests.** Over 1 MiB traps.
+- **Requests.** Over 1 MiB traps. One call in can queue at most 32 things
+  for the window (a status, a panel, a message), and the rest are refused. An
+  error text is read up to 1 MiB.
+- **Handlers.** At most 256 from `on` and the `subscribe` ops.
+- **Status and messages.** A status is cut to 96 characters, as the server
+  does. A message over 8 KiB is refused, and an addon sends at most 30 in 10
+  seconds. Only the last status an addon set between two frames goes out.
 - **One thread.** Every addon runs on one thread of its own, off the UI
   thread. The window never waits on an addon: the host sends what an addon
   asked for (a panel, a status) back as a message the window picks up. An
