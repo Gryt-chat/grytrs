@@ -212,6 +212,7 @@ mod discord_job;
 mod discord_members;
 mod hidden_dms;
 mod encrypted_since;
+mod not_encrypted;
 mod dm_info;
 mod dm_list;
 mod drag_list;
@@ -14006,6 +14007,11 @@ fn main() {
                 cx.intercept_keystrokes(move |e, window, cx| {
                     if e.keystroke.key == "escape" {
                         if confirm_dialog::escape(window, cx) {
+                            cx.stop_propagation();
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                            return;
+                        }
+                        if not_encrypted::close_if_open() {
                             cx.stop_propagation();
                             let _ = weak.update(cx, |_, cx| cx.notify());
                             return;
