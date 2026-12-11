@@ -11892,12 +11892,12 @@ impl Render for Client {
                 (true, None) => {
                     st.info_before_call = Some(st.dm_info_shut);
                     st.dm_info_shut = true;
-                    wake();
+                    window.request_animation_frame();
                 }
                 (false, Some(shut)) => {
                     st.dm_info_shut = shut;
                     st.info_before_call = None;
-                    wake();
+                    window.request_animation_frame();
                 }
                 _ => {}
             }

@@ -4636,7 +4636,7 @@ pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::comp
 }
 
 fn voice_text_hidden(view: &Shared) -> bool {
-    let call = view.in_voice.as_deref().filter(|id| view.open.as_deref() == Some(*id));
+    let call = view.in_voice.as_deref().filter(|id| view.open.as_deref() == Some(*id) && view.channels.iter().any(|c| c.id == *id));
     let text = call.is_some_and(|id| view.channels.iter().any(|c| c.id == id && c.text_in_voice));
     gryt_core::chat_view::voice_text_hidden(
         call.is_some(),
