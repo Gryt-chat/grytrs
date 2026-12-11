@@ -532,11 +532,10 @@ here, ahead of everything else, against the TSX.
       nothing here reads channel overrides yet.
 - [x] `PollDialog` — a question, two to ten options with an empty row always
       waiting at the end, three switches, the role pills and the duration
-      pills. The options move by their grip through `drag_list.rs`. Two
-      gaps: the role pills are the roles visible on the member list rather than the
-      server's own registry, so a role nobody present holds is not offered;
-      and the `Switch` is drawn here rather than taken from `@gryt/ui`,
-      because nothing else in this client has one yet.
+      pills. The options move by their grip through `drag_list.rs`. The role
+      pills come from the server's registry, by name with the role's colour,
+      as `PollDialog` does. One gap: the `Switch` is drawn here rather than
+      taken from `@gryt/ui`, because nothing else in this client has one yet.
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
       `mentionTokens.ts`, which is byte for byte the same in client and mobile.
@@ -621,10 +620,11 @@ here, ahead of everything else, against the TSX.
       offered only outside DMs, where the server knows `mention_everyone` and
       the channel grants it, with `ChatView`'s hints. A message carrying one
       asks "Notify up to N people?" first, unless nobody else would get it.
-      Two gaps: a role never
-      appears, because this client reads one role per member rather than a
-      role registry; and a member with no avatar gets their initial rather
-      than a generated face.
+      Roles are offered from the registry where `mention_everyone` is known:
+      all of them for somebody who holds it, otherwise the mentionable ones,
+      and a pick writes `[@name](role:id)`. Two gaps: a role's disc is the
+      accent rather than the role's colour; and a member with no avatar gets
+      their initial rather than a generated face.
 - [x] system rows — `MessageRow`'s joined and left lines
 - [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
       `compareVersions`. Gryt telling whoever manages the server that it is
@@ -2221,8 +2221,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked on the dev server with filled definitions: the matrix, the
       comparison down to "2 differ", the filter, and the ladder at 640 wide.
       See `findings/role-grid.md`.
-      One gap. The role pickers draw their current option with the menus
-      their own row.
+      The two "When somebody joins" pickers are real selects now.
 - [x] `ServerRoleEditorTab`'s other panels as `role_settings.rs` in Core and
       in `role_editor.rs`: mention, invite, auto-grant, and "When somebody
       joins" under the grid. The first role-editor row didn't list them.
@@ -2248,8 +2247,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       now comes from `server:roles:definitions` too, or a new role stays
       missing until the next `server:details`. Checked on a Rust server:
       "Trusted Friends" saved as `trusted-friends` with `#df6862`.
-      Gap. An existing role's fields and pickers draw their values rather
-      than taking input, and a new role shows only its name and colour.
+      The colour swatches pick, and the two auto-grant fields take input and
+      save on blur when a number changed. Gap: a new role shows only its name
+      and colour. Nothing here was built or run.
 - [x] `ReportsPanel` as `reports.rs` in Core and in the desktop crate: the
       Reports tab, fetched each time it opens. People come first, then
       messages. Each attachment gets its image or file card. A message card

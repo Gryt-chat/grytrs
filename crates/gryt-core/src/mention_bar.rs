@@ -3,6 +3,7 @@ pub enum Kind {
     Member,
     Everyone,
     Here,
+    Role,
     Channel,
 }
 
@@ -19,7 +20,7 @@ impl Candidate {
     pub fn glyph(&self) -> String {
         match self.kind {
             Kind::Channel => "#".to_string(),
-            Kind::Everyone | Kind::Here => "@".to_string(),
+            Kind::Everyone | Kind::Here | Kind::Role => "@".to_string(),
             Kind::Member => self
                 .name
                 .chars()
@@ -31,7 +32,7 @@ impl Candidate {
 
     pub fn label(&self) -> String {
         match self.kind {
-            Kind::Everyone | Kind::Here => format!("@{}", self.name),
+            Kind::Everyone | Kind::Here | Kind::Role => format!("@{}", self.name),
             _ => self.name.clone(),
         }
     }
@@ -41,6 +42,7 @@ impl Candidate {
             Kind::Everyone => "@everyone ".to_string(),
             Kind::Here => "@here ".to_string(),
             Kind::Member => format!("[@{}](mention:{}) ", self.name, self.id),
+            Kind::Role => format!("[@{}](role:{}) ", self.name, self.id),
             Kind::Channel => format!(
                 "[#{}]({}) ",
                 self.name,
@@ -224,6 +226,11 @@ mod tests {
 
         c.kind = Kind::Everyone;
         assert_eq!(c.insert(), "@everyone ", "the server writes the link");
+
+        c.kind = Kind::Role;
+        c.name = "Mods".into();
+        c.id = "mods".into();
+        assert_eq!((c.insert(), c.label()), ("[@Mods](role:mods) ".to_string(), "@Mods".to_string()));
     }
 
     #[test]

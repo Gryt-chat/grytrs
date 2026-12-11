@@ -54,6 +54,13 @@ impl Client {
             st.roles.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default()
         };
         self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly(name, cx));
+        let (days, messages) = {
+            let st = self.shared.lock().expect("ui state");
+            st.role_editing.as_ref().and_then(|id| st.role_auto.get(id).cloned()).unwrap_or_default()
+        };
+        for (field, text) in self.overview_fields.role_auto.iter().zip([days, messages]) {
+            field.update(cx, |f, cx| f.set_text_quietly(text, cx));
+        }
     }
 
     fn commit_new_role(&self, cx: &mut Context<Client>) {
@@ -107,6 +114,31 @@ impl Client {
         }
     }
 
+    pub fn pick_role_colour(&self, value: &str) {
+        let creating = {
+            let mut st = self.shared.lock().expect("ui state");
+            let creating = st.role_editing.as_deref() == Some(ro::NEW_ROLE);
+            if creating {
+                if let Some(def) = st.role_new.as_mut() {
+                    def.color = Some(value.to_string());
+                }
+            }
+            creating
+        };
+        if !creating {
+            let value = value.to_string();
+            self.save_role_def(move |d| d.color = Some(value));
+        }
+    }
+
+    pub fn role_auto_typed(&self, which: u8, cx: &mut Context<Client>) {
+        let text = self.overview_fields.role_auto[which as usize].read(cx).text().to_string();
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(id) = st.role_editing.clone().filter(|id| id != ro::NEW_ROLE) else { return };
+        let held = st.role_auto.entry(id).or_default();
+        *(if which == 0 { &mut held.0 } else { &mut held.1 }) = text;
+    }
+
     pub fn discard_new_role(&self, cx: &mut Context<Client>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -117,7 +149,7 @@ impl Client {
     }
 }
 
-pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> AnyElement {
     if view.roles.is_empty() {
         return div()
             .text_size(px(t::TEXT_SM))
@@ -155,10 +187,10 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, cx: 
                 .flex_1()
                 .min_h(px(0.0))
                 .child(list(view, &ordered, picked.as_deref(), name, cx))
-                .child(panel(view, picked.as_deref(), name, cx)),
+                .child(panel(view, picked.as_deref(), name, auto, cx)),
         )
         .child(crate::role_grid::section(view, grid, cx))
-        .children(joins(view))
+        .children(joins(view, cx))
         .into_any_element()
 }
 
@@ -294,7 +326,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .into_any_element()
 }
 
-fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> AnyElement {
     let page = div()
         .id("role-panel")
         .flex()
@@ -381,7 +413,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut 
     )
     .child(label("Colour"))
     .child(swatches(role.color.as_deref(), cx))
-    .children(settings(view, &role.id, role.is_system, cx))
+    .children(settings(view, &role.id, role.is_system, auto, cx))
     .into_any_element()
 }
 
@@ -433,7 +465,7 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
     .into_any_element()
 }
 
-fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
+fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::role_settings as rs;
     let Some(def) = view.role_defs.iter().find(|d| d.id == id) else {
         return Vec::new();
@@ -457,7 +489,6 @@ fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) 
     }
 
     if rs::shows_invite_and_auto(is_system) {
-        let (days, messages) = view.role_auto.get(id).cloned().unwrap_or_default();
         out.push(
             div()
                 .flex()
@@ -496,8 +527,8 @@ fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) 
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .child(count_field(rs::AFTER_DAYS, &days))
-                        .child(count_field(rs::AFTER_MESSAGES, &messages)),
+                        .child(count_field(rs::AFTER_DAYS, &auto[0]))
+                        .child(count_field(rs::AFTER_MESSAGES, &auto[1])),
                 )
                 .child(note(rs::AUTO_PROMOTES))
                 .into_any_element(),
@@ -539,26 +570,14 @@ fn check_row(
         .into_any_element()
 }
 
-fn count_field(name: &str, value: &str) -> AnyElement {
-    let empty = value.is_empty();
+fn count_field(name: &str, field: &Entity<Composer>) -> AnyElement {
     div()
         .flex()
         .items_center()
         .gap_2()
         .text_size(px(t::TEXT_SM))
         .child(div().text_color(rgb(t::MUTED)).child(name.to_string()))
-        .child(
-            div()
-                .w(px(80.0))
-                .border_b_1()
-                .border_color(rgb(t::BORDER))
-                .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
-                .child(if empty {
-                    gryt_core::role_settings::COUNT_PLACEHOLDER.to_string()
-                } else {
-                    value.to_string()
-                }),
-        )
+        .child(div().w(px(96.0)).child(field.clone()))
         .into_any_element()
 }
 
@@ -581,7 +600,7 @@ fn bold(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn joins(view: &Shared) -> Option<AnyElement> {
+fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::role_settings as rs;
     if view.role_defs.is_empty() {
         return None;
@@ -591,31 +610,33 @@ fn joins(view: &Shared) -> Option<AnyElement> {
     };
     let tiers = view.identity_tiers.as_deref();
     let refused = rs::guests_refused(tiers);
-    let picker = |label: &str, current: String, disabled: bool| {
+    let mut picker = |id: &'static str, label: &str, account: bool, current: String, refused: bool| {
+        let held = if account { &view.role_defaults.account } else { &view.role_defaults.local };
+        let options = view
+            .role_defs
+            .iter()
+            .map(|d| {
+                let role = d.id.clone();
+                let pick: crate::select::Pick = std::rc::Rc::new(move |c: &mut Client| {
+                    if refused {
+                        c.toast_bad("role-guests", rs::NO_GUESTS);
+                    } else {
+                        c.set_role_default(account, &role);
+                    }
+                });
+                (d.name.clone(), d.id == *held, pick)
+            })
+            .collect();
         div()
             .flex()
             .flex_col()
             .gap_1()
             .text_size(px(t::TEXT_SM))
             .child(div().text_color(rgb(t::MUTED)).child(label.to_string()))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(32.0))
-                    .px_3()
-                    .rounded(px(t::radius_md()))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
-                    .bg(rgb(t::SURFACE_RAISED))
-                    .when(disabled, |d| d.opacity(0.5))
-                    .child(current)
-                    .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED)),
-            )
+            .child(crate::select::select_small(id, current, options, cx))
     };
 
-    let mut guest = picker(rs::AS_GUEST, name(&view.role_defaults.local), refused);
+    let mut guest = picker("role-default-guest", rs::AS_GUEST, false, name(&view.role_defaults.local), refused);
     if refused {
         guest = guest.child(div().max_w(px(260.0)).child(note(rs::NO_GUESTS)));
     }
@@ -631,7 +652,7 @@ fn joins(view: &Shared) -> Option<AnyElement> {
                 .flex()
                 .flex_wrap()
                 .gap_4()
-                .child(picker(rs::WITH_ACCOUNT, name(&view.role_defaults.account), false))
+                .child(picker("role-default-account", rs::WITH_ACCOUNT, true, name(&view.role_defaults.account), false))
                 .child(guest),
         );
     if rs::shows_tier_note(tiers) {
@@ -649,7 +670,6 @@ fn label(text: &str) -> AnyElement {
 }
 
 fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
-    let _ = cx;
     let held = current.map(str::to_lowercase);
     div()
         .flex()
@@ -670,6 +690,16 @@ fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
                             d.border_2().border_color(rgb(t::NEUTRAL_12))
                         })
                         .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener({
+                                let value = value.to_string();
+                                move |this, _, _, cx| {
+                                    this.pick_role_colour(&value);
+                                    cx.notify();
+                                }
+                            }),
+                        )
                 })
                 .collect::<Vec<_>>(),
         )
