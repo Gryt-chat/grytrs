@@ -113,8 +113,11 @@ These are the numbers to review:
   importing anything else fails to start. So a plugin has no files, no
   network, no clock and no randomness, unless one of the ops above gives it.
 - **Fuel.** Each call into the plugin gets 100,000,000 units of fuel, about a
-  tenth of a second of work. Running out traps that call and counts as a
-  failure.
+  tenth of a second of work. Each `gryt.call` costs 10,000 units plus one per
+  request byte, and bulk memory ops are charged by size. Running out traps
+  that call and counts as a failure.
+- **Time.** A call that runs past 2 seconds traps the same way.
+- **Handlers.** At most 256. Subscribing past that traps.
 - **Memory.** 64 MiB per plugin, one memory, one table of at most 10,000
   entries. Growing past it fails the grow, and a Rust plugin aborts on that.
 - **Size.** A `.wasm` file over 32 MiB is refused before it's compiled.
