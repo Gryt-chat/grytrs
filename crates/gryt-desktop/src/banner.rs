@@ -41,7 +41,7 @@ fn fetch(url: &str, token: &str) -> Result<image::RgbaImage, String> {
     if !(200..300).contains(&r.status) {
         return Err(format!("the server answered {}", r.status));
     }
-    image::load_from_memory(&r.body).map(|p| p.into_rgba8()).map_err(|e| e.to_string())
+    crate::images::decode(&r.body).map(|p| p.into_rgba8()).ok_or_else(|| "not a picture this app reads".to_string())
 }
 
 pub fn held(key: &str) -> Option<Arc<image::RgbaImage>> {

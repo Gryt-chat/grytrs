@@ -25,7 +25,7 @@ pub fn data_url(base: &str, id: &str) -> Option<String> {
         let got = (|| {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
             let r = rt.block_on(gryt_core::http::get(&url, 4 * 1024 * 1024)).ok()?;
-            let picture = image::load_from_memory(&r.body).ok().filter(|_| (200..300).contains(&r.status))?;
+            let picture = crate::images::decode(&r.body).filter(|_| (200..300).contains(&r.status))?;
             let mut png = Vec::new();
             picture.thumbnail(128, 128).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
             use base64::Engine as _;
