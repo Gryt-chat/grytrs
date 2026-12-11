@@ -62,6 +62,14 @@ pub fn matches(manifest: &Manifest, bytes: &[u8]) -> bool {
     manifest.size.is_none_or(|n| n == bytes.len() as u64) && ours == manifest.sha512
 }
 
+// A redirect's own small body counts for nothing; only a body the manifest's size, or a large one, is the download.
+pub fn download_percent(got: u64, total: u64, expected: Option<u64>) -> Option<u32> {
+    if total == 0 || expected.map_or(total < 64 * 1024, |n| n != total) {
+        return None;
+    }
+    Some((got.min(total) * 100 / total) as u32)
+}
+
 pub fn write_manifest(version: &str, zip_name: &str, bytes: &[u8], release_date: &str) -> String {
     use base64::Engine as _;
     let sha = base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes));
@@ -71,6 +79,17 @@ pub fn write_manifest(version: &str, zip_name: &str, bytes: &[u8], release_date:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_download_percent_skips_redirects_and_rounds_down() {
+        assert_eq!(download_percent(0, 0, None), None);
+        assert_eq!(download_percent(20, 200, Some(9_000_000)), None, "a redirect");
+        assert_eq!(download_percent(20, 200, None), None, "a small body with no size to match");
+        assert_eq!(download_percent(3_779_999, 9_000_000, Some(9_000_000)), Some(41));
+        assert_eq!(download_percent(3_780_000, 9_000_000, Some(9_000_000)), Some(42));
+        assert_eq!(download_percent(9_000_000, 9_000_000, None), Some(100));
+        assert_eq!(download_percent(9_500_000, 9_000_000, Some(9_000_000)), Some(100));
+    }
 
     #[test]
     fn tags_come_from_the_links_not_the_titles() {

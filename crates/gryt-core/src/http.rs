@@ -189,9 +189,16 @@ pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
 }
 
 pub async fn get_following(url: &str, cap: usize) -> Result<Response, Error> {
+    get_following_watched(url, cap, None).await
+}
+
+pub async fn get_following_watched(url: &str, cap: usize, reading: Option<Watcher<'_>>) -> Result<Response, Error> {
     let mut url = url.to_string();
     for _ in 0..5 {
-        let r = get(&url, cap).await?;
+        let r = match reading {
+            Some(w) => get_downloading(&url, cap, None, w).await?,
+            None => get(&url, cap).await?,
+        };
         match (r.status, &r.location) {
             (301 | 302 | 303 | 307 | 308, Some(next)) => {
                 let next = if next.starts_with('/') { format!("{}{next}", origin(&url)) } else { next.clone() };

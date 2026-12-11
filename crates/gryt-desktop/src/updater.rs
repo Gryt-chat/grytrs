@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ const BETA_CHANNEL: &str = "gryt_rs_beta_channel";
 pub enum State {
     Checking,
     Available(String),
-    Downloading(String),
+    Downloading(String, Option<u32>),
     Ready(String),
     UpToDate,
     Failed(String),
@@ -172,8 +172,16 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
             report(State::Available(version.clone()), Some(announced(false)));
             return Ok(Some(version));
         }
-        report(State::Downloading(version.clone()), Some(announced(true)));
-        let zip = block_on(gryt_core::http::get_following(&format!("{base}{}", manifest.url), 512 * 1024 * 1024)).map_err(|e| e.0)?;
+        report(State::Downloading(version.clone(), None), Some(announced(true)));
+        let last = AtomicU32::new(u32::MAX);
+        let reading = |got: u64, total: u64| {
+            let Some(p) = uc::download_percent(got, total, manifest.size) else { return };
+            if last.swap(p, Ordering::Relaxed) != p {
+                report(State::Downloading(version.clone(), Some(p)), Some(Status::Downloading { version: Some(version.clone()), percent: Some(p) }));
+            }
+        };
+        let url = format!("{base}{}", manifest.url);
+        let zip = block_on(gryt_core::http::get_following_watched(&url, 512 * 1024 * 1024, Some(&reading))).map_err(|e| e.0)?;
         if zip.status != 200 || !uc::matches(&manifest, &zip.body) {
             return Err(format!("the download for {version} didn't match its manifest"));
         }
