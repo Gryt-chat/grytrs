@@ -4989,6 +4989,15 @@ impl Client {
     pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.nm_find.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
+            let mut other = server.shared.lock().expect("ui state");
+            other.new_message_open = true;
+            other.reachable = None;
+            let ids: Vec<String> = other.members.iter().map(|m| m.id.clone()).take(500).collect();
+            if !ids.is_empty() {
+                let _ = server.commands.send(Command::ContactReachable(ids));
+            }
+        }
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = true;
         st.reachable = None;
@@ -5007,6 +5016,11 @@ impl Client {
     }
 
     pub fn close_new_message(&self) {
+        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
+            let mut other = server.shared.lock().expect("ui state");
+            other.new_message_open = false;
+            other.reachable = None;
+        }
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = false;
         st.reachable = None;
@@ -5077,8 +5091,14 @@ impl Client {
             st.new_message_deadline =
                 Some(now_ms() + gryt_core::new_message::ANSWER_MS);
         }
-        self.note_opening(server_user_id);
-        let _ = self.commands.send(Command::OpenDirectMessage {
+        let server = self.servers.iter().find(|s| s.host == host);
+        if let Some(server) = server.filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
+            server.shared.lock().expect("ui state").contact.expect_open(server_user_id);
+        } else {
+            self.note_opening(server_user_id);
+        }
+        let commands = server.map_or(&self.commands, |s| &s.commands);
+        let _ = commands.send(Command::OpenDirectMessage {
             target_server_user_id: server_user_id.to_string(),
         });
     }
@@ -5102,7 +5122,8 @@ impl Client {
             st.new_message_deadline =
                 Some(now_ms() + gryt_core::new_message::ANSWER_MS);
         }
-        let _ = self.commands.send(Command::CreateGroup { member_ids: picked });
+        let commands = self.servers.iter().find(|s| s.host == host).map_or(&self.commands, |s| &s.commands);
+        let _ = commands.send(Command::CreateGroup { member_ids: picked });
     }
 
     pub fn friend_step(
@@ -11961,7 +11982,7 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )))
-            .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.nm_find, cx)))
+            .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)))
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
