@@ -133,9 +133,6 @@ pub fn shown(d: &SealDecision) -> (Decision, Vec<Blocked>) {
 
 fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
     let SealDecision::Plaintext(blocked) = d else { return None };
-    if blocked.is_empty() {
-        return None;
-    }
     let mut who: Vec<String> = blocked.iter().map(|(m, r)| format!("{m}:{}", r.as_str())).collect();
     who.sort();
     Some(format!("{conversation_id}::{}", who.join("|")))
@@ -203,6 +200,7 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     let mut out = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.".to_string();
     let Some(SealDecision::Plaintext(blocked)) = group(&st.host, &held.conversation_id).map(|c| decision(st, &c)) else { return out };
     if blocked.is_empty() {
+        out.push_str(" This device's key isn't ready yet.");
         return out;
     }
     let lines: Vec<String> = blocked
