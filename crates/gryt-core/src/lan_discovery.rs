@@ -5,6 +5,7 @@ pub const MDNS_ADDR_V6: [u16; 8] = [0xff02, 0, 0, 0, 0, 0, 0, 0xfb];
 pub const MDNS_PORT: u16 = 5353;
 pub const QUERY_INTERVAL_MS: u64 = 15_000;
 pub const EMPTY_AFTER_MS: i64 = 4000;
+pub const FORGET_AFTER: std::time::Duration = std::time::Duration::from_millis(2 * QUERY_INTERVAL_MS);
 
 pub const CARD_MIN: f32 = 280.0;
 pub const CARD_GAP: f32 = 12.0;
@@ -132,6 +133,7 @@ pub enum Change {
 pub struct Found {
     pub by_key: HashMap<String, LanServer>,
     by_name: HashMap<String, String>,
+    heard: HashMap<String, std::time::Instant>,
 }
 
 impl Found {
@@ -215,7 +217,12 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
     for ptr in ptrs {
         let lower = ptr.to_lowercase();
         let Some((target, port)) = srv.get(&lower).cloned() else { continue };
-        let ip = a.get(&target.to_lowercase()).cloned().or_else(|| sender_ip.map(str::to_string)).unwrap_or(target);
+        let ip = match (a.get(&target.to_lowercase()).cloned(), sender_ip) {
+            (Some(a), Some(sender)) if a.starts_with("127.") && !sender.starts_with("127.") => sender.to_string(),
+            (Some(a), None) if a.starts_with("127.") => continue,
+            (Some(a), _) => a,
+            (None, sender) => sender.map(str::to_string).unwrap_or(target),
+        };
         let t = txt.get(&lower);
         let server = LanServer {
             name: strip_service(&ptr),
@@ -224,7 +231,24 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
             version: t.and_then(|t| t.get("version").cloned()),
             server_id: t.and_then(|t| t.get("server_id").cloned()),
         };
+        let k = key(&server);
         changes.extend(add(found, server));
+        if found.by_key.contains_key(&k) {
+            found.heard.insert(k, std::time::Instant::now());
+        }
+    }
+    changes
+}
+
+pub fn expire(found: &mut Found, now: std::time::Instant) -> Vec<Change> {
+    let old: Vec<String> = found.heard.iter().filter(|(_, at)| now.saturating_duration_since(**at) >= FORGET_AFTER).map(|(k, _)| k.clone()).collect();
+    let mut changes = Vec::new();
+    for k in old {
+        found.heard.remove(&k);
+        if let Some(s) = found.by_key.remove(&k) {
+            found.by_name.remove(&s.name.to_lowercase());
+            changes.push(Change::Removed { host: s.host, port: s.port });
+        }
     }
     changes
 }
@@ -389,15 +413,39 @@ mod tests {
     #[test]
     fn loopback_keeps_its_name_against_the_network() {
         let mut found = Found::default();
-        handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found);
+        handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("127.0.0.1"), &mut found);
         assert!(handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found).is_empty());
         assert_eq!(found.servers()[0].host, "127.0.0.1");
 
         let mut found = Found::default();
         handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
-        let changes = handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found);
+        let changes = handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("127.0.0.1"), &mut found);
         assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "10.0.0.2"));
         assert_eq!(found.servers()[0].host, "127.0.0.1");
+    }
+
+    #[test]
+    fn a_loopback_a_record_from_another_box_is_that_box() {
+        let mut found = Found::default();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("10.0.0.66"), &mut found).is_empty());
+        assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found).is_empty());
+        assert_eq!(found.servers()[0].host, "10.0.0.2");
+        let changes = handle_response(&reply("Other", [127, 0, 0, 1], 5001), Some("10.0.0.66"), &mut found);
+        assert!(matches!(&changes[0], Change::Discovered(s) if s.host == "10.0.0.66"));
+    }
+
+    #[test]
+    fn answers_not_heard_again_are_forgotten() {
+        let mut found = Found::default();
+        let start = std::time::Instant::now();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        add(&mut found, LanServer { name: "Browsed".into(), host: "b.local".into(), port: 1, version: None, server_id: None });
+        assert!(expire(&mut found, start).is_empty());
+        let changes = expire(&mut found, start + FORGET_AFTER + std::time::Duration::from_secs(1));
+        assert_eq!(changes, [Change::Removed { host: "10.0.0.2".into(), port: 5000 }]);
+        assert_eq!(found.servers().len(), 1, "a browsed entry leaves when its browser says so");
+        assert!(handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found).len() == 1);
     }
 
     #[test]
