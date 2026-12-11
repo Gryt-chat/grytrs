@@ -1,6 +1,6 @@
 #!/bin/sh
 # Writes latest-mac-rs.yml for a GrytRS zip, in electron-builder's shape, to go beside the zip on the
-# Gryt-chat/gryt release. Usage: scripts/update-manifest.sh <zip> <version> > latest-mac-rs.yml
+# Gryt-chat/grytrs release. Usage: scripts/update-manifest.sh <zip> <version> > latest-mac-rs.yml
 set -eu
 zip=${1:?zip}
 version=${2:?version}
