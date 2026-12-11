@@ -12,8 +12,8 @@ const CARD: f32 = 440.0;
 const FACE: f32 = 32.0;
 const LIST_MAX: f32 = 320.0;
 
-fn people(view: &Shared) -> Vec<nm::ServerPeople> {
-    vec![nm::ServerPeople {
+fn people_on(view: &Shared) -> nm::ServerPeople {
+    nm::ServerPeople {
         host: view.host.clone(),
         self_id: (!view.me.is_empty()).then(|| view.me.clone()),
         members: view
@@ -32,16 +32,33 @@ fn people(view: &Shared) -> Vec<nm::ServerPeople> {
             && !crate::dm_feeds::store().dms_off(&view.host),
         can_group: view.permissions.iter().any(|p| p == "create_groups"),
         reachable: view.reachable.clone(),
-    }]
+    }
 }
 
-pub fn dialog(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
+fn people(view: &Shared, servers: &[crate::Server], active: &std::sync::Arc<std::sync::Mutex<Shared>>) -> Vec<nm::ServerPeople> {
+    let mut all = vec![people_on(view)];
+    for server in servers.iter().filter(|s| !std::sync::Arc::ptr_eq(&s.shared, active)) {
+        let other = server.shared.lock().expect("ui state");
+        if other.status == "joined" {
+            all.push(people_on(&other));
+        }
+    }
+    all
+}
+
+pub fn dialog(
+    view: &Shared,
+    servers_all: &[crate::Server],
+    active: &std::sync::Arc<std::sync::Mutex<Shared>>,
+    find: &Entity<Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
     if !view.new_message_open {
         return None;
     }
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_new_message());
     let mode = view.new_message_mode;
-    let servers = people(view);
+    let servers = people(view, servers_all, active);
     let everyone = nm::candidates_for(&servers, mode);
     let server_name = |host: &str| crate::dm_feeds::store().name(host);
     let shown: Vec<Candidate> = nm::matching(&everyone, &view.new_message_query, server_name)
@@ -72,7 +89,7 @@ pub fn dialog(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
     }
     body = body
         .child(field(view, &everyone, find, cx))
-        .child(list(view, &shown, mode, waiting, cx));
+        .child(list(view, &servers, &shown, mode, waiting, cx));
 
     if mode == Mode::Group {
         body = body.child(
@@ -264,14 +281,14 @@ fn chip(c: &Candidate, cx: &mut Context<Client>) -> AnyElement {
 
 fn list(
     view: &Shared,
+    servers: &[nm::ServerPeople],
     shown: &[Candidate],
     mode: Mode,
     waiting: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     if shown.is_empty() {
-        let servers = people(view);
-        let everyone = nm::candidates_for(&servers, mode);
+        let everyone = nm::candidates_for(servers, mode);
         let text = nm::no_one_text(
             servers.iter().any(|p| p.can_message),
             mode == Mode::Group && !servers.iter().any(|p| p.can_message && p.can_group),

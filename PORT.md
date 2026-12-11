@@ -1725,9 +1725,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       closes the dialog, as in Gryt. A create now opens the Name and picture
       step, which is Group settings without the add list and Leave, so the
       picture can be chosen there. The name in it is still a label that only
-      the debug socket types into, as in Group settings itself. One gap: only the server being looked at offers people: one
-      `Shared` is one server, and member lists do not cross the way the DM
-      directory does.
+      the debug socket types into, as in Group settings itself.
+      People come from every joined server: each one's members, permissions
+      and `contact:reachable` answer are read, the answer is asked for from
+      each when the dialog opens, and `dm:open` or `dm:group:create` goes to
+      the person's own server. Not run against two servers yet.
 - [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
       with it. The middle of the messages space while nothing is open.
       `server:clients` had never been ported, and this row needs it: the
