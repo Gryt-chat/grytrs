@@ -16,6 +16,7 @@ pub struct PeerPin {
     pub dm_public_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person_public_key: Option<String>,
+    #[serde(default)]
     pub first_seen_at: i64,
     pub last_seen_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,7 +88,20 @@ fn refusal(pins: &Pins, scope: &str, member: &str, proven: bool, proven_here: bo
         return Some("This member proved this key before, and this binding doesn't.".into());
     }
     let (own, prefix) = (key(scope, member), format!("{scope} "));
-    pins.iter().any(|(k, p)| *k != own && k.starts_with(&prefix) && held(p)).then(|| KEY_CONFLICT.into())
+    // Only a holder pinned at least as long blocks, by this device's clock; 0 is an old pin with no time.
+    let since = pins.get(&own).map_or(i64::MAX, |p| if p.first_seen_at > 0 { p.first_seen_at } else { i64::MAX });
+    pins.iter().any(|(k, p)| *k != own && k.starts_with(&prefix) && held(p) && p.first_seen_at > 0 && p.first_seen_at <= since).then(|| KEY_CONFLICT.into())
+}
+
+pub fn moved_from(pins: &Pins, scope: &str, member: &str, verified: &Verified) -> Option<String> {
+    let prev = verified.prev.as_deref().filter(|p| verified.proven && *p != member && get(pins, scope, member).is_none())?;
+    get(pins, scope, prev).filter(|p| p.thumbprint == verified.identity_thumbprint && p.dm_public_key == b64url(&verified.dm_public_key)).map(|_| prev.to_string())
+}
+
+pub fn move_pin(pins: &mut Pins, scope: &str, from: &str, to: &str) {
+    if let Some(pin) = pins.remove(&key(scope, from)) {
+        pins.insert(key(scope, to), pin);
+    }
 }
 
 pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -> Decision {
@@ -96,6 +110,9 @@ pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -
         Ok(v) => v,
         Err(reason) => return Decision::Unusable(reason),
     };
+    if moved_from(pins, scope, member, &verified).is_some() {
+        return Decision::First(verified);
+    }
     let dm = b64url(&verified.dm_public_key);
     let proven_here = get(pins, scope, member).is_some_and(|p| p.dm_proven_at.is_some());
     if let Some(reason) = refusal(pins, scope, member, verified.proven, proven_here, |p| p.dm_proven_at.is_some() && p.dm_public_key == dm) {

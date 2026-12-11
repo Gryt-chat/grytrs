@@ -54,7 +54,8 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
                 let signed_in = async {
                     let tokens = account::exchange(&at, &query, &pkce).await?;
                     let seed = seed_or_create(&*store)?.bytes;
-                    account::save(&*store, Some(&account::certify(at, tokens, &seed).await?))
+                    account::save(&*store, Some(&account::certify(at, tokens, &seed).await?))?;
+                    gryt_session::mls_dm::note_account_sign_in(&*store, gryt_core::pairing_relay::now_ms())
                 };
                 match signed_in.await {
                     Ok(()) => push(&events, account::status(&*store)),
@@ -90,5 +91,6 @@ pub fn adopt(store: &dyn Storage, tokens: &gryt_core::pairing_new_device::Tokens
             .join()
             .map_err(|_| "the certificate request crashed".to_string())?
     })?;
-    account::save(store, Some(&certified))
+    account::save(store, Some(&certified))?;
+    gryt_session::mls_dm::note_account_sign_in(store, gryt_core::pairing_relay::now_ms())
 }

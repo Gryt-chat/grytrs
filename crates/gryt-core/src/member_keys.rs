@@ -56,6 +56,7 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
         let mut decision = peer_pins::evaluate(pins, scope, &m.server_user_id, m.dm_key_binding.as_deref());
         if let Decision::First(v) | Decision::Known { verified: v, .. } = &decision
             && dm_contested.contains(&b64url(&v.dm_public_key))
+            && peer_pins::moved_from(pins, scope, &m.server_user_id, v).is_none()
         {
             decision = Decision::Unusable(peer_pins::KEY_CONFLICT.into());
         }
@@ -63,6 +64,9 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
         if let (Decision::First(v) | Decision::Known { verified: v, .. }, false) = (&decision, is_self)
             && (upgrade || matches!(decision, Decision::First(_)))
         {
+            if let Some(from) = peer_pins::moved_from(pins, scope, &m.server_user_id, v) {
+                peer_pins::move_pin(pins, scope, &from, &m.server_user_id);
+            }
             peer_pins::pin_peer_key(pins, scope, &m.server_user_id, v, now);
         }
         let mut person = peer_pins::evaluate_person(pins, scope, &m.server_user_id, m.person_key_binding.as_deref());
@@ -98,33 +102,66 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
 
 pub type OwnIds = BTreeMap<String, String>;
 
-pub const ID_CHANGED: &str = "This server changed your member id, so this device won't publish its keys here. Sign out and back in to reset it.";
+pub const ID_CHANGED: &str = "This server now says you're a different member than before, so this device won't sign new keys for you there. Your messages still open. If you moved a guest to your account on another device, sign out and back in here.";
 
-pub fn id_to_sign<'a>(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &'a str) -> Result<&'a str, String> {
+const SIGNED_IN: &str = "signedInAt";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnMemberId {
+    pub id: String,
+    pub prev: Option<String>,
+}
+
+pub fn note_account_sign_in(own_ids: &mut OwnIds, now: i64) {
+    own_ids.insert(SIGNED_IN.into(), now.to_string());
+}
+
+// The client resends the claim on every connect: only the first send per scope counts until sign-out.
+pub fn note_guest_claim(own_ids: &mut OwnIds, scope: &str) {
+    if own_ids.insert(format!("carried {scope}"), "1".into()).is_none() {
+        own_ids.insert(format!("carry {scope}"), "1".into());
+    }
+}
+
+pub fn id_to_sign(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &str) -> Result<OwnMemberId, String> {
     if me.is_empty() {
         return Err("This server hasn't said which member this device is yet, so it won't publish its keys here.".into());
     }
-    match own_ids.entry(format!("{scope} {thumbprint}")).or_insert_with(|| me.into()) {
-        pinned if pinned == me => Ok(me),
-        _ => Err(ID_CHANGED.into()),
+    let (key, used) = (format!("{scope} {thumbprint}"), format!("used {scope}"));
+    let prev_key = format!("prev {key}");
+    let signed_in = own_ids.get(SIGNED_IN).cloned();
+    let carry = own_ids.remove(&format!("carry {scope}")).is_some();
+    let may_change = carry || signed_in.as_ref().is_some_and(|s| own_ids.get(&used) != Some(s));
+    if let Some(s) = signed_in {
+        own_ids.insert(used, s);
     }
+    if let Some(pinned) = own_ids.get(&key).cloned().filter(|p| p != me) {
+        if !may_change {
+            return Err(ID_CHANGED.into());
+        }
+        match carry {
+            true => own_ids.insert(prev_key.clone(), pinned),
+            false => own_ids.remove(&prev_key),
+        };
+    }
+    own_ids.insert(key, me.into());
+    Ok(OwnMemberId { id: me.into(), prev: own_ids.get(&prev_key).cloned() })
 }
 
-
-pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
-    publish_with(wire, identity, seed, scope, sub, device_name, now, None).await
+pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, member: &OwnMemberId, device_name: &str, now: i64) -> Result<(), Refusal> {
+    publish_with(wire, identity, seed, scope, member, device_name, now, None).await
 }
 
-pub async fn publish_as_account(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
+pub async fn publish_as_account(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, member: &OwnMemberId, device_name: &str, now: i64) -> Result<(), Refusal> {
     let account = seed::local_identity(seed, crate::account_cert::PROOF_SCOPE).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
-    publish_with(wire, identity, seed, scope, sub, device_name, now, Some(&account)).await
+    publish_with(wire, identity, seed, scope, member, device_name, now, Some(&account)).await
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64, account: Option<&Identity>) -> Result<(), Refusal> {
+async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, member: &OwnMemberId, device_name: &str, now: i64, account: Option<&Identity>) -> Result<(), Refusal> {
     let failed = |e: String| Refusal { error: "failed".into(), message: e, body: json!(null) };
     let dm = seed::dm_key_pair(seed, scope).map_err(failed)?;
-    let binding = dm_binding::sign_proven(identity, &dm, scope, sub, now).map_err(failed)?;
+    let binding = dm_binding::sign_proven(identity, &dm, scope, &member.id, member.prev.as_deref(), now).map_err(failed)?;
     let mut payload = json!({ "binding": binding, "deviceName": device_name });
     if let Some(account) = account {
         payload["replace"] = json!(true);
@@ -132,7 +169,7 @@ async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str
     }
     wire.call("dm:key:publish", payload, vec![]).await?;
     let person = person_key::derive(seed, scope).map_err(failed)?;
-    let binding = person_key::sign_proven_binding(identity, &person, scope, sub, now).map_err(failed)?;
+    let binding = person_key::sign_proven_binding(identity, &person, scope, &member.id, member.prev.as_deref(), now).map_err(failed)?;
     match wire.call("mls:person:publish", json!({ "binding": binding }), vec![]).await {
         Err(e) if e.error == "no_dm_key" => {
             tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
@@ -250,10 +287,52 @@ mod tests {
     }
 
     fn proven_row(p: &Person, sub: &str) -> Member {
-        let mut m: Member = serde_json::from_value(json!({ "serverUserId": p.id })).unwrap();
-        m.dm_key_binding = Some(dm_binding::sign_proven(&p.identity, &seed::dm_key_pair(&p.seed, SCOPE).unwrap(), SCOPE, sub, 2).unwrap());
-        m.person_key_binding = Some(person_key::sign_proven_binding(&p.identity, &person_key::derive(&p.seed, SCOPE).unwrap(), SCOPE, sub, 2).unwrap());
+        moved_row(p, sub, None)
+    }
+
+    fn moved_row(p: &Person, sub: &str, prev: Option<&str>) -> Member {
+        let mut m: Member = serde_json::from_value(json!({ "serverUserId": sub })).unwrap();
+        m.dm_key_binding = Some(dm_binding::sign_proven(&p.identity, &seed::dm_key_pair(&p.seed, SCOPE).unwrap(), SCOPE, sub, prev, 2).unwrap());
+        m.person_key_binding = Some(person_key::sign_proven_binding(&p.identity, &person_key::derive(&p.seed, SCOPE).unwrap(), SCOPE, sub, prev, 2).unwrap());
         m
+    }
+
+    #[test]
+    fn a_signed_prev_moves_the_pin_and_keeps_its_comparison() {
+        let (me, bob) = (person(1), person(2));
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, "guest")], Some(&me.id), 5);
+        let pin = peer_pins::get(&pins, SCOPE, "guest").unwrap().clone();
+        assert!(peer_pins::mark_compared(&mut pins, SCOPE, "guest", &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), 6));
+
+        let s = evaluate(&mut pins, SCOPE, None, None, &[moved_row(&bob, "account", Some("guest"))], Some(&me.id), 7);
+        assert!(matches!(s["account"].decision, Decision::First(_)) && matches!(s["account"].person_key, PersonDecision::Known { .. }));
+        assert!(peer_pins::get(&pins, SCOPE, "guest").is_none());
+        let moved = peer_pins::get(&pins, SCOPE, "account").unwrap();
+        assert_eq!((moved.first_seen_at, moved.compared_at, moved.dm_proven_at, moved.person_proven_at), (5, Some(6), Some(5), Some(5)));
+
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, "guest")], Some(&me.id), 5);
+        let s = evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, "account")], Some(&me.id), 7);
+        assert!(s["account"].key_conflict());
+        assert!(peer_pins::get(&pins, SCOPE, "guest").is_some() && peer_pins::get(&pins, SCOPE, "account").is_none());
+    }
+
+    #[test]
+    fn a_refusal_never_changes_the_refused_rows_pin() {
+        let (me, bob, carol) = (person(1), person(2), person(3));
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id), proven_row(&carol, &carol.id)], Some(&me.id), 5);
+        let pin = peer_pins::get(&pins, SCOPE, &bob.id).unwrap().clone();
+        assert!(peer_pins::mark_compared(&mut pins, SCOPE, &bob.id, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), 6));
+        let before = peer_pins::get(&pins, SCOPE, &bob.id).unwrap().clone();
+
+        let carol_as_bob = Person { id: bob.id.clone(), identity: seed::local_identity(&carol.seed, SCOPE).unwrap(), seed: carol.seed };
+        for refused in [proven_row(&carol_as_bob, &bob.id), row(&bob, &bob, &bob), moved_row(&carol_as_bob, &bob.id, Some(&carol.id))] {
+            let s = evaluate(&mut pins, SCOPE, None, None, &[refused], Some(&me.id), 7);
+            assert!(!matches!(s[&bob.id].decision, Decision::First(_) | Decision::Known { .. }));
+            assert_eq!(peer_pins::get(&pins, SCOPE, &bob.id), Some(&before));
+        }
     }
 
     fn unusable(s: &MemberKeyState) -> bool {
@@ -270,7 +349,7 @@ mod tests {
         assert!(peer_pins::get(&pins, SCOPE, &phantom.id).is_none());
 
         let bob_person = person_key::derive(&bob.seed, SCOPE).unwrap();
-        let rogue = person_key::sign_proven_binding(&phantom.identity, &bob_person, SCOPE, &bob.id, 2).unwrap();
+        let rogue = person_key::sign_proven_binding(&phantom.identity, &bob_person, SCOPE, &bob.id, None, 2).unwrap();
         assert!(person_key::verify_binding(&rogue, SCOPE, Some(&phantom.id)).is_err());
         let mut forged = row(&phantom, &phantom, &bob);
         let payload = rogue.split('.').nth(1).unwrap();
@@ -319,6 +398,24 @@ mod tests {
         assert!(!s[&bob.id].key_conflict());
         assert!(s[&alias.id].key_conflict() && unusable(&s[&alias.id]));
         assert!(peer_pins::get(&pins, SCOPE, &alias.id).is_none());
+    }
+
+    #[test]
+    fn a_younger_proven_holder_never_blocks_an_older_pins_upgrade() {
+        let (me, bob) = (person(1), person(2));
+        let alias = Person { id: "u9".into(), identity: seed::local_identity(&bob.seed, SCOPE).unwrap(), seed: bob.seed };
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[row(&bob, &bob, &bob)], Some(&me.id), 1000);
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&alias, &alias.id)], Some(&me.id), 2000);
+        let s = evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id)], Some(&me.id), 3000);
+        assert!(!unusable(&s[&bob.id]), "the younger holder blocked the older pin");
+        assert!(peer_pins::get(&pins, SCOPE, &bob.id).unwrap().dm_proven_at.is_some());
+    }
+
+    #[test]
+    fn a_pin_with_no_time_still_loads_and_never_counts_as_a_holder() {
+        let pin: peer_pins::PeerPin = serde_json::from_value(json!({ "thumbprint": "t", "dmPublicKey": "k", "lastSeenAt": 1 })).unwrap();
+        assert_eq!(pin.first_seen_at, 0);
     }
 
     #[test]
@@ -379,14 +476,55 @@ mod tests {
 
     #[test]
     fn a_device_signs_only_for_the_member_it_first_signed_as() {
+        let id = |id: &str, prev: Option<&str>| OwnMemberId { id: id.into(), prev: prev.map(String::from) };
         let mut ids = OwnIds::new();
         assert!(id_to_sign(&mut ids, SCOPE, "t1", "").is_err());
         assert!(ids.is_empty());
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok("u1"));
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok("u1"));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
         assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u2").unwrap_err(), ID_CHANGED);
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t2", "u2"), Ok("u2"));
-        assert_eq!(id_to_sign(&mut ids, "srv:other", "t1", "u3"), Ok("u3"));
-        assert_eq!(ids.len(), 3);
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t2", "u2"), Ok(id("u2", None)));
+        assert_eq!(id_to_sign(&mut ids, "srv:other", "t1", "u3"), Ok(id("u3", None)));
+    }
+
+    #[test]
+    fn a_claim_from_this_device_moves_the_id_once_signed_as_a_move() {
+        let id = |id: &str, prev: Option<&str>| OwnMemberId { id: id.into(), prev: prev.map(String::from) };
+        let mut ids = OwnIds::new();
+        id_to_sign(&mut ids, SCOPE, "k1", "guest").unwrap();
+        note_guest_claim(&mut ids, SCOPE);
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "k1", "account"), Ok(id("account", Some("guest"))));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "k1", "account"), Ok(id("account", Some("guest"))));
+        assert!(id_to_sign(&mut ids, SCOPE, "k1", "phantom").is_err());
+    }
+
+    #[test]
+    fn a_resent_claim_never_moves_the_id_again() {
+        let mut ids = OwnIds::new();
+        id_to_sign(&mut ids, SCOPE, "k1", "guest").unwrap();
+        note_guest_claim(&mut ids, SCOPE);
+        id_to_sign(&mut ids, SCOPE, "k1", "account").unwrap();
+        note_guest_claim(&mut ids, SCOPE);
+        assert!(id_to_sign(&mut ids, SCOPE, "k1", "phantom").is_err(), "a resent claim moved it again");
+    }
+
+    #[test]
+    fn a_sign_in_moves_each_scopes_id_once_without_prev() {
+        let id = |id: &str| OwnMemberId { id: id.into(), prev: None };
+        let mut ids = OwnIds::new();
+        id_to_sign(&mut ids, "srv:a", "k1", "guest_a").unwrap();
+        id_to_sign(&mut ids, "srv:b", "k1", "guest_b").unwrap();
+        note_account_sign_in(&mut ids, 1);
+        assert_eq!(id_to_sign(&mut ids, "srv:a", "k1", "account_a"), Ok(id("account_a")));
+        assert!(id_to_sign(&mut ids, "srv:a", "k1", "phantom").is_err());
+        assert_eq!(id_to_sign(&mut ids, "srv:b", "k1", "account_b"), Ok(id("account_b")));
+
+        let mut ids = OwnIds::new();
+        id_to_sign(&mut ids, "srv:a", "k1", "bob").unwrap();
+        note_guest_claim(&mut ids, "srv:a");
+        note_account_sign_in(&mut ids, 1);
+        assert_eq!(id_to_sign(&mut ids, "srv:a", "k1", "bob"), Ok(id("bob")));
+        assert!(id_to_sign(&mut ids, "srv:a", "k1", "phantom").is_err(), "the flags are spent on the next connect");
     }
 }

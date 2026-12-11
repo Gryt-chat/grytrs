@@ -96,6 +96,12 @@ pub(crate) fn forget_own_ids() {
     save_own_ids(&member_keys::OwnIds::new());
 }
 
+pub(crate) fn note_account_sign_in() {
+    let mut ids = own_ids();
+    member_keys::note_account_sign_in(&mut ids, now_ms());
+    save_own_ids(&ids);
+}
+
 fn save_pins(pins: &Pins) {
     if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
         write(&d.join("peer-pins.json"), text.as_bytes());
@@ -117,7 +123,15 @@ pub fn device_name() -> String {
 
 pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let job = match event {
-        Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
+        Event::Ready => {
+            let scope = session.identity_scope();
+            if session.sent_claim_link() {
+                let mut ids = own_ids();
+                member_keys::note_guest_claim(&mut ids, &scope);
+                save_own_ids(&ids);
+            }
+            Job::Ready { scope, me: session.server_user_id().unwrap_or_default() }
+        }
         Event::Members(list) => Job::Members(list.clone()),
         Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone(), true),
         Event::DirectOpened(c) => {
@@ -727,12 +741,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let mut ids = own_ids();
                         match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
                             Err(e) => status(&shared, format!("Encrypted messages: {e}")),
-                            Ok(sub) => {
+                            Ok(member) => {
                                 save_own_ids(&ids);
                                 let now = now_ms() / 1000;
-                                match member_keys::publish(&wire, &identity, &seed, &scope, sub, &device_name(), now).await {
+                                match member_keys::publish(&wire, &identity, &seed, &scope, &member, &device_name(), now).await {
                                     // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
-                                    Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, sub, &device_name(), now).await.is_err() && !registered,
+                                    Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, &member, &device_name(), now).await.is_err() && !registered,
                                     Err(e) => eprintln!("mls      keys not published: {e}"),
                                     Ok(()) => {}
                                 }
