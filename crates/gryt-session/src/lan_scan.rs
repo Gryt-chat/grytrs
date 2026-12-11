@@ -111,6 +111,10 @@ fn mdns_socket_in(v6: bool) -> std::io::Result<UdpSocket> {
 
 impl LanScan {
     pub fn start(seen: HashSet<String>, on_change: impl Fn(&[Change]) + Send + 'static) -> std::io::Result<Self> {
+        #[cfg(target_os = "macos")]
+        if let Ok(b) = crate::dns_sd::Browser::start() {
+            return Ok(Self::spawn(seen, move |state, stop| browse_dns_sd(b, state, stop, on_change)));
+        }
         let sock = mdns_socket().map_err(|e| std::io::Error::new(e.kind(), format!("couldn't listen on port {}: {e}", ld::MDNS_PORT)))?;
         let group = Ipv4Addr::from(ld::MDNS_ADDR);
         let _ = sock.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED);
@@ -127,38 +131,42 @@ impl LanScan {
         for b in &browses {
             b.sock.set_read_timeout(Some(Duration::from_millis(500 / browses.len() as u64)))?;
         }
+        Ok(Self::spawn(seen, move |state, stop| {
+            let query = ld::ptr_query(false);
+            let mut last = Instant::now() - Duration::from_secs(60);
+            let mut buf = [0u8; 9000];
+            while !stop.load(Ordering::SeqCst) {
+                let rescan = std::mem::take(&mut state.lock().expect("scan").rescan);
+                if rescan || last.elapsed().as_millis() as u64 >= ld::QUERY_INTERVAL_MS {
+                    for b in &browses {
+                        for t in &b.targets {
+                            let _ = b.sock.send_to(&query, t);
+                        }
+                    }
+                    last = Instant::now();
+                }
+                for b in &browses {
+                    if let Ok((n, from)) = b.sock.recv_from(&mut buf) {
+                        // An IPv6 answer carries AAAA records only, so the SRV target name stands in.
+                        let ip = b.sender_is_host.then(|| from.ip().to_string());
+                        let changes = ld::handle_response(&buf[..n], ip.as_deref(), &mut state.lock().expect("scan").found);
+                        if !changes.is_empty() {
+                            on_change(&changes);
+                        }
+                    }
+                }
+            }
+        }))
+    }
+
+    fn spawn(seen: HashSet<String>, body: impl FnOnce(&Mutex<State>, &AtomicBool) + Send + 'static) -> Self {
         let state = Arc::new(Mutex::new(State { seen, ..State::default() }));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let (state, stop) = (state.clone(), stop.clone());
-            std::thread::spawn(move || {
-                let query = ld::ptr_query(false);
-                let mut last = Instant::now() - Duration::from_secs(60);
-                let mut buf = [0u8; 9000];
-                while !stop.load(Ordering::SeqCst) {
-                    let rescan = std::mem::take(&mut state.lock().expect("scan").rescan);
-                    if rescan || last.elapsed().as_millis() as u64 >= ld::QUERY_INTERVAL_MS {
-                        for b in &browses {
-                            for t in &b.targets {
-                                let _ = b.sock.send_to(&query, t);
-                            }
-                        }
-                        last = Instant::now();
-                    }
-                    for b in &browses {
-                        if let Ok((n, from)) = b.sock.recv_from(&mut buf) {
-                            // An IPv6 answer carries AAAA records only, so the SRV target name stands in.
-                            let ip = b.sender_is_host.then(|| from.ip().to_string());
-                            let changes = ld::handle_response(&buf[..n], ip.as_deref(), &mut state.lock().expect("scan").found);
-                            if !changes.is_empty() {
-                                on_change(&changes);
-                            }
-                        }
-                    }
-                }
-            })
+            std::thread::spawn(move || body(&state, &stop))
         };
-        Ok(Self { state, stop, thread: Some(thread) })
+        Self { state, stop, thread: Some(thread) }
     }
 
     pub fn servers(&self) -> Vec<LanServer> {
@@ -196,7 +204,38 @@ impl LanScan {
     }
 }
 
-// Gryt browses both families on macOS, where dns-sd would; some networks carry mDNS over IPv6 only.
+#[cfg(target_os = "macos")]
+fn browse_dns_sd(b: crate::dns_sd::Browser, state: &Mutex<State>, stop: &AtomicBool, on_change: impl Fn(&[Change])) {
+    use crate::dns_sd::{Browser, Event};
+    let mut b = Some(b);
+    while !stop.load(Ordering::SeqCst) {
+        if std::mem::take(&mut state.lock().expect("scan").rescan) {
+            b = None;
+        }
+        if b.is_none() {
+            b = Browser::start().ok();
+        }
+        let Some(events) = b.as_mut().and_then(|b| b.poll(500)) else {
+            b = None;
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        let mut st = state.lock().expect("scan");
+        let changes: Vec<Change> = events
+            .into_iter()
+            .flat_map(|e| match e {
+                Event::Found(s) => ld::add(&mut st.found, s),
+                Event::Gone(name) => ld::remove_named(&mut st.found, &name),
+            })
+            .collect();
+        drop(st);
+        if !changes.is_empty() {
+            on_change(&changes);
+        }
+    }
+}
+
+// Without mDNSResponder, both families, as Gryt's App Store build; some networks carry mDNS over IPv6 only.
 #[cfg(target_os = "macos")]
 fn ipv6_browse() -> Option<Browse> {
     let interfaces = gryt_core::lan_discovery::link_local_interfaces();
