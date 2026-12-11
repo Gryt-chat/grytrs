@@ -190,8 +190,9 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
     use tokio_tungstenite::tungstenite::Message;
 
     let url = url_from_grant(&grant.sfu_url);
-    let (mut stream, _) = tokio_tungstenite::connect_async(&url)
+    let (mut stream, _) = tokio::time::timeout(std::time::Duration::from_secs(10), tokio_tungstenite::connect_async(&url))
         .await
+        .map_err(|_| Error::Connect(format!("{url}: timed out")))?
         .map_err(|e| Error::Connect(format!("{url}: {e}")))?;
 
     let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)

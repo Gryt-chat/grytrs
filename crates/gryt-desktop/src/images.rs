@@ -292,11 +292,11 @@ impl Images {
                         format.map(|format| Arc::new(Image::from_bytes(format, r.body)))
                     }
                     Ok(r) => {
-                        eprintln!("image    {} for {url}", r.status);
+                        eprintln!("image    {} for {}", r.status, url.split('?').next().unwrap_or_default());
                         None
                     }
                     Err(e) => {
-                        eprintln!("image    {e} for {url}");
+                        eprintln!("image    {e} for {}", url.split('?').next().unwrap_or_default());
                         None
                     }
                 };

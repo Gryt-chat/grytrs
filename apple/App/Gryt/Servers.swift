@@ -20,7 +20,7 @@ final class SignInAnchor: NSObject, ASWebAuthenticationPresentationContextProvid
 struct JoinedServer: Codable, Equatable, Identifiable {
     var host: String
     var name: String
-    var secure: Bool
+    var secure: Bool?
     var id: String { host }
 }
 
@@ -1235,7 +1235,7 @@ final class Shell {
             try? you?.send(.profile)
             connections.values.forEach { $0.reconnect() }
             for s in linked where !servers.contains(where: { $0.host == s.host }) {
-                let server = JoinedServer(host: s.host, name: s.name, secure: s.scheme != "http")
+                let server = JoinedServer(host: s.host, name: s.name, secure: s.scheme.map { $0 != "http" })
                 servers.append(server)
                 connect(server)
             }
@@ -1340,8 +1340,8 @@ final class Shell {
 
     func add(_ input: String) {
         var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        var secure = !(host.hasPrefix("localhost") || host.split(separator: ":").first.map { $0.allSatisfy { $0.isNumber || $0 == "." } } == true)
-        for (scheme, isSecure) in [("https://", true), ("http://", false)] where host.lowercased().hasPrefix(scheme) {
+        var secure: Bool?
+        for (scheme, isSecure) in [("https://", true), ("http://", false), ("wss://", true), ("ws://", false)] where host.lowercased().hasPrefix(scheme) {
             host = String(host.dropFirst(scheme.count))
             secure = isSecure
         }

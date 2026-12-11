@@ -33,7 +33,7 @@ import org.json.JSONObject
 
 data class GrytAccount(val email: String?)
 
-data class JoinedServer(val host: String, val name: String, val secure: Boolean)
+data class JoinedServer(val host: String, val name: String, val secure: Boolean?)
 
 data class NotifyPrefs(
     val global: String, val servers: Map<String, String>, val dmText: Boolean,
@@ -1187,7 +1187,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     init {
         JSONArray(prefs.getString("gryt.servers", "[]")).objects().forEach {
-            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.getBoolean("secure")))
+            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.opt("secure") as? Boolean))
         }
         activeHost = prefs.getString("gryt.activeServer", null)?.takeIf { h -> servers.any { it.host == h } } ?: servers.firstOrNull()?.host
         when (dev.open) {
@@ -1452,7 +1452,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 you.send(JSONObject(mapOf("type" to "profile")))
                 connections.values.forEach { it.reconnect() }
                 linked.filter { s -> servers.none { it.host == s.getString("host") } }.forEach {
-                    val server = JoinedServer(it.getString("host"), it.optString("name"), it.text("scheme") != "http")
+                    val server = JoinedServer(it.getString("host"), it.optString("name"), it.text("scheme")?.let { s -> s != "http" })
                     servers.add(server)
                     connect(server)
                 }
@@ -1589,7 +1589,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     fun add(input: String) {
         var host = input.trim()
         var secure: Boolean? = null
-        for ((scheme, isSecure) in listOf("https://" to true, "http://" to false)) {
+        for ((scheme, isSecure) in listOf("https://" to true, "http://" to false, "wss://" to true, "ws://" to false)) {
             if (host.lowercase().startsWith(scheme)) {
                 host = host.drop(scheme.length)
                 secure = isSecure
@@ -1598,7 +1598,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         host = host.trimEnd('/')
         if (host.isEmpty()) return show("Type an address first")
         if (servers.none { it.host == host }) {
-            val server = JoinedServer(host, host, secure ?: !plainHttp(host))
+            val server = JoinedServer(host, host, secure)
             servers.add(server)
             connect(server)
         }
@@ -1862,11 +1862,6 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun Intent.dev(key: String): String? {
         getStringExtra(key)?.let { prefs.edit().putString(key, it).apply() }
         return prefs.getString(key, null)
-    }
-
-    private fun plainHttp(host: String): Boolean {
-        val name = host.substringBeforeLast(':').trim('[', ']')
-        return name == "localhost" || name.all { it.isDigit() || it == '.' } || ':' in name
     }
 }
 

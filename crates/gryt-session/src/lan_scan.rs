@@ -145,6 +145,10 @@ impl LanScan {
                     }
                     last = Instant::now();
                 }
+                let gone = ld::expire(&mut state.lock().expect("scan").found, Instant::now());
+                if !gone.is_empty() {
+                    on_change(&gone);
+                }
                 for b in &browses {
                     if let Ok((n, from)) = b.sock.recv_from(&mut buf) {
                         // An IPv6 answer carries AAAA records only, so the SRV target name stands in.

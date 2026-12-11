@@ -468,7 +468,7 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
     use gryt_core::pairing_history as ph;
     let store_for = Box::new(|host: &str, transfer: &str| {
         let stored = crate::local_store::get_item(gryt_core::server_scheme::KEY);
-        let secure = gryt_core::server_scheme::remembered(stored.as_deref(), host).unwrap_or(false);
+        let secure = gryt_core::server_scheme::remembered(stored.as_deref(), host).unwrap_or(!gryt_core::server_scheme::plain_first(host));
         let host_owned = host.to_string();
         let token: ph::TokenFor = Arc::new(move || {
             let shared = JOINED.lock().unwrap().get(&host_owned).cloned()?;
