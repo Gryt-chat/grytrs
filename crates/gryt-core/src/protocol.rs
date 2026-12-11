@@ -236,6 +236,8 @@ pub struct ServerInfo {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    pub icon_url: Option<String>,
+    #[serde(default)]
     pub permissions: Option<Vec<String>>,
     #[serde(default)]
     pub permission_catalogue: Vec<String>,

@@ -578,6 +578,7 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
+    pub server_icon: Option<String>,
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
@@ -11088,7 +11089,29 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .into_any_element()
 }
 
+static FILE_ACCESS: Mutex<Option<std::collections::HashMap<String, (bool, gryt_core::files::Access)>>> = Mutex::new(None);
+
+fn remember_file_access(host: &str, secure: bool, access: &gryt_core::files::Access) {
+    FILE_ACCESS.lock().expect("file access").get_or_insert_with(std::collections::HashMap::new).insert(host.to_string(), (secure, access.clone()));
+}
+
+/// A file on any joined server, for rows like the DM list that mix servers.
+pub fn file_url_on(view: &Shared, host: &str, file_id: &str, thumb: bool) -> Option<String> {
+    if host == view.host {
+        return view.file_url(file_id, thumb);
+    }
+    let held = FILE_ACCESS.lock().expect("file access");
+    let (secure, access) = held.as_ref()?.get(host)?;
+    (!access.is_none() && !file_id.is_empty()).then(|| access.url(host, *secure, file_id, thumb, now_ms()))
+}
+
+pub fn server_icon_image(host: &str, secure: bool, icon_url: Option<&str>) -> Option<Arc<gpui::Image>> {
+    let v = gryt_core::invites::encode_uri_component(icon_url?);
+    images::cache().get(&format!("{}://{host}/icon?v={v}", if secure { "https" } else { "http" }))
+}
+
 pub struct RailItem {
+    pub icon: Option<Arc<gpui::Image>>,
     pub host: String,
     pub name: String,
     pub unread: usize,
@@ -11191,7 +11214,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .cursor_pointer()
                                         .opacity(opacity)
                                         .child(
-                                            gpui::img(crate::owls::for_server(&item.name))
+                                            gpui::img(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)))
                                                 .size_full()
                                                 .rounded(px(t::radius_md()))
                                                 .grayscale(grey),
@@ -11237,7 +11260,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                     }),
                                 )
                                 .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
-                                    let image = crate::owls::for_server(&item.name);
+                                    let image = item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name));
                                     move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone(), since: now_ms() })
                                 })
                                 .drag_over::<rail_order::RailDrag>(|style, _, _, _| style.opacity(0.6))
@@ -11438,6 +11461,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 rich_presence::sync(client);
                 watched_programs::sync(client);
                 client.tick_tray(cx);
+                crate::pairing::drop_unseen_scan(client);
                 client.poll_engine();
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
@@ -11693,6 +11717,7 @@ impl Render for Client {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
                 RailItem {
+                    icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread,
@@ -12706,6 +12731,7 @@ fn spawn_session(
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
+                                st.server_icon = info.icon_url.clone();
                                 st.state.apply_info(info);
                                 addons::announce(&st.host, &st.plugins);
                             }
@@ -12740,6 +12766,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
+                                st.server_icon = info.icon_url.clone();
                                 st.state.apply_info(info);
                                 if st.overview.display_name.is_empty() {
                                     st.overview.display_name = info.name.clone();
@@ -12761,6 +12788,7 @@ fn spawn_session(
                             st.contact.host = st.host.clone();
                             contact_store::load(&mut st);
                             st.file_access = s.file_access().clone();
+                            remember_file_access(&st.host, st.secure, &st.file_access);
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
                             // A reconnect leaves the server with no seat for us, so a call we were in asks again, as the web engine does.

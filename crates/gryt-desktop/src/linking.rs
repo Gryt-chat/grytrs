@@ -146,20 +146,27 @@ fn ended_alert(reason: &str, text: String) -> gpui::Div {
 }
 
 pub(crate) fn qr_code(text: &str) -> AnyElement {
+    qr_code_sized(text, 208.0)
+}
+
+pub(crate) fn qr_code_sized(text: &str, size: f32) -> AnyElement {
     static CACHE: Mutex<Option<(String, Arc<gpui::Image>)>> = Mutex::new(None);
     let mut held = CACHE.lock().expect("qr cache");
     let image = match held.as_ref() {
-        Some((key, image)) if key == text => image.clone(),
+        Some((key, image)) if *key == format!("{size}{text}") => image.clone(),
         _ => {
             let logo = include_str!("../assets/logo.svg");
             let logo = logo.split_once('>').and_then(|(_, rest)| rest.rsplit_once("</svg>")).map_or("", |(inner, _)| inner);
             let svg = gryt_core::qr::encode(text, gryt_core::qr::Ecc::High).map(|qr| gryt_core::qr::svg(&gryt_core::qr::art(&qr, true), logo)).unwrap_or_default();
+            // Rasterised at its own viewBox size otherwise, which scales up grey.
+            let px = (size * 2.0).round();
+            let svg = svg.replacen("<svg ", &format!(r#"<svg width="{px}" height="{px}" "#), 1).replacen("<path ", r#"<path shape-rendering="crispEdges" "#, 1);
             let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-            *held = Some((text.to_string(), image.clone()));
+            *held = Some((format!("{size}{text}"), image.clone()));
             image
         }
     };
-    gpui::img(image).size(px(208.0)).rounded(px(t::radius_md())).into_any_element()
+    gpui::img(image).size(px(size)).rounded(px(t::radius_md())).into_any_element()
 }
 
 fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
