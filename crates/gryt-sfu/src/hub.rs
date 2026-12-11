@@ -93,12 +93,12 @@ pub struct Hub {
     state: Mutex<State>,
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    pub may_speak: OnceLock<Box<dyn Fn(&str, &str) -> bool + Send + Sync>>,
+    pub may_send: OnceLock<Box<dyn Fn(&str, &str, &[u8]) -> bool + Send + Sync>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_speak: OnceLock::new() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -173,13 +173,9 @@ impl Hub {
     }
 
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
-        if !m.is_virtual && self.may_speak.get().is_some_and(|f| !f(&m.room_id, &m.peer_id)) {
-            return;
-        }
-        let s = self.state.lock().unwrap();
-        let allow = |m: &Member| m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst);
         if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
-            if !allow(m) {
+            let s = self.state.lock().unwrap();
+            if !m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst) {
                 return;
             }
             let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now);
@@ -189,7 +185,11 @@ impl Hub {
             }
             return;
         }
-        if !(self.kind.valid)(b) || !allow(m) {
+        if !(self.kind.valid)(b) || !m.is_virtual && self.may_send.get().is_some_and(|f| !f(&m.room_id, &m.peer_id, b)) {
+            return;
+        }
+        let s = self.state.lock().unwrap();
+        if !m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst) {
             return;
         }
         let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && !(o.is_virtual && m.is_virtual) && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
@@ -260,7 +260,7 @@ mod tests {
         let hub = Hub::new(AUDIO);
         let may = Arc::new(Mutex::new(false));
         let m2 = may.clone();
-        let _ = hub.may_speak.set(Box::new(move |_, peer| peer != "pa" || *m2.lock().unwrap()));
+        let _ = hub.may_send.set(Box::new(move |_, peer, _| peer != "pa" || *m2.lock().unwrap()));
         let (b, v) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = hub.join("r", "pa", Box::new(Rec(v.clone())), None);
         let _mb = hub.join("r", "pb", Box::new(Rec(b.clone())), None);
@@ -273,6 +273,30 @@ mod tests {
         *may.lock().unwrap() = true;
         hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!(b.lock().unwrap().len(), 2);
+    }
+
+    fn piece(track: u8, frame: u8) -> Vec<u8> {
+        vec![2, 0, track, 0, 0, frame, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa]
+    }
+
+    #[test]
+    fn the_video_gate_asks_share_video_for_a_camera_and_share_screen_for_the_rest() {
+        let hub = Hub::new(VIDEO);
+        let screen = Arc::new(Mutex::new(true));
+        let s2 = screen.clone();
+        let _ = hub.may_send.set(Box::new(move |_, _, b| if b[2] == 0 { false } else { *s2.lock().unwrap() }));
+        let b = Arc::new(Mutex::new(vec![]));
+        let ma = hub.join("r", "pa", Box::new(Rec(Arc::default())), None);
+        let _mb = hub.join("r", "pb", Box::new(Rec(b.clone())), None);
+        let now = Instant::now();
+        hub.forward(&ma, &piece(0, 1), now);
+        assert!(b.lock().unwrap().is_empty(), "a camera went out without share_video");
+        hub.forward(&ma, &piece(1, 1), now);
+        hub.forward(&ma, &piece(0x81, 1), now);
+        assert_eq!(b.lock().unwrap().len(), 2);
+        *screen.lock().unwrap() = false;
+        hub.forward(&ma, &piece(1, 2), now);
+        assert_eq!(b.lock().unwrap().len(), 2, "share_screen taken away, but the share still went out");
     }
 
     #[test]
