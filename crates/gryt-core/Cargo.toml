@@ -48,6 +48,10 @@ openmls_traits = "0.6"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The same list on Windows through GetAdaptersAddresses. Already in the tree, for the desktop.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
 [dev-dependencies]
 # The fixtures hold JavaScript's shortest float text; the default parser can land one ulp off it.
 serde_json = { version = "1", features = ["float_roundtrip"] }

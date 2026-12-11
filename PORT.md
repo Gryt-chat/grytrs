@@ -3757,9 +3757,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       unchanged under the Rust server, with the same identity key, owner and
       messages. A new one wrote the same `config.env` keys and shared the
       first one's SFU ports. Stop and start kept its messages, and a taken
-      port gave Gryt's sentence. Two things differ from Gryt. Only the default
-      route's address is advertised, since std can't list interfaces. And an
-      exit names the last error line rather than `exitDetail`'s pick.
+      port gave Gryt's sentence. Every up, non-loopback IPv4 interface is
+      advertised, as `os.networkInterfaces()` gives them: `getifaddrs` on macOS
+      and Linux, `GetAdaptersAddresses` on Windows (not run on Windows yet).
+      One thing differs from Gryt: an exit names the last error line rather
+      than `exitDetail`'s pick.
       With both binaries beside it, Add a server opens on Gryt's two doors,
       then On this computer or Gryt Cloud, then the create form with the
       name, a free port offered and checked 400ms after typing, and Let
