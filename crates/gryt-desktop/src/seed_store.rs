@@ -9,7 +9,11 @@ const LOCKED: &str = "Your saved identity could not be unlocked. If this compute
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
 pub fn dev_seed_file() -> Option<std::ffi::OsString> {
-    std::env::var_os(DEV_SEED_FILE).filter(|_| cfg!(debug_assertions))
+    seed_file_override(std::env::var_os(DEV_SEED_FILE), cfg!(debug_assertions))
+}
+
+fn seed_file_override(value: Option<std::ffi::OsString>, debug_build: bool) -> Option<std::ffi::OsString> {
+    value.filter(|_| debug_build)
 }
 
 const IMPORTED: &str = "imported-identities";
@@ -345,6 +349,12 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use gryt_core::seed::generate_seed;
+
+    #[test]
+    fn a_release_build_ignores_the_seed_file_override() {
+        assert_eq!(seed_file_override(Some("/tmp/seed".into()), false), None);
+        assert_eq!(seed_file_override(Some("/tmp/seed".into()), true), Some("/tmp/seed".into()));
+    }
 
     #[test]
     fn hex_round_trips_and_junk_is_locked_not_replaced() {
