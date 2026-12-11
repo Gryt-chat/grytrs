@@ -101,7 +101,7 @@ pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) 
         .into_any_element()
 }
 
-pub fn player(n: usize, url: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
     let picture = data
         .as_ref()
@@ -114,7 +114,13 @@ pub fn player(n: usize, url: &str, provider: &Provider, own: bool, view: &Shared
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
     let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { 236.0 };
+    let live = crate::webview::youtube_src(url).filter(|_| crate::webview::supported());
+    let frame = live.clone().filter(|_| crate::webview::playing(key));
     let open = url.to_string();
+    let start = key.to_string();
+    let frame_key = key.to_string();
+    let plays_here = live.is_some();
+    let subtitle = if plays_here { provider.name.clone() } else { format!("{} \u{b7} Opens in your browser", provider.name) };
     container()
         .id(("embed-player", n as u64))
         .cursor_pointer()
@@ -146,7 +152,8 @@ pub fn player(n: usize, url: &str, provider: &Provider, own: bool, view: &Shared
                                 .bg(rgba(0x000000a6))
                                 .child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff)),
                         ),
-                ),
+                )
+                .children(frame.map(|src| div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))),
         )
         .child(
             div()
@@ -169,10 +176,20 @@ pub fn player(n: usize, url: &str, provider: &Provider, own: bool, view: &Shared
                     div()
                         .text_size(px(12.5))
                         .text_color(rgb(t::NEUTRAL_11))
-                        .child(crate::ui::lift(format!("{} \u{b7} Opens in your browser", provider.name))),
+                        .child(crate::ui::lift(subtitle)),
                 ),
         )
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&open)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                if plays_here {
+                    crate::webview::play(start.clone());
+                    cx.notify();
+                } else {
+                    cx.open_url(&open);
+                }
+            }),
+        )
         .into_any_element()
 }
 
