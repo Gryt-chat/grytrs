@@ -92,6 +92,8 @@ pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
 }
 
+pub const EMBED_GROUP: &str = "link-embed";
+
 pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) -> AnyElement {
     let key = (message_id.to_string(), url.to_string());
     div()
@@ -107,6 +109,8 @@ pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) 
         .bg(rgba(0x0000008c))
         .cursor_pointer()
         .occlude()
+        .opacity(0.0)
+        .group_hover(EMBED_GROUP, |d| d.opacity(1.0))
         .hover(|d| d.bg(rgba(0x000000cc)))
         .child(icons::icon(icons::X_BOLD, 14.0, 0xffffff))
         .on_mouse_down(
