@@ -82,6 +82,25 @@ pub fn merge_peer_pins(from_link: Pins) {
     save_pins(&pins);
 }
 
+fn own_ids() -> member_keys::OwnIds {
+    dir().and_then(|d| std::fs::read(d.join("own-ids.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_own_ids(ids: &member_keys::OwnIds) {
+    if let (Some(d), Ok(b)) = (dir(), serde_json::to_vec(ids)) {
+        write(&d.join("own-ids.json"), &b);
+    }
+}
+
+pub(crate) fn forget_own_ids(scope: Option<&str>) {
+    let mut ids = own_ids();
+    match scope {
+        Some(scope) => member_keys::forget_own_ids(&mut ids, scope),
+        None => ids.clear(),
+    }
+    save_own_ids(&ids);
+}
+
 fn save_pins(pins: &Pins) {
     if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
         write(&d.join("peer-pins.json"), text.as_bytes());
@@ -671,6 +690,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 Ok(k) => k.public_key,
                                 Err(_) => continue,
                             },
+                            require_proof: false,
                             members: Mutex::new(conversations.clone()),
                             seen: Mutex::new(file(&scope, "seen").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
                             save_seen: Some(Box::new({
@@ -709,12 +729,19 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     let mut unlinked = false;
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
-                        let now = now_ms() / 1000;
-                        match member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now).await {
-                            // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
-                            Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, &device_name(), now).await.is_err() && !registered,
+                        let mut ids = own_ids();
+                        match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
                             Err(e) => eprintln!("mls      keys not published: {e}"),
-                            Ok(()) => {}
+                            Ok(sub) => {
+                                save_own_ids(&ids);
+                                let now = now_ms() / 1000;
+                                match member_keys::publish(&wire, &identity, &seed, &scope, sub, &device_name(), now).await {
+                                    // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
+                                    Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, sub, &device_name(), now).await.is_err() && !registered,
+                                    Err(e) => eprintln!("mls      keys not published: {e}"),
+                                    Ok(()) => {}
+                                }
+                            }
                         }
                     }
                     shared.lock().expect("ui state").awaiting_link = unlinked;
