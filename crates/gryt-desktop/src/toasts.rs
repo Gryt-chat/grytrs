@@ -127,6 +127,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap_3()
+                .children(badge(toast.tone))
                 .children(toast.icon.map(|path| crate::icons::icon(path, 18.0, colour)))
                 .child(div().min_w(px(0.0)).flex_1().line_height(px(t::TEXT_SM * 1.5)).child(toast.text.clone())),
         );
@@ -255,11 +256,7 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
 }
 
 fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
-    let colour = match toast.tone {
-        Tone::Plain => t::TEXT,
-        Tone::Good => t::SUCCESS_11,
-        Tone::Bad => t::DANGER_11,
-    };
+    let colour = t::TEXT;
     if toast.stacked {
         return stacked(toast, colour, cx);
     }
@@ -280,6 +277,7 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
         .shadow_lg()
         .text_size(px(t::TEXT_SM))
         .text_color(rgb(colour))
+        .children(badge(toast.tone))
         .children(toast.icon.map(|path| crate::icons::icon(path, 18.0, colour)))
         .child(
             div()
@@ -316,18 +314,21 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
 }
 
 const HOT_TOAST_ERROR: u32 = 0xff4b4b;
+const HOT_TOAST_SUCCESS: u32 = 0x61d345;
+
+// react-hot-toast's own icons, which Gryt keeps for toast.success and toast.error.
+fn badge(tone: Tone) -> Option<gpui::Div> {
+    let (fill, glyph) = match tone {
+        Tone::Plain => return None,
+        Tone::Good => (HOT_TOAST_SUCCESS, crate::icons::CHECK_BOLD),
+        Tone::Bad => (HOT_TOAST_ERROR, crate::icons::X_BOLD),
+    };
+    Some(div().flex_none().size(px(20.0)).rounded_full().bg(rgb(fill)).flex().items_center().justify_center().child(crate::icons::icon(glyph, 14.0, 0xffffff)))
+}
 const SERVER_TOAST_TEXT: f32 = 13.0;
 
 fn server_error(place: &Place, message: &str) -> AnyElement {
-    let error_icon = div()
-        .flex_none()
-        .size(px(20.0))
-        .rounded_full()
-        .bg(rgb(HOT_TOAST_ERROR))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(crate::icons::icon(crate::icons::X_BOLD, 15.0, 0xffffff));
+    let error_icon = badge(Tone::Bad);
     let server_icon = div()
         .flex_none()
         .size(px(32.0))
@@ -385,7 +386,7 @@ fn server_error(place: &Place, message: &str) -> AnyElement {
         .shadow_lg()
         .text_size(px(SERVER_TOAST_TEXT))
         .text_color(rgb(t::NEUTRAL_12))
-        .child(error_icon)
+        .children(error_icon)
         .child(
             div()
                 .mx(px(10.0))
