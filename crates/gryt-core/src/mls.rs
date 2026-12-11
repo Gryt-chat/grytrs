@@ -446,6 +446,9 @@ impl Mls {
         let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
             return Err("That isn't a GroupInfo.".into());
         };
+        if MlsGroup::load(self.provider.storage(), info.group_id()).map_err(|e| format!("{e:?}"))?.is_some() {
+            return Err("This device already holds that group.".into());
+        }
         if highest_seen(info.group_id().as_slice()).is_some_and(|e| info.epoch().as_u64() <= e) {
             return Err("That GroupInfo is for an older epoch of a group this device was in.".into());
         }
@@ -574,6 +577,21 @@ mod tests {
         assert!(again.join_external_newer(&info, |_| Some(epoch)).err().unwrap().contains("older epoch"));
         assert!(again.join_external_newer(&info, |_| Some(epoch + 1)).err().unwrap().contains("older epoch"));
         assert!(again.join_external_newer(&info, |_| Some(epoch - 1)).is_ok());
+    }
+
+    #[test]
+    fn a_group_info_for_a_group_already_held_leaves_it_alone() {
+        let (a, b) = (member(1, true), member(2, true));
+        let mut ga = a.create_group(None).unwrap();
+        let welcome = a.add(&mut ga, &[b.key_package(now()).unwrap().0], now()).unwrap().welcome.unwrap();
+        a.merge(&mut ga).unwrap();
+        let gb = b.join(&welcome).unwrap();
+        a.update(&mut ga).unwrap();
+        a.merge(&mut ga).unwrap();
+        let info = a.group_info_for_joining(&ga).unwrap();
+        assert_eq!(b.join_external(&info).err().unwrap(), "This device already holds that group.");
+        let stored = b.load_group(gb.group_id().as_slice()).unwrap().unwrap();
+        assert_eq!(stored.epoch(), gb.epoch());
     }
 
     #[test]
