@@ -1734,8 +1734,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Backspace on an empty search takes the last person off, and Escape
       closes the dialog, as in Gryt. A create now opens the Name and picture
       step, which is Group settings without the add list and Leave, so the
-      picture can be chosen there. The name in it is still a label that only
-      the debug socket types into, as in Group settings itself.
+      picture can be chosen there. The name in it is a real field, as in Group
+      settings: 80 characters, saved on Enter, on leaving it and when the
+      dialog closes.
       People come from every joined server: each one's members, permissions
       and `contact:reachable` answer are read, the answer is asked for from
       each when the dialog opens, and `dm:open` or `dm:group:create` goes to
