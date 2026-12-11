@@ -2263,8 +2263,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       missing until the next `server:details`. Checked on a Rust server:
       "Trusted Friends" saved as `trusted-friends` with `#df6862`.
       The colour swatches pick, and the two auto-grant fields take input and
-      save on blur when a number changed. Gap: a new role shows only its name
-      and colour. Nothing here was built or run.
+      save on blur when a number changed. A new role shows the same panels as
+      an existing one: the mention and invite ticks and the auto-grant
+      fields are held with the draft and go out with it when the name is
+      left. Nothing here was built or run.
 - [x] `ReportsPanel` as `reports.rs` in Core and in the desktop crate: the
       Reports tab, fetched each time it opens. People come first, then
       messages. Each attachment gets its image or file card. A message card
