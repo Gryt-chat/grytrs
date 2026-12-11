@@ -142,7 +142,7 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
                         .px_3()
                         .when(i > 0, |x| x.mt_3())
                         .text_size(px(t::TEXT_XS))
-                        .line_height(px(18.0))
+                        .line_height(px(16.0))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::MUTED))
@@ -356,7 +356,7 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::TRUSTED_SITES))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(us::TRUSTED_SITES))
                 .child(div().flex().flex_wrap().gap_2().children(trusted.into_iter().map(|host| {
                     let forget = host.clone();
                     div()
@@ -369,6 +369,7 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .text_size(px(t::TEXT_XS))
+                        .line_height(px(16.0))
                         .child(host.clone())
                         .child(ui::button(gpui::SharedString::from(format!("forget-{host}")), ui::Tone::Ghost, ui::Size::XSmall).child(us::FORGET).on_mouse_down(
                             MouseButton::Left,
@@ -469,8 +470,8 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex_col()
             .gap_2()
             .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT))
-            .children(crate::global_hotkeys::missing_portal().then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::NO_PORTAL))),
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT))
+            .children(crate::global_hotkeys::missing_portal().then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(hk::NO_PORTAL))),
     );
     let hold_row = if ptt {
         (crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, gryt_core::push_to_talk::ROW_TEXT)
@@ -490,7 +491,7 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::SURFACE_RAISED))
             .font_family(t::font_mono())
-            .text_size(px(t::TEXT_XS))
+            .text_size(px(t::TEXT_XS)).line_height(px(16.0))
             .text_center()
             .child(if on { hk::LISTENING.to_string() } else { hk::format_combo(&combo) });
         let mut buttons = div().flex().gap_2().child(
@@ -576,7 +577,7 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                         cx.notify();
                     }),
                 ))
-                .child(neutral("about-tour", icons::SIGNPOST_REGULAR, us::SHOW_ME_AROUND).on_mouse_down(
+                .child(ui::button("about-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(us::GET_A_TOUR).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         crate::tour::start(&mut this.shared.lock().expect("ui state"));
@@ -597,6 +598,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             let _ = mls.send(crate::mls_desktop::Job::OwnDevices);
         }
         let name = if st.server.is_empty() { server.host.clone() } else { st.server.clone() };
+        let icon = crate::server_icon_image(&server.host, st.secure, st.server_icon.as_deref()).unwrap_or_else(|| crate::owls::for_server(&name));
         let body: AnyElement = match (&st.own_devices, st.mls.is_some(), up) {
             (_, false, _) => muted_xs(od::NO_MLS).into_any_element(),
             (_, _, false) => muted_xs(od::NOT_CONNECTED).into_any_element(),
@@ -610,12 +612,25 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             (Some(Ok(list)), _, _) if !list.is_empty() => div().flex().flex_col().gap_2().children(od::order(list).into_iter().enumerate().map(|(i, d)| own_device_row(ix, i, &d, server.shared.clone(), cx))).into_any_element(),
             _ => muted_xs("Loading\u{2026}").into_any_element(),
         };
-        div().flex().flex_col().gap_2().child(div().text_size(px(t::TEXT_SM)).child(name)).child(body)
+        let head = div().flex().items_center().gap_3()
+            .child(gpui::img(icon).flex_none().size(px(32.0)).rounded(px(t::radius_md())))
+            .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(name));
+        div().flex().flex_col().gap_2().child(head).child(body)
     }).collect();
+    let link = div().flex().flex_wrap().gap_2()
+        .child(ui::button("settings-link-device", ui::Tone::Primary, ui::Size::Small).child(us::LINK_DEVICE).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            this.shared.lock().expect("ui state").linking.approve = Some(crate::linking::Approver::Code { wrong: false });
+            cx.notify();
+        })))
+        .child(ui::button("settings-new-device", ui::Tone::Ghost, ui::Size::Small).child(us::NEW_DEVICE).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            crate::pairing::open_link(this);
+            cx.notify();
+        })));
     container()
         .child(heading(us::DEVICES_TITLE))
+        .child(group(us::LINK_DEVICE, us::LINK_DEVICE_TEXT).child(link))
         .child(group(od::TITLE, od::DESCRIPTION).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
-            ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).self_start().child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 let now = crate::now_ms();
                 let found: Vec<(usize, String)> = this.servers.iter().enumerate().flat_map(|(ix, s)| {
                     let st = s.shared.lock().expect("ui state");
@@ -635,15 +650,6 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         } else {
             div().flex().flex_col().gap_4().children(servers).into_any_element()
         }))
-        .child(group(us::ADD_DEVICE, us::ADD_DEVICE_TEXT).child(div().flex().child(
-            ui::button("settings-link-device", ui::Tone::Primary, ui::Size::Small).child(us::LINK_DEVICE).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.shared.lock().expect("ui state").linking.approve = Some(crate::linking::Approver::Code { wrong: false });
-                    cx.notify();
-                }),
-            ),
-        )))
         .into_any_element()
 }
 
@@ -1257,35 +1263,11 @@ fn message_history(view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
 }
 
 fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
-    let on = !view.dm_key_warnings_off;
     container()
         .child(heading(us::SECURITY_TITLE))
+        .children(crate::account::stored().is_none().then(|| crate::recovery_key::section(c, cx)))
         .children(crate::passkeys::section(c, cx))
         .child(message_history(view, cx))
-        .child(crate::recovery_key::section(c, cx))
-        .child(group(us::KEY_WARNINGS.0, us::KEY_WARNINGS.1).child(
-            div()
-                .id("key-warnings")
-                .flex()
-                .items_center()
-                .gap_3()
-                .cursor_pointer()
-                .text_size(px(t::TEXT_SM))
-                .child(ui::switch("key-warnings-switch", on))
-                .child(us::KEY_WARNINGS_SWITCH)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    for s in this.servers.iter() {
-                        s.shared.lock().expect("ui state").dm_key_warnings_off = on;
-                    }
-                    this.shared.lock().expect("ui state").dm_key_warnings_off = on;
-                    if on {
-                        crate::local_store::set_item(us::KEY_WARNINGS_OFF_KEY, "1".into());
-                    } else {
-                        crate::local_store::remove_item(us::KEY_WARNINGS_OFF_KEY);
-                    }
-                    cx.notify();
-                })),
-        ))
         .into_any_element()
 }
 
