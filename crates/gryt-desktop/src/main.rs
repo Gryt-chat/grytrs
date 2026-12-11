@@ -1006,6 +1006,7 @@ pub struct ContextMenu {
     pub at: gpui::Point<gpui::Pixels>,
     pub message: String,
     pub file: Option<String>,
+    pub emoji: bool,
 }
 
 pub use gryt_session::state::MemberRow as Row;
@@ -4387,7 +4388,7 @@ impl Client {
 
     fn open_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: Option<String>) {
         let mut st = self.shared.lock().expect("ui state");
-        st.menu = Some(ContextMenu { at, message: message.to_string(), file });
+        st.menu = Some(ContextMenu { at, message: message.to_string(), file, emoji: false });
     }
 
     fn open_row_menu(&self, open: sidebar_menu::Open) {
@@ -9103,6 +9104,18 @@ impl Client {
         });
     }
 
+    fn toggle_menu_picker(&self, window: &mut Window, cx: &mut App) {
+        let open = self.shared.lock().expect("ui state").menu.as_mut().is_some_and(|m| {
+            m.emoji = !m.emoji;
+            m.emoji
+        });
+        self.emoji_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        let field = self.emoji_search.clone();
+        field.update(cx, |f, cx| f.clear(window, cx));
+        let handle = if open { field.read(cx).focus_handle.clone() } else { self.composer.read(cx).focus_handle.clone() };
+        window.focus(&handle, cx);
+    }
+
     fn toggle_picker(&self, message_id: &str, window: &mut Window, cx: &mut App) {
         let open = {
             let mut st = self.shared.lock().expect("ui state");
@@ -11918,7 +11931,7 @@ impl Render for Client {
             .children(pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)))
             .children(pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)))
             .children(pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)))
-            .children(pop("chat_context_menu", &view, |view| chat::context_menu(&view, cx)))
+            .children(pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)))
             .children(pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)))
             .children(pop("sidebar_edit_new_folder", &view, |view| sidebar_edit::new_folder(&view, &self.folder_name, cx)))
             .children(pop("sidebar_edit_edit", &view, |view| sidebar_edit::edit(
