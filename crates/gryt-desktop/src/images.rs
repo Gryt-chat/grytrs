@@ -45,6 +45,84 @@ fn avif_as_pam(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(pam)
 }
 
+const MAX_SIDE: u32 = 8192;
+const MAX_FRAMES: usize = 2000;
+const MAX_PIXELS: u64 = 1 << 27;
+
+fn too_big(content_type: &str, bytes: &[u8]) -> bool {
+    let (canvas, frames) = if is_avif(content_type, bytes) {
+        let sizes = avif_sizes(bytes);
+        if sizes.is_empty() {
+            return true;
+        }
+        ((0, 0), sizes)
+    } else {
+        match format_of(content_type, bytes) {
+            Some(ImageFormat::Gif) => gif_frames(bytes),
+            Some(ImageFormat::Webp) => webp_frames(bytes),
+            _ => return false,
+        }
+    };
+    let pixels = canvas.0 as u64 * canvas.1 as u64 * frames.len().max(1) as u64;
+    frames.len() > MAX_FRAMES || pixels > MAX_PIXELS || frames.iter().chain([&canvas]).any(|&(w, h)| w > MAX_SIDE || h > MAX_SIDE)
+}
+
+fn avif_sizes(b: &[u8]) -> Vec<(u32, u32)> {
+    let be = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    b.windows(4).enumerate().filter(|(_, w)| *w == b"ispe").filter_map(|(at, _)| Some((be(at + 8)?, be(at + 12)?))).collect()
+}
+
+fn gif_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
+    let le = |at: usize| Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32);
+    let table = |packed: u8| -> usize { if packed & 0x80 != 0 { 3 << ((packed & 7) + 1) } else { 0 } };
+    let skip_blocks = |mut at: usize| loop {
+        let n = *b.get(at)? as usize;
+        at += 1 + n;
+        if n == 0 {
+            return Some(at);
+        }
+    };
+    let (Some(canvas), Some(&packed)) = (le(6).zip(le(8)), b.get(10)) else { return ((0, 0), Vec::new()) };
+    let mut frames = Vec::new();
+    let mut at = Some(13 + table(packed));
+    while let Some(here) = at {
+        at = match b.get(here) {
+            Some(0x21) => skip_blocks(here + 2),
+            Some(0x2c) => {
+                frames.extend(le(here + 5).zip(le(here + 7)));
+                b.get(here + 9).and_then(|&p| skip_blocks(here + 10 + table(p) + 1))
+            }
+            _ => None,
+        };
+    }
+    (canvas, frames)
+}
+
+fn webp_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
+    let le24 = |at: usize| Some(u32::from_le_bytes([*b.get(at)?, *b.get(at + 1)?, *b.get(at + 2)?, 0]) + 1);
+    let le14 = |at: usize| Some((u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) & 0x3fff) as u32);
+    let mut canvas = None;
+    let mut frames = Vec::new();
+    let mut at = 12usize;
+    while let Some(head) = b.get(at..).and_then(|rest| rest.get(..8)) {
+        let (tag, size) = head.split_at(4);
+        let size = u32::from_le_bytes(size.try_into().expect("four bytes")) as usize;
+        let body = at + 8;
+        match tag {
+            b"VP8X" => canvas = le24(body + 4).zip(le24(body + 7)),
+            b"ANMF" => frames.extend(le24(body + 6).zip(le24(body + 9))),
+            b"VP8 " => frames.extend(le14(body + 6).zip(le14(body + 8))),
+            b"VP8L" => frames.extend(b.get(body + 1..body + 5).map(|v| {
+                let v = u32::from_le_bytes(v.try_into().expect("four bytes"));
+                ((v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1)
+            })),
+            _ => {}
+        }
+        at = body.saturating_add(size).saturating_add(size & 1);
+    }
+    (canvas.or(frames.first().copied()).unwrap_or((0, 0)), frames)
+}
+
 fn format_of(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
     let mime = content_type.split(';').next().unwrap_or("").trim();
     let by_mime = match mime {
@@ -95,6 +173,10 @@ impl Images {
                     None => rt.block_on(gryt_core::http::get(&url, CAP)),
                 };
                 let image = match got {
+                    Ok(r) if r.status == 200 && too_big(&r.content_type, &r.body) => {
+                        eprintln!("image    too large to decode for {url}");
+                        None
+                    }
                     Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
                         Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
                         None => {
@@ -197,6 +279,55 @@ mod tests {
         allow_local("/tmp/staged.png");
         assert!(local_allowed("/tmp/staged.png"));
         assert!(!local_allowed("/tmp/other.png"));
+    }
+
+    fn gif(canvas: u16, frame: u16, frames: usize) -> Vec<u8> {
+        let mut b = b"GIF89a".to_vec();
+        b.extend([canvas.to_le_bytes(), canvas.to_le_bytes()].concat());
+        b.extend([0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff]);
+        for _ in 0..frames {
+            b.extend([0x21, 0xf9, 4, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0]);
+            b.extend([frame.to_le_bytes(), frame.to_le_bytes()].concat());
+            b.extend([0, 2, 2, 0x44, 1, 0]);
+        }
+        b.push(0x3b);
+        b
+    }
+
+    fn webp(canvas: u32, frames: usize) -> Vec<u8> {
+        let side = (canvas - 1).to_le_bytes();
+        let mut b = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x02\0\0\0".to_vec();
+        b.extend([&side[..3], &side[..3]].concat());
+        for _ in 0..frames {
+            b.extend(b"ANMF\x10\0\0\0\0\0\0\0\0\0");
+            b.extend([&side[..3], &side[..3], &[0, 0, 0, 0]].concat());
+        }
+        b
+    }
+
+    fn avif(side: u32) -> Vec<u8> {
+        [&b"\0\0\0\x14ispe\0\0\0\0"[..], &side.to_be_bytes(), &side.to_be_bytes()].concat()
+    }
+
+    #[test]
+    fn pictures_too_large_to_decode_are_refused_from_the_header() {
+        assert_eq!(gif_frames(&gif(1, 1, 1)), ((1, 1), vec![(1, 1)]));
+        assert!(!too_big("image/gif", &gif(480, 480, 300)));
+        assert!(too_big("image/gif", &gif(65535, 1, 1)));
+        assert!(too_big("image/gif", &gif(1, 65535, 1)));
+        assert!(too_big("image/gif", &gif(1, 1, MAX_FRAMES + 1)));
+        assert!(too_big("image/gif", &gif(4000, 4000, 10)));
+
+        assert_eq!(webp_frames(&webp(400, 2)), ((400, 400), vec![(400, 400), (400, 400)]));
+        assert!(!too_big("image/webp", &webp(1000, 100)));
+        assert!(too_big("", &webp(20000, 1)));
+        assert!(too_big("image/webp", &webp(1000, 200)));
+
+        assert!(!too_big("image/avif", &avif(512)));
+        assert!(too_big("image/avif", &avif(65535)));
+        assert!(too_big("image/avif", b"no size here"));
+        assert!(!too_big("", include_bytes!("../testdata/avatar-thumb.avif")));
+        assert!(!too_big("image/png", &[]));
     }
 
     #[test]
