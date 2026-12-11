@@ -14,6 +14,9 @@ struct Pick {
     hsv: Hsv,
     drag: Option<Part>,
     on_pick: OnPick,
+    last: Option<std::time::Instant>,
+    pending: bool,
+    scheduled: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,6 +27,7 @@ pub enum Part {
 
 static PICK: Mutex<Option<Pick>> = Mutex::new(None);
 static PICK_AREAS: Mutex<[Option<gpui::Bounds<gpui::Pixels>>; 2]> = Mutex::new([None, None]);
+const COMMIT_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 const SQUARE_W: f32 = 224.0;
 const STRIP_W: f32 = SQUARE_W - 36.0;
 const SQUARE_H: f32 = 160.0;
@@ -34,6 +38,14 @@ fn with_pick<R>(f: impl FnOnce(&mut Pick) -> R) -> Option<R> {
 
 pub fn is_open(key: &str) -> bool {
     PICK.lock().expect("colour picker").as_ref().is_some_and(|p| p.key == key)
+}
+
+pub fn dragging() -> bool {
+    with_pick(|p| p.drag.is_some()).unwrap_or(false)
+}
+
+pub fn live(key: &str) -> Option<String> {
+    PICK.lock().expect("colour picker").as_ref().filter(|p| p.key == key).map(|p| hsv_to_hex(p.hsv))
 }
 
 pub fn close() {
@@ -47,20 +59,55 @@ pub fn toggle(key: &'static str, value: &str, on_pick: OnPick) {
         return;
     }
     let hsv = hex_to_hsv(value).unwrap_or(Hsv { h: 0.0, s: 0.0, v: 0.0 });
-    *held = Some(Pick { key, hsv, drag: None, on_pick });
+    *held = Some(Pick { key, hsv, drag: None, on_pick, last: None, pending: false, scheduled: false });
 }
 
 pub fn pick_at(c: &mut Client, part: Part, x: f64, y: f64, cx: &mut Context<Client>) {
-    let picked = {
+    let (commit, schedule) = {
         let mut held = PICK.lock().expect("colour picker");
         let Some(p) = held.as_mut() else { return };
         p.hsv = match part {
             Part::Square => at_square(p.hsv.h, x, y),
             Part::Strip => Hsv { h: at_strip(x), ..p.hsv },
         };
+        if p.drag.is_some() && p.last.is_some_and(|t| t.elapsed() < COMMIT_EVERY) {
+            p.pending = true;
+            (None, !std::mem::replace(&mut p.scheduled, true))
+        } else {
+            p.last = Some(std::time::Instant::now());
+            p.pending = false;
+            (Some((p.key, hsv_to_hex(p.hsv), p.on_pick)), false)
+        }
+    };
+    if let Some((key, hex, on_pick)) = commit {
+        on_pick(c, key, hex, cx);
+    }
+    if schedule {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COMMIT_EVERY).await;
+            let _ = this.update(cx, |c, cx| flush(c, cx));
+        })
+        .detach();
+    }
+}
+
+fn flush(c: &mut Client, cx: &mut Context<Client>) {
+    let (key, hex, on_pick) = {
+        let mut held = PICK.lock().expect("colour picker");
+        let Some(p) = held.as_mut() else { return };
+        p.scheduled = false;
+        if !std::mem::take(&mut p.pending) {
+            return;
+        }
+        p.last = Some(std::time::Instant::now());
         (p.key, hsv_to_hex(p.hsv), p.on_pick)
     };
-    (picked.2)(c, picked.0, picked.1, cx);
+    on_pick(c, key, hex, cx);
+}
+
+fn end_drag(c: &mut Client, cx: &mut Context<Client>) {
+    with_pick(|p| p.drag = None);
+    flush(c, cx);
 }
 
 fn pick_from(c: &mut Client, part: Part, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Client>) {
@@ -100,7 +147,7 @@ pub fn take_eyedropper(cx: &mut Context<Client>) {
 pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let mut held = PICK.lock().expect("colour picker");
     let p = held.as_mut()?;
-    if hsv_to_hex(p.hsv) != value {
+    if p.drag.is_none() && !p.pending && hsv_to_hex(p.hsv) != value {
         if let Some(mut next) = hex_to_hsv(value) {
             if next.s == 0.0 || next.v == 0.0 {
                 next.h = p.hsv.h;
@@ -194,15 +241,20 @@ pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .on_mouse_move(cx.listener(|c, e: &gpui::MouseMoveEvent, window, cx| {
                         let Some(part) = with_pick(|p| p.drag).flatten() else { return };
                         if e.pressed_button != Some(MouseButton::Left) {
-                            with_pick(|p| p.drag = None);
+                            end_drag(c, cx);
                             return;
                         }
                         pick_from(c, part, e.position, cx);
                         window.refresh();
                     }))
-                    .on_mouse_up(MouseButton::Left, |_, _, _| {
-                        with_pick(|p| p.drag = None);
-                    })
+                    .on_mouse_up(MouseButton::Left, cx.listener(|c, _, window, cx| {
+                        end_drag(c, cx);
+                        window.refresh();
+                    }))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(|c, _, window, cx| {
+                        end_drag(c, cx);
+                        window.refresh();
+                    }))
                     .on_mouse_down_out(|_, window, _| {
                         *PICK.lock().expect("colour picker") = None;
                         window.refresh();
