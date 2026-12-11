@@ -11963,7 +11963,7 @@ impl Render for Client {
         let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
         let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
             // Gryt springs the width and the gutter together and lets the content reflow.
-            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::PANEL_HEIGHT, voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| panel_motion::voice_slot(p, width, full)));
+            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
