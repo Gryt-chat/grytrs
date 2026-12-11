@@ -22,12 +22,15 @@ const SENDS_PER_WINDOW: u32 = 30;
 const SEND_WINDOW: Duration = Duration::from_secs(10);
 
 fn settle(effects: Vec<(String, Effect)>, sends: &mut BTreeMap<String, (Instant, u32)>, now: Instant) -> Vec<(String, Effect)> {
-    let last_status: BTreeMap<&str, usize> = effects.iter().enumerate().filter(|(_, (_, e))| matches!(e, Effect::Status(_))).map(|(i, (id, _))| (id.as_str(), i)).collect();
+    let last = |want: fn(&Effect) -> bool| -> BTreeMap<&str, usize> { effects.iter().enumerate().filter(|(_, (_, e))| want(e)).map(|(i, (id, _))| (id.as_str(), i)).collect() };
+    let last_status = last(|e| matches!(e, Effect::Status(_)));
+    let last_card = last(|e| matches!(e, Effect::Card(_)));
     let keep: Vec<bool> = effects
         .iter()
         .enumerate()
         .map(|(i, (id, e))| match e {
             Effect::Status(_) => last_status.get(id.as_str()) == Some(&i),
+            Effect::Card(_) => last_card.get(id.as_str()) == Some(&i),
             Effect::Send { .. } => {
                 let (start, n) = sends.entry(id.clone()).or_insert((now, 0));
                 if now.duration_since(*start) >= SEND_WINDOW {
@@ -168,6 +171,7 @@ pub fn sync(c: &mut Client) {
             }
             Effect::Card(card) => crate::rich_presence::set_addon_card(&id, card.and_then(|c| ad::addon_card(&id, &c, crate::rich_presence::now_ms()))),
             Effect::Media(on) => crate::now_playing::want(on),
+            Effect::Stopped(name) => c.toast_bad("addon-stopped", &format!("{name} was turned off because it used too much processing time.")),
         }
     }
 }
@@ -194,13 +198,14 @@ mod tests {
     fn only_the_latest_status_goes_out_and_sends_are_rate_limited() {
         let status = |id: &str, s: &str| (id.to_string(), Effect::Status(s.into()));
         let send = |id: &str| (id.to_string(), Effect::Send { topic: "t".into(), data: Value::Null, host: None });
-        let mut effects = vec![status("a", "1"), status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel)];
+        let card = |id: &str, c: Option<Value>| (id.to_string(), Effect::Card(c));
+        let mut effects = vec![card("a", Some(json!({ "name": "x" }))), status("a", "1"), status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel), card("a", None)];
         effects.extend((0..SENDS_PER_WINDOW + 5).map(|_| send("a")));
         effects.push(send("b"));
         let mut sends = BTreeMap::new();
         let now = Instant::now();
         let got = settle(effects, &mut sends, now);
-        assert_eq!(got[..3], [status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel)]);
+        assert_eq!(got[..4], [status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel), card("a", None)]);
         assert_eq!(got.iter().filter(|(id, e)| id == "a" && matches!(e, Effect::Send { .. })).count(), SENDS_PER_WINDOW as usize);
         assert_eq!(got.last(), Some(&send("b")));
         assert!(settle(vec![send("a")], &mut sends, now + Duration::from_secs(1)).is_empty());
