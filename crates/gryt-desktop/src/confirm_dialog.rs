@@ -121,7 +121,7 @@ pub fn confirm(c: Confirm) -> AnyElement {
         buttons = buttons.child(ui::button((id, 1usize), ui::Tone::Secondary, ui::Size::Small).child(label).on_mouse_down(MouseButton::Left, on_secondary));
     }
     let yes = ui::button((id, 2usize), tone, ui::Size::Small).child(confirm_label);
-    buttons = buttons.child(if off { yes.opacity(0.5).cursor_default() } else { yes.on_mouse_down(MouseButton::Left, on_confirm) });
+    buttons = buttons.child(if off { ui::off(yes) } else { yes.on_mouse_down(MouseButton::Left, on_confirm) });
     let body = popup(width, title)
         .children(desc.map(description))
         .when(!children.is_empty(), |d| d.child(div().mt_4().flex().flex_col().gap_3().children(children)))
