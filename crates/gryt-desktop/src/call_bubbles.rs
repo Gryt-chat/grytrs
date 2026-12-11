@@ -93,7 +93,7 @@ fn one(
         .rounded_br(px(16.0))
         .rounded_bl(px(4.0))
         .when(glass, |d| {
-            d.bg(rgba(0x1416209e)).border_1().border_color(rgba(0xffffff2e))
+            d.bg(rgba(0x1416209e)).backdrop_blur(px(8.0)).border_1().border_color(rgba(0xffffff2e))
         })
         .when(!glass, |d| d.bg(rgb(fill)))
         .shadow_lg()
@@ -230,7 +230,7 @@ fn dots(glass: bool) -> AnyElement {
         .px_3()
         .py(px(10.0))
         .when(glass, |d| {
-            d.bg(rgba(0x1416209e)).border_1().border_color(rgba(0xffffff2e))
+            d.bg(rgba(0x1416209e)).backdrop_blur(px(8.0)).border_1().border_color(rgba(0xffffff2e))
         })
         .when(!glass, |d| d.bg(rgb(PAPER)))
         .children([1.0_f32, 0.7, 0.45].into_iter().enumerate().map(|(i, o)| {
