@@ -10,7 +10,7 @@ fn main() {
         let dm = seed::dm_key_pair(&s, scope).unwrap().public_key;
         let iat = 1_790_000_000 + i64::from(i);
         let binding = dm_binding::sign(&id, &dm, scope, iat);
-        assert_eq!(dm_binding::verify(&binding, scope).unwrap().dm_public_key, dm);
+        assert_eq!(dm_binding::verify(&binding, scope, None).unwrap().dm_public_key, dm);
         let row = serde_json::json!({ "binding": binding, "scope": scope, "dm": b64url(&dm), "thumbprint": id.public_jwk().thumbprint(), "iat": iat });
         println!("{row}");
     }

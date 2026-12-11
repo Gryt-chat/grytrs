@@ -32,7 +32,7 @@ fn person_keys_match() {
 #[test]
 fn person_key_bindings_verify_or_fail_with_gryts_reason() {
     for r in rows("person_binding") {
-        let got = person_key::verify_binding(r["binding"].as_str().unwrap(), r["scope"].as_str().unwrap());
+        let got = person_key::verify_binding(r["binding"].as_str().unwrap(), r["scope"].as_str().unwrap(), None);
         match r.get("ok") {
             Some(ok) => {
                 let v = got.unwrap();

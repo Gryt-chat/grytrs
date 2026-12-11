@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn two_sessions_on_one_store_keep_each_others_peer_pins() {
         let store = Memory::default();
-        let pin = |at| gryt_core::peer_pins::PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: None, first_seen_at: at, last_seen_at: at, compared_at: None };
+        let pin = |at| gryt_core::peer_pins::PeerPin { thumbprint: "t".into(), dm_public_key: "k".into(), person_public_key: None, first_seen_at: at, last_seen_at: at, compared_at: None, dm_proven_at: None, person_proven_at: None };
         let (a, b) = (load_peer_pins(&store), load_peer_pins(&store));
         let mut a_after = a.clone();
         a_after.insert("a.example u1".into(), pin(1));

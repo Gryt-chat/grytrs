@@ -45,11 +45,11 @@ fn keys(v: &Value) -> Result<DmKeyPair, String> {
 }
 
 fn verified_dm(v: &dm_binding::Verified) -> Value {
-    json!({ "dmPublicKey": hex(&v.dm_public_key), "identityThumbprint": v.identity_thumbprint, "scope": v.scope, "signedAt": v.signed_at })
+    json!({ "dmPublicKey": hex(&v.dm_public_key), "identityThumbprint": v.identity_thumbprint, "scope": v.scope, "signedAt": v.signed_at, "proven": v.proven })
 }
 
 fn verified_person(v: &person_key::Verified) -> Value {
-    json!({ "personPublicKey": hex(&v.person_public_key), "identityThumbprint": v.identity_thumbprint, "scope": v.scope, "signedAt": v.signed_at })
+    json!({ "personPublicKey": hex(&v.person_public_key), "identityThumbprint": v.identity_thumbprint, "scope": v.scope, "signedAt": v.signed_at, "proven": v.proven })
 }
 
 fn decision(d: &Decision) -> Value {
@@ -158,7 +158,7 @@ fn pins_step(pins: &mut Pins, a: &Value) -> Out {
         "listPeerPins" => json!(*pins),
         "getPeerPin" => json!(peer_pins::get(pins, scope, member)),
         "pinPeerKey" => {
-            let v = dm_binding::verify(text(&a["binding"]), scope)?;
+            let v = dm_binding::verify(text(&a["binding"]), scope, Some(member))?;
             json!(peer_pins::pin_peer_key(pins, scope, member, &v, a["now"].as_i64().unwrap()))
         }
         "markPeerCompared" => {
@@ -176,7 +176,7 @@ fn pins_step(pins: &mut Pins, a: &Value) -> Out {
         "evaluatePeerKey" => decision(&peer_pins::evaluate(pins, scope, member, opt(&a["binding"]))),
         "evaluatePersonKey" => person_decision(&peer_pins::evaluate_person(pins, scope, member, opt(&a["binding"]))),
         "pinPersonKey" => {
-            let v = person_key::verify_binding(text(&a["binding"]), scope)?;
+            let v = person_key::verify_binding(text(&a["binding"]), scope, Some(member))?;
             json!(peer_pins::pin_person_key(pins, scope, member, &v, a["now"].as_i64().unwrap()))
         }
         "trustPinnedPersonKeys" => {
@@ -190,7 +190,7 @@ fn pins_step(pins: &mut Pins, a: &Value) -> Out {
                 device_name: String::new(),
                 signed_at: 0,
             };
-            json!(peer_pins::trusts_person_key(pins, scope, &members, &fixed(&a["ownPersonKey"])?, &cert))
+            json!(peer_pins::trusts_person_key(pins, scope, &members, &fixed(&a["ownPersonKey"])?, &cert, a["requireProof"].as_bool().unwrap_or(false)))
         }
         "evaluateMemberKeys" => {
             let members: Vec<Member> = serde_json::from_value(a["members"].clone()).map_err(|e| e.to_string())?;
@@ -235,14 +235,14 @@ fn run(op: &str, a: &Value) -> Out {
         "sealDeviceName" => json!(device_name::seal_with_nonce(&unhex(&a["seed"]), text(&a["name"]), fixed(&a["nonce"])?)),
         "openDeviceName" => json!(device_name::open(&unhex(&a["seed"]), text(&a["sealed"]))),
         "signDmKeyBinding" => json!(dm_binding::sign(&identity(&a["d"])?, &fixed(&a["dmPublicKey"])?, text(&a["scope"]), a["now"].as_i64().unwrap())),
-        "verifyDmKeyBinding" => verified_dm(&dm_binding::verify(text(&a["binding"]), text(&a["scope"]))?),
+        "verifyDmKeyBinding" => verified_dm(&dm_binding::verify(text(&a["binding"]), text(&a["scope"]), opt(&a["memberId"]))?),
         "es256Valid" => json!(dm_binding::es256_valid(&unhex(&a["publicKey"]), &unhex(&a["message"]), &unhex(&a["signature"]))),
         "derivePersonKeyPair" => {
             let k = person_key::derive(&unhex(&a["seed"]), text(&a["scope"]))?;
             json!({ "privateKey": hex(&k.private_key), "publicKey": hex(&k.public_key) })
         }
         "signPersonKeyBinding" => json!(person_key::sign_binding(&identity(&a["d"])?, &fixed(&a["personPublicKey"])?, text(&a["scope"]), a["now"].as_i64().unwrap())),
-        "verifyPersonKeyBinding" => verified_person(&person_key::verify_binding(text(&a["binding"]), text(&a["scope"]))?),
+        "verifyPersonKeyBinding" => verified_person(&person_key::verify_binding(text(&a["binding"]), text(&a["scope"]), opt(&a["memberId"]))?),
         "signDeviceCertificate" => json!(hex(&device_certificate::sign(
             &fixed(&a["personPrivateKey"])?,
             text(&a["scope"]),
@@ -324,7 +324,7 @@ fn run(op: &str, a: &Value) -> Out {
                 .unwrap()
                 .iter()
                 .map(|m| {
-                    let v = || Ok::<_, String>(dm_binding::Verified { dm_public_key: fixed(&m["dm"])?, identity_thumbprint: String::new(), scope: String::new(), signed_at: 0.0 });
+                    let v = || Ok::<_, String>(dm_binding::Verified { dm_public_key: fixed(&m["dm"])?, identity_thumbprint: String::new(), scope: String::new(), signed_at: 0.0, proven: false });
                     let pin = || serde_json::from_value(json!({ "thumbprint": "", "dmPublicKey": "", "firstSeenAt": 0, "lastSeenAt": 0 })).unwrap();
                     let d = match m["kind"].as_str() {
                         None => None,
