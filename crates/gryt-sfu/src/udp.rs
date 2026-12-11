@@ -29,6 +29,13 @@ struct Live {
     challenged: Option<Instant>,
 }
 
+impl Live {
+    fn next(&mut self) -> Option<u32> {
+        self.out = self.out.checked_add(1)?;
+        Some(self.out)
+    }
+}
+
 struct Session {
     id: u32,
     key: LessSafeKey,
@@ -58,12 +65,14 @@ impl Session {
         if b.len() < clear {
             return;
         }
-        let counter = {
+        let (counter, member) = {
             let mut l = self.live.lock().unwrap();
-            l.out = l.out.wrapping_add(1);
-            l.out
+            (l.next(), l.member.clone())
         };
-        let _ = self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr);
+        match counter {
+            Some(counter) => drop(self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr)),
+            None => member.into_iter().for_each(|m| self.hub.end(&m)),
+        }
     }
 }
 
@@ -323,5 +332,23 @@ mod tests {
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()));
         udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, Instant::now());
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.1:9".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn the_last_counter_is_used_once_then_the_session_ends() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let at: SocketAddr = "127.0.0.1:40003".parse().unwrap();
+        udp.receive(&seal::seal(&key, TO_SFU, id, 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), at, Instant::now());
+        let s = udp.sessions.lock().unwrap()[&id].clone();
+        s.live.lock().unwrap().out = u32::MAX - 1;
+        s.send_to(at, &[0; 13]);
+        assert_eq!((s.live.lock().unwrap().out, hub.senders("room").len()), (u32::MAX, 1));
+        s.send_to(at, &[0; 13]);
+        assert_eq!(s.live.lock().unwrap().out, u32::MAX);
+        assert!(hub.senders("room").is_empty() && !udp.sessions.lock().unwrap().contains_key(&id), "the spent session is still joined");
     }
 }

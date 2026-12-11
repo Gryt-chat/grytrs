@@ -168,11 +168,15 @@ impl Hub {
     pub fn drop_peer(&self, peer_id: &str) {
         let found: Vec<Arc<Member>> = self.state.lock().unwrap().rooms.values().filter_map(|r| r.get(peer_id).cloned()).collect();
         for m in found {
-            if let Some(c) = &m.close {
-                c();
-            }
-            self.leave(&m);
+            self.end(&m);
         }
+    }
+
+    pub fn end(&self, m: &Arc<Member>) {
+        if let Some(c) = &m.close {
+            c();
+        }
+        self.leave(m);
     }
 
     pub(crate) fn withholds(&self, to: &Member, from: &Member, audio: bool) -> bool {
