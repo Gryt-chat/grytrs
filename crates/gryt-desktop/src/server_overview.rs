@@ -310,28 +310,41 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         page = page
             .child(
                 div()
-                    .text_size(px(t::TEXT_SM))
-                    .text_color(rgb(t::MUTED))
-                    .child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
+                    .children(can_edit.then(|| {
+                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gryt_core::tour::SHOW_ME_AROUND).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                crate::tour::start_owner(&mut this.shared.lock().expect("ui state"));
+                                cx.notify();
+                            }),
+                        )
+                    })),
             )
             .child(read_only(so::SERVER, &view.host))
-            .child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0))
+            .child(div().relative().child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0)).child(crate::tour::anchor("server-name")))
             .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
             .child(icon_row(s, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
         page = page.child(
-            section(so::UPLOADS)
-                .child(note(if checked { so::UPLOADS_SANDBOXED } else { so::UPLOADS_BARE }, t::TEXT))
-                .child(switch_row(
-                    "ov-video",
-                    so::video_switch(video, s.video_profiles),
-                    so::VIDEO_SWITCH,
-                    can_edit && video,
-                    cx,
-                ))
-                .child(note(if video { so::VIDEO_YES } else { so::VIDEO_NO }, t::MUTED)),
+            div().relative().child(
+                section(so::UPLOADS)
+                    .child(note(if checked { so::UPLOADS_SANDBOXED } else { so::UPLOADS_BARE }, t::TEXT))
+                    .child(switch_row(
+                        "ov-video",
+                        so::video_switch(video, s.video_profiles),
+                        so::VIDEO_SWITCH,
+                        can_edit && video,
+                        cx,
+                    ))
+                    .child(note(if video { so::VIDEO_YES } else { so::VIDEO_NO }, t::MUTED)),
+            ).child(crate::tour::anchor("server-uploads")),
         );
     }
 
@@ -346,11 +359,11 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
     if shows("uploads") {
         page = page
             .child(
-                section(so::LIMITS)
+                div().relative().children(s.media.is_none().then(|| crate::tour::anchor("server-uploads"))).child(section(so::LIMITS)
                     .child(note(so::LIMITS_NOTE, t::TEXT))
                     .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
                     .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
-                    .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0)),
+                    .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0))),
             );
     }
     if shows("chat") {
@@ -425,7 +438,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                 if so::shows_requests_note(s.join) {
                     join = join.child(note(so::REQUESTS_NOTE, t::TEXT));
                 }
-                join
+                div().relative().child(join).child(crate::tour::anchor("server-join"))
             })
             .child(
                 section(so::LAN)
