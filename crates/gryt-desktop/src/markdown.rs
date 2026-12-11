@@ -78,6 +78,7 @@ struct Marks {
     spoiler: bool,
     link: bool,
     mention: Pill,
+    role: Option<u32>,
     name_tag: bool,
     blurred: bool,
     revealed: bool,
@@ -90,11 +91,12 @@ pub struct Ctx<'a> {
     pub revealed: &'a [usize],
     pub server_base: &'a str,
     pub members: &'a [crate::Row],
+    pub roles: &'a [(String, String, Option<u32>)],
 }
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[] }
+        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[] }
     }
 }
 
@@ -187,6 +189,9 @@ impl Marks {
                 s.color = Some(rgba(t::NEUTRAL_9, 1.0));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
             }
+        }
+        if let Some(c) = self.role {
+            s.color = Some(rgba(c, 1.0));
         }
         if self.blurred {
             s.background_color = Some(rgba(t::NEUTRAL_5, 1.0));
@@ -305,7 +310,10 @@ fn pill_for<'a>(
             if ctx.suppress_everyone { Pill::Plain } else { Pill::Hit },
             label.into(),
         ),
-        Target::Role(_) => (Pill::Plain, label.into()),
+        Target::Role(id) => match ctx.roles.iter().find(|(r, _, _)| r == id) {
+            Some((_, name, _)) => (Pill::Plain, format!("@{name}").into()),
+            None => (Pill::Plain, label.into()),
+        },
         Target::Channel { id, host } => {
             let name = host
                 .is_none()
@@ -411,9 +419,13 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                             let click = matches!(pill, Pill::Plain)
                                 && matches!(target, gryt_core::mentions::Target::Channel { .. });
                             out.push(PILL_SIDE, marks, None);
+                            let role = match &target {
+                                gryt_core::mentions::Target::Role(id) => ctx.roles.iter().find(|(r, _, _)| r == id).and_then(|r| r.2),
+                                _ => None,
+                            };
                             out.push(
                                 &word,
-                                Marks { mention: pill, ..marks },
+                                Marks { mention: pill, role, ..marks },
                                 click.then_some(href),
                             );
                             if let Some(tag) = tag {
@@ -676,6 +688,15 @@ three")), [0.0, 0.0, 1.5]);
         assert_eq!(mine.pills[0].0, 3..6);
         assert_eq!(mine.highlights[0].1.background_color, None, "the tint is painted round, behind the text");
         assert!(mine.links.is_empty(), "a user pill goes nowhere");
+    }
+
+    #[test]
+    fn a_role_mention_takes_the_roles_name_and_colour() {
+        let roles = vec![("mods".to_string(), "Mods".to_string(), Some(0x336699))];
+        let ctx = Ctx { roles: &roles, ..Ctx::default() };
+        let l = parse_with("[@old](role:mods)", &ctx)[0].line.clone();
+        assert_eq!(l.text.trim_matches('\u{2009}'), "@Mods");
+        assert!(l.highlights.iter().any(|(_, h)| h.color == Some(rgba(0x336699, 1.0))));
     }
 
     #[test]

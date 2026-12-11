@@ -567,11 +567,10 @@ here, ahead of everything else, against the TSX.
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
       `mentionTokens.ts`, which is byte for byte the same in client and mobile.
-      Three gaps GPUI forces: a highlight range cannot be rounded or padded, so
-      a mention pill is colours only; there is no blur filter on a text run, so
-      a flagged word is covered in its own background rather than smeared; and
-      a role mention draws as somebody else's because this client has no role
-      list to check against.
+      Two gaps GPUI forces: a highlight range cannot be rounded or padded, so
+      a mention pill is colours only; and there is no blur filter on a text run,
+      so a flagged word is covered in its own background rather than smeared.
+      A role mention carries the role's name and colour, as Gryt's does.
 - [x] `BotTag`, `PresenceDot` — and `memberStatus.ts`, which names and colours
       a presence in one place
 - [x] `NameTag` — and `nameTags.ts`, the other file that is byte for byte the
