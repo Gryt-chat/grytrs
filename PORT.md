@@ -3620,8 +3620,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       stand-in feed: auto off announced v0.1.1 with download now, beta on
       downloaded 0.2.0-beta.1 to ready, and Restart and update from a
       Gryt-signed scratch bundle swapped the app.
-      Not yet: a translocated app (it waits until moved). The download
-      has no percentage, since it's fetched in one piece.
+      The download is read in chunks against its Content-Length, so the
+      status line and the toast say "Downloading v1.2.3… 42%" as
+      electron-updater's progress does, and the whole file is still checked
+      against the manifest's SHA-512 and size before it's unpacked.
+      Not yet: a translocated app (it waits until moved).
       Plugins run as wasm, not JavaScript (ADDONS.md).
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows

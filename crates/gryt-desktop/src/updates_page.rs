@@ -41,7 +41,7 @@ fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
     match state {
         State::Checking => ("Checking for updates\u{2026}".into(), None),
         State::Available(v) => (format!("Update v{v} is available"), None),
-        State::Downloading(v) => (format!("Downloading v{v}\u{2026} "), None),
+        State::Downloading(v, pct) => (format!("Downloading v{v}\u{2026} {}", pct.map_or(String::new(), |p| format!("{p}%"))), None),
         State::Ready(v) => (format!("v{v} is ready to install"), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
         State::UpToDate => ("Gryt is up to date".into(), Some((icons::CHECK_CIRCLE_FILL, t::SUCCESS_9))),
         State::Failed(e) => (format!("Update error: {e}"), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
