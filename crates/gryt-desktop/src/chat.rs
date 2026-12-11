@@ -4286,17 +4286,29 @@ fn link_settle(
 thread_local! {
     static FORMAT_BAR: crate::chat_motion::Ghost<(String, std::ops::Range<usize>)> = const { crate::chat_motion::Ghost::new() };
     static TYPING: crate::chat_motion::Ghost<(String, Option<(String, String)>)> = const { crate::chat_motion::Ghost::new() };
+    static THREAD_TYPING: crate::chat_motion::Ghost<(String, Option<(String, String)>)> = const { crate::chat_motion::Ghost::new() };
 }
 
 fn typing_line(view: &Shared) -> Option<AnyElement> {
     let now = view.typing_line().map(|label| (label, view.typing.first().cloned()));
-    let v = crate::chat_motion::amount("typing-line", now.is_some(), gryt_core::spring::QUICK);
-    let (label, first) = TYPING.with(|g| g.hold(now, v))?;
+    typing_row(view, "typing-line", now, &TYPING)
+}
+
+pub fn thread_typing_line(view: &Shared) -> Option<AnyElement> {
+    let now = view.thread_typing_line().map(|label| (label, view.thread_typing.first().cloned()));
+    typing_row(view, "thread-typing-line", now, &THREAD_TYPING)
+}
+
+type Typers = (String, Option<(String, String)>);
+
+fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'static std::thread::LocalKey<crate::chat_motion::Ghost<Typers>>) -> Option<AnyElement> {
+    let v = crate::chat_motion::amount(key, now.is_some(), gryt_core::spring::QUICK);
+    let (label, first) = ghost.with(|g| g.hold(now, v))?;
     let first = first.map(|(id, name)| {
         let worn = view.members.iter().find(|m| m.id == id).and_then(|m| m.worn.clone());
         crate::ui::avatar_for(&name, worn.as_deref(), None, 16.0).flex_none()
     });
-    let full = crate::probe::bounds("typing-line").map_or(22.0, |b| f32::from(b.size.height));
+    let full = crate::probe::bounds(key).map_or(22.0, |b| f32::from(b.size.height));
     let line = div()
         .relative()
         .flex_none()
@@ -4306,7 +4318,7 @@ fn typing_line(view: &Shared) -> Option<AnyElement> {
         .pt(px(2.0))
         .px(px(12.0))
         .pb(px(4.0))
-        .child(crate::probe::probe("typing-line"))
+        .child(crate::probe::probe(key))
         .children(first)
         .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
     Some(div().flex_none().overflow_hidden().h(px(full * v.clamp(0.0, 1.0))).opacity(v.clamp(0.0, 1.0)).child(line).into_any_element())

@@ -9,6 +9,70 @@ use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
 pub const WIDTH: f32 = 380.0;
+const NEAR_TOP: f32 = 120.0;
+const NEAR_BOTTOM: f32 = 80.0;
+
+#[derive(Default)]
+struct Follow {
+    thread: String,
+    last: Option<String>,
+    first: Option<String>,
+    anchor: Option<(gpui::Pixels, gpui::Pixels)>,
+}
+
+thread_local! {
+    static FOLLOW: std::cell::RefCell<Follow> = std::cell::RefCell::new(Follow::default());
+}
+
+fn wants_older(scroll: &gpui::ScrollHandle, open: &Open) -> bool {
+    !open.loading_older
+        && open.has_older
+        && scroll.max_offset().y > px(0.0)
+        && -scroll.offset().y <= px(NEAR_TOP)
+        && FOLLOW.with_borrow(|f| f.anchor.is_none())
+}
+
+pub fn ask_older(scroll: &gpui::ScrollHandle, open: &Open) -> Option<(String, String, String)> {
+    if !wants_older(scroll, open) {
+        return None;
+    }
+    let at = -scroll.offset().y;
+    let oldest = open.replies.first()?.fetch_cursor()?;
+    let max = scroll.max_offset().y;
+    FOLLOW.with_borrow_mut(|f| f.anchor = Some((max - at, max)));
+    Some((open.thread.thread_id.clone(), open.thread.conversation_id.clone(), oldest))
+}
+
+fn follow(open: &Open, scroll: &gpui::ScrollHandle) -> bool {
+    let max = scroll.max_offset().y;
+    let at = -scroll.offset().y;
+    let first = open.replies.first().map(|m| m.message_id.clone());
+    let last = open.replies.last().map(|m| m.message_id.clone());
+    FOLLOW.with_borrow_mut(|f| {
+        if f.thread != open.thread.thread_id {
+            *f = Follow { thread: open.thread.thread_id.clone(), last, first, anchor: None };
+            scroll.scroll_to_bottom();
+            return true;
+        }
+        let mut again = false;
+        if let Some((from_bottom, was)) = f.anchor {
+            if f.first != first {
+                if max > was {
+                    scroll.set_offset(gpui::point(px(0.0), -(max - from_bottom)));
+                    f.anchor = None;
+                    f.first = first;
+                }
+                again = true;
+            } else if !open.loading_older {
+                f.anchor = None;
+            }
+        } else if f.last != last && max - at < px(NEAR_BOTTOM) {
+            scroll.scroll_to_bottom();
+        }
+        f.last = last;
+        again
+    })
+}
 
 pub use gryt_session::state::OpenThread as Open;
 
@@ -240,6 +304,12 @@ pub fn panel(
     }
     rows.extend(open.replies.iter().cloned());
     let root_at = usize::from(open.root.is_some());
+    if follow(&open, scroll) {
+        cx.notify();
+    }
+    if wants_older(scroll, &open) {
+        let _ = actions.send(crate::debug::Request::Thread("older".into()));
+    }
 
     let body = div()
         .relative()
@@ -262,6 +332,10 @@ pub fn panel(
             div()
                 .id("thread-scroll")
                 .track_scroll(scroll)
+                .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                    this.thread_scrolled();
+                    cx.notify();
+                }))
                 .flex_1()
                 .min_h(px(0.0))
                 .pb_2()
@@ -337,7 +411,7 @@ pub fn panel(
         .pt(px(10.0))
         .pb(px(14.0));
     let reply = if takes_replies(&open.thread) {
-        reply.child(composer.clone())
+        reply.children(crate::chat::thread_typing_line(view)).child(composer.clone())
     } else {
         reply.child(
             div()
