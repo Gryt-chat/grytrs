@@ -3148,7 +3148,7 @@ fn row_inner(
                 .when(shown <= 0.0, |d| d.invisible())
                 .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
         })
-        .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m)).then(|| unencrypted_dot(ix, align_right)))
+        .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m) && !view.dm_open.as_deref().is_some_and(|id| crate::not_encrypted::marks_hidden(&view.host, id))).then(|| unencrypted_dot(ix, align_right)))
         .children(reply_quote(&m, messages, &seen))
         .map(|d| {
             if hidden == 0 {
@@ -3568,6 +3568,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
             crate::compare_codes::open(this, &p.server_user_id, &p.nickname);
             cx.notify();
         })).into_any_element(),
+        None if clear => crate::not_encrypted::badge(encrypted, view, &c, &server, cx),
         None => encrypted.into_any_element(),
     };
     let subtitle = div()
