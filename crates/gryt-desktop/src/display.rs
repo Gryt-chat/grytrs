@@ -154,8 +154,8 @@ fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::D
                 .flex()
                 .justify_between()
                 .items_center()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(title))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(readout)),
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(title))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(readout)),
         )
         .child(control)
 }
@@ -164,7 +164,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let font = CHAT_FONT.load(Ordering::Relaxed);
     let emoji = EMOJI_SIZE.load(Ordering::Relaxed);
     let scale = UI_SCALE.load(Ordering::Relaxed);
-    let muted = |text: &'static str| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text);
+    let muted = |text: &'static str| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text);
     div()
         .flex()
         .flex_col()
@@ -178,7 +178,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     div()
                         .id("ui-scale-reset")
                         .w_auto()
-                        .text_size(px(t::TEXT_XS))
+                        .text_size(px(t::TEXT_XS)).line_height(px(16.0))
                         .text_color(rgb(t::ACCENT_11))
                         .cursor_pointer()
                         .child("Reset to 100%")
@@ -204,7 +204,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     .items_center()
                     .gap_2()
                     .pt_1()
-                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Preview:"))
+                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child("Preview:"))
                     .child(div().text_size(px(emoji as f32)).line_height(px(emoji as f32 * 1.25)).child("\u{1f600}")),
             ),
         )
