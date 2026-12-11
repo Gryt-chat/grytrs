@@ -235,7 +235,11 @@ pub async fn send_watched(
     body: Option<&Body<'_>>,
     watch: Option<Watcher<'_>>,
 ) -> Result<Response, Error> {
-    send_full(method, url, cap, bearer, body, watch, &[]).await
+    send_full(method, url, cap, bearer, body, watch, &[], None).await
+}
+
+pub async fn get_downloading(url: &str, cap: usize, bearer: Option<&str>, watch: Watcher<'_>) -> Result<Response, Error> {
+    send_full("GET", url, cap, bearer, None, None, &[], Some(watch)).await
 }
 
 pub async fn post_with_headers(
@@ -244,7 +248,7 @@ pub async fn post_with_headers(
     body: &Body<'_>,
     extra: &[(&str, &str)],
 ) -> Result<Response, Error> {
-    send_full("POST", url, cap, None, Some(body), None, extra).await
+    send_full("POST", url, cap, None, Some(body), None, extra, None).await
 }
 
 pub async fn send_with_headers(
@@ -255,7 +259,7 @@ pub async fn send_with_headers(
     body: Option<&Body<'_>>,
     extra: &[(&str, &str)],
 ) -> Result<Response, Error> {
-    send_full(method, url, cap, bearer, body, None, extra).await
+    send_full(method, url, cap, bearer, body, None, extra, None).await
 }
 
 async fn send_full(
@@ -266,6 +270,7 @@ async fn send_full(
     body: Option<&Body<'_>>,
     watch: Option<Watcher<'_>>,
     extra: &[(&str, &str)],
+    reading: Option<Watcher<'_>>,
 ) -> Result<Response, Error> {
     let parts = split(url)?;
     let head = request(method, parts.authority, parts.path, bearer, body, extra);
@@ -280,11 +285,11 @@ async fn send_full(
             .await
             .map_err(err)?;
         write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap).await?;
+        read_capped(&mut stream, &mut raw, cap, reading).await?;
     } else {
         let mut stream = socket;
         write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap).await?;
+        read_capped(&mut stream, &mut raw, cap, reading).await?;
     }
     parse(raw)
 }
@@ -356,11 +361,12 @@ pub fn boundary() -> String {
     format!("----grytdesktop{now:016x}{n:04x}")
 }
 
-async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize) -> Result<(), Error>
+async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize, reading: Option<Watcher<'_>>) -> Result<(), Error>
 where
     S: tokio::io::AsyncRead + Unpin,
 {
     let mut buf = [0u8; 16 * 1024];
+    let mut sized: Option<(usize, u64)> = None;
     loop {
         let n = match stream.read(&mut buf).await {
             Ok(n) => n,
@@ -374,7 +380,20 @@ where
             return Err(err(format!("response is larger than {cap} bytes")));
         }
         into.extend_from_slice(&buf[..n]);
+        if let Some(reading) = reading {
+            sized = sized.or_else(|| body_size(into));
+            if let Some((start, total)) = sized {
+                reading((into.len() - start) as u64, total);
+            }
+        }
     }
+}
+
+fn body_size(raw: &[u8]) -> Option<(usize, u64)> {
+    let at = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&raw[..at]).to_ascii_lowercase();
+    let total = head.lines().find_map(|l| l.strip_prefix("content-length:"))?.trim().parse().ok()?;
+    Some((at + 4, total))
 }
 
 fn complete(raw: &[u8]) -> bool {
@@ -398,6 +417,13 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_download_size_is_the_content_length_and_where_the_body_starts() {
+        assert_eq!(body_size(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nab"), Some((38, 7)));
+        assert_eq!(body_size(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n"), None, "headers still arriving");
+        assert_eq!(body_size(b"HTTP/1.1 200 OK\r\n\r\nab"), None, "no length to go by");
+    }
 
     #[test]
     fn a_response_is_complete_only_when_its_body_is() {

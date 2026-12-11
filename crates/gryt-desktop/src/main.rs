@@ -7590,15 +7590,6 @@ impl Client {
                 st.import_problem = Some("No emotes found on that link.".into());
                 return;
             }
-            let cut = emotes.len() > emote_import::ROWS;
-            let emotes: Vec<_> = emotes.into_iter().take(emote_import::ROWS).collect();
-            if cut {
-                st.import_problem = Some(format!(
-                    "Showing the first {} of that listing.",
-                    emote_import::ROWS
-                ));
-            }
-
             let mut winners: Vec<(String, usize)> = Vec::new();
             for (at, e) in emotes.iter().enumerate() {
                 let name = core::sanitize_name(&e.code);
@@ -7636,6 +7627,10 @@ impl Client {
             emote_import::settle(&mut st.import_emotes, &existing);
             st.import_emotes.iter().map(|r| r.name.clone()).collect::<Vec<_>>()
         };
+        while self.import_names.len() < names.len() {
+            let target = self.target.clone();
+            self.import_names.push(cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode")));
+        }
         self.sync_import_fields(&names, cx);
         self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
@@ -7724,13 +7719,12 @@ impl Client {
 
     pub fn import_emotes(&mut self, cx: &mut Context<Self>) {
         self.read_import_fields(cx);
-        let next = {
-            let st = self.shared.lock().expect("ui state");
-            st.import_emotes
-                .iter()
-                .position(|r| r.selected && r.check.error.is_none() && r.status != emote_import::Status::Uploading)
-        };
-        if let Some(at) = next {
+        for _ in 0..emote_import::CONCURRENCY {
+            let next = {
+                let st = self.shared.lock().expect("ui state");
+                emote_import::next_to_import(&st.import_emotes, true)
+            };
+            let Some(at) = next else { break };
             self.import_one(at, cx);
         }
     }
@@ -7771,7 +7765,7 @@ impl Client {
                 row.selected = !ok;
                 row.progress = 0;
             }
-            st.importing = false;
+            st.importing = emote_import::in_flight(&st.import_emotes) || emote_import::next_to_import(&st.import_emotes, false).is_some();
             drop(st);
             if ok {
                 custom_emoji::cache().refresh(&base);
@@ -7783,11 +7777,7 @@ impl Client {
             let _ = this.update(cx, |this, cx| {
                 let next = {
                     let st = this.shared.lock().expect("ui state");
-                    st.import_emotes.iter().position(|r| {
-                        r.selected
-                            && r.check.error.is_none()
-                            && r.status == emote_import::Status::Idle
-                    })
+                    emote_import::next_to_import(&st.import_emotes, false)
                 };
                 if let Some(next) = next {
                     this.import_one(next, cx);
@@ -7816,6 +7806,18 @@ impl Client {
     }
 
     pub fn take_emoji_files(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let max = gryt_core::emoji_files::DEFAULT_MAX_EMOJI_BYTES;
+        let (zips, mut paths): (Vec<_>, Vec<_>) = paths
+            .into_iter()
+            .partition(|p| gryt_core::emoji_files::is_zip(&p.to_string_lossy()));
+        let mut zip_skipped = 0;
+        let mut zip_notes: Vec<String> = Vec::new();
+        for zip in zips {
+            let unpacked = emoji_upload::unpack_zip(&zip, max);
+            zip_skipped += unpacked.skipped;
+            zip_notes.extend(unpacked.note);
+            paths.extend(unpacked.paths);
+        }
         let sized: Vec<(String, u64)> = paths
             .iter()
             .map(|path| {
@@ -7824,10 +7826,11 @@ impl Client {
                 (name, size)
             })
             .collect();
-        let max = gryt_core::emoji_files::DEFAULT_MAX_EMOJI_BYTES;
-        let (taken, skipped) = gryt_core::emoji_files::sort_selection(&sized, max);
+        let (taken, mut skipped) = gryt_core::emoji_files::sort_selection(&sized, max);
+        skipped.unsupported += zip_skipped;
         let mut st = self.shared.lock().expect("ui state");
-        st.emoji_skipped = skipped.line();
+        let notes: Vec<String> = skipped.line().into_iter().chain(zip_notes).collect();
+        st.emoji_skipped = (!notes.is_empty()).then(|| notes.join(" "));
         let existing: Vec<String> = custom_emoji::cache()
             .get(&st.http_base())
             .into_iter()
@@ -7914,11 +7917,12 @@ impl Client {
 
     pub fn upload_all_emoji(&mut self, cx: &mut Context<Self>) {
         self.read_emoji_fields(cx);
-        let next = {
-            let st = self.shared.lock().expect("ui state");
-            emoji_upload::next_to_send(&st.pending_emojis)
-        };
-        if let Some(id) = next {
+        for _ in 0..emoji_upload::CONCURRENCY {
+            let next = {
+                let st = self.shared.lock().expect("ui state");
+                emoji_upload::next_to_send(&st.pending_emojis)
+            };
+            let Some(id) = next else { break };
             self.upload_emoji(id, true, cx);
         }
     }
@@ -7959,7 +7963,7 @@ impl Client {
                 };
                 item.progress = if ok { 100 } else { 0 };
             }
-            st.uploading = false;
+            st.uploading = emoji_upload::in_flight(&st.pending_emojis) || (batch && emoji_upload::next_to_send(&st.pending_emojis).is_some());
             drop(st);
             if ok {
                 custom_emoji::cache().refresh(&base);
@@ -13524,7 +13528,7 @@ fn main() {
                 let import_filter = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Filter emotes...")
                 });
-                let import_names: Vec<_> = (0..emote_import::ROWS)
+                let import_names: Vec<_> = (0..emote_import::START_FIELDS)
                     .map(|_| {
                         let target = target.clone();
                         cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
