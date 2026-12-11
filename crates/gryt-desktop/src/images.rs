@@ -51,7 +51,7 @@ const MAX_PIXELS: u64 = 1 << 27;
 
 fn too_big(content_type: &str, bytes: &[u8]) -> bool {
     let (canvas, frames) = if is_avif(content_type, bytes) {
-        let sizes = avif_sizes(bytes);
+        let sizes = avif_frame_sides(bytes);
         if sizes.is_empty() {
             return true;
         }
@@ -67,9 +67,100 @@ fn too_big(content_type: &str, bytes: &[u8]) -> bool {
     frames.len() > MAX_FRAMES || pixels > MAX_PIXELS || frames.iter().chain([&canvas]).any(|&(w, h)| w > MAX_SIDE || h > MAX_SIDE)
 }
 
-fn avif_sizes(b: &[u8]) -> Vec<(u32, u32)> {
-    let be = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
-    b.windows(4).enumerate().filter(|(_, w)| *w == b"ispe").filter_map(|(at, _)| Some((be(at + 8)?, be(at + 12)?))).collect()
+pub fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    if too_big("", bytes) {
+        return None;
+    }
+    image::load_from_memory(bytes).ok()
+}
+
+fn avif_frame_sides(b: &[u8]) -> Vec<(u32, u32)> {
+    let Ok(avif) = mp4parse::read_avif(&mut std::io::Cursor::new(b), mp4parse::ParseStrictness::Normal) else { return Vec::new() };
+    [avif.primary_item_coded_data(), avif.alpha_item_coded_data()].into_iter().flatten().flat_map(av1_max_frame_sides).collect()
+}
+
+fn av1_max_frame_sides(mut data: &[u8]) -> Vec<(u32, u32)> {
+    let mut sides = Vec::new();
+    while let Some((&header, rest)) = data.split_first() {
+        let rest = if header & 0x04 != 0 { rest.get(1..).unwrap_or_default() } else { rest };
+        let (payload, next) = match (header & 0x02 != 0).then(|| leb128(rest)) {
+            Some(Some((size, rest))) => (rest.get(..size).unwrap_or(rest), rest.get(size..).unwrap_or_default()),
+            Some(None) => break,
+            None => (rest, &[][..]),
+        };
+        if (header >> 3) & 0x0f == 1 {
+            sides.push(sequence_max_frame(payload).unwrap_or((u32::MAX, u32::MAX)));
+        }
+        data = next;
+    }
+    sides
+}
+
+fn leb128(b: &[u8]) -> Option<(usize, &[u8])> {
+    let mut value = 0u64;
+    for (i, &byte) in b.iter().take(8).enumerate() {
+        value |= ((byte & 0x7f) as u64) << (7 * i);
+        if byte & 0x80 == 0 {
+            return Some((usize::try_from(value).ok()?, &b[i + 1..]));
+        }
+    }
+    None
+}
+
+fn sequence_max_frame(payload: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 0usize;
+    let mut f = |n: u32| -> Option<u32> {
+        let mut v = 0u32;
+        for _ in 0..n {
+            v = (v << 1) | ((*payload.get(at / 8)? >> (7 - at % 8)) & 1) as u32;
+            at += 1;
+        }
+        Some(v)
+    };
+    f(4)?;
+    if f(1)? == 1 {
+        f(5)?;
+    } else {
+        let mut buffer_delay_bits = 0;
+        let mut decoder_model = false;
+        if f(1)? == 1 {
+            f(32)?;
+            f(32)?;
+            if f(1)? == 1 {
+                let mut zeros = 0;
+                while f(1)? == 0 {
+                    zeros += 1;
+                    if zeros == 32 {
+                        break;
+                    }
+                }
+                if zeros < 32 {
+                    f(zeros)?;
+                }
+            }
+            decoder_model = f(1)? == 1;
+            if decoder_model {
+                buffer_delay_bits = f(5)? + 1;
+                f(32)?;
+                f(10)?;
+            }
+        }
+        let display_model = f(1)? == 1;
+        for _ in 0..=f(5)? {
+            f(12)?;
+            if f(5)? > 7 {
+                f(1)?;
+            }
+            if decoder_model && f(1)? == 1 {
+                f(buffer_delay_bits * 2 + 1)?;
+            }
+            if display_model && f(1)? == 1 {
+                f(4)?;
+            }
+        }
+    }
+    let (width_bits, height_bits) = (f(4)? + 1, f(4)? + 1);
+    Some((f(width_bits)? + 1, f(height_bits)? + 1))
 }
 
 fn gif_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
@@ -304,10 +395,6 @@ mod tests {
         b
     }
 
-    fn avif(side: u32) -> Vec<u8> {
-        [&b"\0\0\0\x14ispe\0\0\0\0"[..], &side.to_be_bytes(), &side.to_be_bytes()].concat()
-    }
-
     #[test]
     fn pictures_too_large_to_decode_are_refused_from_the_header() {
         assert_eq!(gif_frames(&gif(1, 1, 1)), ((1, 1), vec![(1, 1)]));
@@ -329,11 +416,48 @@ mod tests {
         assert_eq!(webp_frames(&small_canvas_last).0, (8192, 8192));
         assert!(too_big("image/webp", &small_canvas_last));
 
-        assert!(!too_big("image/avif", &avif(512)));
-        assert!(too_big("image/avif", &avif(65535)));
-        assert!(too_big("image/avif", b"no size here"));
+        assert_eq!(avif_frame_sides(include_bytes!("../testdata/avatar-thumb.avif")), vec![(128, 128)]);
         assert!(!too_big("", include_bytes!("../testdata/avatar-thumb.avif")));
+        assert!(too_big("image/avif", b"no size here"));
         assert!(!too_big("image/png", &[]));
+    }
+
+    #[test]
+    fn an_avif_is_measured_by_its_av1_header_not_its_ispe_box() {
+        let mut wide = include_bytes!("../testdata/wide-8200.avif").to_vec();
+        assert_eq!(avif_frame_sides(&wide), vec![(8200, 16)]);
+        let at = wide.windows(4).position(|w| w == b"ispe").expect("an ispe box");
+        wide[at + 8..at + 16].copy_from_slice(&[0, 0, 0, 16, 0, 0, 0, 16]);
+        assert!(too_big("image/avif", &wide));
+        assert!(decode(&wide).is_none());
+    }
+
+    #[test]
+    fn reads_the_frame_size_from_a_full_av1_sequence_header() {
+        let mut bits = String::new();
+        bits += "00000";
+        bits += "1";
+        bits += &format!("{:032b}{:032b}", 1, 30);
+        bits += "1";
+        bits += "00100";
+        bits += "1";
+        bits += &format!("{:05b}{:032b}{:05b}{:05b}", 3, 1, 4, 4);
+        bits += "1";
+        bits += "00001";
+        for _ in 0..2 {
+            bits += &format!("{:012b}{:05b}1", 1, 8);
+            bits += &format!("1{:04b}{:04b}0", 0, 0);
+            bits += "1";
+            bits += "0011";
+        }
+        bits += &format!("{:04b}{:04b}{:016b}{:016b}", 15, 15, 9999, 15);
+        while bits.len() % 8 != 0 {
+            bits.push('0');
+        }
+        let payload: Vec<u8> = bits.as_bytes().chunks(8).map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 2).unwrap()).collect();
+        assert_eq!(sequence_max_frame(&payload), Some((10000, 16)));
+        let obu = [&[0x0a, payload.len() as u8][..], &payload].concat();
+        assert_eq!(av1_max_frame_sides(&obu), vec![(10000, 16)]);
     }
 
     #[test]
