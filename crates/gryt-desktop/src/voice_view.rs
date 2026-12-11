@@ -226,7 +226,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&channel.name, &server, here.len(), shown))
                         } else {
-                            d.child(header(view, &channel.name, here.len(), cx))
+                            d.child(header(&channel.name, here.len()))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -246,12 +246,9 @@ pub fn panel(
 }
 
 fn header(
-    view: &Shared,
     channel_name: &str,
     people: usize,
-    cx: &mut Context<Client>,
 ) -> AnyElement {
-    let _ = view;
     div()
         .flex()
         .flex_none()
@@ -281,19 +278,6 @@ fn header(
                 .text_size(px(13.0))
                 .text_color(rgb(t::MUTED))
                 .child(gryt_core::voice_call::people_line(people)),
-        )
-        .child(
-            ui::icon_button("voice-grip", ui::Tone::Ghost, ui::Size::XSmall)
-                .aria_label("Voice view size")
-                .flex_none()
-                .child(icons::icon(icons::CORNERS_OUT_FILL, 16.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.cycle_voice_stop();
-                        cx.notify();
-                    }),
-                ),
         )
         .into_any_element()
 }
@@ -1125,7 +1109,7 @@ fn bento(
         .take(slots.visible)
         .map(|m| bento::Item {
             id: m.id.clone(),
-            kind: bento::Kind::Avatar,
+            kind: if m.camera.is_some() { bento::Kind::Cam } else { bento::Kind::Avatar },
             ratio: None,
         })
         .collect();
@@ -1368,7 +1352,7 @@ fn tile(
         .when(dragging, |d| d.opacity(0.85))
         .children(glow)
         .child(halo(tint.hue, m.level, avatar))
-        .child(div().relative().flex_none().size(px(avatar)).child(
+        .child(div().relative().flex_none().size(px(avatar)).rounded(px(avatar / 2.0)).shadow(ui::avatar_ring()).child(
             match crate::owls::designed_for(&m.name, m.worn.as_deref())
                 .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
             {

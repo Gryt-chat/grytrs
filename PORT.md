@@ -916,7 +916,7 @@ here, ahead of everything else, against the TSX.
       `voiceGrip.ts` is ported whole, so the panel's width is the real
       arithmetic: preset 1, the golden cut, full, hidden, with the chat's
       200px floor under it. The drag handle itself is the `VoiceGrip` row;
-      the header button takes the grip's click for now.
+      the header has no grip button, as in Gryt.
       `gridCapacity` and the "+N" tile are in, including the detail that the
       tile costs a real person a slot.
       Checked on the dev server: joined, then 4, 9 and 13 participants with
@@ -930,9 +930,10 @@ here, ahead of everything else, against the TSX.
       Compared with Gryt in the same call at 1600x900: two people now draw
       296x330 like Gryt's, Leave has the sign-out icon outside DM calls, and
       the grip sits at the panel's middle. The bar's camera group is
-      `CameraControl`, below. Still different: the header button Gryt
-      doesn't have below a 424px grid, no thin dark ring on tile avatars,
-      and no voice badge on the rail icon. The rail's call capsule now shows only while
+      `CameraControl`, below. Tile avatars have `Avatar`'s outside ring, and
+      the rail icon of the server you're in a call on has Gryt's 16px mic
+      badge: accent once the call is live, warning before, a slashed mic
+      when you're muted or it isn't up yet. The rail's call capsule now shows only while
       the call is off screen, as `MiniControls` does, at Gryt's 44px. The
       call stays with its own server while you look at another: the rail,
       the tray, mute, deafen and leave all act on that server, and joining
@@ -960,9 +961,9 @@ here, ahead of everything else, against the TSX.
       `tiles bento|meet` on the debug socket. Checked on the dev server at 9
       and 13 participants: the bento pack puts nine in four pairs and a wider
       last tile where the meet grid puts the short row on top.
-      A watched share packs as `kind: share`. A camera tile still packs as
-      an avatar (`voice_view.rs`), so it doesn't get Gryt's three times the
-      weight.
+      A watched share packs as `kind: share`, and a tile showing a camera as
+      `kind: cam`, three times an avatar's weight. It has no `ratio` yet, so a
+      camera is taken as 16:9 where Gryt reads the track's own size.
       One more in `findings/voice-view.md`: `capacity` comes from
       `gridCapacity` whatever the setting says, so the bento layout draws as
       many tiles as the *meet* grid had room for.

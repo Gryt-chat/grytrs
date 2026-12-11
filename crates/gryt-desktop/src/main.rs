@@ -10674,6 +10674,7 @@ pub struct RailItem {
     pub awaiting: bool,
     pub link: gryt_core::server_ring::Link,
     pub starting: bool,
+    pub call: Option<(bool, bool)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10796,6 +10797,21 @@ fn server_rail(
                                         ),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
+                                .children(item.call.map(|(live, transmitting)| {
+                                    div()
+                                        .absolute()
+                                        .top(px(-2.0))
+                                        .right(px(-2.0))
+                                        .size(px(16.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_full()
+                                        .border_2()
+                                        .border_color(rgb(t::NEUTRAL_1))
+                                        .bg(rgb(if live { t::ACCENT_9 } else { t::WARNING_9 }))
+                                        .child(icons::icon(if transmitting { icons::MICROPHONE_FILL } else { icons::MICROPHONE_SLASH_FILL }, 8.0, t::ON_ACCENT))
+                                }))
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
                                         .absolute()
@@ -11217,6 +11233,10 @@ impl Render for Client {
                     awaiting: st.awaiting_approval,
                     link: st.link,
                     starting: embedded_server::starting_at(&s.host),
+                    call: st.in_voice.is_some().then(|| {
+                        let live = st.call_since.is_some();
+                        (live, live && !(st.muted || st.server_muted))
+                    }),
                 }
             })
             .collect();
