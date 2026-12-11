@@ -160,6 +160,21 @@ fn origin_of(src: &str) -> String {
     format!("https://{}/", rest.split('/').next().unwrap_or(""))
 }
 
+// Players pick what to serve from this, so ours keeps WebView2's own Chromium text and adds Gryt's name.
+#[cfg(target_os = "windows")]
+fn user_agent() -> Option<String> {
+    let v = wry::webview_version().ok()?;
+    Some(format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v} Safari/537.36 Edg/{v} GrytChat/{}",
+        env!("CARGO_PKG_VERSION")
+    ))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn user_agent() -> Option<String> {
+    None
+}
+
 fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWindowHandle) -> Option<WebView> {
     let origin = origin_of(&player.src);
     let local = page::origin();
@@ -167,9 +182,13 @@ fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWi
     let mut builder = WebViewBuilder::new()
         .with_autoplay(true)
         .with_visible(false)
+        .with_incognito(true)
         .with_background_color((r, g, b, 255))
         .with_url(page::serve(&player.src)?)
         .with_initialization_script_for_main_only(UNSCROLL, false);
+    if let Some(agent) = user_agent() {
+        builder = builder.with_user_agent(&agent);
+    }
     if player.src.starts_with(X_ORIGIN) {
         let key = key.to_string();
         builder = builder.with_initialization_script(X_FORWARD).with_ipc_handler(move |request| {
