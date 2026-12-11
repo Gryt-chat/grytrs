@@ -8810,18 +8810,19 @@ impl Client {
     }
 
     fn react(&self, message_id: &str, src: &str) {
-        let (open, host, mine) = {
+        let (open, host, mine, group) = {
             let st = self.shared.lock().expect("ui state");
             let mine = shown_message(&st, message_id).and_then(|m| m.reactions).is_some_and(|r| r.iter().any(|r| r.src == src && r.users.contains(&st.me)));
-            (st.open.clone(), st.host.clone(), mine)
+            (st.open.clone(), st.host.clone(), mine, group_dm::open_group(&st))
         };
         crate::reactions::record(&host, src);
-        if let Some((conversation_id, mls)) = self.dm_shown() {
+        // A sealed row lives on the server, so its reaction is plain chat:react; only an MLS row's reaction is sealed.
+        if group.is_none() && let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Reaction { id: message_id.into(), emoji: src.into(), add: !mine };
             let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
             return;
         }
-        let Some(conversation_id) = open else { return };
+        let Some(conversation_id) = group.or(open) else { return };
         let _ = self.commands.send(Command::React {
             conversation_id,
             message_id: message_id.to_string(),
