@@ -227,7 +227,7 @@ fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
                 let body = rt.and_then(|rt| rt.block_on(gryt_core::http::send("GET", &url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token.as_str()), None)).ok());
-                let Some(picture) = body.filter(|r| (200..300).contains(&r.status)).and_then(|r| image::load_from_memory(&r.body).ok()) else { return };
+                let Some(picture) = body.filter(|r| (200..300).contains(&r.status)).and_then(|r| crate::images::decode(&r.body)) else { return };
                 let height = ((picture.height() as f64 / picture.width().max(1) as f64) * 64.0).round().max(8.0) as u32;
                 let small = picture.resize_exact(64, height, image::imageops::FilterType::Triangle).to_rgba8();
                 let read = read_pixels(small.as_raw(), 64, height as usize);
