@@ -632,9 +632,9 @@ here, ahead of everything else, against the TSX.
       asks "Notify up to N people?" first, unless nobody else would get it.
       Roles are offered from the registry where `mention_everyone` is known:
       all of them for somebody who holds it, otherwise the mentionable ones,
-      and a pick writes `[@name](role:id)`. Two gaps: a role's disc is the
-      accent rather than the role's colour; and a member with no avatar gets
-      their initial rather than a generated face.
+      and a pick writes `[@name](role:id)`. A role's disc takes the role's
+      colour. One gap: a member with no avatar gets their initial rather
+      than a generated face.
 - [x] system rows — `MessageRow`'s joined and left lines
 - [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
       `compareVersions`. Gryt telling whoever manages the server that it is

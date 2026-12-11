@@ -14,6 +14,7 @@ pub struct Candidate {
     pub kind: Kind,
     pub hint: Option<String>,
     pub tag: Option<String>,
+    pub colour: Option<u32>,
 }
 
 impl Candidate {
@@ -155,6 +156,7 @@ mod tests {
             kind: Kind::Member,
             hint: None,
             tag: None,
+            colour: None,
         }
     }
 
