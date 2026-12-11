@@ -582,9 +582,26 @@ here, ahead of everything else, against the TSX.
 - [x] `ComposerFormatBar` — the bar over a selection, with the four groups
       and the eleven buttons. The real one toggles formats on a Lexical node
       tree; this composer holds the Markdown itself, so the markers go in
-      directly. Two gaps: there is no link field, so `link` puts `https://`
-      in with the caret on it; and the link row that opens over the bar
-      when the selection is in a link isn't here either.
+      directly.
+      The link row is in too. Link wraps the selection in `[...](https://)`
+      and keeps the label selected, and while the selection is in a link a
+      260 by 30 field ("Paste or type a link") sits 6px over the bar. Typing
+      there rewrites the `(...)` part as you go, and Enter or Escape hands
+      focus back to the composer. A link the bar just added comes off again
+      if its address is still empty or `https://` when the selection
+      collapses, moves to another link, or focus leaves for somewhere other
+      than the composer. A click outside the bar blurs the field, since GPUI
+      keeps focus where a browser would drop it.
+      Checked on a local server in a text channel: made a link, typed an
+      address, pressed Enter twice, and the server's copy of the message
+      came back as `[docs](https://.../docs)` with its embed. Collapsing,
+      Escape then collapsing, and clicking away each dropped an untouched
+      link, and one with a real address stayed. Two differences left. A
+      click in the composer's text doesn't move the caret in this port yet,
+      so clicking back into it keeps the selection and the link, where Gryt
+      collapses it and drops an untouched one. And an address holding `)`
+      ends the Markdown early here, which Gryt's node tree doesn't; that one
+      isn't checked.
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
