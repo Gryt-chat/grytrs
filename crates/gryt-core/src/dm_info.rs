@@ -16,6 +16,10 @@ pub fn shared_files_detail(count: usize) -> String {
     format!("{count} on this device")
 }
 
+pub fn shared_files(messages: &[crate::protocol::Message]) -> Vec<crate::protocol::Attachment> {
+    messages.iter().rev().flat_map(|m| m.files().to_vec()).collect()
+}
+
 pub const NO_FILES: &str = "Nothing shared that this device has.";
 
 pub fn members_detail(members: usize) -> String {
@@ -66,6 +70,17 @@ mod tests {
         assert_eq!(where_line(Some("AFK"), Some("")), "AFK");
         assert_eq!(where_line(Some("AFK"), Some("   ")), "AFK");
         assert_eq!(where_line(Some(""), Some("")), "");
+    }
+
+    #[test]
+    fn shared_files_run_newest_first_and_skip_messages_without_any() {
+        let msg = |id: &str, files: &[&str]| -> crate::protocol::Message {
+            let rows: Vec<_> = files.iter().map(|f| serde_json::json!({ "file_id": f })).collect();
+            serde_json::from_value(serde_json::json!({ "messageId": id, "conversationId": "c", "text": "", "enriched_attachments": rows })).unwrap()
+        };
+        let list = [msg("1", &["a"]), msg("2", &[]), msg("3", &["b", "c"])];
+        let ids: Vec<String> = shared_files(&list).into_iter().map(|f| f.file_id).collect();
+        assert_eq!(ids, ["b", "c", "a"]);
     }
 
     #[test]
