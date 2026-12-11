@@ -24,6 +24,27 @@ fn volume_argument(player: &str, gain: f32) -> String {
     if player == "pw-play" { format!("--volume={gain}") } else { format!("--volume={}", (gain.cbrt() * 65536.0) as u32) }
 }
 
+fn sink_named(listing: &str, chosen: &str) -> Option<String> {
+    let mut name = None;
+    for line in listing.lines().map(str::trim) {
+        if let Some(n) = line.strip_prefix("Name: ") {
+            if n == chosen {
+                return Some(n.to_string());
+            }
+            name = Some(n);
+        } else if line.strip_prefix("Description: ") == Some(chosen) {
+            return name.map(str::to_string);
+        }
+    }
+    None
+}
+
+fn chosen_sink() -> Option<String> {
+    let chosen = Some(crate::user_store_file::devices().1).filter(|c| !c.is_empty())?;
+    let out = Command::new("pactl").args(["list", "sinks"]).env("LC_ALL", "C").output().ok()?;
+    sink_named(&String::from_utf8_lossy(&out.stdout), &chosen)
+}
+
 struct Playing {
     child: Child,
     file: PathBuf,
@@ -36,8 +57,12 @@ impl Playing {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let file = dir.join(format!("gryt-rs-sound-{}-{}.wav", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         std::fs::write(&file, bytes).map_err(|e| eprintln!("sound    {e}")).ok()?;
-        let child = Command::new(player)
-            .arg(volume_argument(player, gain))
+        let mut command = Command::new(player);
+        command.arg(volume_argument(player, gain));
+        if let Some(sink) = chosen_sink() {
+            command.arg(format!("{}{sink}", if player == "pw-play" { "--target=" } else { "--device=" }));
+        }
+        let child = command
             .arg(&file)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -106,7 +131,15 @@ pub fn start_loop(bytes: &[u8], gain: f32) -> Option<Loop> {
 
 #[cfg(test)]
 mod tests {
-    use super::volume_argument;
+    use super::{sink_named, volume_argument};
+
+    #[test]
+    fn a_speaker_is_found_by_sink_name_or_by_description() {
+        let listing = "Sink #1\n\tName: alsa_output.pci.analog\n\tDescription: Built-in Audio\n\nSink #2\n\tName: alsa_output.usb\n\tDescription: USB Headset\n";
+        assert_eq!(sink_named(listing, "USB Headset").as_deref(), Some("alsa_output.usb"));
+        assert_eq!(sink_named(listing, "alsa_output.pci.analog").as_deref(), Some("alsa_output.pci.analog"));
+        assert_eq!(sink_named(listing, "Gone"), None);
+    }
 
     #[test]
     fn each_player_gets_the_volume_in_its_own_units() {
