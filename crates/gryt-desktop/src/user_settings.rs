@@ -1217,13 +1217,7 @@ fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             crate::account::sign_in(this.shared.clone(), false, cx);
             cx.notify();
         }));
-    let phone = ui::button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small)
-        .self_start()
-        .child(ui::lift(us::SIGN_IN_PHONE))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.shared.lock().expect("ui state").linking.link = Some(crate::linking::NewDevice::Warn);
-            cx.notify();
-        }));
+    let phone = crate::pairing::scan_to_sign_in(c, cx);
     container()
         .child(heading(us::ACCOUNT_TITLE))
         .child(div().flex().flex_col().gap_3().child(status).child(note).child(sign_in).child(phone))

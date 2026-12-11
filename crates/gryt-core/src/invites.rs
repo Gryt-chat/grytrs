@@ -16,7 +16,7 @@ pub fn normalize_code(input: &str) -> String {
     input.trim().chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase()
 }
 
-pub(crate) fn encode_uri_component(s: &str) -> String {
+pub fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {

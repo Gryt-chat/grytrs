@@ -7,10 +7,14 @@ use gryt_core::group_face as gf;
 use crate::{images, theme as t, Shared};
 
 pub fn face(view: &Shared, c: &Conversation, size: f32) -> AnyElement {
+    face_on(view, &view.host.clone(), c, size)
+}
+
+pub fn face_on(view: &Shared, host: &str, c: &Conversation, size: f32) -> AnyElement {
     let radius = gf::radius(t::radius_md(), size);
 
     if let Some(file) = c.icon_file_id.as_deref()
-        && let Some(image) = view.file_url(file, true).and_then(|url| images::cache().get(&url))
+        && let Some(image) = crate::file_url_on(view, host, file, true).and_then(|url| images::cache().get(&url))
     {
         return img(image)
             .flex_none()
@@ -44,13 +48,13 @@ pub fn face(view: &Shared, c: &Conversation, size: f32) -> AnyElement {
             people
                 .iter()
                 .zip(cells)
-                .map(|(p, cell)| one(view, p, cell))
+                .map(|(p, cell)| one(view, host, p, cell))
                 .collect::<Vec<_>>(),
         )
         .into_any_element()
 }
 
-fn one(view: &Shared, p: &Participant, cell: gf::Cell) -> AnyElement {
+fn one(view: &Shared, host: &str, p: &Participant, cell: gf::Cell) -> AnyElement {
     let slot = div()
         .absolute()
         .left(px(cell.left))
@@ -60,7 +64,8 @@ fn one(view: &Shared, p: &Participant, cell: gf::Cell) -> AnyElement {
         .overflow_hidden();
 
     match crate::owls::designed_for(&p.nickname, p.avatar_worn.as_deref())
-        .or_else(|| view.avatar_url(&p.server_user_id).and_then(|url| images::cache().get(&url)))
+        .or_else(|| p.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, host, f, true)).and_then(|url| images::cache().get(&url)))
+        .or_else(|| (host == view.host).then(|| view.avatar_url(&p.server_user_id)).flatten().and_then(|url| images::cache().get(&url)))
     {
         Some(image) => slot.child(img(image).size_full()).into_any_element(),
         None => slot
