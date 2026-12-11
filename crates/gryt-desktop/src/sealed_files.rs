@@ -18,7 +18,7 @@ struct File {
 
 static FILES: LazyLock<Mutex<HashMap<String, File>>> = LazyLock::new(Default::default);
 
-fn valid_id(file_id: &str) -> bool {
+pub fn valid_id(file_id: &str) -> bool {
     !file_id.is_empty() && file_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 

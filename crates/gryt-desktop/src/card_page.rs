@@ -118,7 +118,9 @@ fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     if let Err(e) = std::fs::write(&file, &bytes) {
         return toast(c, format!("{}: {e}", ce::CANT_OPEN), toasts::Tone::Bad);
     }
-    c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key: file.to_string_lossy().into_owned() }));
+    let key = file.to_string_lossy().into_owned();
+    crate::images::allow_local(&key);
+    c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key }));
 }
 
 pub fn crop_preview(c: &Client, key: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
