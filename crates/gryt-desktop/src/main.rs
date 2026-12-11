@@ -13690,6 +13690,7 @@ fn main() {
     let app = application().with_assets(icons::Assets);
     app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
     app.run(move |cx: &mut App| {
+        cx.set_global(gpui::ScrollGlide);
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
