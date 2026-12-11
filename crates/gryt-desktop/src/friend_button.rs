@@ -269,47 +269,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         );
 
     if let Some(m) = member {
-        card = card.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .rounded(px(t::radius_lg()))
-                .bg(rgb(t::NEUTRAL_3))
-                .p_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_none()
-                        .size(px(48.0))
-                        .rounded(px(24.0))
-                        .bg(rgb(t::tile_colour(&m.id)))
-                        .text_size(px(19.0))
-                        .text_color(rgb(t::ON_ACCENT))
-                        .child(crate::ui::owl_fill_for(&m.name, m.worn.as_deref())),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .min_w(px(0.0))
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(17.0))
-                                .font_family(t::font_body_bold())
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .child(crate::emoji::shortcodes(&m.name).to_string()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(rgb(t::presence_colour(&m.presence)))
-                                .child(t::presence_label(&m.presence).to_string()),
-                        ),
-                ),
-        );
+        card = card.children(crate::member_card::draw_inline(view, m, cx));
     }
 
     card = if answerable {
