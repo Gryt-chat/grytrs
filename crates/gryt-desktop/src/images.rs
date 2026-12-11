@@ -63,7 +63,7 @@ fn too_big(content_type: &str, bytes: &[u8]) -> bool {
             _ => return false,
         }
     };
-    let pixels = canvas.0 as u64 * canvas.1 as u64 * frames.len().max(1) as u64;
+    let pixels = (canvas.0 as u64).saturating_mul(canvas.1 as u64).saturating_mul(frames.len().max(1) as u64);
     frames.len() > MAX_FRAMES || pixels > MAX_PIXELS || frames.iter().chain([&canvas]).any(|&(w, h)| w > MAX_SIDE || h > MAX_SIDE)
 }
 
@@ -101,7 +101,7 @@ fn gif_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
 fn webp_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
     let le24 = |at: usize| Some(u32::from_le_bytes([*b.get(at)?, *b.get(at + 1)?, *b.get(at + 2)?, 0]) + 1);
     let le14 = |at: usize| Some((u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) & 0x3fff) as u32);
-    let mut canvas = None;
+    let canvas = (b.get(12..16) == Some(b"VP8X")).then(|| le24(24).zip(le24(27))).flatten();
     let mut frames = Vec::new();
     let mut at = 12usize;
     while let Some(head) = b.get(at..).and_then(|rest| rest.get(..8)) {
@@ -109,7 +109,6 @@ fn webp_frames(b: &[u8]) -> ((u32, u32), Vec<(u32, u32)>) {
         let size = u32::from_le_bytes(size.try_into().expect("four bytes")) as usize;
         let body = at + 8;
         match tag {
-            b"VP8X" => canvas = le24(body + 4).zip(le24(body + 7)),
             b"ANMF" => frames.extend(le24(body + 6).zip(le24(body + 9))),
             b"VP8 " => frames.extend(le14(body + 6).zip(le14(body + 8))),
             b"VP8L" => frames.extend(b.get(body + 1..body + 5).map(|v| {
@@ -322,6 +321,13 @@ mod tests {
         assert!(!too_big("image/webp", &webp(1000, 100)));
         assert!(too_big("", &webp(20000, 1)));
         assert!(too_big("image/webp", &webp(1000, 200)));
+        let mut small_canvas_last = webp(8192, 0);
+        for _ in 0..1000 {
+            small_canvas_last.extend(b"ANMF\x10\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        }
+        small_canvas_last.extend(b"VP8X\x0a\0\0\0\x02\0\0\0\0\0\0\0\0\0");
+        assert_eq!(webp_frames(&small_canvas_last).0, (8192, 8192));
+        assert!(too_big("image/webp", &small_canvas_last));
 
         assert!(!too_big("image/avif", &avif(512)));
         assert!(too_big("image/avif", &avif(65535)));
