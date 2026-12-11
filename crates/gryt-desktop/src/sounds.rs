@@ -193,6 +193,10 @@ mod platform {
         let data = objc2_foundation::NSData::with_bytes(bytes);
         let sound = NSSound::initWithData(NSSound::alloc(), &data)?;
         sound.setVolume(gain);
+        let speaker = crate::user_store_file::devices().1;
+        if let Some(uid) = Some(speaker).filter(|s| !s.is_empty()).and_then(|s| crate::audio_devices::output_uid(&s)) {
+            sound.setPlaybackDeviceIdentifier(Some(&objc2_foundation::NSString::from_str(&uid)));
+        }
         Some(sound)
     }
 

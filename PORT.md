@@ -4668,7 +4668,12 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       running `pw-play`, or `paplay` when there's no `pw-play`; with
       neither, one log line and no sound. In Docker the ringtone and
       the message sound played to a PulseAudio sink, and the ringtone
-      to a PipeWire one. The tray (GRYT-2626) is a StatusNotifierItem
+      to a PipeWire one. Every sound goes to the speaker picked in the call bar's
+      menu, as `setNotificationOutputDevice` does: NSSound's playback
+      device on macOS, the waveOut device on Windows (matched by the first
+      31 characters of its name), and the sink `pw-play` or `paplay` is told
+      to use on Linux. A name nothing matches plays on the default.
+      Written from reading and not built or run. The tray (GRYT-2626) is a StatusNotifierItem
       on D-Bus with the macOS and Windows menu, icon and tooltip. In
       Docker it registered with a stub StatusNotifierWatcher, again
       after the watcher restarted, and its menu read back over D-Bus.
