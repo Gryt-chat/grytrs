@@ -221,7 +221,12 @@ impl Hub {
             }
             let w = self.withheld_in(&m.room_id);
             let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now, |sender, audio| w.as_ref().is_some_and(|w| w.holds(&m.peer_id, &sender.peer_id, audio)));
+            let resent = (b.get(1) == Some(&crate::video::RESEND)).then(|| s.rooms.get(&m.room_id)?.values().find(|o| b.get(4..8) == Some(&o.id.to_be_bytes())).cloned()).flatten();
             drop(s);
+            // A request carries its track at b[2], as a piece does, so the share gate reads it the same way.
+            if resent.is_some_and(|o| !o.is_virtual && self.may_send.get().is_some_and(|f| !f(&o.room_id, &o.peer_id, b))) {
+                return;
+            }
             for (to, out) in sends {
                 to.send(&out);
             }
@@ -378,6 +383,28 @@ mod tests {
         *screen.lock().unwrap() = false;
         hub.forward(&ma, &piece(1, 2), now);
         assert_eq!(b.lock().unwrap().len(), 2, "share_screen taken away, but the share still went out");
+    }
+
+    #[test]
+    fn a_revoked_share_is_not_resent() {
+        let hub = Hub::new(VIDEO);
+        let may = Arc::new(Mutex::new(true));
+        let m2 = may.clone();
+        let _ = hub.may_send.set(Box::new(move |_, peer, _| peer != "a" || *m2.lock().unwrap()));
+        let b = Arc::new(Mutex::new(vec![]));
+        let ma = hub.join("r", "a", Box::new(Rec(Arc::default())), None);
+        let mb = hub.join("r", "b", Box::new(Rec(b.clone())), None);
+        let now = Instant::now();
+        hub.forward(&ma, &piece(1, 7), now);
+        let mut resend = vec![3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0];
+        resend[4..8].copy_from_slice(&ma.id.to_be_bytes());
+        mb.st.lock().unwrap().resend_credit = crate::video::RESEND_CREDIT_MAX;
+        hub.forward(&mb, &resend, now);
+        assert_eq!(b.lock().unwrap().len(), 2);
+        *may.lock().unwrap() = false;
+        hub.forward(&mb, &resend, now);
+        hub.forward(&mb, &[3, 2], now);
+        assert_eq!(b.lock().unwrap().len(), 2, "a kept piece went out after share_screen was taken away");
     }
 
     #[test]
