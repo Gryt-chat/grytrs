@@ -241,11 +241,13 @@ pub fn is_media(f: &File) -> bool {
 }
 
 pub fn date(iso: &str) -> String {
+    crate::protocol::iso_to_ms(iso).map_or_else(String::new, short_day)
+}
+
+pub fn short_day(ms: i64) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    crate::protocol::iso_to_ms(iso).map_or_else(String::new, |ms| {
-        let (y, m, d) = crate::discord_import::ymd(ms);
-        format!("{} {d}, {y}", MONTHS[m - 1])
-    })
+    let (y, m, d) = crate::discord_import::ymd(ms);
+    format!("{} {d}, {y}", MONTHS[m - 1])
 }
 
 pub fn files_line(label: Option<&str>, page: &FilesPage) -> String {
