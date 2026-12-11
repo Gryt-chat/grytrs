@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const GEMOJI = process.env.GEMOJI
-  ?? "../gryt/.claude/worktrees/beta-experimental/node_modules/gemoji/index.js";
+  ?? path.resolve("../gryt/packages/client/node_modules/gemoji/index.js");
 const OUT = path.join(import.meta.dirname, "..", "crates", "gryt-desktop", "src", "emoji.rs");
 
 const { gemoji } = await import(`file:///${GEMOJI.replace(/^\/+/, "")}`);
