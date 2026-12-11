@@ -438,7 +438,7 @@ pub fn dialog(
             )
             .child(
                 crate::ui::button("poll-post", crate::ui::Tone::Primary, crate::ui::Size::Small)
-                    .when(!ready, |d| d.opacity(0.5))
+                    .when(!ready, crate::ui::off)
                     .child(crate::ui::lift("Post poll"))
                     .on_mouse_down(
                         MouseButton::Left,

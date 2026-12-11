@@ -33,7 +33,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
             cx.listener(|this, _, _, cx| this.create_webhook(cx)),
         );
     } else {
-        create = create.opacity(0.5);
+        create = ui::off(create);
     }
 
     let mut page = div()

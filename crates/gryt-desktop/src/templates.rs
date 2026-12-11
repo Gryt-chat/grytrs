@@ -146,7 +146,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
     let mut save = ui::button("tpl-save", ui::Tone::Primary, ui::Size::Small)
         .child(crate::ui::lift(tp::button_label(saving, is_new)));
     save = if saving {
-        save.opacity(0.5)
+        ui::off(save)
     } else {
         save.on_mouse_down(
             MouseButton::Left,
