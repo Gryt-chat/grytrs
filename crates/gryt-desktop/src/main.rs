@@ -9571,10 +9571,12 @@ fn sidebar(
         Some((gone, _)) => items.into_iter().filter(|i| !gone.contains(&i.id)).collect(),
         None => items,
     };
+    let thread_unread: std::collections::HashMap<String, usize> = view.thread_unread_in().into_iter().map(|(c, n)| (c.to_string(), n)).collect();
     let rollup = gryt_core::sidebar::folder_rollup(
         &items,
         view.open.as_deref(),
         &|c| view.unread.get(c).copied().unwrap_or(0),
+        &|c| thread_unread.get(c).copied().unwrap_or(0),
         &|c| view.mentions.get(c).copied().unwrap_or(0),
         &|c| notify_prefs::muted(view, c),
     );
@@ -9600,7 +9602,6 @@ fn sidebar(
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
-    let thread_unread: std::collections::HashMap<String, usize> = view.thread_unread_in().into_iter().map(|(c, n)| (c.to_string(), n)).collect();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
     let in_voice = view.in_voice.clone();
