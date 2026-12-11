@@ -160,6 +160,7 @@ pub async fn sign_out(store: &dyn Storage) -> Result<(), String> {
     if let Some(a) = load(store) {
         let _ = post_form(&oidc::logout_url(&a.at.issuer), &oidc::logout_body(&a.tokens.refresh_token)).await;
     }
+    store.delete(crate::mls_dm::OWN_IDS_KEY)?;
     save(store, None)
 }
 

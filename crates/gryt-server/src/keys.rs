@@ -22,20 +22,35 @@ fn claimed_scope(jwt: &str) -> Option<String> {
 }
 
 fn dm_binding_identity(binding: &str) -> Option<String> {
-    gryt_core::dm_binding::verify(binding, &claimed_scope(binding)?).ok().map(|v| v.identity_thumbprint)
+    gryt_core::dm_binding::verify(binding, &claimed_scope(binding)?, None).ok().map(|v| v.identity_thumbprint)
 }
 
-fn check_person_binding(binding: &str, dm_binding: Option<&str>) -> Result<(), (&'static str, String)> {
+fn names_another_member(binding: &str, sid: &str) -> bool {
+    claims(binding).and_then(|c| c.get("sub").cloned()).is_some_and(|sub| sub.as_str() != Some(sid))
+}
+
+fn dm_binding_fits_member(binding: &str, sid: &str) -> bool {
+    let payload = claims(binding);
+    if payload.as_ref().is_none_or(|p| p.get("sub").is_none() && p.get("pop").is_none()) {
+        return true;
+    }
+    claimed_scope(binding).is_some_and(|scope| gryt_core::dm_binding::verify(binding, &scope, Some(sid)).is_ok_and(|v| v.proven))
+}
+
+fn check_person_binding(binding: &str, dm_binding: Option<&str>, sid: &str) -> Result<(), (&'static str, String)> {
     let refuse = |e: &'static str, m: &str| Err((e, m.to_string()));
     if binding.len() > MAX_BINDING_BYTES || !compact_jwt(binding) {
         return refuse("invalid_binding", "That isn't a person key binding.");
     }
     let Some(scope) = claimed_scope(binding) else { return refuse("invalid_binding", "That person key binding names no scope.") };
-    let person = gryt_core::person_key::verify_binding(binding, &scope).map_err(|m| ("invalid_binding", m))?;
+    if names_another_member(binding, sid) {
+        return refuse("wrong_member", "That person key binding was signed for a different member.");
+    }
+    let person = gryt_core::person_key::verify_binding(binding, &scope, Some(sid)).map_err(|m| ("invalid_binding", m))?;
     let Some((dm_binding, dm_scope)) = dm_binding.and_then(|b| Some((b, claimed_scope(b)?))) else {
         return refuse("no_dm_key", "Publish your DM key first. The person key is checked against the identity that signed it.");
     };
-    let Ok(dm) = gryt_core::dm_binding::verify(dm_binding, &dm_scope) else {
+    let Ok(dm) = gryt_core::dm_binding::verify(dm_binding, &dm_scope, None) else {
         return refuse("no_dm_key", "Your DM key binding here doesn't verify, so there's nothing to check the person key against.");
     };
     if person.identity_thumbprint != dm.identity_thumbprint {
@@ -98,6 +113,10 @@ pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
             Some(Value::String(b)) if b.len() <= MAX_BINDING_BYTES && compact_jwt(b) => Some(b.as_str()),
             _ => return,
         };
+        if binding.is_some_and(|b| !dm_binding_fits_member(b, &sid)) {
+            reply(json!({ "ok": false, "error": "wrong_member", "message": "That DM key binding was signed for a different member." }));
+            return;
+        }
         let device = p.get("deviceName").and_then(Value::as_str).map(|d| crate::js::slice(d, 64)).filter(|d| !d.is_empty());
         let now = crate::time::now_ms();
         let seen = |at: i64, holder: Option<&str>| db.execute("UPDATE users SET dm_key_seen_at = ?, dm_key_holder = ? WHERE server_user_id = ?", params![at, holder, sid]).map(drop);
@@ -171,7 +190,7 @@ pub(crate) fn person_publish(state: &State, conn: &Conn, p: &Value, ack: Option<
                 return Ok(false);
             };
             if let Some(b) = binding
-                && let Err((e, m)) = check_person_binding(b, user.dm_key_binding.as_deref())
+                && let Err((e, m)) = check_person_binding(b, user.dm_key_binding.as_deref(), &auth.server_user_id)
             {
                 fail(e, &m);
                 return Ok(false);
@@ -279,5 +298,28 @@ mod tests {
         assert!(!super::compact_jwt("a.b"));
         assert!(!super::compact_jwt("a..c"));
         assert!(!super::compact_jwt("a.b.c="));
+    }
+
+    #[test]
+    fn a_binding_naming_another_member_or_a_bad_proof_is_refused() {
+        use gryt_core::{dm_binding, person_key, seed};
+        let (scope, s) = ("srv:pop", (1..=32u8).collect::<Vec<u8>>());
+        let identity = seed::local_identity(&s, scope).unwrap();
+        let (dm, person) = (seed::dm_key_pair(&s, scope).unwrap(), person_key::derive(&s, scope).unwrap());
+        let dm_v2 = dm_binding::sign_proven(&identity, &dm, scope, "u1", 1).unwrap();
+        assert!(super::dm_binding_fits_member(&dm_v2, "u1"));
+        assert!(!super::dm_binding_fits_member(&dm_v2, "u2"));
+        assert!(super::dm_binding_fits_member(&dm_binding::sign(&identity, &dm.public_key, scope, 1), "u2"));
+
+        let person_v2 = person_key::sign_proven_binding(&identity, &person, scope, "u1", 1).unwrap();
+        assert_eq!(super::check_person_binding(&person_v2, Some(&dm_v2), "u1"), Ok(()));
+        assert_eq!(super::check_person_binding(&person_v2, Some(&dm_v2), "u2").unwrap_err().0, "wrong_member");
+        assert_eq!(super::check_person_binding(&person_key::sign_binding(&identity, &person.public_key, scope, 1), Some(&dm_v2), "u2"), Ok(()));
+
+        let header = person_v2.split('.').next().unwrap();
+        let payload = format!(r#"{{"iss":"{}","scope":"{scope}","person":"{}","iat":1,"sub":"u1","pop":"{}"}}"#, person_key::ISSUER, gryt_core::identity::b64url(&person.public_key), gryt_core::identity::b64url(&[7; 64]));
+        let input = format!("{header}.{}", gryt_core::identity::b64url(payload.as_bytes()));
+        let bad = format!("{input}.{}", gryt_core::identity::b64url(&identity.sign_es256(input.as_bytes())));
+        assert_eq!(super::check_person_binding(&bad, Some(&dm_v2), "u1").unwrap_err().0, "invalid_binding");
     }
 }

@@ -40,6 +40,9 @@ pub fn joined(st: &mut Shared, s: &gryt_core::session::Session) {
         local_store::set_item(gc::HISTORY_KEY, gc::remember(history().as_deref(), &scope, now));
     }
     let outcome = s.identity_claim().cloned().unwrap_or_default();
+    if outcome == "merged" {
+        crate::mls_desktop::forget_own_ids(Some(&scope));
+    }
     if co::guest_is_gone(&outcome) {
         if let Some(h) = gc::forget(history().as_deref(), &scope) {
             local_store::set_item(gc::HISTORY_KEY, h);

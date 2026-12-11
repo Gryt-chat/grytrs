@@ -47,6 +47,7 @@ pub mod discord_package;
 pub mod dm;
 pub mod dm_call;
 pub mod dm_archive;
+pub mod binding_pop;
 pub mod dm_binding;
 pub mod dm_info;
 pub mod dm_privacy;

@@ -20,6 +20,10 @@ pub struct PeerPin {
     pub last_seen_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compared_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_proven_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_proven_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +54,8 @@ pub fn pin_peer_key(pins: &mut Pins, scope: &str, member: &str, verified: &Verif
         first_seen_at: existing.map_or(now, |e| e.first_seen_at),
         last_seen_at: now,
         compared_at: existing.filter(|_| same).and_then(|e| e.compared_at),
+        dm_proven_at: existing.filter(|_| same).and_then(|e| e.dm_proven_at).or(verified.proven.then_some(now)),
+        person_proven_at: existing.filter(|_| same).and_then(|e| e.person_proven_at),
     };
     pins.insert(key(scope, member), pin.clone());
     pin
@@ -74,12 +80,27 @@ pub fn forget_scope(pins: &mut Pins, scope: &str) {
     pins.retain(|k, _| !k.starts_with(&prefix));
 }
 
+pub const KEY_CONFLICT: &str = "Another member here has proved this key as theirs.";
+
+fn refusal(pins: &Pins, scope: &str, member: &str, proven: bool, proven_here: bool, held: impl Fn(&PeerPin) -> bool) -> Option<String> {
+    if !proven && proven_here {
+        return Some("This member proved this key before, and this binding doesn't.".into());
+    }
+    let (own, prefix) = (key(scope, member), format!("{scope} "));
+    pins.iter().any(|(k, p)| *k != own && k.starts_with(&prefix) && held(p)).then(|| KEY_CONFLICT.into())
+}
+
 pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -> Decision {
     let Some(binding) = binding.filter(|b| !b.is_empty()) else { return Decision::None };
-    let verified = match dm_binding::verify(binding, scope) {
+    let verified = match dm_binding::verify(binding, scope, Some(member)) {
         Ok(v) => v,
         Err(reason) => return Decision::Unusable(reason),
     };
+    let dm = b64url(&verified.dm_public_key);
+    let proven_here = get(pins, scope, member).is_some_and(|p| p.dm_proven_at.is_some());
+    if let Some(reason) = refusal(pins, scope, member, verified.proven, proven_here, |p| p.dm_proven_at.is_some() && p.dm_public_key == dm) {
+        return Decision::Unusable(reason);
+    }
     let Some(pin) = get(pins, scope, member).cloned() else { return Decision::First(verified) };
     let changed_identity = pin.thumbprint != verified.identity_thumbprint;
     let changed_key = pin.dm_public_key != b64url(&verified.dm_public_key);
@@ -102,10 +123,16 @@ pub enum PersonDecision {
 
 pub fn evaluate_person(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -> PersonDecision {
     let Some(binding) = binding.filter(|b| !b.is_empty()) else { return PersonDecision::None };
-    let verified = match person_key::verify_binding(binding, scope) {
+    let verified = match person_key::verify_binding(binding, scope, Some(member)) {
         Ok(v) => v,
         Err(reason) => return PersonDecision::Unusable(reason),
     };
+    let person = b64url(&verified.person_public_key);
+    let proven_here = get(pins, scope, member).is_some_and(|p| p.person_proven_at.is_some());
+    let held = |p: &PeerPin| p.person_proven_at.is_some() && p.person_public_key.as_ref() == Some(&person);
+    if let Some(reason) = refusal(pins, scope, member, verified.proven, proven_here, held) {
+        return PersonDecision::Unusable(reason);
+    }
     let Some(pin) = get(pins, scope, member).cloned() else { return PersonDecision::Unpinned(verified) };
     let changed_identity = pin.thumbprint != verified.identity_thumbprint;
     let changed_key = pin.person_public_key.as_ref().is_some_and(|k| *k != b64url(&verified.person_public_key));
@@ -124,21 +151,24 @@ pub fn pin_person_key(pins: &mut Pins, scope: &str, member: &str, verified: &per
     if verified.scope != scope || existing.thumbprint != verified.identity_thumbprint {
         return None;
     }
-    if existing.person_public_key.as_ref().is_some_and(|k| *k != person) {
+    if existing.person_public_key.as_ref().is_some_and(|k| *k != person) || (existing.person_proven_at.is_some() && !verified.proven) {
         return None;
     }
     existing.person_public_key = Some(person);
+    existing.person_proven_at = existing.person_proven_at.or(verified.proven.then_some(now));
     existing.last_seen_at = now;
     Some(existing.clone())
 }
 
-pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8; 32], certificate: &DeviceCertificate) -> bool {
+pub fn holds_person_key(pin: Option<&PeerPin>, presented: &str, require_proof: bool) -> bool {
+    pin.is_some_and(|p| p.person_public_key.as_deref() == Some(presented) && (!require_proof || p.person_proven_at.is_some()))
+}
+
+pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8; 32], certificate: &DeviceCertificate, require_proof: bool) -> bool {
     if certificate.scope != scope {
         return false;
     }
-    if certificate.person_public_key == *own {
-        return true;
-    }
     let presented = b64url(&certificate.person_public_key);
-    members.iter().any(|m| get(pins, scope, m).and_then(|p| p.person_public_key.as_ref()) == Some(&presented))
+    let holders = members.iter().collect::<std::collections::BTreeSet<_>>().into_iter().filter(|m| holds_person_key(get(pins, scope, m), &presented, require_proof)).count();
+    holders + usize::from(certificate.person_public_key == *own) == 1
 }

@@ -17,7 +17,7 @@ fn bindings_verify_or_fail_with_gryts_reason() {
     let rows = rows("verify");
     assert!(rows.len() > 20);
     for r in rows {
-        let got = dm_binding::verify(r["binding"].as_str().unwrap(), r["scope"].as_str().unwrap());
+        let got = dm_binding::verify(r["binding"].as_str().unwrap(), r["scope"].as_str().unwrap(), None);
         match r.get("ok") {
             Some(ok) => {
                 let v = got.unwrap();
@@ -66,7 +66,7 @@ fn pins_follow_the_same_run_of_operations() {
                 }
             },
             "pin" => {
-                let v = dm_binding::verify(args[1].as_str().unwrap(), scope).unwrap();
+                let v = dm_binding::verify(args[1].as_str().unwrap(), scope, Some(member)).unwrap();
                 serde_json::to_value(peer_pins::pin_peer_key(&mut pins, scope, member, &v, args[2].as_i64().unwrap())).unwrap()
             }
             "compare" => {
@@ -84,7 +84,7 @@ fn pins_follow_the_same_run_of_operations() {
                 }
             },
             "person_pin" => {
-                let v = person_key::verify_binding(args[1].as_str().unwrap(), scope).unwrap();
+                let v = person_key::verify_binding(args[1].as_str().unwrap(), scope, Some(member)).unwrap();
                 serde_json::to_value(peer_pins::pin_person_key(&mut pins, scope, member, &v, args[2].as_i64().unwrap())).unwrap()
             }
             "trust" => {
@@ -97,7 +97,7 @@ fn pins_follow_the_same_run_of_operations() {
                     device_name: String::new(),
                     signed_at: 0,
                 };
-                json!(peer_pins::trusts_person_key(&pins, scope, &[member.to_string()], &key(2), &cert))
+                json!(peer_pins::trusts_person_key(&pins, scope, &[member.to_string()], &key(2), &cert, false))
             }
             "forget" => {
                 peer_pins::forget(&mut pins, scope, member);
