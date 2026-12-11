@@ -260,7 +260,7 @@ impl Store {
             .messages(conversation_id)
             .iter()
             .filter_map(|m| {
-                let files: Vec<serde_json::Value> = m.attachments.iter().flatten().filter_map(|(id, key)| {
+                let files: Vec<serde_json::Value> = m.attachments.iter().flatten().filter(|(id, _)| crate::sealed_files::valid_id(id)).filter_map(|(id, key)| {
                     let key: SealedAttachmentKey = serde_json::from_value(key.clone()).ok()?;
                     let row = json!({ "file_id": id, "mime": key.mime, "size": key.size, "original_name": key.name, "width": key.width, "height": key.height, "open_sealed": true });
                     crate::sealed_files::register(id, conversation_id, key, self.shared.clone());
