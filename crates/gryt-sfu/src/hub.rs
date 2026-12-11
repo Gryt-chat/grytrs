@@ -23,6 +23,13 @@ fn valid_audio(b: &[u8]) -> bool {
     b.len() > AUDIO_HEADER && b.len() <= AUDIO_HEADER + MAX_OPUS && b[0] == 1
 }
 
+// The voice engine's round-trip probe: flag 2 on the header, then ping 1 and a nonce, or pong 2, the nonce and a u16.
+pub(crate) const PROBE_FLAG: u8 = 2;
+pub(crate) const PROBE_PING: u8 = 1;
+pub(crate) const PROBE_PONG: u8 = 2;
+const PING_RATE: f64 = 10.0;
+const PONG_RATE: f64 = 100.0;
+
 pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0, controls: false };
 // A 4K240 share at its 119 Mbit/s floor is about 14200 pieces a second with its sound, so this leaves some 12% over.
 pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 16000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
@@ -63,6 +70,8 @@ pub struct Member {
 pub(crate) struct MemberState {
     rate: Bucket,
     controls: Bucket,
+    pings: Bucket,
+    pongs: Bucket,
     pub(crate) resend_credit: usize,
     pub(crate) video: Option<Box<crate::video::Kept>>,
     pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
@@ -200,7 +209,15 @@ impl Hub {
             return;
         }
         let s = self.state.lock().unwrap();
-        if !m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst) {
+        let allowed = {
+            let mut st = m.st.lock().unwrap();
+            match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
+                Some(PROBE_PING) => st.pings.allow(now, PING_RATE, PING_RATE),
+                Some(_) => st.pongs.allow(now, PONG_RATE, PONG_RATE),
+                None => st.rate.allow(now, self.kind.rate, self.kind.burst),
+            }
+        };
+        if !allowed {
             return;
         }
         let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && !(o.is_virtual && m.is_virtual) && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
@@ -262,6 +279,28 @@ mod tests {
         assert_eq!(hub.senders("r").len(), 2);
         hub.drop_peer("pa");
         assert_eq!(hub.senders("r").keys().collect::<Vec<_>>(), ["pb"]);
+    }
+
+    #[test]
+    fn peer_probes_have_their_own_small_budgets() {
+        let hub = Hub::new(AUDIO);
+        let b = Arc::new(Mutex::new(vec![]));
+        let ma = hub.join("r", "pa", Box::new(Rec(Arc::default())), None);
+        let _mb = hub.join("r", "pb", Box::new(Rec(b.clone())), None);
+        let now = Instant::now();
+        let probe = |kind: u8| [vec![1, PROBE_FLAG, 0, 0, 0, 0, 0, 0, kind], vec![0; if kind == PROBE_PING { 4 } else { 6 }]].concat();
+        for _ in 0..30 {
+            hub.forward(&ma, &probe(PROBE_PING), now);
+        }
+        assert_eq!(b.lock().unwrap().len(), PING_RATE as usize, "pings past their rate went out");
+        for _ in 0..200 {
+            hub.forward(&ma, &probe(PROBE_PONG), now);
+        }
+        assert_eq!(b.lock().unwrap().len(), (PING_RATE + PONG_RATE) as usize);
+        for _ in 0..60 {
+            hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        }
+        assert_eq!(b.lock().unwrap().len(), (PING_RATE + PONG_RATE) as usize + 50, "probes used up the audio budget");
     }
 
     #[test]
