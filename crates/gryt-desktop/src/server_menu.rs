@@ -21,7 +21,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     let mut items: Vec<AnyElement> = Vec::new();
     if can_manage {
-        items.push(item_in("server-menu-invites", Some((icons::USER_PLUS_FILL, 16.0, 8.0)), "Invite people".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings("invites"), cx));
+        items.push(item_in("server-menu-invites", Some((icons::USER_PLUS_FILL, 16.0, 8.0)), "Invite people".into(), t::TEXT, true, close, |this, _, cx| this.open_server_settings("invites", cx), cx));
     }
     if view.overview.join == gryt_core::server_overview::JoinPolicy::Open {
         items.push(item_in("server-menu-open-link", Some((icons::LINK_SIMPLE_BOLD, 16.0, 8.0)), "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
@@ -50,7 +50,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         let waiting_bots = view.bots.iter().flatten().filter(|b| gryt_core::bots::is_waiting(gryt_core::bots::Status::parse(&b.status), &b.more)).count();
         let waiting = view.reports.len() + view.user_reports.len() + waiting_bots;
         let chips = update.then(|| warning_chip("!".into()).into_any_element()).into_iter().chain((waiting > 0).then(|| danger_chip(waiting.to_string()).into_any_element())).collect();
-        items.push(item_with_chips("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), chips, t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
+        items.push(item_with_chips("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), chips, t::TEXT, true, close, |this, _, cx| this.open_server_settings("", cx), cx));
     }
     if let Some(id) = manage.filter(|_| !can_manage) {
         items.push(item_in("server-menu-manage", Some((icons::HARD_DRIVES_FILL, 16.0, 8.0)), "Manage server".into(), t::TEXT, true, close, move |this, _, _| crate::user_settings::manage_server(&mut this.shared.lock().expect("ui state"), &id), cx));

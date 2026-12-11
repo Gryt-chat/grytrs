@@ -63,8 +63,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ui::button("storage-full-free", ui::Tone::Neutral, ui::Size::Medium).bg(rgb(t::NEUTRAL_4)).child(sg::FREE_UP).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        this.open_server_settings("storage");
-                        this.load_settings_tab("storage", cx);
+                        this.open_server_settings("storage", cx);
                         cx.notify();
                     }),
                 ),

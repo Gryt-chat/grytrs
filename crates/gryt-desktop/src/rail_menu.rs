@@ -21,9 +21,9 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
 
     let mut items: Vec<AnyElement> = vec![group_label(&open.name)];
     let h = host.clone();
-    items.push(item_in("rail-menu-invite", None, "Invite to server".into(), t::TEXT, true, close, move |this, _, _| {
+    items.push(item_in("rail-menu-invite", None, "Invite to server".into(), t::TEXT, true, close, move |this, _, cx| {
         go(this, &h);
-        this.open_server_settings("invites");
+        this.open_server_settings("invites", cx);
     }, cx));
     if here && view.overview.join == gryt_core::server_overview::JoinPolicy::Open {
         items.push(item_in("rail-menu-open-link", None, "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
@@ -46,9 +46,9 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
     items.push(rule());
 
     let h = host.clone();
-    items.push(item_in("rail-menu-settings", None, "Server settings".into(), t::TEXT, true, close, move |this, _, _| {
+    items.push(item_in("rail-menu-settings", None, "Server settings".into(), t::TEXT, true, close, move |this, _, cx| {
         go(this, &h);
-        this.open_server_settings("");
+        this.open_server_settings("", cx);
     }, cx));
     if let Some(id) = crate::embedded_server::hosted_at(&host).map(|s| s.id) {
         items.push(item_in("rail-menu-manage", None, "Manage server".into(), t::TEXT, true, close, move |this, _, _| {
