@@ -206,6 +206,9 @@ pub const DEVICES_TITLE: &str = "Your devices";
 pub const LINK_DEVICE: &str = "Link a device";
 pub const LINK_DEVICE_TEXT: &str = "Set up a phone, tablet or computer with your key and your servers. The new device shows a code: scan it with your phone, or type it here.";
 pub const NEW_DEVICE: &str = "This is the new device";
+pub const LINK_THIS: &str = "Link this device";
+pub const LINK_THIS_TEXT: &str = "This device doesn't have your message key yet. Show a code here and scan it with your phone, or type it on a device you already use.";
+pub const ANOTHER_DEVICE: &str = "Add another device instead";
 
 pub const IDENTITIES_TITLE: &str = "Server identities";
 pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the first time you join, so it can tell that a server which moved to a new address is still the same one \u{2014} and notice when something else answers in its place.";

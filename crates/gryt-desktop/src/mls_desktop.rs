@@ -652,6 +652,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Ok(dm) = gryt_core::seed::dm_key_pair(&seed, &scope) {
                         crate::group_dm::set_keys(&shared, &me, dm);
                     }
+                    let registered = file(&scope, "state").is_some_and(|p| p.exists());
                     if driver.is_none() {
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
@@ -706,17 +707,24 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let (Ok(identity), Ok(dm)) = (crate::seed_store::identity_for(&seed, &scope), gryt_core::seed::dm_key_pair(&seed, &scope)) {
                         shared.lock().expect("ui state").own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
                     }
+                    let mut unlinked = false;
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
-                        if let Err(e) = member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now_ms() / 1000).await {
-                            eprintln!("mls      keys not published: {e}");
+                        let now = now_ms() / 1000;
+                        match member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now).await {
+                            // Another key is the account's here: a device that never registered waits to be linked (GRYT-1868).
+                            Err(e) if e.error == "other_identity" => unlinked = member_keys::publish_as_account(&wire, &identity, &seed, &scope, &device_name(), now).await.is_err() && !registered,
+                            Err(e) => eprintln!("mls      keys not published: {e}"),
+                            Ok(()) => {}
                         }
                     }
+                    shared.lock().expect("ui state").awaiting_link = unlinked;
+                    crate::wake();
                     {
                         let mut pins = PEER_PINS.lock().expect("peer pins");
                         member_keys::evaluate(&mut pins, &scope, None, None, &members, Some(&me), now_ms());
                         save_pins(&pins);
                     }
-                    if let Some(d) = driver.as_mut() {
+                    if let Some(d) = driver.as_mut().filter(|_| !unlinked) {
                         d.note_held();
                         d.retry_unattributed();
                         if let Err(e) = d.start().await {
