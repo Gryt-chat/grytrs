@@ -723,6 +723,7 @@ pub struct Shared {
     pub cloud_usage: Option<gryt_core::cloud::Usage>,
     pub discord: discord_bridge::State,
     pub group_name: String,
+    pub group_made: bool,
     pub group_picked: Vec<String>,
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
@@ -5112,6 +5113,7 @@ impl Client {
             .unwrap_or_default();
         let mut st = self.shared.lock().expect("ui state");
         st.group_open = Some(conversation_id.to_string());
+        st.group_made = false;
         st.group_name = name;
         st.group_picked.clear();
     }
@@ -10428,6 +10430,12 @@ fn settle_new_message(st: &mut Shared) {
     st.new_message_before = None;
     st.new_message_deadline = None;
     st.new_message_open = false;
+    if server_user_id.is_empty() {
+        st.group_open = Some(id.clone());
+        st.group_made = true;
+        st.group_name.clear();
+        st.group_picked.clear();
+    }
     st.dm_open = Some(id.clone());
     st.unread.remove(&id);
 }

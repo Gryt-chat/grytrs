@@ -14,6 +14,9 @@ pub const YOUR_PICTURE: &str = "Your picture";
 pub const FROM_THE_NAME: &str = "Drawn from the name";
 pub const UPLOAD_FAILED: &str = "Could not upload that";
 
+pub const MADE_TITLE: &str = "Name and picture";
+pub const MADE_DESCRIPTION: &str = "Both are optional, and you can change them later in Group settings.";
+
 pub fn description(can_add: bool) -> &'static str {
     if can_add {
         "Anybody here can rename it or add people. Nobody can remove anybody else."
