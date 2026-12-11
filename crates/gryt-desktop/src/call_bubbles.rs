@@ -209,7 +209,8 @@ fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> Any
 fn pop(key: &str, rise: bool, bubble: AnyElement) -> AnyElement {
     let now = crate::now_ms();
     let p = crate::call_motion::sprung(crate::call_motion::BUBBLE, crate::call_motion::mounted(&format!("bubble-{key}"), now), now);
-    div().relative().when(rise, |d| d.top(px(8.0 * (1.0 - p)))).opacity(p.clamp(0.0, 1.0)).child(bubble).into_any_element()
+    let origin = if rise { (0.0, 1.0) } else { (0.5, 0.5) };
+    div().relative().when(rise, |d| d.top(px(8.0 * (1.0 - p)))).opacity(p.clamp(0.0, 1.0)).child(crate::ui::scaled_from(0.8 + 0.2 * p, origin, bubble)).into_any_element()
 }
 
 fn bob(now: i64, dot: usize) -> f32 {

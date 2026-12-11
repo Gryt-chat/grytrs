@@ -850,7 +850,7 @@ fn action(
         .rounded(px(t::radius_sm()))
         .cursor_pointer()
         .text_color(rgb(colour))
-        .hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12)))
+        .when(label != "Search", |d| d.hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12))))
         .child(icons::icon(glyph, 16.0, colour))
         .on_mouse_down(
             MouseButton::Left,
