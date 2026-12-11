@@ -22,6 +22,79 @@ pub struct Shown {
 const ACCENT_A3: u32 = 0x968aff24;
 const ACCENT_A5: u32 = 0x9083ff42;
 const PAD_X: f32 = 22.0;
+const AREA_H: f32 = 24.0;
+
+struct Pinned {
+    icon: &'static str,
+    label: gpui::SharedString,
+    ink: u32,
+    icon_ink: u32,
+    bg: u32,
+    inset: f32,
+}
+
+thread_local! {
+    static PINNED: std::cell::RefCell<Vec<Pinned>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SPANS: std::cell::RefCell<Vec<(f32, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn scroll() -> gpui::ScrollHandle {
+    crate::tour::pane("whats-new")
+}
+
+// Draws a heading copy over the real one while pinned (`pinned_headings`); GPUI has no sticky.
+fn area(group: gpui::Div, bg: u32, inset: f32, icon: &'static str, label: impl Into<gpui::SharedString>, (ink, icon_ink): (u32, u32), rows: gpui::Div) -> gpui::Div {
+    let label = label.into();
+    let n = PINNED.with(|p| {
+        let mut p = p.borrow_mut();
+        p.push(Pinned { icon, label: label.clone(), ink, icon_ink, bg, inset });
+        p.len() - 1
+    });
+    let pane = scroll();
+    let measure = gpui::canvas(
+        move |b, _, _| {
+            let top = f32::from(b.origin.y - pane.bounds().origin.y - pane.offset().y);
+            SPANS.with(|s| {
+                let mut s = s.borrow_mut();
+                if s.len() <= n {
+                    s.resize(n + 1, (0.0, 0.0));
+                }
+                s[n] = (top, top + f32::from(b.size.height));
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0();
+    group.relative().child(measure).child(area_heading(icon, label, ink, icon_ink)).child(rows)
+}
+
+fn pinned_headings() -> Vec<AnyElement> {
+    let scrolled = -f32::from(scroll().offset().y);
+    PINNED.with(|p| {
+        let spans = SPANS.with(|s| s.borrow().clone());
+        p.borrow()
+            .iter()
+            .zip(spans)
+            .filter_map(|(a, (top, bottom))| {
+                let natural = top + a.inset;
+                if natural >= scrolled || bottom <= scrolled {
+                    return None;
+                }
+                let y = scrolled.min(bottom - AREA_H) - scrolled;
+                Some(
+                    area_heading(a.icon, a.label.clone(), a.ink, a.icon_ink)
+                        .absolute()
+                        .left(px(PAD_X))
+                        .right(px(PAD_X))
+                        .top(px(y))
+                        .bg(rgb(a.bg))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    })
+}
 
 fn logo() -> Arc<gpui::Image> {
     static LOGO: OnceLock<Arc<gpui::Image>> = OnceLock::new();
@@ -158,29 +231,30 @@ fn release_body(r: &Release, cx: &mut Context<Client>) -> gpui::Div {
     }
     if !security.is_empty() {
         body = body.child(
-            div()
-                .mt(px(14.0))
-                .mx(px(-12.0))
-                .px(px(12.0))
-                .pt(px(12.0))
-                .rounded(px(t::radius_md()))
-                .bg(rgb(t::DANGER_2))
-                .border_1()
-                .border_color(rgb(t::DANGER_6))
-                .child(area_heading(icons::SHIELD_CHECK_FILL, wn::SECURITY, t::DANGER_11, t::DANGER_11))
-                .child(rows(&security, column, t::DANGER_6)),
+            area(
+                div()
+                    .mt(px(14.0))
+                    .mx(px(-12.0))
+                    .px(px(12.0))
+                    .pt(px(12.0))
+                    .rounded(px(t::radius_md()))
+                    .bg(rgb(t::DANGER_2))
+                    .border_1()
+                    .border_color(rgb(t::DANGER_6)),
+                t::DANGER_2,
+                12.0,
+                icons::SHIELD_CHECK_FILL,
+                wn::SECURITY,
+                (t::DANGER_11, t::DANGER_11),
+                rows(&security, column, t::DANGER_6),
+            ),
         );
     }
     if groups.len() == 1 && groups[0].area.is_empty() {
         body = body.child(rows(&groups[0].changes, column, t::BORDER).mt(px(12.0)));
     } else {
         for g in groups {
-            body = body.child(
-                div()
-                    .mt(px(18.0))
-                    .child(area_heading(area_icon(&g.area), g.label, t::MUTED, t::ACCENT_11))
-                    .child(rows(&g.changes, column, t::BORDER)),
-            );
+            body = body.child(area(div().mt(px(18.0)), t::SURFACE, 0.0, area_icon(&g.area), g.label, (t::MUTED, t::ACCENT_11), rows(&g.changes, column, t::BORDER)));
         }
     }
     body
@@ -308,7 +382,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     crate::confirm_dialog::escape_closes(cx, |c, _, _| close(c));
     let newest = shown.releases.first().cloned().unwrap_or_default();
     let several = shown.releases.len() > 1 || shown.ahead.is_some();
-    let mut pad = div().id("whats-new-pad").flex_1().min_h_0().overflow_y_scroll().px(px(PAD_X)).pb_1().flex().flex_col();
+    PINNED.with(|p| p.borrow_mut().clear());
+    let mut pad = div().id("whats-new-pad").flex_1().min_h_0().track_scroll(&scroll()).overflow_y_scroll().px(px(PAD_X)).pb_1().flex().flex_col();
     match &shown.ahead {
         Some(ahead) => {
             let count = shown.releases.len();
@@ -374,7 +449,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
         .text_color(rgb(t::TEXT))
-        .child(pad)
+        .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(pinned_headings()))
         .child(foot);
     Some(crate::identity_prompts::backdrop("whats-new", popup))
 }
