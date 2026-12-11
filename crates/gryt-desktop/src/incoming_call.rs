@@ -16,6 +16,10 @@ const AVATAR: f32 = 36.0;
 
 pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let call = view.ringing.clone()?;
+    let key_changed = view
+        .key_states
+        .get(&call.from_id)
+        .is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));
     Some(
         div()
             .absolute()
@@ -85,6 +89,18 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             ),
                     ),
             )
+            .when(key_changed, |card| {
+                card.child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .line_height(px(t::TEXT_XS * 1.45))
+                        .text_color(rgb(t::WARNING_11))
+                        .child(format!(
+                            "{}\u{2019}s key changed. On the call, compare codes before you trust it\u{2019}s them.",
+                            call.from_nickname
+                        )),
+                )
+            })
             .child(
                 div()
                     .flex()
