@@ -4773,7 +4773,9 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       Screen share goes through the ScreenCast portal, whose own dialog
       picks the screens or windows, and reads each stream from PipeWire.
       It's scaled and encoded as the camera is, and the size drops with
-      the bitrate through `AutoSize`. No share audio and no thumbnails.
+      the bitrate through `AutoSize`. There's no share audio, which matches
+      Gryt: its Electron app asks for loopback audio on Windows only and has
+      no native capture helper on Linux. No thumbnails.
       In Docker the portal calls ran up to xdg-desktop-portal-wlr, which
       can't capture under the pixman renderer (it wants a dmabuf format).
       A GStreamer BGRx stream on PipeWire was captured, scaled and encoded
