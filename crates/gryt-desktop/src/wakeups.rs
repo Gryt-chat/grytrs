@@ -33,7 +33,6 @@ pub fn wake() {
     WOKEN.raise(topic::ALL);
 }
 
-#[allow(dead_code)]
 pub fn wake_topics(topics: u8) {
     WOKEN.raise(topics);
 }

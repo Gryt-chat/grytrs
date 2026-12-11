@@ -88,6 +88,7 @@ mod rich_presence_page;
 mod watched_programs;
 mod wakeups;
 mod rail_cache;
+mod voice_moved;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -3604,6 +3605,7 @@ impl Client {
     }
 
     fn poll_engine(&mut self) {
+        let before = voice_moved::Snap::of(&self.shared.lock().expect("ui state"));
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
         let mut helper_exited = false;
@@ -3699,6 +3701,9 @@ impl Client {
                 row.target = retarget(levels, id);
             }
             row.level = gryt_core::speaking::smooth(row.level, row.target);
+        }
+        if before.moved(&voice_moved::Snap::of(&shared)) {
+            wakeups::wake_topics(wakeups::topic::VOICE);
         }
     }
 
@@ -11286,7 +11291,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                     let view = client.shared.lock().expect("ui state").clone();
                     client.advance_jump(&view);
                 }
-                if woken || client.in_call() {
+                if woken || (client.in_call() && !client.real_voice) {
                     cx.notify();
                 }
             });
