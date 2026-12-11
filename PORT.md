@@ -516,10 +516,8 @@ here, ahead of everything else, against the TSX.
       text brings that message's embeds back. Your own message loads without
       asking, and youtube-nocookie.com and twitch.tv start out trusted.
       The trusted list is kept as `trustedEmbedHosts` in the user store, as
-      Gryt does, so a removed default stays removed. One gap: the dismiss
-      button is drawn rather than
-      appearing on hover, because GPUI has no hover on an ancestor and a state
-      per URL per message is a lot of bookkeeping for a fade.
+      Gryt does, so a removed default stays removed. The dismiss button
+      appears when the pointer is over the card, as Gryt's does.
 - [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
       inside a hairline box so the row's hover stops at the border, the
       payload colour as one dot and never behind text, fields on

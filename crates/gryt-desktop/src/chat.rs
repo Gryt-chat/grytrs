@@ -1946,7 +1946,7 @@ fn embed(
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, cx),
         _ => crate::embeds::image(n, url, cx),
     };
-    Some(div().relative().max_w(px(420.0)).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
+    Some(div().relative().max_w(px(420.0)).group(crate::embeds::EMBED_GROUP).child(card).child(crate::embeds::dismiss(n, &m.message_id, url, cx)).into_any_element())
 }
 
 fn link_card(
