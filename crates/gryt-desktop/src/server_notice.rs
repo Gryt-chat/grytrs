@@ -3,6 +3,19 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 use gryt_core::server_notice as sn;
 
+const KEY: &str = "gryt.dismissedNotices";
+
+pub fn restore(shared: &std::sync::Arc<std::sync::Mutex<Shared>>) {
+    let saved: Vec<String> = crate::local_store::get_item(KEY).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    shared.lock().expect("ui state").server_notices.restore(saved);
+}
+
+pub fn save(st: &Shared) {
+    if let Ok(text) = serde_json::to_string(&st.server_notices.dismissed_keys()) {
+        crate::local_store::set_item(KEY, text);
+    }
+}
+
 pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.host.is_empty() {
         return None;
