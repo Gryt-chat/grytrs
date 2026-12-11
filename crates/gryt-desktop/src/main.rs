@@ -3122,6 +3122,17 @@ impl Client {
                         "foldergo" => self.create_folder(window, cx),
                         "edit" => self.open_sidebar_edit(rest.trim(), window, cx),
                         "switch" => self.toggle_edit_switch(rest.trim()),
+                        "page" => {
+                            use sidebar_edit::Page;
+                            let page = match rest.trim() {
+                                "voice" => Page::Voice,
+                                "look" => Page::Look,
+                                "notifications" => Page::Notifications,
+                                "permissions" => Page::Permissions,
+                                _ => Page::Overview,
+                            };
+                            self.shared.lock().expect("ui state").edit_page = page;
+                        }
                         "level" => {
                             if let Some((_, l)) = gryt_core::channel_kind::LEVELS.iter().find(|(_, l)| l.wire() == rest.trim()) {
                                 self.shared.lock().expect("ui state").edit_level = *l;
