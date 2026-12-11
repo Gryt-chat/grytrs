@@ -66,6 +66,7 @@ pub fn start() {
 }
 
 pub fn reconcile() {
+    crate::addons_page::prune_grants();
     let mut guard = HOST.lock().expect("addons");
     let Some(h) = guard.as_mut() else { return };
     let want: Vec<_> = crate::addons_page::list().into_iter().filter(|a| a.text("type") == Some("plugin")).filter_map(|a| {
