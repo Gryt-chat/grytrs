@@ -6,19 +6,25 @@ use gryt_core::spring::{Spring, QUICK};
 
 pub struct Fade {
     child: Stateful<Div>,
-    fill: (Option<Hsla>, Hsla),
+    fill: Option<(Option<Hsla>, Hsla)>,
     text: Option<(Option<Hsla>, Hsla)>,
     border: Option<(Hsla, Hsla)>,
+    underline: Option<(Hsla, Hsla)>,
+    opacity: Option<(f32, f32)>,
     lit: bool,
 }
 
 pub fn fill(child: Stateful<Div>, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: (Some(rest.into()), hover.into()), text: None, border: None, lit: false }
+    Fade { child: child.hover(|s| s), fill: Some((Some(rest.into()), hover.into())), text: None, border: None, underline: None, opacity: None, lit: false }
+}
+
+pub fn plain(child: Stateful<Div>) -> Fade {
+    Fade { child: child.hover(|s| s), fill: None, text: None, border: None, underline: None, opacity: None, lit: false }
 }
 
 // The resting colours are read off the child at paint, so a caller's later bg or text_color still counts.
 pub fn over(child: Stateful<Div>, hover: impl Into<Hsla>, hover_text: Option<Hsla>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: (None, hover.into()), text: hover_text.map(|h| (None, h)), border: None, lit: false }
+    Fade { child: child.hover(|s| s), fill: Some((None, hover.into())), text: hover_text.map(|h| (None, h)), border: None, underline: None, opacity: None, lit: false }
 }
 
 impl Fade {
@@ -27,8 +33,23 @@ impl Fade {
         self
     }
 
+    pub fn ink(mut self, hover: impl Into<Hsla>) -> Self {
+        self.text = Some((None, hover.into()));
+        self
+    }
+
     pub fn lit(mut self, on: bool) -> Self {
         self.lit = on;
+        self
+    }
+
+    pub fn underline_to(mut self, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Self {
+        self.underline = Some((rest.into(), hover.into()));
+        self
+    }
+
+    pub fn opacity_to(mut self, rest: f32, hover: f32) -> Self {
+        self.opacity = Some((rest, hover));
         self
     }
 
@@ -70,6 +91,8 @@ struct State {
     at: i64,
 }
 
+struct Shown(f32);
+
 impl IntoElement for Fade {
     type Element = Self;
     fn into_element(self) -> Self {
@@ -101,7 +124,21 @@ impl Element for Fade {
         Element::a11y_synthetic_children(&mut self.child, prepaint, builder);
     }
 
+    // Text is shaped at layout with its colours baked in, so text and underline take last frame's value here.
     fn request_layout(&mut self, id: Option<&GlobalElementId>, inspector: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Self::RequestLayoutState) {
+        if let Some(id) = id.filter(|_| self.text.is_some() || self.underline.is_some()) {
+            let t = window.with_element_state::<Shown, _>(id, |s, _| {
+                let s = s.unwrap_or(Shown(0.0));
+                (s.0, s)
+            });
+            if let Some((rest, hover)) = self.text {
+                let rest = rest.or(self.child.text_style().color).unwrap_or(hover);
+                self.child.text_style().color = Some(mix(rest, hover, t));
+            }
+            if let Some((rest, hover)) = self.underline {
+                self.child.text_style().underline.get_or_insert_with(Default::default).color = Some(mix(rest, hover, t));
+            }
+        }
         self.child.request_layout(id, inspector, window, cx)
     }
 
@@ -136,15 +173,19 @@ impl Element for Fade {
                 note(name.to_string(), now, t);
             }
         }
-        let base = self.child.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid());
-        let rest = self.fill.0.or(base).unwrap_or(gpui::transparent_black());
-        self.child.style().background = Some(mix(rest, self.fill.1, t).into());
-        if let Some((rest, hover)) = self.text {
-            let rest = rest.or(self.child.text_style().color).unwrap_or(hover);
-            self.child.text_style().color = Some(mix(rest, hover, t));
+        if let Some((rest, hover)) = self.fill {
+            let base = self.child.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid());
+            let rest = rest.or(base).unwrap_or(gpui::transparent_black());
+            self.child.style().background = Some(mix(rest, hover, t).into());
+        }
+        if let Some(id) = id.filter(|_| self.text.is_some() || self.underline.is_some()) {
+            window.with_element_state::<Shown, _>(id, |_, _| ((), Shown(t)));
         }
         if let Some((rest, hover)) = self.border {
             self.child.style().border_color = Some(mix(rest, hover, t));
+        }
+        if let Some((rest, hover)) = self.opacity {
+            self.child.style().opacity = Some(rest + (hover - rest) * t);
         }
         self.child.paint(id, inspector, bounds, layout, hitbox, window, cx);
     }
