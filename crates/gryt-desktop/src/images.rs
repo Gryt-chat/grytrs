@@ -21,7 +21,7 @@ pub fn allow_local(path: &str) {
     LOCAL.lock().expect("images").insert(path.to_string());
 }
 
-fn local_allowed(url: &str) -> bool {
+pub fn local_allowed(url: &str) -> bool {
     LOCAL.lock().expect("images").contains(url)
 }
 
