@@ -11965,7 +11965,8 @@ impl Render for Client {
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.open(),
             );
-            let room = mode != gryt_core::narrow_layout::MemberListMode::None;
+            // A thread is what you came to read, so the member list steps aside even when it would fit.
+            let room = mode != gryt_core::narrow_layout::MemberListMode::None && view.thread.is_none();
             let faces = mode == gryt_core::narrow_layout::MemberListMode::Avatars;
             let mut st = self.shared.lock().expect("ui state");
             let changed = st.member_faces != faces;
