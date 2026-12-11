@@ -361,6 +361,8 @@ fn ensure_sfu(m: &mut Manager, c: &Config) -> Result<(), String> {
     if let Some(stun) = env.get("STUN_SERVERS").filter(|s| !s.is_empty()) {
         cmd.env("STUN_SERVERS", stun);
     }
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     let mut child = cmd.spawn().map_err(|e| format!("Failed to start SFU ({e})"))?;
     remember(&child, "gryt-sfu");
     m.runs += 1;
@@ -395,7 +397,10 @@ fn release_sfu(m: &mut Manager) {
 fn spawn_server(m: &mut Manager, id: &str) -> Result<(), String> {
     let bin = binary("gryt-server").ok_or("Failed to start server (bundle not found)")?;
     let inst = m.instances.get_mut(id).ok_or("gone")?;
-    let mut child = Command::new(bin)
+    let mut cmd = Command::new(bin);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+    let mut child = cmd
         .envs(env_file(&inst.config))
         .env("NODE_ENV", "production")
         .env("METRICS_PORT", "0")
