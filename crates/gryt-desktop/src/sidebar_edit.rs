@@ -203,7 +203,7 @@ pub fn new_folder(
                 )
                 .child(
                     ui::button("folder-go", Tone::Primary, Size::Small)
-                        .when(!ready, |d| d.opacity(0.4))
+                        .map(|b| if !ready { crate::ui::off(b) } else { b })
                         .child(crate::ui::lift("Create folder"))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -322,7 +322,7 @@ pub fn edit(
                 body.push(block(
                     "Max Bitrate",
                     false,
-                    crate::create_channel::menu(
+                    crate::create_channel::menu_large(
                         "edit-bitrate",
                         chosen,
                         BITRATES
