@@ -24,6 +24,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libdav1d-dev pkg-config
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
       - run: scripts/check-core-deps.sh
