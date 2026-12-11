@@ -2,6 +2,9 @@ pub const STATUS_API_URL: &str = "https://status.gryt.chat/api/v1/config";
 pub const STATUS_PAGE: &str = "https://status.gryt.chat";
 pub const POLL_INTERVAL_MS: i64 = 60_000;
 pub const FAILURES_BEFORE_BANNER: u32 = 2;
+pub const FETCH_TIMEOUT_MS: u64 = 8_000;
+pub const STARTUP_TIMEOUT_MS: u64 = 6_000;
+pub const INTERNET_CHECK_URLS: [&str; 2] = ["https://status.gryt.chat/", "https://gryt.chat/"];
 const MAX_MESSAGE: usize = 240;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +67,18 @@ pub fn classify_reach(os_offline: bool, issuer_ok: bool, internet_ok: bool) -> R
         Reach::Unreachable
     } else {
         Reach::Offline
+    }
+}
+
+pub fn launch_trouble(launch: Option<Reach>) -> Option<Reach> {
+    launch.filter(|r| *r != Reach::Reachable)
+}
+
+pub fn settle(launch: Option<Reach>, reach: Reach) -> Option<Reach> {
+    match launch {
+        None | Some(Reach::Reachable) => launch,
+        Some(was) if was == reach => launch,
+        Some(_) => Some(reach),
     }
 }
 
@@ -149,5 +164,14 @@ mod tests {
         assert_eq!(classify_reach(false, false, false), Reach::Offline);
         assert_eq!(classify_reach(false, false, true), Reach::Unreachable);
         assert!(!content(&Banner::Offline).3);
+    }
+
+    #[test]
+    fn launch_trouble_only_moves_toward_the_truth() {
+        assert_eq!(settle(None, Reach::Unreachable), None);
+        assert_eq!(settle(Some(Reach::Reachable), Reach::Unreachable), Some(Reach::Reachable));
+        assert_eq!(settle(Some(Reach::Offline), Reach::Unreachable), Some(Reach::Unreachable));
+        assert_eq!(launch_trouble(settle(Some(Reach::Unreachable), Reach::Reachable)), None);
+        assert_eq!(launch_trouble(Some(Reach::Offline)), Some(Reach::Offline));
     }
 }

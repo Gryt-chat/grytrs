@@ -350,8 +350,13 @@ here, ahead of everything else, against the TSX.
       member's token.
       It's the Emojis tab in server settings, and the side panel has it too
       (`gq emoji list`). The upload half is `emoji_upload.rs`.
-      The toasts aren't here: errors go to stderr and the rename box
-      shows its own line.
+      The toasts are Gryt's: deleted, deleted all and renamed on success, the
+      server's message or `HTTP <status>` on failure, and the not-signed-in
+      line when there's no token. A failed rename stays open with the
+      server's message under it, as Gryt's does, rather than toasting. 1
+      test. Checked live: a delete and a delete-all without
+      `manage_emojis` toast the server's refusal. The success toasts are
+      only checked by the test, since the test account can't manage emoji.
 - [x] `ServerEmojisTab` — the upload half. "Choose files" is GPUI's own
       `prompt_for_paths`, and each pick becomes a row: a 32px preview read off
       disk, the derived shortcode in an editable field, the error and warning
@@ -2424,20 +2429,28 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       48px owl, a 168px hairline with a runner crossing it every 1.4
       seconds, and one line under it. That line turns into the slow one
       after 5 seconds, or names the account service when it's down or
-      you're offline. The welcome is 27rem: Sivert's message in a bubble,
-      the two buttons, and the link to another device, which opens the
-      linking dialog. 1 test.
+      you're offline. The welcome is 27rem: Sivert's message in a bubble
+      and the two buttons, Get a tour with the 18px owl and I'll look
+      myself. 1 test.
       `node scripts/gq.mjs firstrun splash [slow|down|offline]|welcome|off`.
       Checked the welcome and the splash with accounts down and with the
       runner moving.
       `Dialog.Popup`'s 16px gap between children was missing from the
       shared popup. It's in now, so the identity, pairing and linking
       dialogs got it too.
-      Not wired yet. The account sign-in is in now, but the splash doesn't
-      wait on it, and there's no stored setting for having seen the
-      welcome, so both still open only from the debug socket. Show me around starts the tour. The splash line
-      swaps where Gryt crossfades it, and it doesn't fade out. The Norway
-      flag shows as the letters NO, since Windows has no flag emoji.
+      Both open at launch now. The splash is up on the first frame and
+      fades out over 450ms easeInOut (150ms with reduced motion), and the
+      welcome opens behind it until it's been closed once, kept as
+      `gryt.hasSeenWelcome` in local storage the way Gryt keeps it. Any
+      close counts, as in Gryt, and so does `firstrun off`. Checked live on
+      a fresh profile, a relaunch after closing it, and the fade with
+      `firstrun splash` then `off`.
+      Gryt's splash waits for Keycloak to settle, which is a token refresh
+      for a kept session and up to 12 seconds when accounts are down. The
+      port reads the account from disk and has nothing to wait for, so it
+      only fades, and the slow and accounts-down lines only show from the
+      debug socket. The splash line swaps where Gryt crossfades it. The
+      Norway flag shows as the letters NO, since Windows has no flag emoji.
 - [x] `OnboardingTour`, `GuideOwl` and the tour's `steps.ts` as `tour.rs`
       in Core and the desktop crate, with `owl.rs` drawing the owl from
       Core's `guide_owl`. Gryt's tour has been the owl since GRYT-2041, with
@@ -2514,14 +2527,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and ready.
       `browserBanner` only shows in a web browser, so the desktop app never
       draws it, the same as Gryt's Electron build.
-      Blocked in part. Gryt only watches the status page for a signed-in
-      account or after a bad launch check. The port has the account sign-in
-      now but doesn't watch the status page yet, so the strip comes from the
-      debug socket. On macOS the updater raises the
-      toast itself, and its action downloads or restarts (see `updater.rs`
-      below). A dismissed strip stays dismissed across runs, keyed on its
-      text and kept as `serviceStatusDismissed` in the user store, where
-      Gryt keeps it in `localStorage`.
+      `service_watch.rs` does the watching, as `ServiceStatusBanner` does.
+      Launch checks the issuer once with the 6 second timeout, and asks the
+      status page and the site only when that fails. While you're signed in
+      or launch found trouble, it reads the announcements every 60 seconds,
+      probes accounts only when nothing is announced, and shows the strip
+      after two failures in a row. A later check that reaches accounts
+      clears launch trouble, so a guest stops watching. 1 more test.
+      `GRYT_RS_STATUS_PAGE` points it at another status page.
+      Checked live against a local status page and issuer: the unreachable
+      strip at launch, the newest live announcement taking over on the next
+      read with the archived one skipped, and the strip going and the
+      polling stopping once the issuer answered.
+      A dismissed strip stays dismissed across runs, keyed on its text and
+      kept as `serviceStatusDismissed` in the user store, where Gryt keeps
+      it in `localStorage`.
+      Not ported: Gryt asks the OS whether it's offline and checks again on
+      waking and on coming back online. The port has neither, so it only
+      knows it's offline when nothing answers, and it checks again on the
+      next minute. Gryt's quiet sign-in retry once accounts come back isn't
+      here either. On macOS the updater raises the toast itself, and its
+      action downloads or restarts (see `updater.rs` below).
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
       `inviteDialogView`: which line to say, when the code field and the note
