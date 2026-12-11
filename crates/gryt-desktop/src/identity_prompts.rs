@@ -154,10 +154,14 @@ fn file_text(words: &str) -> String {
 fn save_file(words: String, cx: &mut Context<Client>) {
     let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default();
     let picked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
-    cx.spawn(async move |_, _| {
+    cx.spawn(async move |this, cx| {
         if let Ok(Ok(Some(path))) = picked.await {
             if let Err(e) = write_private(&path, file_text(&words).as_bytes()) {
-                println!("words    couldn't save {}: {e}", path.display());
+                let _ = this.update(cx, |c, cx| {
+                    let text = format!("Couldn't save your recovery key: {e}");
+                    crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("recovery-key-file", text, crate::toasts::Tone::Bad, crate::now_ms()));
+                    cx.notify();
+                });
             }
         }
     })
@@ -166,12 +170,16 @@ fn save_file(words: String, cx: &mut Context<Client>) {
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
     let mut f = options.open(path)?;
     #[cfg(unix)]
     f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    f.set_len(0)?;
     std::io::Write::write_all(&mut f, bytes)
 }
 
@@ -240,4 +248,26 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                 )
                 .child(button("words-hide", ui::Tone::Neutral, ui::Size::Small, "Hide", hide, cx)),
         )
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn the_recovery_file_is_owner_only_and_never_follows_a_link() {
+        let dir = std::env::temp_dir().join(format!("gryt-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("words.txt");
+        std::fs::write(&file, "older and longer contents").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::write_private(&file, b"new").unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(super::write_private(&link, b"via link").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
