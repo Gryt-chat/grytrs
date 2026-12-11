@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use gryt_core::theme::settings::ThemeSettings;
 
@@ -27,14 +29,28 @@ static STORE: Mutex<Option<Cache>> = Mutex::new(None);
 
 fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
     let m = std::fs::metadata(p).ok()?;
-    Some((m.modified().ok()?, m.len()))
+    let modified = m.modified().ok()?;
+    let settled = SystemTime::now().duration_since(modified).is_ok_and(|age| age >= Duration::from_secs(2));
+    settled.then_some((modified, m.len()))
+}
+
+fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let tmp = p.with_extension(format!("json.{}-{nonce}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let synced = std::fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+    let written = synced.and_then(|()| std::fs::rename(&tmp, p));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 fn with_store<R>(path: Option<PathBuf>, f: impl FnOnce(&mut BTreeMap<String, String>) -> (bool, R)) -> R {
     let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = path.as_deref().and_then(stamp);
     let cache = match guard.take() {
-        Some(c) if c.path == path && c.stamp == now => c,
+        Some(c) if c.path == path && now.is_some() && c.stamp == now => c,
         _ => {
             let all = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             Cache { path, stamp: now, all }
@@ -46,8 +62,7 @@ fn with_store<R>(path: Option<PathBuf>, f: impl FnOnce(&mut BTreeMap<String, Str
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let tmp = p.with_extension("json.tmp");
-        cache.stamp = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, p)).ok().and_then(|()| stamp(p));
+        cache.stamp = write_atomically(p, &text).ok().and_then(|()| stamp(p));
     }
     out
 }
@@ -57,7 +72,7 @@ fn read() -> BTreeMap<String, String> {
 }
 
 pub fn set_item(key: &str, value: String) {
-    with_store(path(), |all| (true, all.insert(key.to_string(), value)));
+    with_store(path(), |all| (all.get(key) != Some(&value), all.insert(key.to_string(), value)));
 }
 
 pub fn contact_prefs() -> gryt_core::contact_prefs::Stored {
