@@ -30,8 +30,7 @@ thread_local! {
     static PENDING: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
 }
 
-// WebView2 pumps the message loop on start, move, show and close. Done in a paint, a nested
-// message reaches GPUI while the App is borrowed and panics, so they wait for a task.
+// WebView2 pumps messages on start/move/show/close; mid-paint that re-enters GPUI and panics.
 enum Op {
     Build(String, Player, wry::raw_window_handle::RawWindowHandle),
     Place(Rc<WebView>, Option<Bounds<Pixels>>),
