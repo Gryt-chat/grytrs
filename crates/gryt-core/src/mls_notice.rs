@@ -77,6 +77,10 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
     Some(line)
 }
 
+pub fn key_conflict_line(peer: &str) -> String {
+    format!("Another member on this server shows the same key as {peer}, so this app won't trust it for either. Compare codes with {peer} on a call or in person.")
+}
+
 pub fn actions(problems: &Problems, peer: &str, key_changed: bool) -> Vec<(String, Action)> {
     let one = |label: &str, a| vec![(label.to_string(), a)];
     if key_changed {

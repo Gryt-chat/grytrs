@@ -4571,8 +4571,9 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
     let other = dm_peer(view);
     let key_changed = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));
-    let text = mn::notice(None, &problems, &peer, key_changed, false)?;
-    let buttons = mn::actions(&problems, &peer, key_changed).into_iter().enumerate().map(|(i, (label, action))| {
+    let conflict = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| k.key_conflict());
+    let text = if conflict { mn::key_conflict_line(&peer) } else { mn::notice(None, &problems, &peer, key_changed, false)? };
+    let buttons = mn::actions(&problems, &peer, key_changed || conflict).into_iter().enumerate().map(|(i, (label, action))| {
         let (conversation_id, name, other) = (id.clone(), peer.clone(), other.clone());
         crate::ui::button(("mls-notice-action", i), if i == 0 { crate::ui::Tone::Primary } else { crate::ui::Tone::Neutral }, crate::ui::Size::XSmall)
             .child(label)
