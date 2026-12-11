@@ -4781,7 +4781,9 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       A GStreamer BGRx stream on PipeWire was captured, scaled and encoded
       (`a_pipewire_node_captures_and_encodes`). A full share from KDE or
       GNOME to a viewer hasn't run yet. `scripts/bundle-linux.sh` makes a
-      tarball. Not yet: CI, and an AppImage or Flatpak.
+      tarball and `scripts/appimage-linux.sh` turns it into an AppImage, with
+      appimagetool 1.9.1 pinned by sha256. The AppImage hasn't been built or
+      run. Not yet: CI (the repo is private and has no Actions) and a Flatpak.
       Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's
