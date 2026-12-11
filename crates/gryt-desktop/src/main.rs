@@ -10766,6 +10766,7 @@ fn server_rail(
     discovery_button: gpui::AnyElement,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
+    let capsule_left = call_motion::fade("mini-capsule", in_call, 100.0, now_ms(), |p| p);
     div()
         .flex()
         .flex_col()
@@ -10911,11 +10912,16 @@ fn server_rail(
                 .justify_center()
                 .pb_3()
                 .gap(px(5.0))
-                .children((in_call).then(|| {
+                .children((in_call || capsule_left > 0.0).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
                     rows.extend(capsule_face);
-                    rows.extend(call_motion::stagger(voice_rail_controls(in_call, muted, deafened, media, cx)));
-                    call_capsule::capsule(live_call, rows)
+                    rows.extend(call_motion::stagger(voice_rail_controls(true, muted, deafened, media, cx)));
+                    let capsule = call_capsule::capsule(live_call, rows);
+                    if in_call {
+                        capsule
+                    } else {
+                        div().relative().left(px(-15.0 * (1.0 - capsule_left))).opacity(capsule_left).child(capsule).into_any_element()
+                    }
                 }))
                 .child(
                     div()
