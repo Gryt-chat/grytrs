@@ -2708,8 +2708,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dialog. Checked against an invite-only server on the LAN, and the
       card said "Invite required to join this server." `node
       scripts/gq.mjs discoveryjoin <name>` presses it. Add a server opens
-      the add-server dialog. Blocked in part. There's no IPv6 browse,
-      and none of macOS's `dns-sd` path. The cards are one column wide as
+      the add-server dialog. Blocked in part. None of macOS's `dns-sd`
+      path, so macOS browses IPv6 as well as IPv4, as the App Store build
+      does: `ff02::fb` joined and asked on each interface with a
+      link-local address (`ipv6_browse`), the SRV target standing in for
+      the sender. The cards are one column wide as
       `auto-fill, minmax(280px, 1fr)` makes them (`card_width`, from the grid's
       measured width), so a short last row keeps the column width.
 - [x] `lanServerMemory.ts`: the servers on this network you've already

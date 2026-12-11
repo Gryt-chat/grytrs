@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 pub const MDNS_ADDR: [u8; 4] = [224, 0, 0, 251];
+pub const MDNS_ADDR_V6: [u16; 8] = [0xff02, 0, 0, 0, 0, 0, 0, 0xfb];
 pub const MDNS_PORT: u16 = 5353;
 pub const QUERY_INTERVAL_MS: u64 = 15_000;
 pub const EMPTY_AFTER_MS: i64 = 4000;
@@ -139,6 +140,41 @@ impl Found {
         list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(key(a).cmp(&key(b))));
         list
     }
+}
+
+// mDNS over IPv6 has to name the interface it asks on: each one with a link-local address, loopback aside.
+pub fn ipv6_interfaces(found: &[(u32, std::net::Ipv6Addr, bool)]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for &(index, ip, loopback) in found {
+        if !loopback && index != 0 && ip.segments()[0] & 0xffc0 == 0xfe80 && !out.contains(&index) {
+            out.push(index);
+        }
+    }
+    out
+}
+
+#[cfg(unix)]
+pub fn link_local_interfaces() -> Vec<u32> {
+    let mut found: Vec<(u32, std::net::Ipv6Addr, bool)> = Vec::new();
+    let mut list = std::ptr::null_mut();
+    // SAFETY: the list is read only until freeifaddrs; sa_family says which sockaddr it is.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return Vec::new();
+        }
+        let mut cur = list;
+        while !cur.is_null() {
+            let i = &*cur;
+            cur = i.ifa_next;
+            if i.ifa_addr.is_null() || (*i.ifa_addr).sa_family as i32 != libc::AF_INET6 {
+                continue;
+            }
+            let ip = std::net::Ipv6Addr::from((*(i.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr);
+            found.push((libc::if_nametoindex(i.ifa_name), ip, i.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint != 0));
+        }
+        libc::freeifaddrs(list);
+    }
+    ipv6_interfaces(&found)
 }
 
 pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> Vec<Change> {
@@ -290,6 +326,13 @@ mod tests {
         rr(&mut b, at, TXT, b"\x11server_id=default\x0eversion=1.12.7");
         rr(&mut b, |b| name(b, &["host", "local"]), A, &ip);
         b
+    }
+
+    #[test]
+    fn ipv6_asks_on_each_link_local_interface_once() {
+        let ip = |s: &str| s.parse::<std::net::Ipv6Addr>().unwrap();
+        let found = [(1, ip("::1"), true), (1, ip("fe80::1"), true), (4, ip("fe80::1c2:3"), false), (4, ip("fe80:4::9"), false), (5, ip("2001:db8::5"), false), (6, ip("fe80::6"), false), (0, ip("fe80::7"), false)];
+        assert_eq!(ipv6_interfaces(&found), [4, 6]);
     }
 
     #[test]
