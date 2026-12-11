@@ -80,6 +80,7 @@ pub struct Ctx {
     name: String,
     declared: Vec<&'static str>,
     grants: Grants,
+    grant: String,
     world: Arc<Mutex<World>>,
     pub subs: BTreeMap<usize, Sub>,
     next_handler: usize,
@@ -166,7 +167,7 @@ fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
     let Some(&(_, needs)) = METHODS.iter().find(|(m, _)| *m == method) else {
         return Err(format!("\"{id}\" called {method}, which Gryt does not have."));
     };
-    if !ad::addon_may((ctx.grants)(&id).as_deref(), needs, &ctx.declared) {
+    if !ad::addon_may((ctx.grants)(&ctx.grant).as_deref(), needs, &ctx.declared) {
         return Err(format!(
             "\"{id}\" has no permission for {method}. Add \"capabilities\": [\"{needs}\"] to its manifest, then allow it in Settings, Addons."
         ));
@@ -285,7 +286,7 @@ pub struct Addon {
     spent: VecDeque<(Instant, Duration)>,
 }
 
-fn entry(dir: &Path, main: &str) -> Result<PathBuf, String> {
+pub(crate) fn entry(dir: &Path, main: &str) -> Result<PathBuf, String> {
     let root = dir.canonicalize().map_err(|e| format!("{} could not be read: {e}", dir.display()))?;
     let path = root.join(main).canonicalize().map_err(|e| format!("{main} could not be read: {e}"))?;
     if path.starts_with(&root) { Ok(path) } else { Err(format!("{main} is outside the addon's folder")) }
@@ -307,6 +308,7 @@ impl Addon {
             name: manifest.get("name").and_then(Value::as_str).unwrap_or(id).to_string(),
             declared: ad::declared_capabilities(manifest.get("capabilities").unwrap_or(&Value::Null)),
             grants,
+            grant: ad::pinned_grant_key(id, &ad::fingerprint(manifest, &bytes)),
             world,
             subs: BTreeMap::new(),
             next_handler: 0,
@@ -612,7 +614,7 @@ mod tests {
         std::fs::write(dir.join("a.wasm"), wat).unwrap();
         let manifest = json!({ "id": "a", "name": "A", "version": "1", "type": "plugin", "main": "a.wasm", "capabilities": capabilities });
         let stored = ad::grant_value(granted);
-        let grants: Grants = Arc::new(move |id| (id == "a").then(|| stored.clone()));
+        let grants: Grants = Arc::new(move |key| key.starts_with("addons.capabilities.a@").then(|| stored.clone()));
         let mut world = World { version: "1.2.3".into(), ..Default::default() };
         world.servers.insert("h1".into(), vec!["a".into()]);
         world.servers.insert("h2".into(), vec!["b".into()]);
