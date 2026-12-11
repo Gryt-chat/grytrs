@@ -1,4 +1,6 @@
 #![recursion_limit = "512"]
+// Release builds open no console. Every console child it spawns must pass CREATE_NO_WINDOW, or each opens its own.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod call_bubbles;
 mod call_motion;
@@ -13642,7 +13644,7 @@ fn main() {
 
     let activate = args.activate;
 
-    let bundled = std::env::current_exe().ok().map(|e| e.with_file_name("gryt-voice")).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
+    let bundled = std::env::current_exe().ok().map(|e| e.with_file_name(format!("gryt-voice{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
     let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
         Some(path) => match voice::Engine::spawn(path) {
             Ok(engine) => {

@@ -60,7 +60,9 @@ mod win {
     const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     fn reg(args: &[&str]) -> bool {
-        std::process::Command::new("reg").args(args).output().is_ok_and(|o| o.status.success())
+        let mut reg = std::process::Command::new("reg");
+        std::os::windows::process::CommandExt::creation_flags(&mut reg, 0x0800_0000);
+        reg.args(args).output().is_ok_and(|o| o.status.success())
     }
 
     pub fn apply(on: bool) {
