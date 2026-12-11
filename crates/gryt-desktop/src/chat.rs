@@ -4703,8 +4703,6 @@ pub fn pane(
         let may_post = view.may_here("send_messages");
         crate::poster::track(view, None, empty);
         return card(view.tiny())
-            .children(crate::notices::banner(view, cx))
-            .children(crate::plan_mode::banner(view, cx))
             .child(header(view, cx))
             .children(crate::server_notice::panel(view, cx))
             .child(crate::forum::view(view, &palette, crate::now_ms(), may_post, cx))
@@ -4714,8 +4712,6 @@ pub fn pane(
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
     card(view.tiny())
-        .children(crate::notices::banner(view, cx))
-        .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
         .children(crate::server_notice::panel(view, cx))
         .children(
