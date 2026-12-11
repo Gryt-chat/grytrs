@@ -446,7 +446,8 @@ fn snapshot(st: &Shared) -> Value {
         .collect::<Vec<_>>());
     out["unreadableImages"] = json!(crate::images::cache().unreadable());
     out["sealedFiles"] = json!(crate::sealed_files::ids().into_iter().map(|id| json!({ "id": id, "image": crate::images::cache().state(&format!("{}{id}", crate::sealed_files::PREFIX)) })).collect::<Vec<_>>());
-    out["voiceClients"] = json!(st.clients.iter().filter(|c| c.has_joined_channel).map(|c| json!({"id": c.server_user_id, "channel": c.voice_channel_id, "muted": c.is_muted, "deafened": c.is_deafened})).collect::<Vec<_>>());
+    out["voiceClients"] = json!(st.clients.iter().filter(|c| c.has_joined_channel).map(|c| json!({"id": c.server_user_id, "channel": c.voice_channel_id, "muted": c.is_muted, "deafened": c.is_deafened, "shares": gryt_core::screen_items::share_count(c)})).collect::<Vec<_>>());
+    out["fakeShareFrames"] = json!(crate::developer::fake_share_frames());
     out["memberInvites"] = json!(st.member_invites.as_ref().map(|m| m.iter().map(|(id, i)| (id.clone(), i.code.clone())).collect::<std::collections::BTreeMap<_, _>>()));
     out["frameTiming"] = crate::frame_timing::summary();
     out

@@ -396,7 +396,7 @@ fn shown(s: &ShareTile) -> bool {
 }
 
 fn share_underlay(s: &ShareTile) -> Option<u64> {
-    let sender = if s.own { Some(crate::video_receive::OWN_SENDER) } else { crate::video_receive::sender_of(&s.user) };
+    let sender = if s.own { Some(crate::video_receive::OWN_SENDER) } else { crate::video_receive::sender_of(&s.user).or_else(|| crate::developer::fake_sender(&s.user)) };
     sender.map(|id| crate::video_receive::underlay_of(id, s.track))
 }
 
