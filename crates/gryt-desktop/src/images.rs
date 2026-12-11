@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use gpui::{Image, ImageFormat};
 
@@ -13,6 +13,16 @@ pub struct Images {
     asked: Mutex<HashSet<String>>,
     unreadable: Arc<Mutex<HashMap<String, usize>>>,
     tx: Sender<String>,
+}
+
+static LOCAL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+pub fn allow_local(path: &str) {
+    LOCAL.lock().expect("images").insert(path.to_string());
+}
+
+fn local_allowed(url: &str) -> bool {
+    LOCAL.lock().expect("images").contains(url)
 }
 
 pub fn cache() -> &'static Images {
@@ -79,7 +89,7 @@ impl Images {
             while let Ok(url) = rx.recv() {
                 let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                     Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
-                    None if url.starts_with('/') => std::fs::read(&url)
+                    None if local_allowed(&url) => std::fs::read(&url)
                         .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
                         .map_err(|e| gryt_core::http::Error(e.to_string())),
                     None => rt.block_on(gryt_core::http::get(&url, CAP)),
@@ -179,6 +189,14 @@ mod tests {
             }
             assert_eq!(got[3], 255);
         }
+    }
+
+    #[test]
+    fn only_paths_the_app_staged_are_read_from_disk() {
+        assert!(!local_allowed("/dev/zero"));
+        allow_local("/tmp/staged.png");
+        assert!(local_allowed("/tmp/staged.png"));
+        assert!(!local_allowed("/tmp/other.png"));
     }
 
     #[test]
