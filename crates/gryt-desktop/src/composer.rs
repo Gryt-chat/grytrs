@@ -103,6 +103,7 @@ pub struct Composer {
     marked_range: Option<Range<usize>>,
     last_layout: Option<Laid>,
     scroll_y: Pixels,
+    wheeled: Option<(usize, usize)>,
     grow: Option<crate::transition::Transition>,
     last_bounds: Option<Bounds<Pixels>>,
     target: Arc<Mutex<crate::ActiveTarget>>,
@@ -329,6 +330,7 @@ impl Composer {
             min_rows: 0,
             height: None,
             scroll_y: px(0.0),
+            wheeled: None,
             grow: None,
             last_bounds: None,
             target,
@@ -1663,9 +1665,10 @@ impl Element for Line {
         let caret = laid.point_for(cursor);
         let room = bounds.size.height;
         let mut scroll = composer.scroll_y;
-        if caret.y < scroll {
+        let follow = composer.wheeled != Some((cursor, composer.content.len()));
+        if follow && caret.y < scroll {
             scroll = caret.y;
-        } else if caret.y + line_height > scroll + room {
+        } else if follow && caret.y + line_height > scroll + room {
             scroll = caret.y + line_height - room;
         }
         let scroll = scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0));
@@ -1887,6 +1890,18 @@ impl Render for Composer {
                     .child(div().flex().items_end().w_full().child(
                         div()
                             .id("composer-field")
+                            .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, window, cx| {
+                                let (Some(laid), Some(bounds)) = (&this.last_layout, this.last_bounds) else { return };
+                                let reach = laid.height() - bounds.size.height;
+                                if reach <= px(0.0) {
+                                    return;
+                                }
+                                let by = e.delta.pixel_delta(window.line_height()).y;
+                                this.scroll_y = (this.scroll_y - by).max(px(0.0)).min(reach);
+                                this.wheeled = Some((this.cursor(), this.content.len()));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }))
                             .role(gpui::Role::MultilineTextInput)
                             .aria_placeholder(self.placeholder.clone())
                             .aria_value(self.text().to_string())
