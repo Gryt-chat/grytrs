@@ -29,8 +29,20 @@ struct ScrollGlide {
 // Chromium's smooth scrollIntoView centring `row`, measured on Electron 40: sqrt(distance) / 60 s on cubic-bezier(0.4, 0, 0, 1).
 pub fn scroll_centre(key: &'static str, scroll: &gpui::ScrollHandle, row: gpui::Bounds<gpui::Pixels>) {
     let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
+    glide_scroll(key, scroll, mid(row) - mid(scroll.bounds()));
+}
+
+pub fn scroll_nearest(key: &'static str, scroll: &gpui::ScrollHandle, row: gpui::Bounds<gpui::Pixels>, margin: f32) {
+    let view = scroll.bounds();
+    let above = f32::from(row.top() - view.top()) - margin;
+    let below = f32::from(row.bottom() - view.bottom()) + margin;
+    let by = if above < 0.0 { above } else if below > 0.0 { below.min(above) } else { return };
+    glide_scroll(key, scroll, by);
+}
+
+fn glide_scroll(key: &'static str, scroll: &gpui::ScrollHandle, by: f32) {
     let from = f32::from(scroll.offset().y);
-    let to = (from - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
+    let to = (from - by).clamp(-f32::from(scroll.max_offset().y), 0.0);
     let ms = (to - from).abs().sqrt() / 60.0 * 1000.0;
     SCROLLS.with(|s| s.borrow_mut().insert(key, ScrollGlide { from, to, since: crate::now_ms(), ms, last: from }));
     crate::wake();

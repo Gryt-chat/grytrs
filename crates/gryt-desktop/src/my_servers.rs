@@ -185,7 +185,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
 }
 
-fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyElement {
+pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = s.id.clone();
     let fields = fields_of(c, &id, cx);
     let up = matches!(s.status, Status::Running | Status::Starting);
@@ -287,7 +287,7 @@ fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyEle
                 ),
         );
     }
-    ui::surface(false).p_4().child(body).into_any_element()
+    crate::user_settings::anchored_at(&crate::user_settings::hosted_anchor(&s.id), t::radius_surface(), ui::surface(false).p_4().child(body)).into_any_element()
 }
 
 fn accordion(dom_id: String, title: &'static str, open: bool, toggle: impl Fn(&mut Client, &mut gpui::Window, &mut Context<Client>) + 'static, body: Option<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
