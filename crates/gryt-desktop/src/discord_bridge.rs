@@ -273,7 +273,7 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
                 let pause = status == "running";
                 d.child(
                     ui::button("discord-pause", ui::Tone::Ghost, ui::Size::Small)
-                        .when(busy, |d| d.opacity(0.5))
+                        .map(|b| if busy { crate::ui::off(b) } else { b })
                         .child(if pause { "Pause" } else { "Resume" })
                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             this.discord_call("POST", "/copy/pause", Some(json!({ "paused": pause })), cx);
