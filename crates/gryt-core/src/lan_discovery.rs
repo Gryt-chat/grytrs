@@ -5,6 +5,7 @@ pub const MDNS_ADDR_V6: [u16; 8] = [0xff02, 0, 0, 0, 0, 0, 0, 0xfb];
 pub const MDNS_PORT: u16 = 5353;
 pub const QUERY_INTERVAL_MS: u64 = 15_000;
 pub const EMPTY_AFTER_MS: i64 = 4000;
+pub const FORGET_AFTER: std::time::Duration = std::time::Duration::from_millis(2 * QUERY_INTERVAL_MS);
 
 pub const CARD_MIN: f32 = 280.0;
 pub const CARD_GAP: f32 = 12.0;
@@ -132,6 +133,7 @@ pub enum Change {
 pub struct Found {
     pub by_key: HashMap<String, LanServer>,
     by_name: HashMap<String, String>,
+    heard: HashMap<String, std::time::Instant>,
 }
 
 impl Found {
@@ -216,6 +218,9 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
         let lower = ptr.to_lowercase();
         let Some((target, port)) = srv.get(&lower).cloned() else { continue };
         let ip = a.get(&target.to_lowercase()).cloned().or_else(|| sender_ip.map(str::to_string)).unwrap_or(target);
+        if !trusted_host(&ip, sender_ip.is_some_and(crate::invites::reaches_loopback)) {
+            continue;
+        }
         let t = txt.get(&lower);
         let server = LanServer {
             name: strip_service(&ptr),
@@ -224,9 +229,30 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
             version: t.and_then(|t| t.get("version").cloned()),
             server_id: t.and_then(|t| t.get("server_id").cloned()),
         };
+        let k = key(&server);
         changes.extend(add(found, server));
+        if found.by_key.contains_key(&k) {
+            found.heard.insert(k, std::time::Instant::now());
+        }
     }
     changes
+}
+
+pub fn expire(found: &mut Found, now: std::time::Instant) -> Vec<Change> {
+    let old: Vec<String> = found.heard.iter().filter(|(_, at)| now.saturating_duration_since(**at) >= FORGET_AFTER).map(|(k, _)| k.clone()).collect();
+    let mut changes = Vec::new();
+    for k in old {
+        found.heard.remove(&k);
+        if let Some(s) = found.by_key.remove(&k) {
+            found.by_name.remove(&s.name.to_lowercase());
+            changes.push(Change::Removed { host: s.host, port: s.port });
+        }
+    }
+    changes
+}
+
+pub fn trusted_host(host: &str, from_this_machine: bool) -> bool {
+    from_this_machine || !crate::invites::reaches_loopback(host)
 }
 
 pub fn txt_pairs(data: &[u8]) -> HashMap<String, String> {
@@ -247,14 +273,16 @@ pub fn txt_pairs(data: &[u8]) -> HashMap<String, String> {
     kv
 }
 
-// Merged on the instance name, which mDNS keeps unique; a LAN address replaces a loopback one.
+pub const MAX_FOUND: usize = 64;
+
+// Merged on the instance name; anyone on the network can answer, so only this machine may take a name over.
 pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
     let mut changes = Vec::new();
     let k = key(&server);
     let name_key = server.name.to_lowercase();
     if let Some(existing_key) = found.by_name.get(&name_key).cloned() {
         if let Some(existing) = found.by_key.get(&existing_key).cloned() {
-            if !(existing.host.starts_with("127.") && !server.host.starts_with("127.")) {
+            if crate::invites::reaches_loopback(&existing.host) || !crate::invites::reaches_loopback(&server.host) {
                 return changes;
             }
             found.by_key.remove(&existing_key);
@@ -262,7 +290,7 @@ pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
             changes.push(Change::Removed { host: existing.host, port: existing.port });
         }
     }
-    if !found.by_key.contains_key(&k) {
+    if !found.by_key.contains_key(&k) && found.by_key.len() < MAX_FOUND {
         found.by_key.insert(k.clone(), server.clone());
         found.by_name.insert(name_key, k);
         changes.push(Change::Discovered(server));
@@ -324,6 +352,10 @@ mod tests {
     }
 
     fn reply(instance: &str, ip: [u8; 4], port: u16) -> Vec<u8> {
+        reply_to(instance, &["host", "local"], ip, port)
+    }
+
+    fn reply_to(instance: &str, target: &[&str], ip: [u8; 4], port: u16) -> Vec<u8> {
         let mut b = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3];
         let service_at = b.len();
         let mut ptr_data = Vec::new();
@@ -335,10 +367,10 @@ mod tests {
         let at = |b: &mut Vec<u8>| b.extend_from_slice(&[0xc0, instance_at as u8]);
         let mut srv = vec![0, 0, 0, 0];
         srv.extend_from_slice(&port.to_be_bytes());
-        name(&mut srv, &["host", "local"]);
+        name(&mut srv, target);
         rr(&mut b, at, SRV, &srv);
         rr(&mut b, at, TXT, b"\x11server_id=default\x0eversion=1.12.7");
-        rr(&mut b, |b| name(b, &["host", "local"]), A, &ip);
+        rr(&mut b, |b| name(b, target), A, &ip);
         b
     }
 
@@ -385,13 +417,57 @@ mod tests {
     }
 
     #[test]
-    fn the_lan_address_beats_loopback() {
+    fn loopback_keeps_its_name_against_the_network() {
         let mut found = Found::default();
-        handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found);
-        let changes = handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
-        assert_eq!(changes.len(), 2);
-        assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "127.0.0.1"));
+        handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("127.0.0.1"), &mut found);
+        assert!(handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found).is_empty());
+        assert_eq!(found.servers()[0].host, "127.0.0.1");
+
+        let mut found = Found::default();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        let changes = handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("127.0.0.1"), &mut found);
+        assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "10.0.0.2"));
+        assert_eq!(found.servers()[0].host, "127.0.0.1");
+    }
+
+    #[test]
+    fn only_this_machine_may_answer_with_loopback() {
+        let mut found = Found::default();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("10.0.0.66"), &mut found).is_empty());
+        assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found).is_empty());
+        assert!(handle_response(&reply("Other", [127, 0, 0, 1], 5001), Some("10.0.0.66"), &mut found).is_empty());
+        let mut no_a = reply_to("Box", &["127", "0", "0", "1"], [0; 4], 5000);
+        no_a[11] = 2;
+        assert!(handle_response(&no_a, None, &mut found).is_empty(), "the IPv6 path has no sender to vouch for it");
+        let mut no_a = reply_to("Box", &["localhost"], [0; 4], 5000);
+        no_a[11] = 2;
+        assert!(handle_response(&no_a, None, &mut found).is_empty());
+        assert_eq!(found.servers().len(), 1);
         assert_eq!(found.servers()[0].host, "10.0.0.2");
+        assert!(trusted_host("127.0.0.1", true) && trusted_host("box.local", false) && !trusted_host("::1", false));
+    }
+
+    #[test]
+    fn answers_not_heard_again_are_forgotten() {
+        let mut found = Found::default();
+        let start = std::time::Instant::now();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        add(&mut found, LanServer { name: "Browsed".into(), host: "b.local".into(), port: 1, version: None, server_id: None });
+        assert!(expire(&mut found, start).is_empty());
+        let changes = expire(&mut found, start + FORGET_AFTER + std::time::Duration::from_secs(1));
+        assert_eq!(changes, [Change::Removed { host: "10.0.0.2".into(), port: 5000 }]);
+        assert_eq!(found.servers().len(), 1, "a browsed entry leaves when its browser says so");
+        assert!(handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found).len() == 1);
+    }
+
+    #[test]
+    fn the_list_stops_growing_at_its_cap() {
+        let mut found = Found::default();
+        for i in 0..MAX_FOUND + 10 {
+            add(&mut found, LanServer { name: format!("s{i}"), host: format!("10.0.0.{}", i % 250), port: 5000 + i as u16, version: None, server_id: None });
+        }
+        assert_eq!(found.servers().len(), MAX_FOUND);
     }
 
     #[test]

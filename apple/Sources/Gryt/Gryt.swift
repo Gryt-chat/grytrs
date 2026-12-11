@@ -3,7 +3,7 @@ import GrytFFI
 
 public enum Command: Encodable, Sendable {
     case ping(id: Int)
-    case connect(host: String, secure: Bool = false, nickname: String? = nil, secret: String? = nil)
+    case connect(host: String, secure: Bool? = nil, nickname: String? = nil, secret: String? = nil)
     case join(conversationId: String)
     case channelClose(conversationId: String)
     case markRead(conversationId: String?)
@@ -174,7 +174,7 @@ public enum Command: Encodable, Sendable {
         case let .connect(host, secure, nickname, secret):
             try c.encode("connect", forKey: .type)
             try c.encode(host, forKey: .host)
-            try c.encode(secure, forKey: .secure)
+            try c.encodeIfPresent(secure, forKey: .secure)
             try c.encodeIfPresent(nickname, forKey: .nickname)
             try c.encodeIfPresent(secret, forKey: .secret)
         case let .join(conversationId):
@@ -722,9 +722,9 @@ public struct LinkedDevice: Encodable, Sendable, Equatable {
 public struct ApprovedServer: Encodable, Sendable, Equatable {
     public let host: String
     public let name: String
-    public let secure: Bool
+    public let secure: Bool?
     public let nickname: String?
-    public init(host: String, name: String, secure: Bool, nickname: String? = nil) { (self.host, self.name, self.secure, self.nickname) = (host, name, secure, nickname) }
+    public init(host: String, name: String, secure: Bool?, nickname: String? = nil) { (self.host, self.name, self.secure, self.nickname) = (host, name, secure, nickname) }
 }
 
 public struct PairedServer: Decodable, Sendable, Equatable {

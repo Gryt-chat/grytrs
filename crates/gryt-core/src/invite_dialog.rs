@@ -39,14 +39,21 @@ pub async fn fetch_info(host: &str) -> Lookup {
 }
 
 pub async fn fetch_info_from(host: &str, remembered_secure: Option<bool>) -> (Lookup, Option<bool>) {
+    fetch_info_as(host, remembered_secure, crate::server_scheme::plain(host)).await
+}
+
+async fn fetch_info_as(host: &str, remembered_secure: Option<bool>, plain: crate::server_scheme::Plain) -> (Lookup, Option<bool>) {
+    use crate::server_scheme::Plain;
     let get = |secure: bool| {
         let url = format!("{}://{host}/info", if secure { "https" } else { "http" });
         async move { tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 64 * 1024)).await }
     };
-    let first = remembered_secure.unwrap_or(false);
+    let first = plain == Plain::Never || remembered_secure.unwrap_or(plain != Plain::Direct);
+    let plain_ok = crate::server_scheme::plain_usable(plain, remembered_secure);
     let (answer, secure) = match get(first).await {
         Ok(Ok(r)) if !first && (300..400).contains(&r.status) => (get(true).await, true),
         Ok(Ok(r)) => (Ok(Ok(r)), first),
+        Ok(Err(e)) if first && !plain_ok => (Ok(Err(e)), first),
         Ok(Err(_)) => (get(!first).await, !first),
         Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
     };
@@ -245,6 +252,28 @@ mod tests {
 
         let host = plain_server(&[(410, "{}")]);
         assert_eq!(fetch_info_from(&host, None).await, (Lookup::Error(responded_with(410)), Some(false)), "not a cloud host: nothing to ask");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_public_address_is_asked_over_https_first_and_a_pinned_one_never_over_plain() {
+        use crate::server_scheme::Plain;
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Home"}"#)]);
+        let (lookup, served) = fetch_info_as(&host, None, Plain::Fallback).await;
+        assert_eq!(served, Some(false), "https was tried first and failed");
+        assert!(matches!(lookup, Lookup::Info(i) if !i.secure));
+
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Fake"}"#)]);
+        let (lookup, served) = fetch_info_as(&host, Some(true), Plain::Fallback).await;
+        assert_eq!(served, None);
+        assert!(matches!(lookup, Lookup::Error(_)));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_hostname_is_never_asked_over_plain() {
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Fake"}"#)]);
+        let (lookup, served) = fetch_info_as(&host, None, crate::server_scheme::Plain::Never).await;
+        assert_eq!(served, None);
+        assert!(matches!(lookup, Lookup::Error(_)));
     }
 
     fn info(policy: &str, tiers: &[&str], lan_open: bool) -> Lookup {
