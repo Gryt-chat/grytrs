@@ -28,13 +28,13 @@ pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 5
 pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 16000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
 
 #[derive(Default)]
-struct Bucket {
+pub(crate) struct Bucket {
     tokens: f64,
     last: Option<Instant>,
 }
 
 impl Bucket {
-    fn allow(&mut self, now: Instant, rate: f64, burst: f64) -> bool {
+    pub(crate) fn allow(&mut self, now: Instant, rate: f64, burst: f64) -> bool {
         self.tokens = match self.last {
             None => burst,
             Some(last) => (self.tokens + now.saturating_duration_since(last).as_secs_f64() * rate).min(burst),
