@@ -15,6 +15,7 @@ static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair)>>> = LazyLock::n
 static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SEALED_V1: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static OLDER: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(Default::default);
+static WAITING: LazyLock<Mutex<Vec<(UnboundedSender<Command>, Held)>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub struct Held {
@@ -41,7 +42,15 @@ pub fn set_keys(shared: &Arc<Mutex<Shared>>, me: &str, keys: DmKeyPair) {
     for (id, (conversation, key)) in files {
         crate::sealed_files::register(&id, &conversation, key, shared.clone());
     }
+    flush(shared);
     crate::wake();
+}
+
+pub fn flush(shared: &Arc<Mutex<Shared>>) {
+    let waiting = std::mem::take(&mut *WAITING.lock().expect("group waiting"));
+    for (commands, held) in waiting {
+        send(shared, commands, held, false);
+    }
 }
 
 fn open_one(host: &str, m: &mut Message) -> BTreeMap<String, gryt_core::sealed_attachment::SealedAttachmentKey> {
@@ -142,8 +151,16 @@ fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
 
 pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut held: Held, asked: bool) {
     let (host, decision, sealed_edit) = {
-        let st = shared.lock().expect("ui state");
+        let mut st = shared.lock().expect("ui state");
         let Some(c) = group(&st.host, &held.conversation_id) else { return };
+        if !KEYS.lock().expect("dm keys").contains_key(&st.host) || st.key_states.is_empty() {
+            let first = WAITING.lock().expect("group waiting").is_empty();
+            WAITING.lock().expect("group waiting").push((commands, held));
+            if first {
+                toasts::push(&mut st, toasts::line("group-waiting", "Waiting for encryption keys to load. Your message goes out once they have.", toasts::Tone::Plain, crate::now_ms()));
+            }
+            return;
+        }
         let row = |id: &String| st.state.cache.get(&held.conversation_id).and_then(|rows| rows.iter().find(|m| &m.message_id == id).cloned());
         let sealed_edit = held.edit.as_ref().is_some_and(|id| row(id).is_none_or(|m| m.sealed.is_some()));
         (st.host.clone(), decision(&st, &c), sealed_edit)
@@ -228,6 +245,7 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
             let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody in this conversation".into());
             match reason {
                 sm::Blocked::Changed => format!("{who} changed their key"),
+                sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => format!("{who}'s key is already another member's here"),
                 sm::Blocked::Unusable => format!("{who}'s key did not check out"),
                 sm::Blocked::NoKey => format!("{who} has not published a key"),
             }
