@@ -31,7 +31,7 @@ pub fn json(st: &ServerState) -> Value {
     } else {
         st.sidebar.clone()
     };
-    let rollup = folder_rollup(&items, st.open.as_deref(), &unread, &mentions, &|_| false);
+    let rollup = folder_rollup(&items, st.open.as_deref(), &unread, &|_| 0, &mentions, &|_| false);
     let rows: Vec<Row> = if from_channels { items.into_iter().map(|item| Row { item, depth: 0 }).collect() } else { flatten(&items, &[], !st.can("manage_channels")) };
     let rows: Vec<Value> = rows
         .iter()
