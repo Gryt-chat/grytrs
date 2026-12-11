@@ -39,14 +39,20 @@ pub async fn fetch_info(host: &str) -> Lookup {
 }
 
 pub async fn fetch_info_from(host: &str, remembered_secure: Option<bool>) -> (Lookup, Option<bool>) {
+    fetch_info_as(host, remembered_secure, crate::server_scheme::plain_first(host)).await
+}
+
+async fn fetch_info_as(host: &str, remembered_secure: Option<bool>, lan: bool) -> (Lookup, Option<bool>) {
     let get = |secure: bool| {
         let url = format!("{}://{host}/info", if secure { "https" } else { "http" });
         async move { tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 64 * 1024)).await }
     };
-    let first = remembered_secure.unwrap_or(!crate::server_scheme::plain_first(host));
+    let first = remembered_secure.unwrap_or(!lan);
+    let plain_ok = crate::server_scheme::plain_allowed_as(lan, remembered_secure);
     let (answer, secure) = match get(first).await {
         Ok(Ok(r)) if !first && (300..400).contains(&r.status) => (get(true).await, true),
         Ok(Ok(r)) => (Ok(Ok(r)), first),
+        Ok(Err(e)) if first && !plain_ok => (Ok(Err(e)), first),
         Ok(Err(_)) => (get(!first).await, !first),
         Err(_) => return (Lookup::Error(NO_RESPONSE.into()), None),
     };
@@ -245,6 +251,19 @@ mod tests {
 
         let host = plain_server(&[(410, "{}")]);
         assert_eq!(fetch_info_from(&host, None).await, (Lookup::Error(responded_with(410)), Some(false)), "not a cloud host: nothing to ask");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_public_host_is_asked_over_https_first_and_a_pinned_one_never_over_plain() {
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Home"}"#)]);
+        let (lookup, served) = fetch_info_as(&host, None, false).await;
+        assert_eq!(served, Some(false), "https was tried first and failed");
+        assert!(matches!(lookup, Lookup::Info(i) if !i.secure));
+
+        let host = plain_server(&[(0, ""), (200, r#"{"name":"Fake"}"#)]);
+        let (lookup, served) = fetch_info_as(&host, Some(true), false).await;
+        assert_eq!(served, None);
+        assert!(matches!(lookup, Lookup::Error(_)));
     }
 
     fn info(policy: &str, tiers: &[&str], lan_open: bool) -> Lookup {
