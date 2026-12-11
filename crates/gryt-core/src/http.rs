@@ -315,6 +315,7 @@ const CHUNK: usize = 64 * 1024;
 const CONNECT: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(30);
 const DEADLINE: Duration = Duration::from_secs(60);
+const MIN_PER_WINDOW: usize = 1024;
 
 async fn within<T, E: std::fmt::Display>(limit: Duration, work: impl Future<Output = Result<T, E>>) -> Result<T, Error> {
     tokio::time::timeout(limit, work).await.map_err(|_| err("timed out"))?.map_err(err)
@@ -388,7 +389,14 @@ where
 {
     let mut buf = [0u8; 16 * 1024];
     let mut sized: Option<(usize, u64)> = None;
+    let mut window = (tokio::time::Instant::now(), 0usize);
     loop {
+        if window.0.elapsed() >= idle {
+            if into.len() - window.1 < MIN_PER_WINDOW {
+                return Err(err("too slow"));
+            }
+            window = (tokio::time::Instant::now(), into.len());
+        }
         let Ok(read) = tokio::time::timeout(idle, stream.read(&mut buf)).await else {
             return if complete(into) { Ok(()) } else { Err(err("timed out")) };
         };
@@ -547,6 +555,16 @@ mod tests {
         let mut raw = Vec::new();
         let kept_open = tokio::time::timeout(bounded, read_capped(&mut near, &mut raw, 1024, None, Duration::from_millis(20))).await.expect("bounded");
         assert!(kept_open.is_ok() && parse(raw).unwrap().body == b"ok");
+
+        let (mut near, mut far) = tokio::io::duplex(64);
+        tokio::spawn(async move {
+            while tokio::io::AsyncWriteExt::write_all(&mut far, b"x").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        let mut raw = Vec::new();
+        let trickle = tokio::time::timeout(bounded, read_capped(&mut near, &mut raw, 1 << 20, None, Duration::from_millis(50))).await.expect("bounded");
+        assert_eq!(trickle.unwrap_err().to_string(), "too slow");
     }
 
     #[test]

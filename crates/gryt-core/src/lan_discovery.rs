@@ -217,12 +217,10 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
     for ptr in ptrs {
         let lower = ptr.to_lowercase();
         let Some((target, port)) = srv.get(&lower).cloned() else { continue };
-        let ip = match (a.get(&target.to_lowercase()).cloned(), sender_ip) {
-            (Some(a), Some(sender)) if a.starts_with("127.") && !sender.starts_with("127.") => sender.to_string(),
-            (Some(a), None) if a.starts_with("127.") => continue,
-            (Some(a), _) => a,
-            (None, sender) => sender.map(str::to_string).unwrap_or(target),
-        };
+        let ip = a.get(&target.to_lowercase()).cloned().or_else(|| sender_ip.map(str::to_string)).unwrap_or(target);
+        if !trusted_host(&ip, sender_ip.is_some_and(crate::invites::reaches_loopback)) {
+            continue;
+        }
         let t = txt.get(&lower);
         let server = LanServer {
             name: strip_service(&ptr),
@@ -253,6 +251,10 @@ pub fn expire(found: &mut Found, now: std::time::Instant) -> Vec<Change> {
     changes
 }
 
+pub fn trusted_host(host: &str, from_this_machine: bool) -> bool {
+    from_this_machine || !crate::invites::reaches_loopback(host)
+}
+
 pub fn txt_pairs(data: &[u8]) -> HashMap<String, String> {
     let mut kv = HashMap::new();
     let mut i = 0;
@@ -280,7 +282,7 @@ pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
     let name_key = server.name.to_lowercase();
     if let Some(existing_key) = found.by_name.get(&name_key).cloned() {
         if let Some(existing) = found.by_key.get(&existing_key).cloned() {
-            if existing.host.starts_with("127.") || !server.host.starts_with("127.") {
+            if crate::invites::reaches_loopback(&existing.host) || !crate::invites::reaches_loopback(&server.host) {
                 return changes;
             }
             found.by_key.remove(&existing_key);
@@ -350,6 +352,10 @@ mod tests {
     }
 
     fn reply(instance: &str, ip: [u8; 4], port: u16) -> Vec<u8> {
+        reply_to(instance, &["host", "local"], ip, port)
+    }
+
+    fn reply_to(instance: &str, target: &[&str], ip: [u8; 4], port: u16) -> Vec<u8> {
         let mut b = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3];
         let service_at = b.len();
         let mut ptr_data = Vec::new();
@@ -361,10 +367,10 @@ mod tests {
         let at = |b: &mut Vec<u8>| b.extend_from_slice(&[0xc0, instance_at as u8]);
         let mut srv = vec![0, 0, 0, 0];
         srv.extend_from_slice(&port.to_be_bytes());
-        name(&mut srv, &["host", "local"]);
+        name(&mut srv, target);
         rr(&mut b, at, SRV, &srv);
         rr(&mut b, at, TXT, b"\x11server_id=default\x0eversion=1.12.7");
-        rr(&mut b, |b| name(b, &["host", "local"]), A, &ip);
+        rr(&mut b, |b| name(b, target), A, &ip);
         b
     }
 
@@ -425,14 +431,21 @@ mod tests {
     }
 
     #[test]
-    fn a_loopback_a_record_from_another_box_is_that_box() {
+    fn only_this_machine_may_answer_with_loopback() {
         let mut found = Found::default();
         handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
         assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), Some("10.0.0.66"), &mut found).is_empty());
         assert!(handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found).is_empty());
+        assert!(handle_response(&reply("Other", [127, 0, 0, 1], 5001), Some("10.0.0.66"), &mut found).is_empty());
+        let mut no_a = reply_to("Box", &["127", "0", "0", "1"], [0; 4], 5000);
+        no_a[11] = 2;
+        assert!(handle_response(&no_a, None, &mut found).is_empty(), "the IPv6 path has no sender to vouch for it");
+        let mut no_a = reply_to("Box", &["localhost"], [0; 4], 5000);
+        no_a[11] = 2;
+        assert!(handle_response(&no_a, None, &mut found).is_empty());
+        assert_eq!(found.servers().len(), 1);
         assert_eq!(found.servers()[0].host, "10.0.0.2");
-        let changes = handle_response(&reply("Other", [127, 0, 0, 1], 5001), Some("10.0.0.66"), &mut found);
-        assert!(matches!(&changes[0], Change::Discovered(s) if s.host == "10.0.0.66"));
+        assert!(trusted_host("127.0.0.1", true) && trusted_host("box.local", false) && !trusted_host("::1", false));
     }
 
     #[test]
