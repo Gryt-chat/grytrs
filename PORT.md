@@ -430,7 +430,7 @@ here, ahead of everything else, against the TSX.
       Before play the audio bar shows the length, as Gryt's
       `preload="metadata"` does: on Windows a source reader reads it once
       per file on one background thread and is released straight away.
-      The Mac answers no length yet, so it shows –:–– until play there.
+      The Mac reads it from an `AVURLAsset` on the same thread.
       Sealed DM audio isn't read before play on either. The video pill
       waits for play, as Gryt's does.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
