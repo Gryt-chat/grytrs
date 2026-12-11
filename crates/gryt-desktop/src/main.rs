@@ -9081,13 +9081,25 @@ impl Client {
             search_panel::start(&mut st);
         }
         if st.panel == Panel::Pins {
-            if let Some(conversation_id) = st.open.clone() {
-                let _ = self.commands.send(Command::FetchPins { conversation_id });
-            }
+            self.ask_pins(&mut st);
         }
         if st.panel == Panel::Emoji {
             let _ = self.commands.send(Command::EmojiQueue);
         }
+    }
+
+    fn ask_pins(&self, st: &mut Shared) {
+        if let Some(conversation_id) = st.open.clone() {
+            let now = now_ms();
+            st.state.ask_pins(now);
+            redraw_at(Some((now + 6_000) as f64));
+            let _ = self.commands.send(Command::FetchPins { conversation_id });
+        }
+    }
+
+    pub fn retry_pins(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        self.ask_pins(&mut st);
     }
 
     fn set_effect(&mut self, ix: usize, value: f64) {
@@ -12797,6 +12809,7 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::with_icon(toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()), icon));
                         }
                         Event::ChatError(error, nonce) => {
+                            st.state.pins_refused();
                             if nonce.is_none() {
                                 group_dm::fetch_refused(&st.host);
                             }
