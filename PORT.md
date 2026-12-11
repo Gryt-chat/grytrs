@@ -479,12 +479,17 @@ here, ahead of everything else, against the TSX.
       click that opens the URL. Its size comes from the picture rather than
       from `/api/media/metadata`, which exists so the box is the right shape
       before the bytes land; GPUI holds the layout to a frame either way.
-      YouTube on macOS and Windows asks first, as `AskFirst` does, then draws
-      the player card, and a click on it plays the video in a wry web view over
-      the card (`webview.rs`, plan in `docs/webview-embeds.md`). Linux, and
-      Windows without the WebView2 runtime, keep the card below.
-      Blocked: Vimeo, Twitch, SoundCloud, Spotify, TikTok, Instagram and X
-      are iframes with no web view yet, and `VideoEmbed` and `AudioEmbed` are
+      YouTube and Vimeo on macOS and Windows ask first, as `AskFirst` does,
+      then draw the player card, and a click on it plays the video in a wry
+      web view over the card (`webview.rs`, plan in `docs/webview-embeds.md`).
+      Each web view sends its provider's own origin as `Referer` and may only
+      navigate within it. Linux, and Windows without the WebView2 runtime,
+      keep the card below.
+      Blocked: Twitch, SoundCloud, Spotify, TikTok, Instagram and X are
+      iframes with no web view yet. Twitch needs a `parent` it can check
+      against a page, which a top-level web view doesn't have. The other four
+      are boxes that aren't 16:9, and X posts its height back, which the web
+      view doesn't read. `VideoEmbed` and `AudioEmbed` are
       the same block as `ChatMediaPlayer`. Those draw `embeds::player`: the
       player's frame with the page's picture (the server's copy, or the
       provider's own once the reader would have said yes), a play button, the
@@ -1272,9 +1277,8 @@ here, ahead of everything else, against the TSX.
       the list showed every capture device, and picking another mic moved
       the call without the engine restarting. voice#139 merged on 2026-11-18,
       so the menus fill once the engine in use has it.
-      Gap. A pick also moves Gryt's notification sounds to that speaker
-      (`setNotificationOutputDevice`). The port's sounds play on the system
-      default.
+      A pick also moves the port's notification sounds to that speaker, as
+      Gryt's `setNotificationOutputDevice` does (#1239).
 - [x] `DeviceSwitchModal` — not a device picker: the "you have been
       disconnected because you joined from another device" notice. A 450px
       dialog over the backdrop, the orange warning glyph, Got it and a ✕.

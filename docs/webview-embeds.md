@@ -1,8 +1,8 @@
 # Web view embeds
 
 Plan for playing iframe embeds in a real web view, using `wry`. The first step
-is YouTube on macOS and Windows. Everything else keeps the player card that
-opens the browser.
+was YouTube, and Vimeo followed, on macOS and Windows. Everything else keeps
+the player card that opens the browser.
 
 ## What Gryt does
 
