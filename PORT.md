@@ -1134,7 +1134,11 @@ here, ahead of everything else, against the TSX.
       people get tiles and the alone timer counts them. `call:error` is a
       toast, and a refused ring shares the voice failure's toast, so the join
       that fails after it doesn't put a second one up. The capsule takes you back to the conversation, not to a
-      channel. Not checked in a running call yet, since that needs a mic.
+      channel. Checked on a throwaway server: the port rang Gryt's web client
+      in a one-to-one DM, the web client answered, both showed two tiles,
+      and hanging up in the port left the other side alone in the call. A
+      group DM call keeps its messages and composer, and the info panel steps
+      aside within a second and comes back after.
       `callRequest` is `call_request.rs`: Call on a friend's card on
       Messages home asks for the call and opens the DM, and the call rings
       once that conversation is the open one. Compare codes has
@@ -3438,10 +3442,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       carries the sender's face, cut to a circle, the way Gryt's does. A
       click on a toast from an earlier run opens its channel too. That goes
       through a COM activator, which the `AppUserModelId` registry key
-      names. A clicked toast leaves the centre. Not yet on Windows: a click
-      with the port closed. Windows never runs the per-user `LocalServer32`
-      command. Here `CoCreateInstance` gives `REGDB_E_CLASSNOTREG` even for
-      a throwaway class pointing at `cmd.exe`, so the cause is still open.
+      names. A clicked toast leaves the centre. With the port closed, COM
+      starts it through the per-user `LocalServer32` command with
+      `-Embedding`, and the window comes up. Checked on Windows by asking
+      COM for the activator from a normal shell (the earlier
+      `REGDB_E_CLASSNOTREG` came from a sandboxed test whose registry writes
+      Windows never saw). A real click on an old toast is still to be done.
       The right-click level menu
       on a channel and a folder is in the channel-menu row.
 - [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
@@ -4620,7 +4626,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       copy (`sealed_files.rs`). A send made offline waits for the reconnect.
       An open DM shows its newest 50 rows, and Load older messages shows 50
       more, as `useMlsConversation` pages the archive. A jump to an older row
-      widens it first (GRYT-2666; not checked against a server yet).
+      widens it first (GRYT-2666). Checked on a throwaway server: with 60
+      rows in a DM, picking row 2 in Search in this chat showed it marked,
+      with Jump to present below.
       Report on somebody else's row sends this device's copy, sender and
       text, as `mlsReportCopy` does, and shows only once `server:info` says
       the server takes it. A sealed group row is reported by the DM's own id.
