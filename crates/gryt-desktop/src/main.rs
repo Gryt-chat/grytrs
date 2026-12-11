@@ -171,6 +171,7 @@ mod bots;
 mod bug_report;
 mod log_capture;
 mod chat;
+mod text_select;
 mod chat_motion;
 mod composer;
 mod icons;
@@ -11654,6 +11655,11 @@ impl Render for Client {
                     cx.notify();
                 }),
             )
+            .on_action(cx.listener(|_, _: &composer::Copy, _, cx| {
+                if let Some(text) = text_select::copied() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                }
+            }))
             .on_action(cx.listener(|this, _: &GripWider, _, cx| {
                 this.grip_step(1);
                 cx.notify();
