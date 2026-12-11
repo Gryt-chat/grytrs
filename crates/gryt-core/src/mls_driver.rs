@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::device_certificate::DeviceCertificate;
-use crate::mls::{Commit, Mls, MlsDevice, Processed};
+use crate::mls::{Commit, Mls, MlsDevice, Processed, OLD_WELCOME};
 use crate::socketio::{bytes_of, placeholder};
 use crate::transport::Request;
 use crate::dm_archive::{self, Content};
@@ -161,6 +161,8 @@ struct Records {
     unattributed: Vec<Unattributed>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     sent: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    left_epochs: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -470,6 +472,8 @@ impl Driver {
 
     fn drop_group(&mut self, conversation_id: &str, group: Option<&mut MlsGroup>) {
         if let Some(g) = group {
+            let seen = self.records.left_epochs.entry(hex(g.group_id().as_slice())).or_default();
+            *seen = (*seen).max(g.epoch().as_u64());
             let _ = g.delete(self.mls.provider.storage());
         }
         self.records.groups.remove(conversation_id);
@@ -736,7 +740,11 @@ impl Driver {
             return Joined::NotOurs;
         }
         self.trust(&conversation_id);
-        let Ok(mut group) = self.mls.join(&w.data) else { return Joined::Retry };
+        let mut group = match self.mls.join_newer(&w.data, |id| self.records.left_epochs.get(&hex(id)).copied()) {
+            Ok(group) => group,
+            Err(e) if e == OLD_WELCOME => return Joined::NotOurs,
+            Err(_) => return Joined::Retry,
+        };
         let people: HashSet<Option<String>> = self.people_in(&conversation_id, &group).into_iter().collect();
         if hex(group.group_id().as_slice()) != w.group_id || people.contains(&None) || people.len() > 2 || !people.contains(&Some(self.me.clone())) {
             let _ = group.delete(self.mls.provider.storage());
@@ -1229,7 +1237,8 @@ impl Driver {
         }
         let Some(info) = bytes_of(&got.body["groupInfo"], &got.binary).map(<[u8]>::to_vec) else { return false };
         self.trust(conversation_id);
-        let Ok((mut group, commit)) = self.mls.join_external(&info) else { return false };
+        let newer = self.mls.join_external_newer(&info, |id| self.records.left_epochs.get(&hex(id)).copied());
+        let Ok((mut group, commit)) = newer else { return false };
         let payload = json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "commit": placeholder(0) });
         let Ok(r) = self.call("mls:commit", payload, vec![commit]).await else {
             let _ = group.delete(self.mls.provider.storage());
@@ -1931,5 +1940,22 @@ mod sender_from_leaf {
         p.apply_at(sent, "carol", "other", epoch);
         p.apply_at(unrecorded, "carol", "other", epoch);
         assert_eq!(p.seen(), ["2 undecryptable".to_string()]);
+    }
+
+    #[test]
+    fn a_welcome_replayed_after_leaving_does_not_rejoin_the_old_epoch() {
+        let mut p = Pair::new();
+        let kp = p.d.mls.new_key_package(now_s(), true).unwrap();
+        p.d.records.key_packages.push(KeyPackageRecord { reference: kp.reference, last_resort: true, created_at_ms: 0, expires_at: kp.expires_at });
+        let mut theirs = p.bob.create_group(None).unwrap();
+        let data = p.bob.add(&mut theirs, &[kp.bytes], now_s()).unwrap().welcome.unwrap();
+        let group_id = hex(theirs.group_id().as_slice());
+        let w = WelcomeDelivery { welcome_id: "w".into(), conversation_id: Some("d".into()), group_id, device_id: p.mine.clone(), data };
+        assert!(matches!(p.d.join_from(&w), Joined::Joined { last_resort: true }));
+
+        let mut group = p.d.load("d").unwrap();
+        p.d.drop_group("d", Some(&mut group));
+        assert!(matches!(p.d.join_from(&w), Joined::NotOurs));
+        assert!(p.d.records.groups.get("d").is_none());
     }
 }
