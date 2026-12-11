@@ -108,8 +108,20 @@ impl Player {
         Self::open_as(source, Some(FORMAT_BGRA))
     }
 
-    pub fn duration_of(_: &str) -> Option<f64> {
-        None
+    pub fn duration_of(source: &str) -> Option<f64> {
+        // SAFETY: AVURLAsset's class constructor and its CMTime `duration` property, inside a pool for the probe thread.
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let s = NSString::from_str(source);
+            let url: Option<Retained<AnyObject>> = if source.starts_with("http://") || source.starts_with("https://") {
+                msg_send![class(c"NSURL"), URLWithString: &*s]
+            } else {
+                msg_send![class(c"NSURL"), fileURLWithPath: &*s]
+            };
+            let none: Option<&AnyObject> = None;
+            let asset: Option<Retained<AnyObject>> = msg_send![class(c"AVURLAsset"), URLAssetWithURL: &*url?, options: none];
+            let time: CMTime = msg_send![&*asset?, duration];
+            Some(CMTimeGetSeconds(time)).filter(|s| s.is_finite() && *s > 0.0)
+        })
     }
 
     fn open_as(source: &str, format: Option<u32>) -> Option<Player> {
