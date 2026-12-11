@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
-use crate::theme::{rgb};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::server_overview as so;
 use serde_json::{Map, Value};
@@ -328,7 +328,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
             .child(read_only(so::SERVER, &view.host))
             .child(div().relative().child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0)).child(crate::tour::anchor("server-name")))
             .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
-            .child(icon_row(s, can_edit, cx));
+            .child(icon_row(view, s, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
@@ -360,31 +360,36 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         page = page
             .child(
                 div().relative().children(s.media.is_none().then(|| crate::tour::anchor("server-uploads"))).child(section(so::LIMITS)
-                    .child(note(so::LIMITS_NOTE, t::TEXT))
+                    .child(div().w_full().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(so::LIMITS_NOTE))
                     .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
                     .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
                     .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0))),
             );
     }
     if shows("chat") {
+        if let Some(on) = s.link_history {
+            page = page.child(
+                section(so::LINK_HISTORY)
+                    .child(switch_row("ov-link", on, so::LINK_HISTORY_SWITCH, can_edit, cx))
+                    .child(note(so::LINK_HISTORY_NOTE, t::MUTED)),
+            );
+        }
+        let cell = || div().flex_1().flex_basis(px(180.0)).min_w_0();
         page = page
             .child({
-                let mut profanity = section(so::PROFANITY)
-                    .child(note(so::PROFANITY_NOTE, t::TEXT))
-                    .child(picker(
-                        "ov-profanity",
-                        s.profanity.label(),
-                        options("profanity", so::PROFANITIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.profanity))),
-                        can_edit,
-                        f32::MAX,
-                        cx,
-                    ));
+                let mut pickers = div().flex().flex_wrap().gap_2().w_full().child(cell().child(picker(
+                    "ov-profanity",
+                    s.profanity.label(),
+                    options("profanity", so::PROFANITIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.profanity))),
+                    can_edit,
+                    f32::MAX,
+                    cx,
+                )));
                 if so::shows_censor_style(s.profanity) {
                     let styles = options("censor", so::CENSOR_STYLES.iter().map(|c| (c.label().to_string(), c.as_str().to_string(), *c == s.censor)));
-                    profanity =
-                        profanity.child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx));
+                    pickers = pickers.child(cell().child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx)));
                 }
-                profanity
+                section(so::PROFANITY).child(note(so::PROFANITY_NOTE, t::TEXT)).child(pickers)
             })
             .child({
                 let mut spam = section(so::SPAM)
@@ -414,13 +419,6 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                         cx,
                     )),
             );
-        if let Some(on) = s.link_history {
-            page = page.child(
-                section(so::LINK_HISTORY)
-                    .child(switch_row("ov-link", on, so::LINK_HISTORY_SWITCH, can_edit, cx))
-                    .child(note(so::LINK_HISTORY_NOTE, t::MUTED)),
-            );
-        }
     }
     if shows("joining") {
         page = page
@@ -513,6 +511,7 @@ fn section(label: &str) -> gpui::Div {
                 .text_size(px(t::TEXT_SM))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::MEDIUM)
+                .line_height(px(20.0))
                 .text_color(rgb(t::TEXT))
                 .child(label.to_string()),
         )
@@ -593,6 +592,7 @@ fn switch_row(
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
                 .text_color(rgb(t::TEXT))
                 .child(label.to_string()),
         )
@@ -635,59 +635,86 @@ fn picker(
         .into_any_element()
 }
 
-fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
+fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let hint = so::icon_hint(s.uploading_icon, s.clearing_icon, can_edit);
-    section("Icon")
+    let busy = s.uploading_icon || s.clearing_icon;
+    let name = if s.display_name.is_empty() { view.host.clone() } else { s.display_name.clone() };
+    let picture = crate::images::cache()
+        .get(&format!("{}/icon", view.http_base()))
+        .filter(|_| s.has_icon)
+        .unwrap_or_else(|| crate::owls::for_server(&name));
+    let badge = div()
+        .absolute()
+        .bottom_0()
+        .right_0()
+        .size(px(28.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(t::ACCENT_9))
+        .shadow(vec![gpui::BoxShadow {
+            color: rgba(t::NEUTRAL_A5).into(),
+            offset: gpui::point(px(0.0), px(1.0)),
+            blur_radius: px(4.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .child(icons::icon(icons::CAMERA_FILL, 14.0, t::ON_ACCENT));
+    let avatar = div()
+        .id("ov-icon-tile")
+        .relative()
+        .size(px(96.0))
+        .flex_none()
+        .child(
+            div()
+                .size_full()
+                .rounded_full()
+                .bg(rgb(t::NEUTRAL_3))
+                .shadow(vec![gpui::BoxShadow {
+                    color: rgb(t::NEUTRAL_6).into(),
+                    offset: gpui::point(px(0.0), px(0.0)),
+                    blur_radius: px(0.0),
+                    spread_radius: px(1.0),
+                    inset: false,
+                }])
+                .child(gpui::img(picture).size_full().rounded_full()),
+        )
+        .children(can_edit.then_some(badge))
+        .when(can_edit && !busy, |d| {
+            d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.choose_icon(cx)))
+        });
+    section("Server icon")
         .child(
             div()
                 .flex()
+                .flex_col()
                 .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .id("ov-icon-tile")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_none()
-                        .size(px(64.0))
-                        .rounded(px(t::radius_md()))
-                        .bg(rgb(t::tile_colour(&s.display_name)))
-                        .when(can_edit, |d| {
-                            d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.choose_icon(cx)))
-                        })
-                        .child(icons::icon(icons::CAMERA_FILL, 20.0, t::ON_ACCENT)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(px(t::TEXT_XS))
-                                .text_color(rgb(t::TEXT))
-                                .child(hint),
-                        )
-                        .children((can_edit && s.has_icon).then(|| {
-                            ui::button("ov-icon-clear", ui::Tone::Neutral, ui::Size::Small)
-                                .flex_none()
-                                .gap_1()
-                                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::TEXT))
-                                .child(crate::ui::lift(so::CLEAR_ICON))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        let mut st = this.shared.lock().expect("ui state");
-                                        if !st.overview.uploading_icon && !st.overview.clearing_icon {
-                                            st.overview.confirm_clear_icon = true;
-                                        }
-                                        cx.notify();
-                                    }),
-                                )
-                        })),
-                ),
+                .gap_2()
+                .pt_2()
+                .pb_1()
+                .when(busy, |d| d.opacity(0.6))
+                .child(avatar)
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::TEXT)).child(hint)),
         )
+        .children((can_edit && s.has_icon).then(|| {
+            ui::button("ov-icon-clear", ui::Tone::Neutral, ui::Size::Small)
+                .flex_none()
+                .self_center()
+                .gap_1()
+                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::TEXT))
+                .child(crate::ui::lift(so::CLEAR_ICON))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        let mut st = this.shared.lock().expect("ui state");
+                        if !st.overview.uploading_icon && !st.overview.clearing_icon {
+                            st.overview.confirm_clear_icon = true;
+                        }
+                        cx.notify();
+                    }),
+                )
+        }))
         .into_any_element()
 }
 

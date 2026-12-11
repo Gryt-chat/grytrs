@@ -36,9 +36,10 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
                                 .text_size(px(t::TEXT_SM))
                                 .font_family(t::font_body_medium())
                                 .font_weight(gpui::FontWeight::MEDIUM)
+                                .line_height(px(20.0))
                                 .child(tp::TITLE),
                         )
-                        .child(div().text_size(px(t::TEXT_XS)).child(tp::INTRO)),
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(tp::INTRO)),
                 )
                 .child(icon_button(
                     "tpl-new".into(),
@@ -58,7 +59,7 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
             div()
                 .w_full()
                 .text_size(px(t::TEXT_XS))
-                .line_height(px(t::TEXT_XS * 1.5))
+                .line_height(px(16.0))
                 .child(tp::NONE_YET),
         );
     }
@@ -203,7 +204,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
                     div()
                         .w_full()
                         .text_size(px(t::TEXT_XS))
-                        .line_height(px(t::TEXT_XS * 1.5))
+                        .line_height(px(16.0))
                         .child(warning)
                 }),
         )
