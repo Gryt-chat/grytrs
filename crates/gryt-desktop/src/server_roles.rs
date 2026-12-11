@@ -207,7 +207,10 @@ fn row(
                     div()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(m.id.clone()),
+                        .child(match m.joined_ms {
+                            Some(ms) => format!("ID: {} \u{b7} Joined {}", m.id, gryt_core::storage::short_day(ms)),
+                            None => format!("ID: {}", m.id),
+                        }),
                 )
                 .children(joined_with(view, &m.id, cx)),
         )
