@@ -306,6 +306,7 @@ pub const SECURITY: &str = "Security";
 pub const NOT_YET: &str = "Not on this server yet";
 
 pub const HOW_TO_UPDATE: &str = "How to update";
+pub const HOSTED_HERE: &str = "This app hosts the server, so there\u{2019}s nothing to do. It updates when the app does.";
 pub const DEPENDS: &str = "It depends on how the server is run.";
 pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
     ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),

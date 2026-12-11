@@ -191,6 +191,10 @@ fn changed(m: &mut Manager) {
     crate::wake();
 }
 
+pub fn hosted_at(host: &str) -> Option<State> {
+    states().into_iter().find(|s| gryt_core::invites::normalize_host(&s.server_url()) == host)
+}
+
 pub fn starting_at(host: &str) -> bool {
     states().iter().any(|s| s.status == Status::Starting && gryt_core::invites::normalize_host(&s.server_url()) == host)
 }

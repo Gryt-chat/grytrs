@@ -599,6 +599,7 @@ pub struct Shared {
     pub friend_menu: Option<friend_menu::Open>,
     pub user_menu: Option<user_menu::Open>,
     pub version_status: Option<gryt_core::protocol::VersionStatus>,
+    pub version_checking: bool,
     pub tile_order: Vec<String>,
     pub dragging: Option<String>,
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
@@ -1870,6 +1871,7 @@ impl Client {
                         service_banner::feed(&mut st, status, now_ms());
                     }
                 }
+                R::WhatsNew(rest) if rest.trim() == "checking" => self.shared.lock().expect("ui state").version_checking = true,
                 R::WhatsNew(rest) if rest.trim() == "server" => {
                     notices::load();
                     self.open_server_notes();
@@ -5214,7 +5216,7 @@ impl Client {
             let _ = self.commands.send(Command::GetServerSettings);
         }
         if st.permissions.iter().any(|p| p == "view_server_status") {
-            let _ = self.commands.send(Command::CheckVersion);
+            st.version_checking = self.commands.send(Command::CheckVersion).is_ok();
         }
         let home = tab == "overview";
         drop(st);
@@ -12596,7 +12598,7 @@ fn spawn_session(
                             }
                         }
                         Event::Blocks(list) => st.blocked = list,
-                        Event::VersionStatus(status) => st.version_status = Some(status),
+                        Event::VersionStatus(status) => (st.version_status, st.version_checking) = (Some(status), false),
                         Event::ReadList { counts, marked } => st.state.apply_read_list(&counts, &marked),
                         Event::MentionCounts(counts, rows) => {
                             let suppress = notify_prefs::suppress_everyone(&st.host);
