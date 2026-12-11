@@ -217,7 +217,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
     let url = s.server_url();
     let open = ui::button(gpui::SharedString::from(format!("hosted-open-{id}")), ui::Tone::Primary, ui::Size::Small)
         .child(h::OPEN)
-        .when(s.status != Status::Running, |b| b.opacity(0.5))
+        .when(s.status != Status::Running, ui::off)
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             if es::states().iter().any(|x| x.server_url() == url && x.status == Status::Running) {
                 this.shared.lock().expect("ui state").user_settings = None;
@@ -354,7 +354,7 @@ fn labelled(label: &'static str, field: &Entity<Composer>) -> gpui::Div {
 fn save_button(id: String, cx: &mut Context<Client>, locked: bool, press: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> crate::fade::Fade {
     let b = ui::button(gpui::SharedString::from(id), ui::Tone::Primary, ui::Size::Small).child(h::SAVE);
     if locked {
-        return b.opacity(0.5).cursor_default();
+        return ui::off(b);
     }
     b.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
         press(this, cx);

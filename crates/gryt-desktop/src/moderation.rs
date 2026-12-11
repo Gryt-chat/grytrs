@@ -266,7 +266,7 @@ fn decide_button(
         .flex_none()
         .child(crate::ui::lift(label));
     if waiting {
-        return b.opacity(0.5).into_any_element();
+        return ui::off(b).into_any_element();
     }
     b = b.on_mouse_down(
         MouseButton::Left,
