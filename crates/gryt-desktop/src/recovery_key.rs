@@ -240,7 +240,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                             let busy = UNLOCKING.load(std::sync::atomic::Ordering::Relaxed);
                             let button = ui::button("recovery-unlock-file", ui::Tone::Neutral, ui::Size::Small).child(if busy { "Importing\u{2026}" } else { "Import identity" });
                             if busy {
-                                button.opacity(0.5).cursor_default()
+                                ui::off(button)
                             } else {
                                 button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                     unlock_file(this, cx);

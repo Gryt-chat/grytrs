@@ -313,7 +313,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         .children(has_picture.then(|| {
             let button = ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR);
             if working {
-                return button.opacity(0.5);
+                return ui::off(button);
             }
             let label = label.clone();
             button.on_mouse_down(
@@ -355,10 +355,10 @@ fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyEl
     let busy = crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed);
     let host = tab.to_string();
     let button = ui::button("profile-copy-avatar", ui::Tone::Primary, ui::Size::Small)
-        .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
+        .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if busy { t::MUTED } else { t::ON_ACCENT }))
         .child(crate::ui::lift(if busy { ps::COPYING } else { ps::USE_EVERYWHERE }));
     let button = if busy {
-        button.opacity(0.5)
+        ui::off(button)
     } else {
         button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             crate::avatar_change::copy_everywhere(this, &host);
@@ -390,10 +390,10 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .children((tab == "all" && c.servers.iter().any(live)).then(|| {
             let syncing = crate::avatar_change::SYNCING.load(std::sync::atomic::Ordering::Relaxed);
             let button = ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
-                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
+                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if busy() { t::MUTED } else { t::ON_ACCENT }))
                 .child(crate::ui::lift(if syncing { ps::SYNCING } else { ps::SYNC }));
             let button = if busy() {
-                button.opacity(0.5)
+                ui::off(button)
             } else {
                 button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     sync_all(this);
