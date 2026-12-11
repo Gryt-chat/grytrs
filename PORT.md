@@ -3284,11 +3284,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's toast comes up once per visit, with Open settings and Don't
       show again. It listens before the effects and the mute. The Audio page's switch turns it back on,
       stored as `micSilentWarningDismissed`. Checked on Steam's silent mic:
-      the toast came 8 seconds into the call. Not here: the spectrum box,
-      which needs the engine to hand over a spectrum, and
-      pushing the key itself. Noise
-      reduction is a setting only, since the native helper has no
-      noise reduction. Push to talk works now. The key is a fourth binding
+      the toast came 8 seconds into the call. The spectrum box is in too,
+      Gryt's Audio Spectrum (Raw Input): 32 bars from the engine's
+      AnalyserNode-style spectrum, 256 points at 0.8 smoothing, or 128 at
+      0.3 in eSports, from Gryt-chat/voice#177. Untested on a real mic and
+      in a call. Not here: pushing the key itself. Noise reduction is a
+      setting only: the engine's capture path is the C helper, which has no
+      RNNoise yet. Push to talk works now. The key is a fourth binding
       on the background hook, and it only counts while push to talk is on.
       Holding it opens the mic and letting go closes it. Mute wins over a
       held key. Switching to push to talk starts closed. With no key bound,
@@ -3303,8 +3305,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       held key stayed closed, and F24 in voice activity did nothing. After
       a restart the mode and key were back and the new call started
       closed. Not checked: a real mouse button, or whether your own
-      speaking ring follows the key, as Gryt's does. eSports doesn't switch
-      to 10 ms frames. The engine's
+      speaking ring follows the key, as Gryt's does. eSports has no frame
+      size to switch: the engine sends 2.5 ms frames in every mode, as
+      Gryt's own transport does. The engine's
       settings are stored now, in `%APPDATA%/gryt-rs/user-store.json`:
       volume, the gate and its release, auto gain and its target, and the
       compressor and its amount. They're loaded at launch and saved on
