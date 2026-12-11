@@ -3038,8 +3038,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drew in its box, and a drawn curve's handle moved to 0.6, 1.3 and
       redrew above it. The port draws two animations, the splash runner
       and the spinner, and both have fixed timing in Gryt too, so neither
-      follows a theme. The transitions that read `--gryt-dur-*` aren't
-      animated in the port at all. The swatch opens a picker now. Gryt's
+      follows a theme. The hover fades and the chat
+      pops and reveals take their speed from the editor's duration
+      multiplier (read off `--gryt-dur-fast`) by stretching the spring in time. The
+      other springs stay at their shipped speed. The swatch opens a picker now. Gryt's
       is `<input type="color">`, which in Electron opens Chromium's own: a
       saturation and value square over a hue strip. The port draws the
       same two, both draggable, with the maths in `theme/picker.rs`. The
