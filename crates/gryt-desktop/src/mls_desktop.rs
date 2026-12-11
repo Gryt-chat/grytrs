@@ -270,6 +270,7 @@ impl Store {
                     "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
                     "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions, "imported_from": m.imported_from,
+                    "shared_by": m.shared_by.as_ref().filter(|s| **s != m.sender_id).map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
                 }))
                 .ok()
             })

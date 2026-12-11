@@ -685,6 +685,8 @@ pub struct Message {
     #[serde(default)]
     pub imported_from: Option<String>,
     #[serde(default)]
+    pub shared_by: Option<String>,
+    #[serde(default)]
     pub sealed: Option<String>,
     #[serde(skip)]
     pub sealed_state: Option<crate::sealed_message::SealedState>,
