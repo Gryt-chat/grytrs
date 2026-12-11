@@ -1681,8 +1681,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The book and the requests already announced are saved per host under
       `gryt_friends`, in `friendsStore.ts`'s shape. Incoming requests share
       the guard's flood window: five in ten minutes, then quiet.
-      One gap. The card opens from a row there through `MemberIdentityCard`
-      in a popover; here the row opens the card this client already draws.
+      The card opens from a request row beside it, 12px to the right and level with
+      the row's top, as the popover's `side="right" align="start"` does, through
+      the card this client draws for `MemberIdentityCard`. One gap: it needs that
+      server's member row, so it opens only for someone on the server in view.
       The right-click menu on a friend row is `friend_menu.rs`: the name,
       Message, then Remove friend, which sends `friend:remove` at once with
       no confirm, as there.

@@ -11834,7 +11834,17 @@ impl Render for Client {
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).or_else(|| discord_members::card(&view)).map(|card| {
+                let beside_friend = view.card.as_deref().and_then(|id| probe::drawn_since(&format!("friend-row:{id}"), now_ms() - 250));
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
+                    _ if beside_friend.is_some() => {
+                        let row = beside_friend.expect("checked");
+                        gpui::anchored()
+                            .position(gpui::point(row.origin.x + row.size.width + px(12.0), row.origin.y))
+                            .anchor(gpui::Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(8.0))
+                            .child(card)
+                            .into_any_element()
+                    }
                     Some(row) => gpui::anchored()
                         .position(gpui::point(row.origin.x - px(8.0), row.origin.y))
                         .anchor(gpui::Anchor::TopRight)
