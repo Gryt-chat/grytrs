@@ -50,13 +50,14 @@ async fn main() {
         };
         println!("echo     {me}  (scope {scope})");
         let identity = gryt_core::seed::local_identity(&seed, &scope).unwrap();
-        member_keys::publish(&wire, &identity, &seed, &scope, "Echo bot", 1_790_000_000).await.unwrap();
+        member_keys::publish(&wire, &identity, &seed, &scope, Some(&me), "Echo bot", 1_790_000_000).await.unwrap();
         let pins = Arc::new(Mutex::new(gryt_core::peer_pins::Pins::new()));
         let people = Arc::new(PinnedPeople {
             pins: pins.clone(),
             scope: scope.clone(),
             me: me.clone(),
             own_person_key: gryt_core::person_key::derive(&seed, &scope).unwrap().public_key,
+            require_proof: false,
             members: Mutex::new(HashMap::new()),
             seen: Mutex::new(Default::default()),
             save_seen: None,

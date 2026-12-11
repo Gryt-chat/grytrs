@@ -39,6 +39,8 @@ miniz_oxide = "0.8"
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
 # The MLS person key and device certificates are Ed25519, as suite 1 is. OpenMLS uses the same crate.
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+# XEdDSA for the DM key's proof of possession. Already in the tree under both dalek crates above.
+curve25519-dalek = { version = "4", default-features = false }
 # DM groups, the same RFC 9420 that @gryt/crypto speaks through ts-mls. Suite 1 only.
 openmls = "0.9.2"
 openmls_rust_crypto = "0.6"

@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use crate::binding_pop;
 use crate::identity::{b64url, Identity, PublicJwk};
 use crate::seed::{assert_usable_seed, hkdf_sha256};
 use crate::server_pins::base64url_decode;
@@ -26,11 +27,22 @@ pub struct Verified {
     pub identity_thumbprint: String,
     pub scope: String,
     pub signed_at: f64,
+    pub proven: bool,
 }
 
 pub fn sign_binding(identity: &Identity, person_public_key: &[u8; 32], scope: &str, now: i64) -> String {
+    signed(identity, person_public_key, scope, now, "")
+}
+
+pub fn sign_proven_binding(identity: &Identity, person: &PersonKeyPair, scope: &str, sub: &str, now: i64) -> Result<String, String> {
+    let message = binding_pop::message(binding_pop::PERSON_POP_CONTEXT, scope, sub, &identity.public_jwk().thumbprint(), now as f64)?;
+    let pop = ed25519_dalek::Signer::sign(&ed25519_dalek::SigningKey::from_bytes(&person.private_key), &message).to_bytes();
+    Ok(signed(identity, &person.public_key, scope, now, &format!(r#","sub":{},"pop":"{}""#, Value::from(sub), b64url(&pop))))
+}
+
+fn signed(identity: &Identity, person_public_key: &[u8; 32], scope: &str, now: i64, proof: &str) -> String {
     let header = format!(r#"{{"alg":"ES256","typ":"JWT","jwk":{}}}"#, identity.public_jwk().to_json());
-    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"person":"{}","iat":{now}}}"#, serde_json::Value::from(scope), b64url(person_public_key));
+    let payload = format!(r#"{{"iss":"{ISSUER}","scope":{},"person":"{}","iat":{now}{proof}}}"#, serde_json::Value::from(scope), b64url(person_public_key));
     let input = format!("{}.{}", b64url(header.as_bytes()), b64url(payload.as_bytes()));
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
@@ -39,7 +51,7 @@ fn decode(s: &str) -> Result<Vec<u8>, String> {
     base64url_decode(s).ok_or_else(|| "Not base64url".to_string())
 }
 
-pub fn verify_binding(binding: &str, expected_scope: &str) -> Result<Verified, String> {
+pub fn verify_binding(binding: &str, expected_scope: &str, member: Option<&str>) -> Result<Verified, String> {
     let parts: Vec<&str> = binding.split('.').collect();
     if parts.len() != 3 {
         return Err("A person key binding is a compact JWT with three parts.".into());
@@ -81,5 +93,6 @@ pub fn verify_binding(binding: &str, expected_scope: &str) -> Result<Verified, S
     }
     let person_public_key: [u8; 32] = decode(person)?.try_into().map_err(|_| "A person key is 32 bytes.".to_string())?;
     let thumbprint = PublicJwk { crv: "P-256".into(), kty: "EC".into(), x: x.into(), y: y.into() }.thumbprint();
-    Ok(Verified { person_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at })
+    let proven = binding_pop::check(&payload, binding_pop::PERSON_POP_CONTEXT, &thumbprint, member, |m, s| binding_pop::ed25519_verify(&person_public_key, m, s))?;
+    Ok(Verified { person_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at, proven })
 }

@@ -480,7 +480,7 @@ mod tests {
         let subject = imported.subject().to_string();
         let key = gryt_core::identity_backup::Key { scope: "srv:abc".into(), host: Some("chat.example".into()), identity: imported };
         put_imported_keys(&approver, &seed_or_create(&approver).unwrap().bytes, &[key]).unwrap();
-        let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None };
+        let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None, dm_proven_at: None, person_proven_at: None };
         save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into());
         let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false, "nickname": "Kari" }]);
         let envelope = envelope_from(&approver, &json!({ "servers": servers, "name": "Kari's phone" })).unwrap();
