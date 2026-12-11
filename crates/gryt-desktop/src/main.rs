@@ -572,6 +572,7 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
+    pub info_before_call: Option<bool>,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,
@@ -620,6 +621,7 @@ pub struct Shared {
     pub bubble_hover: Option<String>,
     pub capsule_card: bool,
     pub ringing: Option<incoming_call::Ringing>,
+    pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
     pub tile_layout: voice_view::TileLayout,
     pub two_person: voice_view::TwoPerson,
@@ -4419,8 +4421,13 @@ impl Client {
             st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
             st.in_voice.clone()
         };
-        if let Some(id) = channel {
-            self.open_channel(&id);
+        match channel {
+            Some(id) if dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id) => {
+                self.shared.lock().expect("ui state").panel = Panel::Messages;
+                self.open_dm(&id);
+            }
+            Some(id) => self.open_channel(&id),
+            None => {}
         }
     }
 
@@ -4434,7 +4441,30 @@ impl Client {
             st.ringing.take().map(|r| r.conversation_id)
         };
         if let Some(id) = conversation {
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
+            self.open_dm(&id);
+            self.show_call();
             self.join_voice(&id);
+        }
+    }
+
+    // The caller sits in the room while it rings, or answering joins an empty one.
+    pub fn start_call(&mut self, conversation_id: &str) {
+        let _ = self.commands.send(Command::RingCall(conversation_id.to_string()));
+        self.show_call();
+        self.join_voice(conversation_id);
+    }
+
+    pub fn stop_call(&mut self, conversation_id: &str) {
+        self.shared.lock().expect("ui state").outgoing_call = None;
+        let _ = self.commands.send(Command::CancelCall(conversation_id.to_string()));
+        self.hang_up();
+    }
+
+    pub fn show_call(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
+            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
         }
     }
 
@@ -11105,6 +11135,10 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                             st.ringing = None;
                             wake();
                         }
+                        if st.outgoing_call.as_ref().is_some_and(|r| r.expired(now_ms())) {
+                            st.outgoing_call = None;
+                            wake();
+                        }
                         st.ringing.is_some()
                     })
                     .count()
@@ -11425,10 +11459,28 @@ impl Render for Client {
             }
         }
 
+        let dm_call = view.dm_open.as_deref().filter(|id| view.panel == Panel::Messages && view.in_voice.as_deref() == Some(*id));
+        // The call, the chat and the info panel don't fit side by side, so the panel steps aside.
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            match (dm_call.is_some(), st.info_before_call) {
+                (true, None) => {
+                    st.info_before_call = Some(st.dm_info_shut);
+                    st.dm_info_shut = true;
+                    wake();
+                }
+                (false, Some(shut)) => {
+                    st.dm_info_shut = shut;
+                    st.info_before_call = None;
+                    wake();
+                }
+                _ => {}
+            }
+        }
         if view.voice_fullscreen {
             let size = window.viewport_size();
             let (w, h) = (f32::from(size.width), f32::from(size.height));
-            match voice_view::panel(&view, view.open.as_deref(), w, h, false, cx) {
+            match voice_view::panel(&view, dm_call.or(view.open.as_deref()), w, h, false, cx) {
                 Some(panel) => {
                     let fullscreen = true;
                     return div()
@@ -11450,7 +11502,9 @@ impl Render for Client {
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
-        let voice_open = view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice")).filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden);
+        let voice_open = dm_call
+            .or_else(|| view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice")))
+            .filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden);
         let room = view.voice_room();
         let voice_full = view.voice_full();
         let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
@@ -12631,12 +12685,24 @@ fn spawn_session(
                             if st.ringing.as_ref().is_some_and(|r| w.conversation_id.as_deref() == Some(r.conversation_id.as_str())) {
                                 st.ringing = None;
                             }
+                            if st.outgoing_call.as_ref().is_some_and(|r| w.conversation_id.as_deref() == Some(r.conversation_id.as_str())) {
+                                st.outgoing_call = None;
+                            }
                             let own = w.reason.as_deref() == Some("declined") && w.ended_by.as_deref() == Some(st.me.as_str());
                             if let (Some(text), false) = (w.said(), own) {
                                 toasts::push(&mut st, toasts::line("call-ended", text, toasts::Tone::Plain, now_ms()));
                             }
                         }
-                        Event::CallMembers { .. } | Event::CallRinging(_) | Event::CallError { .. } => {}
+                        Event::CallRinging(r) => st.outgoing_call = Some(r),
+                        Event::CallError { message, .. } => {
+                            if let Some(text) = message {
+                                toasts::push(&mut st, toasts::line("call-error", text, toasts::Tone::Bad, now_ms()));
+                            }
+                        }
+                        Event::CallMembers { conversation_id, server_user_ids } => {
+                            st.state.call_members = gryt_core::call_members::remember_call_members(&st.state.call_members, &conversation_id, &server_user_ids);
+                            rehold_roster(&mut st);
+                        }
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();

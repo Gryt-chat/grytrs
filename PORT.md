@@ -1053,7 +1053,9 @@ here, ahead of everything else, against the TSX.
       Answer and Decline. It is fed by `call:incoming` (titled from the
       conversation, falling back to the caller), ended by `call:withdrawn`
       or the server's `expires_at`, and Decline sends `call:decline`.
-      `call:ringing`, the outgoing half, still has no card. `CallCapsuleFace` is the rail's in-call face: the
+      `call:ringing`, the outgoing half, has no card in Gryt either: it is
+      the DM header's Cancel, in the DM calls row. Answer opens the
+      conversation with the call beside it. `CallCapsuleFace` is the rail's in-call face: the
       green double ring, the pill around it and the controls, and the card
       off it with the clock and the faces of up to five people.
       Checked on the dev server: a real `chat:new` from `gryt-connect` made a
@@ -1083,6 +1085,20 @@ here, ahead of everything else, against the TSX.
       opened and drew, the main panel hid, and the call ending closed it and
       gave the width back. Not driven, since the debug pointer only reaches
       the main window: the pin, the close button and the resize.
+- [x] DM calls from `useCalls` and `serverView`'s `startCall`, one-to-one
+      and group alike. The DM header has Call (`send_direct_messages` and
+      `start_calls`), which sends `call:ring` and joins the conversation's
+      room. It turns into Cancel while `call:ringing` says this
+      conversation is ringing, and into "In the call · 0:42" while you're
+      in it, which brings a hidden voice panel back. The panel draws beside
+      that conversation only, titled "Voice" as Gryt's is, and the info
+      panel steps aside for it and comes back after. `voice:call:members`
+      goes through `call_members` before the roster is held, so the other
+      people get tiles and the alone timer counts them. `call:error` is a
+      toast. The capsule takes you back to the conversation, not to a
+      channel. Not checked in a running call yet, since that needs a mic.
+      Left: Call from a friend's menu and from Compare codes
+      (`callRequest`), and the ring card's key-changed line.
 - [ ] Video on Gryt's own transport: built and checked on Windows and macOS (`video_link.rs`, `h264.rs`, `h264_mac.rs`, `video_send_mac.rs`). On macOS the share keeps two frames in VideoToolbox at once, which holds 1080p at 240 fps end to end (240 in, from 210-220 with one at a time). `video_bench_mac.rs` measures it from a synthetic source through a local SFU. A share goes out as HEVC when every viewer drawing it says it decodes HEVC (the CODECS control, `SFU.md`), and as H.264 otherwise, so an older client or the browser still gets H.264. On the Mac it was measured on, HEVC took 4K from about 70 fps to 128 for the first five seconds and 90 to 110 after that, as the media engine slows under sustained load; 1080p stays at 240. Windows sends HEVC the same way through AMF, and decodes HEVC only where an HEVC decoder is installed (the Store's HEVC Video Extensions); it says so only then. The sender's own tile shows the frame it hands the encoder, texture to texture, so it never decodes its own share and sends HEVC whether or not it can decode it. Checked on Windows with the HEVC Video Extensions (GRYT-2551): the 160x90 test clip decodes one picture per frame, each matching the H.264 clip's. That decoder held every picture until the next frame's delimiter arrived, so a still share would sit one frame behind; each frame now ends with a delimiter of its own. Left: 4K at 240 fps on the Mac, which this media engine doesn't reach in either codec. The Windows PC's AMD encoder only reaches it with nothing else decoding on that PC: `share 240 2160 80000 pattern` holds about 203 fps at 3840x2160 through AMF, at 14 ms per frame with three in flight. A fourth in flight gave 202 fps at 18 ms, so the encoder is the limit. HEVC on the same encoder holds about 227 fps at 6.4 ms per frame, against 196 for H.264 in the same run at 40 Mbit/s. Windows decodes on the GPU into textures on the presenter's own D3D11 device, so a picture is copied texture to texture and never comes back to the CPU. A second window on the same PC received 4K at 51-58 fps in either codec while pictures came back to the CPU, and at about 150 with CS2 running on the same GPU once they stopped coming back, at 0.2 ms to decode and 0.3 ms to present. AMD's VCN encodes and decodes on one engine, and this card has one (AMF reports one HEVC instance, rated at about 6.1M 16x16 blocks a second, about 188 fps at 4K). Every decode on the sending PC takes encoder time: with CS2 running, 4K sent 138-141 fps while the sender decoded its own preview, and 179-185 without. 1080p and 1440p at 240 send 231-237 either way. With the codec forced and no viewer on the same PC, AMF's HEVC encoder holds 4K at 237-239 fps with CS2 running, at 6 ms a frame, so a Windows sender whose viewers are on other machines reaches 4K at 240. That isn't checked end to end yet, since it needs a viewer on another machine that decodes 4K at 240. AV1 through AMF was no faster (235-237 fps) and needed about half again the bitrate, and turning VBAQ off or using one reference frame changed nothing. Media Foundation's wrapper, the fallback, which stays on H.264, reaches 87 fps at 4K from system memory.
 - [x] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`: in, with `video_popout.rs`. Windows sends several windows too, one capture and encoder per track as on macOS, checked on Windows with two patterns, a window plus a screen, and removing and adding a pick.
 - [x] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`: in. Each picked window has its own sound switch, as in Gryt, and each window's sound goes out on that window's track: the voice helper's `share include` takes several pids (voice#175) and tags each capture's packets. `ScreenAudioSourcesModal` is Windows only, as in Gryt: a sliders button next to Share while sound goes out. With window shares it lists only the shared windows, each one's switch. With a screen share it also has `Everything except Gryt` and the open windows, and the ticked apps go out on the screen's track. A window's sound never goes out on another window's track, and a viewer plays each shared window's sound as its own stream with its own volume, as Gryt does with one audio stream per share. `sharepicker audio open|whole|app <n>` drives it. Checked on macOS with `sharepicker fake` and unit tests. Checked on Windows (GRYT-2346) between two port windows, with two tone windows playing: two shared windows sent their sound on 0x81 and 0x82, and muting one left the other. A screen share showed the sliders button, and the modal listed `Everything except Gryt` and the open windows. With one tone window ticked, the viewer heard it and went silent when that app quit, while the other kept playing. A viewer only gets share sound while watching the share. `share stats` on Windows counts `audioOut` and `audioIn`, as on macOS.
@@ -2719,7 +2735,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       after Search, open by default. Its slot folds on `PANEL` (`dm_info::slot`),
       with the row's 16px gap taken back, as `dm-info-slot` does. Pressing it
       with DM search open shows the panel and closes the search. Not here: the
-      panel stepping aside for a call, since the port has no DM calls yet.
+      panel stepping aside for a call, which is in the DM calls row.
       `dm info x` presses it from the debug socket. Checked open and shut.
       `settingsComponents` moves to the account and profile row below,
       since nothing uses it until a page does.
@@ -4192,7 +4208,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Echo. Its tile showed about 9 seconds after `gryt-connect` started,
       which is how long it takes to join, and it stayed with me in the call
       and after I left. A unit test covers two channels. `call_members` is
-      still unused, since only a DM call reads it and the port has none.
+      applied before the hold, so a DM call's people show too.
       The roster's order is serde_json's map order. That's the server's
       order while `preserve_order` is on, and GPUI turns it on in the app. A
       Core-only build sorts the ids.

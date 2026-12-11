@@ -154,10 +154,11 @@ pub fn panel(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let open = channel_id?;
-    let channel = view.channels.iter().find(|c| c.id == open)?;
-    if channel.kind != "voice" {
-        return None;
-    }
+    let name = match view.channels.iter().find(|c| c.id == open) {
+        Some(c) if c.kind == "voice" => c.name.clone(),
+        None if view.in_voice.as_deref() == Some(open) => "Voice".to_string(),
+        _ => return None,
+    };
     let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
     let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
     let order = gryt_core::voice_order::prioritise(&order, |id| {
@@ -224,9 +225,9 @@ pub fn panel(
                             d
                         } else if fullscreen {
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-                            d.child(fullscreen_label(&channel.name, &server, here.len(), shown))
+                            d.child(fullscreen_label(&name, &server, here.len(), shown))
                         } else {
-                            d.child(header(&channel.name, here.len()))
+                            d.child(header(&name, here.len()))
                         }
                     })
                     .children(alone_bar(view, cx))

@@ -495,7 +495,8 @@ impl ServerState {
 
     // Again when media liveness changes, so a peer held through a blip is let go once their media goes too.
     pub fn rehold(&mut self, live: &dyn Fn(&serde_json::Value) -> bool) {
-        let (shown, held) = gryt_core::held_presence::hold_voice_presence(&self.raw_roster, &self.held_voice, live);
+        let named = gryt_core::call_members::apply_call_memberships(&self.raw_roster, &self.call_members);
+        let (shown, held) = gryt_core::held_presence::hold_voice_presence(&named, &self.held_voice, live);
         self.clients = shown.iter().filter_map(|(_, c)| serde_json::from_value(c.clone()).ok()).collect();
         self.roster = shown;
         self.held_voice = held;
@@ -1463,6 +1464,15 @@ fn set_typer(list: &mut Vec<(String, String)>, until: &mut HashMap<(bool, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dm_call_puts_its_people_back_in_the_call_before_the_hold() {
+        let mut st = ServerState { call_members: vec![("dm_a".into(), vec!["u2".into()])], ..Default::default() };
+        let roster: Roster = vec![("s2".into(), serde_json::json!({ "serverUserId": "u2", "hasJoinedChannel": true, "voiceChannelId": "" }))];
+        st.apply_roster(&roster, &|_| false);
+        assert_eq!(st.roster[0].1["voiceChannelId"], "dm_a");
+        assert_eq!(st.raw_roster[0].1["voiceChannelId"], "");
+    }
 
     #[test]
     fn a_server_without_a_list_allows_everything_and_an_empty_one_nothing() {
