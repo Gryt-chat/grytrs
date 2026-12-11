@@ -52,7 +52,7 @@ const ITEM: &str = "account";
 const PENDING_ITEM: &str = "account-pending";
 
 fn dev_path(item: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os("GRYT_RS_SEED_FILE").map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
+    crate::seed_store::dev_seed_file().map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -318,7 +318,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     std::thread::spawn(move || {
         let done = (|| -> Result<bool, String> {
             let query = wait_for_callback(listener)?;
-            match (action, oidc::action_status(&query).as_deref()) {
+            match (action, oidc::action_callback(&query, &pkce.state)?.as_deref()) {
                 (Some(_), Some("cancelled")) => Ok(false),
                 (Some("delete_account"), Some("success")) => {
                     crate::guest_claim::clear_decisions();

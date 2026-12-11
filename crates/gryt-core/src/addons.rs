@@ -52,6 +52,16 @@ pub fn grant_key(addon_id: &str) -> String {
     format!("{GRANT_PREFIX}{addon_id}")
 }
 
+pub fn fingerprint(manifest: &Value, module: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new().chain_update(manifest.to_string()).chain_update([0]).chain_update(module).finalize();
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn pinned_grant_key(addon_id: &str, fingerprint: &str) -> String {
+    format!("{}@{fingerprint}", grant_key(addon_id))
+}
+
 pub fn granted_capabilities(stored: Option<&str>) -> Vec<&'static str> {
     match stored.filter(|s| !s.is_empty()).map(serde_json::from_str::<Value>) {
         Some(Ok(v)) => declared_capabilities(&v),
@@ -64,11 +74,24 @@ pub fn grant_value(capabilities: &[&str]) -> String {
     Value::Array(declared_capabilities(&list).into_iter().map(|c| Value::String(c.into())).collect()).to_string()
 }
 
+fn grant_id(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix(GRANT_PREFIX)?;
+    match rest.rsplit_once('@') {
+        Some((id, hash)) if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) => Some(id),
+        _ => Some(rest),
+    }
+}
+
 pub fn stale_grants(stored_keys: &[String], installed: &[&str]) -> Vec<String> {
     if installed.is_empty() {
         return Vec::new();
     }
-    stored_keys.iter().filter(|k| k.strip_prefix(GRANT_PREFIX).is_some_and(|id| !installed.contains(&id))).cloned().collect()
+    stored_keys.iter().filter(|k| grant_id(k).is_some_and(|id| !installed.contains(&id))).cloned().collect()
+}
+
+pub fn outdated_grants(stored_keys: &[String], current_keys: &[String]) -> Vec<String> {
+    let current_ids: Vec<&str> = current_keys.iter().filter_map(|k| grant_id(k)).collect();
+    stored_keys.iter().filter(|k| !current_keys.contains(k) && grant_id(k).is_some_and(|id| current_ids.contains(&id))).cloned().collect()
 }
 
 pub fn addon_may(stored_grant: Option<&str>, capability: &str, declared: &[&str]) -> bool {
@@ -174,6 +197,26 @@ mod tests {
         let card = addon_card("spot ify!", &json!({ "type": "listening", "name": "Spotify", "details": "Song", "state": "Band", "startedAt": 5 }), 9).unwrap();
         assert_eq!((card.app_id.as_str(), card.kind, card.since), ("addon:spotify", Some(CardType::Listening), 5));
         assert_eq!((card.name.as_deref(), card.details.as_deref(), card.state.as_deref()), (Some("Spotify"), Some("Song"), Some("Band")));
+    }
+
+    #[test]
+    fn grants_are_pinned_to_the_manifest_and_module() {
+        let m = json!({ "id": "a", "main": "a.wasm" });
+        let key = pinned_grant_key("a", &fingerprint(&m, b"one"));
+        assert!(key.starts_with("addons.capabilities.a@"));
+        assert_eq!(key, pinned_grant_key("a", &fingerprint(&m, b"one")));
+        assert_ne!(key, pinned_grant_key("a", &fingerprint(&m, b"two")));
+        assert_ne!(key, pinned_grant_key("a", &fingerprint(&json!({ "id": "a", "main": "b.wasm" }), b"one")));
+    }
+
+    #[test]
+    fn pruning_reads_the_id_before_the_hash() {
+        let (old, new) = (pinned_grant_key("a", &fingerprint(&json!({}), b"1")), pinned_grant_key("a", &fingerprint(&json!({}), b"2")));
+        let gone = pinned_grant_key("b", &fingerprint(&json!({}), b"1"));
+        let keys = [old.clone(), new.clone(), gone.clone(), grant_key("a"), grant_key("x@y"), "theme.radius".to_string()];
+        assert_eq!(stale_grants(&keys, &["a", "x@y"]), [gone.clone()]);
+        assert_eq!(outdated_grants(&keys, &[new.clone()]), [old, grant_key("a")]);
+        assert_eq!(outdated_grants(&keys, &[]), Vec::<String>::new());
     }
 
     #[test]

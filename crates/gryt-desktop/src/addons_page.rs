@@ -61,6 +61,32 @@ pub(crate) fn enabled(id: &str) -> bool {
     crate::local_store::get_item(&format!("{ENABLED_PREFIX}{id}")).as_deref() == Some("true")
 }
 
+fn grant_key(addon: &Addon, id: &str) -> Option<String> {
+    type Stamp = (u64, std::time::SystemTime, String);
+    static HELD: Mutex<Option<std::collections::HashMap<PathBuf, (Stamp, String)>>> = Mutex::new(None);
+    let path = crate::addon_host::entry(&addon.dir, addon.text("main")?).ok()?;
+    let meta = std::fs::metadata(&path).ok().filter(|m| m.len() <= crate::addon_host::MODULE_BYTES)?;
+    let stamp = (meta.len(), meta.modified().ok()?, addon.manifest.to_string());
+    let mut held = HELD.lock().expect("addon grant keys");
+    let held = held.get_or_insert_with(Default::default);
+    if let Some((_, key)) = held.get(&path).filter(|(s, _)| *s == stamp) {
+        return Some(key.clone());
+    }
+    let key = ad::pinned_grant_key(id, &ad::fingerprint(&addon.manifest, &std::fs::read(&path).ok()?));
+    held.insert(path, (stamp, key.clone()));
+    Some(key)
+}
+
+pub(crate) fn prune_grants() {
+    let addons = list();
+    let installed: Vec<&str> = addons.iter().filter_map(|a| a.text("id")).collect();
+    let current: Vec<String> = addons.iter().filter_map(|a| grant_key(a, a.text("id")?)).collect();
+    let keys = crate::local_store::keys();
+    for key in ad::stale_grants(&keys, &installed).into_iter().chain(ad::outdated_grants(&keys, &current)) {
+        crate::local_store::remove_item(&key);
+    }
+}
+
 fn banner(addon: &Addon) -> Option<Arc<gpui::RenderImage>> {
     static HELD: Mutex<Option<std::collections::HashMap<PathBuf, Option<Arc<gpui::RenderImage>>>>> = Mutex::new(None);
     let root = addon.dir.canonicalize().ok()?;
@@ -101,7 +127,8 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
     if declared.is_empty() {
         return None;
     }
-    let granted = ad::granted_capabilities(crate::local_store::get_item(&ad::grant_key(id)).as_deref());
+    let key = grant_key(addon, id)?;
+    let granted = ad::granted_capabilities(crate::local_store::get_item(&key).as_deref());
     let risk = ad::addon_risk(&declared).map(|r| {
         let (bg, ink) = match r {
             ad::Risk::Low => (t::SUCCESS_3, t::SUCCESS_11),
@@ -114,7 +141,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
     });
     let rows = declared.iter().map(|&c| {
         let on = granted.contains(&c);
-        let (id, granted) = (id.to_string(), granted.clone());
+        let (id, key, granted) = (id.to_string(), key.clone(), granted.clone());
         div()
             .id(gpui::SharedString::from(format!("addon-cap-{id}-{c}")))
             .flex()
@@ -127,7 +154,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .child(ui::switch(gpui::SharedString::from(format!("addon-cap-switch-{id}-{c}")), on).flex_none())
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 let next: Vec<&str> = if on { granted.iter().copied().filter(|g| *g != c).collect() } else { granted.iter().copied().chain([c]).collect() };
-                crate::local_store::set_item(&ad::grant_key(&id), ad::grant_value(&next));
+                crate::local_store::set_item(&key, ad::grant_value(&next));
                 cx.notify();
             }))
     });
