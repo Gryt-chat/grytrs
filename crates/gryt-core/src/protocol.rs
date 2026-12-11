@@ -680,6 +680,8 @@ pub struct Message {
     pub waiting: bool,
     #[serde(default)]
     pub failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     #[serde(default)]
     pub nonce: Option<String>,
     #[serde(default)]
