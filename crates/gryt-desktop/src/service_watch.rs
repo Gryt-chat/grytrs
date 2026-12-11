@@ -57,6 +57,7 @@ fn show(shared: &Arc<Mutex<Shared>>, banner: Option<Banner>) {
 }
 
 pub fn start(shared: Arc<Mutex<Shared>>) {
+    crate::os_online::watch();
     std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
@@ -72,8 +73,20 @@ pub fn start(shared: Arc<Mutex<Shared>>) {
                 logged.clear();
                 show(&shared, if watching { ss::decide_banner(None, 0, launch_trouble()) } else { None });
             }
+            if crate::os_online::came_back() {
+                next = 0;
+            }
             if watching && crate::now_ms() >= next {
                 next = crate::now_ms() + ss::POLL_INTERVAL_MS;
+                if !crate::os_online::online() {
+                    failures = 0;
+                    let mut launch = LAUNCH.lock().expect("launch reach");
+                    *launch = ss::settle(*launch, Reach::Offline);
+                    drop(launch);
+                    show(&shared, ss::decide_banner(None, 0, launch_trouble()));
+                    std::thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
                 let announcement = match rt.block_on(fetch_announcement()) {
                     Ok(a) => {
                         logged.clear();

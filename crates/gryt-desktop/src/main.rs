@@ -238,6 +238,7 @@ mod terms;
 mod whats_new;
 mod service_banner;
 mod service_watch;
+mod os_online;
 mod add_server;
 mod invite_accept;
 mod discovery;

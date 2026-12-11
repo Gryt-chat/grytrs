@@ -2612,11 +2612,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       A dismissed strip stays dismissed across runs, keyed on its text and
       kept as `serviceStatusDismissed` in the user store, where Gryt keeps
       it in `localStorage`.
-      Not ported: Gryt asks the OS whether it's offline and checks again on
-      waking and on coming back online. The port has neither, so it only
-      knows it's offline when nothing answers, and it checks again on the
-      next minute. Gryt's quiet sign-in retry once accounts come back isn't
-      here either. On macOS the updater raises the toast itself, and its
+      The port asks the OS whether it's offline, as Gryt does with
+      `navigator.onLine`, and checks again the moment it's back (`os_online.rs`).
+      Offline skips the probes and shows the offline strip. macOS uses
+      SCNetworkReachability, Windows polls INetworkListManager every 3
+      seconds, and Linux polls NetworkManager's State over D-Bus every 3
+      seconds, with no NetworkManager counting as online. The state
+      mappings are unit-tested; none of it was built or run. Waking is
+      covered by the timer, which is due when the machine wakes, where Gryt
+      also listens for the tab becoming visible. Gryt's quiet sign-in retry
+      once accounts come back isn't here. On macOS the updater raises the toast itself, and its
       action downloads or restarts (see `updater.rs` below).
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
