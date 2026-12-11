@@ -56,7 +56,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
                 crate::ui::edge_padded(
-                    open.at + gpui::point(px(2.0), px(2.0)),
+                    if open.kind == Kind::Row { open.at + gpui::point(px(2.0), px(2.0)) } else { open.at },
                     gpui::Anchor::TopLeft,
                     div()
                         .id("friend-menu")
