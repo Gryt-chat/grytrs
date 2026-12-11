@@ -1214,11 +1214,43 @@ fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+fn message_history(view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
+    use gryt_core::mls_notice as mn;
+    let line = |text: &'static str| div().text_size(px(t::TEXT_SM)).child(text);
+    let body = if view.dm_archive_failed {
+        let retry = ui::button("history-retry", ui::Tone::Neutral, ui::Size::XSmall).child("Try again").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| {
+                if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
+                    let _ = mls.send(crate::mls_desktop::Job::RetryArchive);
+                }
+            }),
+        );
+        let clear = ui::button("history-clear", ui::Tone::Danger, ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.shared.lock().expect("ui state").clear_history_confirm = true;
+                cx.notify();
+            }),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_size(px(t::TEXT_SM)).child(mn::LOCAL_HISTORY_PROBLEM))
+            .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
+    } else {
+        div().child(line(if view.mls.is_some() { us::HISTORY_KEPT } else { us::HISTORY_OPENING }))
+    };
+    group(us::HISTORY_TITLE, us::HISTORY_TEXT).child(body)
+}
+
 fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let on = !view.dm_key_warnings_off;
     container()
         .child(heading(us::SECURITY_TITLE))
         .children(crate::passkeys::section(c, cx))
+        .child(message_history(view, cx))
         .child(crate::recovery_key::section(c, cx))
         .child(group(us::KEY_WARNINGS.0, us::KEY_WARNINGS.1).child(
             div()
