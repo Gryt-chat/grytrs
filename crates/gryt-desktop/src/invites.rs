@@ -284,13 +284,16 @@ fn switch(on: bool, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+// Gryt's fields don't stretch: a 20-character input in its font, measured at 185px.
+const INPUT_W: f32 = 185.0;
+
 fn labelled(name: &str, body: AnyElement, min_w: f32, grow: bool) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap_1()
         .min_w(px(min_w))
-        .when(grow, |d| d.flex_1())
+        .map(|d| if grow { d.flex_1() } else { d.w(px(min_w.max(INPUT_W))) })
         .child(label(name))
         .child(body)
         .into_any_element()
@@ -303,9 +306,9 @@ fn typed_box(field: &Entity<Composer>, value: &str, cx: &mut Context<Client>) ->
         .flex()
         .w_full()
         .items_center()
-        .h(px(36.0))
-        .px_3()
-        .rounded(px(t::radius_md()))
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::radius_field()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
@@ -325,9 +328,9 @@ fn field_box(value: &str, placeholder: &str, disabled: bool) -> AnyElement {
         .flex()
         .w_full()
         .items_center()
-        .h(px(36.0))
-        .px_3()
-        .rounded(px(t::radius_md()))
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::radius_field()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
