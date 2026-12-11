@@ -5124,6 +5124,12 @@ Still open from that pass:
   overflow, and give it the room `::-webkit-scrollbar` takes. The chosen
   sub-page's highlight was already right, and it now ends at x 554 like
   Gryt's. Profile went down to 4.61% different.
+- [x] `ui::scrollbar` can be dragged by its thumb, and a press on the track
+  pages by one view height, as a native scrollbar does. The track is 10px
+  wide with the 6px thumb on its right, and it takes pointer events only
+  while the content overflows. The message list's bar does the same through
+  `ListState::set_offset_from_scrollbar`, without freezing the content height
+  during the drag. Each bar has its own element id from its caller. Not run yet.
 - [x] Every settings page shares `group` and `toggle`, and they let the
   line height default to 1.5. Titles are 20px lines now and descriptions
   16px, with the text lift. The Enable row is Gryt's 24px. Smiley groups

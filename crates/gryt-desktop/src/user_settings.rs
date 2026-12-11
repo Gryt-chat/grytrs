@@ -1427,7 +1427,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
                         .track_scroll(rail_scroll)
                         .child(if searching { results(&query, view.user_settings_picked, cx) } else { rail_list(active, active_page, cx) }),
                 )
-                .children(ui::scrollbar(rail_scroll)),
+                .children(ui::scrollbar("settings-rail-bar", rail_scroll)),
         );
         if !searching {
             rail = rail.child(pinned(active, cx));
@@ -1442,7 +1442,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
             .min_w_0()
             .min_h_0()
             .child(div().id(id).flex_1().min_h_0().pr(px(bar_room(page_scroll))).overflow_y_scroll().track_scroll(page_scroll).child(inner))
-            .children(ui::scrollbar(page_scroll))
+            .children(ui::scrollbar("settings-page-bar", page_scroll))
     };
     let content = scrolling("settings-page", page(view, c, active, active_page, cx));
     let body = if fits {
