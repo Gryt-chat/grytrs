@@ -68,8 +68,8 @@ pub fn open_url(cx: &mut gpui::App, url: &str) {
         return;
     };
     std::thread::spawn(move || {
-        if let Some(path) = to_temp(&file_id) {
-            let _ = system_open(&path, !opens_directly(&path)).spawn();
+        if let Some((path, marked)) = save(&file_id) {
+            let _ = system_open(&path, !marked || !opens_directly(&path)).spawn();
         }
     });
 }
@@ -99,7 +99,7 @@ fn system_open(path: &Path, reveal: bool) -> Command {
     if reveal {
         c.raw_arg(format!("/select,\"{}\"", path.display()));
     } else {
-        c.arg(path);
+        c.raw_arg(format!("\"{}\"", path.display()));
     }
     c
 }
@@ -112,28 +112,52 @@ fn system_open(path: &Path, reveal: bool) -> Command {
 }
 
 #[cfg(target_os = "macos")]
-fn mark_downloaded(path: &Path) {
+fn mark_downloaded(path: &Path) -> bool {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let _ = Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", &format!("0081;{now:x};Gryt;")]).arg(path).status();
+    Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", &format!("0081;{now:x};Gryt;")]).arg(path).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(windows)]
-fn mark_downloaded(path: &Path) {
+fn mark_downloaded(path: &Path) -> bool {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
-    let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").is_ok()
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn mark_downloaded(_: &Path) {}
+fn mark_downloaded(_: &Path) -> bool {
+    true
+}
+
+const MAX_NAME: usize = 200;
 
 fn temp_name(name: Option<&str>) -> String {
-    let name = name.and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().replace(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c), "_")).unwrap_or_default();
-    let name = name.trim_end_matches(['.', ' ']);
-    if name.is_empty() { "file".into() } else { name.into() }
+    let hidden = |c: &char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let plain = |c: char| if c.is_control() || "<>:\"/\\|?*,".contains(c) { '_' } else { c };
+    let name: String = name.and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().chars().filter(|c| !hidden(c)).map(plain).collect()).unwrap_or_default();
+    let name = match name.trim_end_matches(['.', ' ']) {
+        "" => "file".to_string(),
+        name => name.to_string(),
+    };
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let numbered = stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| ('1'..='9').contains(&c));
+    let name = if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) { format!("_{name}") } else { name };
+    if name.len() <= MAX_NAME {
+        return name;
+    }
+    let ext = Path::new(&name).extension().and_then(|e| e.to_str()).filter(|e| e.len() < 20).map(|e| format!(".{e}")).unwrap_or_default();
+    let mut cut = MAX_NAME - ext.len();
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{ext}", &name[..cut])
 }
 
 pub fn to_temp(file_id: &str) -> Option<PathBuf> {
+    save(file_id).map(|(path, _)| path)
+}
+
+fn save(file_id: &str) -> Option<(PathBuf, bool)> {
     if !valid_id(file_id) {
         return None;
     }
@@ -153,8 +177,8 @@ pub fn to_temp(file_id: &str) -> Option<PathBuf> {
     let dir = std::env::temp_dir().join("gryt-dm-files").join(file_id);
     let path = dir.join(temp_name(name.as_deref()));
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok()?;
-    mark_downloaded(&path);
-    Some(path)
+    let marked = mark_downloaded(&path);
+    Some((path, marked))
 }
 
 #[cfg(test)]
@@ -177,6 +201,16 @@ mod tests {
         assert_eq!(temp_name(None), "file");
         assert_eq!(temp_name(Some("a.pdf:b.exe")), "a.pdf_b.exe");
         assert_eq!(temp_name(Some("run.exe. . ")), "run.exe");
+        assert_eq!(temp_name(Some("photo\u{202e}gnp.exe")), "photognp.exe");
+        assert_eq!(temp_name(Some("a\u{200f}b\u{2066}c\u{2069}.txt")), "abc.txt");
+        assert_eq!(temp_name(Some("a,b.pdf")), "a_b.pdf");
+        for reserved in ["CON", "con.txt", "Nul .pdf", "COM1.log", "lpt9"] {
+            assert_eq!(temp_name(Some(reserved)), format!("_{reserved}"));
+        }
+        assert_eq!(temp_name(Some("COM0.txt")), "COM0.txt");
+        assert_eq!(temp_name(Some("CONSOLE.txt")), "CONSOLE.txt");
+        let long = temp_name(Some(&format!("{}.pdf", "\u{e9}".repeat(150))));
+        assert!(long.len() <= MAX_NAME && long.ends_with(".pdf"), "{long}");
     }
 
     #[test]
