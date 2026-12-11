@@ -198,7 +198,7 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let column: gpui::Length = if two { px(224.0).into() } else { gpui::relative(1.0).into() };
     let mut controls = div().flex().flex_col().gap_4().w(column).flex_none().child(field(
         "Poster",
-        crate::create_channel::menu(
+        crate::create_channel::menu_large(
             "look-poster",
             chosen(&cp::LAYOUTS, &layout),
             options(&cp::LAYOUTS),
@@ -212,7 +212,7 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         if !quiet {
             controls = controls.child(field(
                 "Fill",
-                crate::create_channel::menu(
+                crate::create_channel::menu_large(
                     "look-fill",
                     chosen(&cp::FILLS, if gradient { "gradient" } else { "solid" }),
                     options(&cp::FILLS),
@@ -241,7 +241,7 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .gap_2()
             .child(crate::create_channel::field_label("Channel colour", false))
             .child(swatches("look-colour", view.edit_colour.as_deref(), true, |this, c| change(this, |_, colour| *colour = c), cx))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(cp::COLOUR_NOTE)),
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(cp::COLOUR_NOTE)),
     );
 
     let patterns = (poster.is_some() && !quiet).then(|| {
