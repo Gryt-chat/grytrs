@@ -344,6 +344,11 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
         };
     }
     while !rest.is_empty() {
+        if let Some(c) = rest.strip_prefix('\\').and_then(|r| r.chars().next()).filter(char::is_ascii_punctuation) {
+            plain.push(c);
+            rest = &rest[1 + c.len_utf8()..];
+            continue;
+        }
         if let Some(after) = rest.strip_prefix(BLUR_START) {
             if let Some(end) = after.find(BLUR_END) {
                 flush!();
@@ -606,6 +611,12 @@ three")), [0.0, 0.0, 1.5]);
         assert_eq!(l.highlights.len(), 2);
         assert_eq!(l.highlights[0].0, 0..4);
         assert_eq!(l.highlights[1].0, 9..13);
+    }
+
+    #[test]
+    fn a_backslash_escapes_punctuation() {
+        assert_eq!(one(r"and \*\*bold\*\* \_x\_ C:\dir").text, r"and **bold** _x_ C:\dir");
+        assert!(one(r"\*\*bold\*\*").highlights.is_empty());
     }
 
     #[test]
