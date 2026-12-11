@@ -4,7 +4,7 @@ pub fn supported() -> bool {
     false
 }
 
-pub fn youtube_src(_: &str) -> Option<String> {
+pub fn embed_src(_: &str) -> Option<String> {
     None
 }
 

@@ -114,7 +114,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
     let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { 236.0 };
-    let live = crate::webview::youtube_src(url).filter(|_| crate::webview::supported());
+    let live = crate::webview::embed_src(url).filter(|_| crate::webview::supported());
     let frame = live.clone().filter(|_| crate::webview::playing(key));
     let open = url.to_string();
     let start = key.to_string();
