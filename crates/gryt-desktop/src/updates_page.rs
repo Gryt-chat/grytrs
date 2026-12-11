@@ -122,10 +122,10 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         None => {
             let checking = state == Some(State::Checking);
             let b = ui::button("updates-check", ui::Tone::Neutral, ui::Size::Small)
-                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::TEXT))
+                .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if checking { t::MUTED } else { t::TEXT }))
                 .child(if checking { "Checking\u{2026}" } else { "Check for Updates" });
             if checking {
-                b.opacity(0.5).cursor_default().into_any_element()
+                ui::off(b).into_any_element()
             } else {
                 b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                     updater::check_now();
