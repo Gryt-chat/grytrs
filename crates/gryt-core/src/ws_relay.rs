@@ -11,6 +11,7 @@ use tokio_tungstenite::{accept_hdr_async, connect_async};
 
 static PENDING: Mutex<Option<(String, String)>> = Mutex::new(None);
 static PORT: OnceCell<u16> = OnceCell::const_new();
+const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub async fn local_url(target: &str) -> io::Result<String> {
     let mut token = [0u8; 32];
@@ -51,9 +52,9 @@ async fn bridge(tcp: tokio::net::TcpStream) {
             Err(refused)
         }
     };
-    let Ok(near) = accept_hdr_async(tcp, check).await else { return };
+    let Ok(Ok(near)) = tokio::time::timeout(HANDSHAKE, accept_hdr_async(tcp, check)).await else { return };
     let Some(target) = target else { return };
-    let Ok((far, _)) = connect_async(target).await else { return };
+    let Ok(Ok((far, _))) = tokio::time::timeout(HANDSHAKE, connect_async(target)).await else { return };
     let ((mut to_near, mut from_near), (mut to_far, mut from_far)) = (near.split(), far.split());
     loop {
         let sent = tokio::select! {
