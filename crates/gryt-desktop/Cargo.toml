@@ -51,7 +51,9 @@ zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "screencast"] }
 # The X11 screen picker and capture (x11_share_linux.rs), at the 0.13.2 GPUI locks. randr is on there already; shm is protocol code only and adds no crate.
 x11rb = { version = "0.13.2", features = ["randr", "shm"] }
-# dlopen for the system FFmpeg (h264_linux.rs). Already in the tree.
+
+# dlopen for the system FFmpeg (h264_linux.rs) and O_NOFOLLOW for the recovery-key file. Already in the tree.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # CVPixelBuffer for h264_mac.rs and gpui::surface, at the versions GPUI already pins.
