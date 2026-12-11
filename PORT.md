@@ -2587,8 +2587,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       recorded and no server joined it just records the version, and it only
       records once the dialog has shown. Not run: the port's own version is
       0.1.0, which has no line yet.
-      Blocked in part. The area headings don't
-      stick while you scroll, since GPUI has no sticky positioning. The pill
+      The area headings pin at the top while their rows are on screen and the
+      next one pushes them off, as `position: sticky` does. GPUI has no sticky,
+      so a copy is drawn over the heading from the section's measured span.
+      Blocked in part. The pill
       column is sized from a table of label widths, not from the widest
       pill. The pills don't stack under 380px.
 - [x] `updateAnnouncement` and `serviceStatusBanner` as `update_toast.rs`
