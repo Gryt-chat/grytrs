@@ -324,7 +324,7 @@ fn run(op: &str, a: &Value) -> Out {
                 .unwrap()
                 .iter()
                 .map(|m| {
-                    let v = || Ok::<_, String>(dm_binding::Verified { dm_public_key: fixed(&m["dm"])?, identity_thumbprint: String::new(), scope: String::new(), signed_at: 0.0, proven: false });
+                    let v = || Ok::<_, String>(dm_binding::Verified { dm_public_key: fixed(&m["dm"])?, identity_thumbprint: String::new(), scope: String::new(), signed_at: 0.0, proven: false, prev: None });
                     let pin = || serde_json::from_value(json!({ "thumbprint": "", "dmPublicKey": "", "firstSeenAt": 0, "lastSeenAt": 0 })).unwrap();
                     let d = match m["kind"].as_str() {
                         None => None,

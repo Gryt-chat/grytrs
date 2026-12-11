@@ -479,6 +479,7 @@ pub struct Session {
     account: Option<(Identity, String)>,
     claim_link: bool,
     answered_as_guest: bool,
+    sent_claim_link: bool,
     identity_claim: Option<Value>,
     identify_nonce: Option<String>,
     gate: Gate,
@@ -501,6 +502,7 @@ impl Session {
             account: None,
             claim_link: false,
             answered_as_guest: false,
+            sent_claim_link: false,
             identity_claim: None,
             identify_nonce: None,
             gate: Gate::Open,
@@ -550,6 +552,10 @@ impl Session {
     pub fn with_claim_link(mut self, on: bool) -> Self {
         self.claim_link = on;
         self
+    }
+
+    pub fn sent_claim_link(&self) -> bool {
+        self.sent_claim_link
     }
 
     pub fn answered_as_guest(&self) -> bool {
@@ -2315,6 +2321,7 @@ impl Session {
         };
         self.state = State::Verifying;
         let mut answer = json!({ "certificate": certificate, "assertion": assertion });
+        self.sent_claim_link = link.is_some();
         if let Some(link) = link {
             answer["link"] = json!(link);
         }
@@ -2730,7 +2737,7 @@ mod tests {
         s.start();
         s.on_frame(r#"40{"sid":"a"}"#);
         let v: Value = serde_json::from_str(&sent(&s.on_frame(challenge))[0][2..]).unwrap();
-        assert!(!s.answered_as_guest());
+        assert!(!s.answered_as_guest() && s.sent_claim_link());
         let (_, claims, _) = jws_parts(v[1]["link"].as_str().unwrap()).unwrap();
         let claims: Value = serde_json::from_str(&claims).unwrap();
         let guest = crate::seed::local_identity(&seed, "chat.example.com").unwrap();
