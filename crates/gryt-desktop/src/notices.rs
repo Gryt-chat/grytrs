@@ -101,6 +101,33 @@ pub fn load() {
     });
 }
 
+const DISMISSED_KEY: &str = "gryt.dismissedSecurityNotices";
+
+fn dismissals() -> &'static Mutex<std::collections::BTreeMap<String, Vec<String>>> {
+    static HELD: OnceLock<Mutex<std::collections::BTreeMap<String, Vec<String>>>> = OnceLock::new();
+    HELD.get_or_init(|| {
+        let stored = crate::local_store::get_item(DISMISSED_KEY).and_then(|t| serde_json::from_str(&t).ok());
+        Mutex::new(stored.unwrap_or_default())
+    })
+}
+
+fn dismissed(host: &str) -> Vec<String> {
+    dismissals().lock().expect("dismissals").get(host).cloned().unwrap_or_default()
+}
+
+fn dismiss(host: &str, ids: &[String]) {
+    let mut all = dismissals().lock().expect("dismissals");
+    let held = all.entry(host.to_string()).or_default();
+    for id in ids {
+        if !held.contains(id) {
+            held.push(id.clone());
+        }
+    }
+    if let Ok(text) = serde_json::to_string(&*all) {
+        crate::local_store::set_item(DISMISSED_KEY, text);
+    }
+}
+
 pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNotice> {
     use gryt_core::security_notices as sn;
     if !sn::manages_server(view.is_owner, &view.role) {
@@ -108,7 +135,7 @@ pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNo
     }
     load();
     let notices = feed().lock().expect("changelog").clone()?;
-    sn::notice_for_server(&notices, view.version.as_deref(), &view.dismissed_notices)
+    sn::notice_for_server(&notices, view.version.as_deref(), &dismissed(&view.host))
 }
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -173,13 +200,8 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            let mut st = this.shared.lock().expect("ui state");
-                            for id in &ids {
-                                if !st.dismissed_notices.contains(id) {
-                                    st.dismissed_notices.push(id.clone());
-                                }
-                            }
-                            drop(st);
+                            let host = this.shared.lock().expect("ui state").host.clone();
+                            dismiss(&host, &ids);
                             cx.notify();
                         }),
                     ),

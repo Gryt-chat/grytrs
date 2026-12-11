@@ -589,7 +589,6 @@ pub struct Shared {
     pub doctor_open: bool,
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub state: gryt_session::state::ServerState,
-    pub dismissed_notices: Vec<String>,
     pub replying_to: Option<Message>,
     pub editing: Option<String>,
     pub jump_mark: Option<(String, i64)>,
