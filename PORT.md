@@ -372,7 +372,8 @@ here, ahead of everything else, against the TSX.
       an emoji.
       A zip is unpacked with Core's `images_from_zip` into a temp folder and
       its pictures join the list, and Upload all runs six at once as Gryt
-      does. Two gaps: there is no toast, so a refusal goes to stderr; and the
+      does. Each upload toasts "queued for processing" or the server's refusal.
+      One gap: the
       processing queue card wants `server:emojiQueue:state`, which is a row
       of its own below.
 - [x] the emoji processing queue card — both events are on the session now.
