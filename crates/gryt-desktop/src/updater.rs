@@ -133,13 +133,14 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+// Any feed may serve a release, since only a manifest signed with a key in update_sign::KEYS is installed.
 fn feed() -> String {
-    feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref(), cfg!(debug_assertions))
+    feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref())
 }
 
-fn feed_for(stand_in: Option<&str>, debug: bool) -> String {
+fn feed_for(stand_in: Option<&str>) -> String {
     let loopback = |f: &str| ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|p| f.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
-    stand_in.filter(|f| debug && (f.starts_with("https://") || loopback(f))).unwrap_or(uc::FEED).to_string()
+    stand_in.filter(|f| f.starts_with("https://") || loopback(f)).unwrap_or(uc::FEED).to_string()
 }
 
 fn bundle() -> Option<PathBuf> {
@@ -245,6 +246,10 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         let Ok(r) = block_on(gryt_core::http::get_following(&format!("{base}{}", uc::MANIFEST), 64 * 1024)) else { continue };
         if r.status != 200 {
             continue;
+        }
+        let sig = block_on(gryt_core::http::get_following(&format!("{base}{}", gryt_core::update_sign::sig_name(uc::MANIFEST)), 4 * 1024)).map_err(|e| e.0)?;
+        if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
+            return Err(format!("the manifest for {version} isn't signed by Gryt"));
         }
         let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body)).filter(|m| m.version == version && bare_file_name(&m.url)) else {
             return Err(format!("the manifest for {version} doesn't check out"));
@@ -389,15 +394,14 @@ mod tests {
     }
 
     #[test]
-    fn stand_in_feed_only_in_debug_and_never_plain_http_off_loopback() {
-        assert_eq!(feed_for(Some("https://example.test/x"), false), uc::FEED);
-        assert_eq!(feed_for(Some("http://localhost:8000"), false), uc::FEED);
-        assert_eq!(feed_for(None, true), uc::FEED);
-        assert_eq!(feed_for(Some("https://example.test/x"), true), "https://example.test/x");
-        assert_eq!(feed_for(Some("http://127.0.0.1:8000/feed"), true), "http://127.0.0.1:8000/feed");
-        assert_eq!(feed_for(Some("http://[::1]:8000"), true), "http://[::1]:8000");
+    fn stand_in_feed_is_never_plain_http_off_loopback() {
+        assert_eq!(feed_for(None), uc::FEED);
+        assert_eq!(feed_for(Some("https://example.test/x")), "https://example.test/x");
+        assert_eq!(feed_for(Some("http://127.0.0.1:8000/feed")), "http://127.0.0.1:8000/feed");
+        assert_eq!(feed_for(Some("http://localhost:8000")), "http://localhost:8000");
+        assert_eq!(feed_for(Some("http://[::1]:8000")), "http://[::1]:8000");
         for bad in ["http://example.test", "http://localhost.example.test", "http://127.0.0.1.example.test", "file:///tmp"] {
-            assert_eq!(feed_for(Some(bad), true), uc::FEED, "{bad}");
+            assert_eq!(feed_for(Some(bad)), uc::FEED, "{bad}");
         }
         assert!(uc::FEED.starts_with("https://"));
     }
