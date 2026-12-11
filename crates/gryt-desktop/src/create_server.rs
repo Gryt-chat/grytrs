@@ -295,7 +295,7 @@ pub fn choose(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
         .mt_2()
         .child(div().flex().flex_col().gap_3().child(door("door-join", icons::SIGN_IN_FILL, h::DOOR_JOIN, Step::Join, cx)).child(door("door-create", icons::SPARKLE_FILL, h::DOOR_CREATE, Step::Create, cx)));
     if show_official {
-        body = body.child(or_rule()).child(community_chip(cx));
+        body = body.child(or_rule()).child(div().relative().child(community_chip(cx)).child(crate::tour::anchor("official-server")));
     }
     let running = es::states().len();
     if running > 0 {
