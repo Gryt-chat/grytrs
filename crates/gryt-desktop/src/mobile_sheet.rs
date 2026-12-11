@@ -14,13 +14,14 @@ pub enum Side {
 const SIDE_WIDTH: f32 = 280.0;
 const WINDOW_WIDTH: f32 = 1282.0;
 const BOTTOM_FRACTION: f32 = 0.75;
+const CLOSE_MS: f32 = 300.0;
 
-pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+pub fn sheet(side: Side, body: AnyElement, closing: f32, cx: &mut Context<Client>) -> AnyElement {
     let window_h = crate::voice_view::WINDOW_HEIGHT;
     let now = crate::now_ms();
     let since = crate::call_motion::mounted("sheet", now);
-    let shade = crate::call_motion::tween(since, 200.0, now, |p| t::cubic_bezier(0.0, 0.0, 0.58, 1.0, p));
-    let out = 1.0 - crate::call_motion::sprung(crate::call_motion::SHEET, since, now);
+    let shade = crate::call_motion::tween(since, 200.0, now, |p| t::cubic_bezier(0.0, 0.0, 0.58, 1.0, p)) * (1.0 - closing);
+    let out = (1.0 - crate::call_motion::sprung(crate::call_motion::SHEET, since, now)).max(closing);
     let panel = div()
         .absolute()
         .flex()
@@ -102,7 +103,8 @@ pub fn button(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 pub fn voice_sheet(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if !view.voice_sheet {
+    let held = crate::call_motion::fade("voice-sheet", view.voice_sheet, CLOSE_MS, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p));
+    if held <= 0.0 {
         return None;
     }
     let body = div()
@@ -119,5 +121,5 @@ pub fn voice_sheet(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
             cx,
         ))
         .into_any_element();
-    Some(sheet(Side::Bottom, body, cx))
+    Some(sheet(Side::Bottom, body, if view.voice_sheet { 0.0 } else { 1.0 - held }, cx))
 }
