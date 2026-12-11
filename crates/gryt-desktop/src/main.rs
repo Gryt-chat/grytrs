@@ -12990,6 +12990,15 @@ fn main() {
     crash::install();
     #[cfg(target_os = "macos")]
     updater::start();
+    // Gryt registers gryt:// on every launch, so the last client started owns it.
+    #[cfg(windows)]
+    if !args.register_protocol {
+        std::thread::spawn(|| {
+            if let Err(why) = links::register() {
+                eprintln!("link     could not register gryt://: {why}");
+            }
+        });
+    }
     if args.register_protocol {
         match links::register() {
             Ok(command) => println!("link     gryt:// opens {command}"),

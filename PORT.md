@@ -3791,13 +3791,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       window is up. A later launch with a link hands it to the port already
       running over loopback port 47801, then exits, which is Electron's
       `second-instance`. It isn't a single-instance lock, so a second port
-      can still run as the Echo member. Windows only sends links here after
-      `--register-protocol`. On macOS the bundle's `CFBundleURLTypes` claims
-      `gryt://` and GPUI's `on_open_urls` queues what the system opens. Gryt registers on every launch, and doing that
-      here would take `gryt://` from an installed Gryt. Checked: an owl, a
+      can still run as the Echo member. On Windows every launch registers
+      `gryt://` under `HKCU\Software\Classes\gryt`, pointing at the running
+      exe, as Gryt's `setAsDefaultProtocolClient` does, so the last client
+      started owns it. Elsewhere it takes `--register-protocol`. On macOS the
+      bundle's `CFBundleURLTypes` claims
+      `gryt://` and GPUI's `on_open_urls` queues what the system opens. Checked: an owl, a
       card and an invite each opened from a second launch, an owl opened on
       a cold launch, junk was refused, and a link with nothing running and no
-      server named exits with a message. Registering wasn't run. On macOS an
+      server named exits with a message. The Windows registration wasn't run. On macOS an
       `open -a` of a scratch bundle delivered a link to a cold and a running app.
 - [x] `trayVoiceState`, `MobileServerView`. The tray is in, as `tray.rs`.
       GPUI has none, so it's `Shell_NotifyIconW` on a thread of its own, with
