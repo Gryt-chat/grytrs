@@ -14,6 +14,7 @@ use crate::person_key;
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 pub const KEY_PACKAGE_LIFETIME: u64 = 30 * 24 * 60 * 60;
 pub const KEY_PACKAGE_BACKDATE: u64 = 60 * 60;
+pub const OLD_WELCOME: &str = "That Welcome is for an older epoch of a group this device was in.";
 
 pub struct MlsDevice {
     key: SigningKey,
@@ -309,12 +310,20 @@ impl Mls {
     }
 
     pub fn join(&self, welcome: &[u8]) -> Result<MlsGroup, String> {
+        self.join_newer(welcome, |_| None)
+    }
+
+    pub fn join_newer(&self, welcome: &[u8], highest_seen: impl Fn(&[u8]) -> Option<u64>) -> Result<MlsGroup, String> {
         let MlsMessageBodyIn::Welcome(welcome) = unwire(welcome)? else {
             return Err("That isn't a Welcome.".into());
         };
         let staged = StagedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome, None).map_err(|e| e.to_string())?;
-        if staged.group_context().ciphersuite() != CIPHERSUITE {
+        let context = staged.group_context();
+        if context.ciphersuite() != CIPHERSUITE {
             return Err("That group isn't suite 1.".into());
+        }
+        if highest_seen(context.group_id().as_slice()).is_some_and(|e| context.epoch().as_u64() <= e) {
+            return Err(OLD_WELCOME.into());
         }
         for m in staged.members() {
             if !self.trusted(&m.credential, &m.signature_key) {
@@ -522,6 +531,28 @@ mod tests {
         let mut g = a.create_group(None).unwrap();
         let welcome = a.add(&mut g, &[kp], now()).unwrap().welcome.unwrap();
         assert_eq!(lone.join(&welcome).err().unwrap(), "A device in that group has no certificate we trust.");
+    }
+
+    #[test]
+    fn a_welcome_for_a_held_group_or_an_old_epoch_is_refused_and_a_newer_one_rejoins() {
+        let (a, b) = (member(1, true), member(2, true));
+        let kp = b.new_key_package(now(), true).unwrap();
+        let mut ga = a.create_group(None).unwrap();
+        let first = a.add(&mut ga, &[kp.bytes], now()).unwrap().welcome.unwrap();
+        a.merge(&mut ga).unwrap();
+        let mut gb = b.join(&first).unwrap();
+        assert!(b.join(&first).is_err());
+
+        let commit = a.remove(&mut ga, &[b.device.device_id.clone()]).unwrap().commit;
+        a.merge(&mut ga).unwrap();
+        assert!(matches!(b.process(&mut gb, &commit).unwrap(), Processed::Handshake { removed: true }));
+        let seen = gb.epoch().as_u64();
+        gb.delete(b.provider.storage()).unwrap();
+        assert_eq!(b.join_newer(&first, |_| Some(seen)).err().unwrap(), OLD_WELCOME);
+
+        let (kp, _) = b.key_package(now()).unwrap();
+        let again = a.add(&mut ga, &[kp], now()).unwrap().welcome.unwrap();
+        assert!(b.join_newer(&again, |_| Some(seen)).unwrap().epoch().as_u64() > seen);
     }
 
     #[test]
