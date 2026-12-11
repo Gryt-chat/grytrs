@@ -1063,9 +1063,11 @@ here, ahead of everything else, against the TSX.
       Answer and Decline. It is fed by `call:incoming` (titled from the
       conversation, falling back to the caller), ended by `call:withdrawn`
       or the server's `expires_at`, and Decline sends `call:decline`.
-      `call:ringing`, the outgoing half, has no card in Gryt either: it is
-      the DM header's Cancel, in the DM calls row. Answer opens the
-      conversation with the call beside it. `CallCapsuleFace` is the rail's in-call face: the
+      When the caller's DM key changed and isn't trusted, the card adds Gryt's
+      "compare codes on the call" line. `call:ringing`, the outgoing half, has
+      no card in Gryt either: it is the DM header's Cancel, in the DM calls
+      row. Answer opens the conversation with the call beside it.
+      `CallCapsuleFace` is the rail's in-call face: the
       green double ring, the pill around it and the controls, and the card
       off it with the clock and the faces of up to five people.
       Checked on the dev server: a real `chat:new` from `gryt-connect` made a
