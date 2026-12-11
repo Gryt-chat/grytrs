@@ -240,6 +240,7 @@ mod owl;
 mod tour;
 mod terms;
 mod whats_new;
+mod sticky;
 mod service_banner;
 mod service_watch;
 mod os_online;
@@ -10676,6 +10677,19 @@ fn grouped(value: &str) -> String {
     out
 }
 
+fn member_heading(title: &str, count: usize) -> gpui::Div {
+    div()
+        .px_1()
+        .pt(px(2.0))
+        .pb(px(6.0))
+        .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
+        .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
+        .letter_spacing(px(t::TEXT_XS * 0.025))
+        .text_color(rgb(t::MUTED))
+        .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase())))
+}
+
 fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> impl IntoElement {
     let roles: Vec<gryt_core::member_groups::RoleInfo> = view
         .roles
@@ -10694,6 +10708,8 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
     .collect();
     let loading = view.members.is_empty() && !view.failed;
     let any_group = groups.iter().any(|(_, rows)| !rows.is_empty());
+    sticky::begin("members");
+    let pinned = sticky::pinned("members", scroll, 0.0, if ui::overflows(scroll) { ui::SCROLLBAR } else { 0.0 });
 
     div()
         .flex()
@@ -10706,7 +10722,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .bg(rgb(t::NEUTRAL_3))
         .p_3()
         .child(
-            div().relative().flex().flex_col().flex_1().min_h(px(0.0)).child(
+            div().relative().flex().flex_col().flex_1().min_h(px(0.0)).overflow_hidden().child(
             div()
                 .id("members")
                 .role(gpui::Role::Complementary)
@@ -10727,25 +10743,20 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                         .enumerate()
                         .map(|(ix, (title, rows))| {
                             let count = rows.len();
+                            let copy = title.clone();
+                            let pin = move || div().bg(rgb(t::NEUTRAL_3)).child(member_heading(&copy, count)).into_any_element();
                             div()
+                                .relative()
                                 .flex()
                                 .flex_col()
                                 .when(ix > 0, |d| d.mt_4())
+                                .child(sticky::measure("members", scroll, 0.0, 24.0, pin))
                                 .child(
-                                    div()
+                                    member_heading(&title, count)
                                         .id(gpui::SharedString::from(format!("member-group-{ix}")))
                                         .role(gpui::Role::Heading)
                                         .aria_level(3)
-                                        .aria_label(format!("{title} \u{2014} {count}"))
-                                        .px_1()
-                                        .pt(px(2.0))
-                                        .pb(px(6.0))
-                                        .text_size(px(t::TEXT_XS))
-                                        .line_height(px(16.0))
-                                        .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
-                                        .letter_spacing(px(t::TEXT_XS * 0.025))
-                                        .text_color(rgb(t::MUTED))
-                                        .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase()))),
+                                        .aria_label(format!("{title} \u{2014} {count}")),
                                 )
                                 .child(
                                     div().flex().flex_col().gap_1().children(
@@ -10757,6 +10768,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                 .children(discord_members::section(view, false, any_group, cx))
                 .children(server_plugins::panels(view)),
             )
+            .children(pinned)
             .children(ui::scrollbar("members-bar", scroll)),
         )
 
