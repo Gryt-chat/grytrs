@@ -16,6 +16,7 @@ use crate::socketio::{bytes_of, placeholder};
 use crate::transport::Request;
 use crate::dm_archive::{self, Content};
 use crate::dm_preview::{self, DmPreview};
+use crate::identity::b64url;
 use crate::server_pins::base64url_decode;
 use crate::{mls_store, person_key};
 
@@ -29,6 +30,7 @@ const MAX_DEVICES_PER_PERSON: usize = 100;
 const COMMIT_ATTEMPTS: usize = 5;
 const OWN_DEVICE_ADDS_AT_ONCE: usize = 20;
 const MAX_ATTACHMENT_IDS: usize = 10;
+const MAX_UNATTRIBUTED: usize = 500;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
@@ -147,6 +149,22 @@ struct KeyPackageRecord {
 struct Records {
     groups: BTreeMap<String, GroupRecord>,
     key_packages: Vec<KeyPackageRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unattributed: Vec<Unattributed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Unattributed {
+    conversation_id: String,
+    seq: u64,
+    epoch: u64,
+    sender_server_user_id: String,
+    sender_device_id: String,
+    person_public_key: String,
+    device_id: String,
+    plaintext: String,
+    created_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -554,20 +572,21 @@ impl Driver {
             }
             _ if e.epoch >= rec.joined_epoch => match self.mls.process(group, &e.data) {
                 Ok(Processed::Own) => {}
-                Ok(Processed::Application(plaintext, sender))
-                    if sender.device_id == e.sender_device_id
-                        && self.pins.person_of(conversation_id, &sender.person_public_key).as_ref() == Some(&e.sender_server_user_id) =>
-                {
-                    self.events.on_message(Decrypted {
+                Ok(Processed::Application(plaintext, sender)) => {
+                    let u = Unattributed {
                         conversation_id: conversation_id.into(),
                         seq: e.seq,
                         epoch: e.epoch,
                         sender_server_user_id: e.sender_server_user_id.clone(),
-                        sender_device_id: sender.device_id,
-                        plaintext,
+                        sender_device_id: e.sender_device_id.clone(),
+                        person_public_key: b64url(&sender.person_public_key),
+                        device_id: sender.device_id,
+                        plaintext: b64url(&plaintext),
                         created_at: e.created_at.clone(),
-                    });
-                    self.mark_seen(&e.sender_server_user_id);
+                    };
+                    if let Some(u) = self.attribute(u) {
+                        self.hold_unattributed(u);
+                    }
                 }
                 _ => self.events.on_undecryptable(conversation_id, e.seq, "undecryptable"),
             },
@@ -578,6 +597,48 @@ impl Driver {
         }
         self.persist();
         true
+    }
+
+    fn attribute(&mut self, u: Unattributed) -> Option<Unattributed> {
+        let key: Option<[u8; 32]> = base64url_decode(&u.person_public_key).and_then(|k| k.try_into().ok());
+        let plaintext = base64url_decode(&u.plaintext);
+        let (Some(key), Some(plaintext)) = (key, plaintext) else {
+            self.events.on_undecryptable(&u.conversation_id, u.seq, "undecryptable");
+            return None;
+        };
+        let Some(person) = self.pins.person_of(&u.conversation_id, &key) else { return Some(u) };
+        if person != u.sender_server_user_id || u.device_id != u.sender_device_id {
+            self.events.on_undecryptable(&u.conversation_id, u.seq, "undecryptable");
+            return None;
+        }
+        self.events.on_message(Decrypted {
+            conversation_id: u.conversation_id,
+            seq: u.seq,
+            epoch: u.epoch,
+            sender_server_user_id: person.clone(),
+            sender_device_id: u.device_id,
+            plaintext,
+            created_at: u.created_at,
+        });
+        self.mark_seen(&person);
+        None
+    }
+
+    fn hold_unattributed(&mut self, u: Unattributed) {
+        if self.records.unattributed.len() >= MAX_UNATTRIBUTED {
+            let oldest = self.records.unattributed.remove(0);
+            self.events.on_undecryptable(&oldest.conversation_id, oldest.seq, "undecryptable");
+        }
+        self.records.unattributed.push(u);
+    }
+
+    pub fn retry_unattributed(&mut self) {
+        if self.records.unattributed.is_empty() {
+            return;
+        }
+        let held = std::mem::take(&mut self.records.unattributed);
+        self.records.unattributed = held.into_iter().filter_map(|u| self.attribute(u)).collect();
+        self.persist();
     }
 
     async fn catch_up(&mut self, conversation_id: &str, group: &mut MlsGroup) -> Result<bool, Refusal> {
@@ -1663,10 +1724,10 @@ mod sender_from_leaf {
 
     const SCOPE: &str = "srv:leaf";
 
-    struct Pins(HashMap<[u8; 32], String>);
+    struct Pins(Mutex<HashMap<[u8; 32], String>>);
     impl MlsPins for Pins {
         fn person_of(&self, _: &str, key: &[u8; 32]) -> Option<String> {
-            self.0.get(key).cloned()
+            self.0.lock().unwrap().get(key).cloned()
         }
         fn seen_on_mls(&self, _: &str) -> bool {
             false
@@ -1685,41 +1746,92 @@ mod sender_from_leaf {
         }
     }
 
+    struct Pair {
+        d: Driver,
+        group: MlsGroup,
+        bob: Mls,
+        bobs: MlsGroup,
+        pins: Arc<Pins>,
+        bob_key: [u8; 32],
+        seen: Seen,
+        mine: String,
+        seq: u64,
+    }
+
+    impl Pair {
+        fn new() -> Self {
+            let (alice_seed, bob_seed): ([u8; 32], [u8; 32]) = (std::array::from_fn(|i| i as u8 + 1), std::array::from_fn(|i| i as u8 + 2));
+            let person = |seed: &[u8; 32]| person_key::derive(seed, SCOPE).unwrap().public_key;
+            let bob_key = person(&bob_seed);
+            let pins = Arc::new(Pins(Mutex::new(HashMap::from([(person(&alice_seed), "alice".to_string()), (bob_key, "bob".to_string())]))));
+            let seen = Seen::default();
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let mut d = Driver::open(None, alice_seed, SCOPE, "laptop", "alice", Wire::new(tx), pins.clone(), Box::new(seen.clone()), Box::new(|_| {})).unwrap();
+            let mine = d.device_id().to_string();
+            let bob = Mls::new(MlsDevice::from_parts(&bob_seed, SCOPE, "phone", &mine, SigningKey::generate(&mut OsRng), now_s()).unwrap(), SCOPE, |_| true);
+            d.trust("c");
+            let mut group = d.mls.create_group(None).unwrap();
+            let welcome = d.mls.add(&mut group, &[bob.key_package(now_s()).unwrap().0], now_s()).unwrap().welcome.unwrap();
+            d.mls.merge(&mut group).unwrap();
+            let record = GroupRecord { group_id: hex(group.group_id().as_slice()), cursor: 0, joined_epoch: group.epoch().as_u64(), pending_commit: None };
+            d.records.groups.insert("c".into(), record);
+            let bobs = bob.join(&welcome).unwrap();
+            Self { d, group, bob, bobs, pins, bob_key, seen, mine, seq: 0 }
+        }
+
+        fn from_bob(&mut self, text: &str, who: &str, device: &str) {
+            let data = self.bob.encrypt(&mut self.bobs, text.as_bytes()).unwrap();
+            self.apply(data, who, device);
+        }
+
+        fn apply(&mut self, data: Vec<u8>, who: &str, device: &str) {
+            let epoch = self.group.epoch().as_u64();
+            self.apply_at(data, who, device, epoch);
+        }
+
+        fn apply_at(&mut self, data: Vec<u8>, who: &str, device: &str, epoch: u64) {
+            self.seq += 1;
+            let e = LogEntry { conversation_id: "c".into(), group_id: String::new(), seq: self.seq, kind: "message".into(), epoch, sender_server_user_id: who.into(), sender_device_id: device.into(), data, created_at: String::new() };
+            assert!(self.d.apply_entry("c", &mut self.group, &e));
+        }
+
+        fn seen(&self) -> Vec<String> {
+            self.seen.0.lock().unwrap().clone()
+        }
+    }
+
     #[test]
     fn the_sender_is_the_leaf_and_the_log_labels_must_match_it() {
-        let (alice_seed, bob_seed): ([u8; 32], [u8; 32]) = (std::array::from_fn(|i| i as u8 + 1), std::array::from_fn(|i| i as u8 + 2));
-        let person = |seed: &[u8; 32]| person_key::derive(seed, SCOPE).unwrap().public_key;
-        let pins = Pins(HashMap::from([(person(&alice_seed), "alice".to_string()), (person(&bob_seed), "bob".to_string())]));
-        let seen = Seen::default();
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut d = Driver::open(None, alice_seed, SCOPE, "laptop", "alice", Wire::new(tx), Arc::new(pins), Box::new(seen.clone()), Box::new(|_| {})).unwrap();
-        let mine = d.device_id().to_string();
-        let bob = Mls::new(MlsDevice::from_parts(&bob_seed, SCOPE, "phone", &mine, SigningKey::generate(&mut OsRng), now_s()).unwrap(), SCOPE, |_| true);
-
-        d.trust("c");
-        let mut group = d.mls.create_group(None).unwrap();
-        let welcome = d.mls.add(&mut group, &[bob.key_package(now_s()).unwrap().0], now_s()).unwrap().welcome.unwrap();
-        d.mls.merge(&mut group).unwrap();
-        let epoch = group.epoch().as_u64();
-        let record = GroupRecord { group_id: hex(group.group_id().as_slice()), cursor: 0, joined_epoch: epoch, pending_commit: None };
-        d.records.groups.insert("c".into(), record);
-        let mut bobs = bob.join(&welcome).unwrap();
-
-        let mut seq = 0;
-        let mut apply = |d: &mut Driver, group: &mut MlsGroup, data: Vec<u8>, who: &str, device: &str| {
-            seq += 1;
-            let e = LogEntry { conversation_id: "c".into(), group_id: String::new(), seq, kind: "message".into(), epoch, sender_server_user_id: who.into(), sender_device_id: device.into(), data, created_at: String::new() };
-            assert!(d.apply_entry("c", group, &e));
-        };
-        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"relabelled").unwrap(), "carol", &mine);
-        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"posing as this device").unwrap(), "alice", &mine);
-        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"wrong device").unwrap(), "bob", "other");
-        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"hei").unwrap(), "bob", &mine);
-        let own = d.mls.encrypt(&mut group, b"own").unwrap();
-        apply(&mut d, &mut group, own, "bob", &mine);
-        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"igjen").unwrap(), "bob", &mine);
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.from_bob("relabelled", "carol", &mine);
+        p.from_bob("posing as this device", "alice", &mine);
+        p.from_bob("wrong device", "bob", "other");
+        p.from_bob("hei", "bob", &mine);
+        let own = p.d.mls.encrypt(&mut p.group, b"own").unwrap();
+        p.apply(own, "bob", &mine);
+        p.from_bob("igjen", "bob", &mine);
 
         let expected = ["1 undecryptable".to_string(), "2 undecryptable".into(), "3 undecryptable".into(), format!("bob {mine} hei"), format!("bob {mine} igjen")];
-        assert_eq!(*seen.0.lock().unwrap(), expected);
+        assert_eq!(p.seen(), expected);
+    }
+
+    #[test]
+    fn a_sender_nobody_is_mapped_to_yet_waits_and_is_delivered_once_they_are() {
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.pins.0.lock().unwrap().remove(&p.bob_key);
+        p.from_bob("while offline", "bob", &mine);
+        p.from_bob("relabelled while offline", "carol", &mine);
+        assert!(p.seen().is_empty());
+        assert_eq!(p.d.records.unattributed.len(), 2);
+
+        p.d.retry_unattributed();
+        assert!(p.seen().is_empty());
+        p.pins.0.lock().unwrap().insert(p.bob_key, "bob".into());
+        p.d.retry_unattributed();
+        p.from_bob("after", "bob", &mine);
+        assert_eq!(p.seen(), [format!("bob {mine} while offline"), "2 undecryptable".into(), format!("bob {mine} after")]);
+        assert!(p.d.records.unattributed.is_empty());
     }
 }
