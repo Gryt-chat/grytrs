@@ -1824,10 +1824,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       ticked as "Already in" with Jonas addable, all three notice sentences
       with the shield switching, and the stacked warning counting four
       servers — `findings/group-and-privacy.md`.
-      Two gaps. Choose a picture is the platform picker and a POST to
-      `/api/uploads/group-icon` now. And the
-      notice sits above the composer in the conversation there; here it
-      still stands under the card in the info panel (`dm_info.rs`).
+      Choose a picture is the platform picker and a POST to
+      `/api/uploads/group-icon`. The notice sits at the top of the
+      conversation, above the messages and only while the conversation isn't
+      plaintext, as `ChatView` draws it; the info panel no longer has it.
 - [x] `GroupFace`, as `group_face.rs` in Core and in the client. The gap the
       DM list and the info panel have both been standing in for.
       Rounded rather than round, and the radius scales with the size off

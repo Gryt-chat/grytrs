@@ -4649,6 +4649,10 @@ pub fn pane(
         .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
         .children(crate::server_notice::panel(view, cx))
+        .children(
+            (open_dm_title(view).is_some() && view.dm_seal != gryt_core::dm_privacy::Decision::Plaintext)
+                .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
+        )
         .child(if !view.exhausted && !empty && !hidden {
             div()
                 .id("older")
