@@ -177,6 +177,7 @@ mod tests {
 }
 
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
+pub const DM_EMPTY_CLEAR_LINE: &str = "Nothing here yet. This one isn\u{2019}t encrypted, so whoever runs the server can read it.";
 
 pub fn dm_history_line(server_name: &str) -> String {
     let server = if server_name.is_empty() { "this server" } else { server_name };
