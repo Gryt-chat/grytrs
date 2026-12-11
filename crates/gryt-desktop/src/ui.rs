@@ -108,6 +108,11 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::
     crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into()))
 }
 
+// Gryt's disabled Button drops the fill to surface-raised, mutes the text and stops hovering.
+pub fn off(b: crate::fade::Fade) -> crate::fade::Fade {
+    b.still(rgb(t::SURFACE_RAISED), rgb(t::MUTED)).opacity(0.6).cursor_not_allowed()
+}
+
 pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::fade::Fade {
     let side = match size {
         Size::XSmall => t::ICON_XS,

@@ -48,6 +48,13 @@ impl Fade {
         self
     }
 
+    pub fn still(mut self, fill: impl Into<Hsla>, text: impl Into<Hsla>) -> Self {
+        let (fill, text) = (fill.into(), text.into());
+        self.fill = Some((Some(fill), fill));
+        self.text = Some((Some(text), text));
+        self
+    }
+
     pub fn opacity_to(mut self, rest: f32, hover: f32) -> Self {
         self.opacity = Some((rest, hover));
         self
