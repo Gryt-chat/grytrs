@@ -1028,6 +1028,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &members, Some(&p.me), now_ms());
                     save_pins(&pins);
                     drop(pins);
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
                     let mut st = shared.lock().expect("ui state");
                     st.key_states = key_states.clone();
                     let (text, tone) = match (changed, marked) {
