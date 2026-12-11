@@ -107,9 +107,9 @@ fn toolbar(
                         .flex()
                         .flex_1()
                         .items_center()
-                        .h(px(32.0))
+                        .h(px(36.0))
                         .px_3()
-                        .rounded(px(t::radius_md()))
+                        .rounded(px(t::radius_field()))
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .bg(rgb(t::SURFACE_RAISED))
@@ -127,6 +127,16 @@ fn toolbar(
     if as_matrix && roles.len() > 1 {
         let (left, right) = view.grid_pair.clone().unwrap_or_default();
         let name = |id: &str| roles.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default();
+        let side = |left: bool, current: &str| -> Vec<(String, bool, crate::select::Pick)> {
+            roles
+                .iter()
+                .map(|r| {
+                    let id = r.id.clone();
+                    let pick: crate::select::Pick = std::rc::Rc::new(move |c: &mut Client| c.set_grid_side(left, &id));
+                    (r.name.clone(), r.id == current, pick)
+                })
+                .collect()
+        };
         let on = view.grid_compare;
         row = row.child(
             div()
@@ -150,9 +160,9 @@ fn toolbar(
                         ),
                 )
                 .child(div().whitespace_nowrap().child(rg::ONLY_WHERE))
-                .child(select(&name(&left)))
+                .child(crate::select::select_small("grid-left", name(&left), side(true, &left), cx))
                 .child(div().whitespace_nowrap().child(rg::DIFFERS_FROM))
-                .child(select(&name(&right))),
+                .child(crate::select::select_small("grid-right", name(&right), side(false, &right), cx)),
         );
     }
 
@@ -180,8 +190,9 @@ fn matrix(
         .bg(rgb(t::SURFACE_RAISED))
         .child(
             div()
-                .flex_none()
-                .w(px(rg::PERMISSION_COLUMN))
+                .flex_1()
+                .self_center()
+                .min_w(px(rg::PERMISSION_COLUMN))
                 .px_3()
                 .py_2()
                 .text_size(px(t::TEXT_XS))
@@ -255,8 +266,8 @@ fn matrix(
                 .child(
                     div()
                         .flex()
-                        .flex_none()
-                        .w(px(rg::PERMISSION_COLUMN))
+                        .flex_1()
+                        .min_w(px(rg::PERMISSION_COLUMN))
                         .items_center()
                         .gap(px(6.0))
                         .px_3()
@@ -286,7 +297,7 @@ fn matrix(
                     .justify_center()
                     .py(px(6.0))
                     .when(lit(&role.id), |d| d.bg(accent_tint))
-                    .child(checkbox(on, locked, danger));
+                    .child(pill(on, locked));
                 if !locked {
                     cell = cell.cursor_pointer().on_mouse_down(
                         MouseButton::Left,
@@ -430,21 +441,24 @@ fn checkbox(checked: bool, disabled: bool, danger: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn select(current: &str) -> AnyElement {
+// Gryt's PermissionCell in its allow and off states.
+fn pill(on: bool, locked: bool) -> AnyElement {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap_2()
-        .h(px(32.0))
-        .px_3()
-        .rounded(px(t::radius_md()))
+        .justify_center()
+        .w(px(40.0))
+        .h(px(24.0))
+        .rounded_full()
         .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE_RAISED))
-        .text_color(rgb(t::TEXT))
-        .child(current.to_string())
-        .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED))
+        .map(|d| if on {
+            d.bg(rgba(0x9184ff34)).border_color(rgba((t::ACCENT_9 << 8) | 0x73)).when(!locked, |d| d.hover(|d| d.bg(rgba(0x9083ff42))))
+        } else {
+            d.bg(rgb(t::SURFACE_RAISED)).border_color(rgb(t::BORDER)).when(!locked, |d| d.hover(|d| d.bg(rgb(t::SURFACE_HOVER)).border_color(rgb(t::ACCENT_LIGHT))))
+        })
+        .when(locked, |d| d.opacity(0.5))
+        .children(on.then(|| icons::icon(icons::CHECK_CIRCLE_FILL, 16.0, t::ACCENT_LIGHT)))
         .into_any_element()
 }
 

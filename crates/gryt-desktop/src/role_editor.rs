@@ -6,7 +6,7 @@ use gryt_core::role_order as ro;
 use crate::composer::Composer;
 use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
-const LIST: f32 = 260.0;
+const LIST: f32 = 220.0;
 
 impl Client {
     pub fn new_role(&self, cx: &mut Context<Client>) {
@@ -188,11 +188,11 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, grid: &Entity<Composer>, auto
             div()
                 .flex()
                 .w_full()
+                .flex_wrap()
+                .items_start()
                 .gap_4()
-                .flex_1()
-                .min_h(px(0.0))
                 .child(list(view, &ordered, picked.as_deref(), name, cx))
-                .child(panel(view, picked.as_deref(), name, auto, cx)),
+                .child(ui::surface(false).flex_1().flex_basis(px(380.0)).min_w(px(320.0)).child(panel(view, picked.as_deref(), name, auto, cx))),
         )
         .child(crate::role_grid::section(view, grid, cx))
         .children(joins(view, cx))
@@ -289,12 +289,13 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .flex()
         .items_center()
         .gap_2()
-        .rounded(px(t::radius_lg()))
-        .bg(rgb(if picked { t::NEUTRAL_4 } else { t::SURFACE }))
-        .border_1()
-        .border_color(rgb(if picked { t::ACCENT_9 } else { t::BORDER }))
+        .rounded(px(t::radius_md()))
+        .when(picked, |d| d.bg(rgb(t::SURFACE_RAISED)))
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .px_3()
         .py_2()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .cursor_pointer()
         .child(
             div()
@@ -309,15 +310,15 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
                 .min_w(px(0.0))
                 .overflow_hidden()
                 .text_ellipsis()
-                .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::TEXT))
                 .child(role.name.clone()),
         )
-        .children(auto.then(|| icons::icon(icons::CLOCK_FILL, 12.0, t::MUTED)))
+        .children(auto.then(|| div().flex_none().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ro::AUTO)))
         .child(
             div()
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
+                .line_height(px(16.0))
                 .text_color(rgb(t::MUTED))
                 .child(role.member_count.to_string()),
         )
@@ -332,14 +333,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
 }
 
 fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> AnyElement {
-    let page = div()
-        .id("role-panel")
-        .flex()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex_col()
-        .gap_4()
-        .overflow_y_scroll();
+    let page = div().id("role-panel").flex().flex_col().gap_4();
 
     let Some(id) = picked else {
         return page

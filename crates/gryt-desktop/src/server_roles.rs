@@ -219,6 +219,7 @@ fn row(
                 .flex()
                 .flex_wrap()
                 .items_center()
+                .justify_end()
                 .gap_2()
                 .children(held.is_empty().then(|| {
                     div()
@@ -240,7 +241,8 @@ fn row(
                             (r.name.clone(), false, pick)
                         })
                         .collect();
-                    crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx)
+                    // Full width, as Gryt's is: the group takes its one-line width, then wraps to a column.
+                    div().w_full().child(crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx))
                 }))
                 .children(can_act.then(|| {
                     let _ = is_owner;
@@ -301,7 +303,7 @@ fn row(
                     let menu = open.then(|| {
                         div()
                             .absolute()
-                            .top(px(32.0))
+                            .top(px(40.0))
                             .right_0()
                             .flex()
                             .flex_col()
@@ -321,7 +323,8 @@ fn row(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .size(px(28.0))
+                        .w(px(48.0))
+                        .h(px(36.0))
                         .rounded(px(t::radius_control()))
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
