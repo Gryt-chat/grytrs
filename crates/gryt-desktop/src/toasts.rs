@@ -282,9 +282,7 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
             div()
                 .min_w(px(0.0))
                 .flex_1()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
+                .line_height(px(t::TEXT_SM * 1.5))
                 .child(toast.text.clone()),
         );
     match toast.action.clone() {
