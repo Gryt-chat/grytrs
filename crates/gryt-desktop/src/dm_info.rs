@@ -30,6 +30,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 pub fn toggle(st: &mut Shared) {
     st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
     st.dm_search = false;
+    st.dm_full_card = false;
 }
 
 pub fn slot(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -76,6 +77,10 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
         .gap_3()
         .p_2()
         .child(match member {
+            Some(m) if view.dm_full_card => div()
+                .flex_none()
+                .children(crate::member_card::draw_inline(view, &m, cx))
+                .into_any_element(),
             Some(m) => div().flex_none().child(mini_card(view, &m, cx)).into_any_element(),
             None => no_member_header(view, &who, &name).into_any_element(),
         })
@@ -175,8 +180,6 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
 fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElement {
     let label = t::presence_label(&m.presence).to_string();
     let where_line = info::where_line(Some(&label), m.activity.as_deref());
-    let id = m.id.clone();
-
     div()
         .flex()
         .flex_col()
@@ -248,8 +251,8 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                         .child(info::FULL_CARD_LABEL)
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                this.toggle_card(&id);
+                            cx.listener(|this, _, _, cx| {
+                                this.shared.lock().expect("ui state").dm_full_card = true;
                                 cx.notify();
                             }),
                         ),
