@@ -15,6 +15,23 @@ pub struct Dialog {
 
 const DESKTOP: bool = true;
 
+struct Local;
+
+impl di::Dates for Local {
+    fn when(&self, ms: i64) -> String {
+        crate::locale_skeleton(ms, "EEEMMMdjjmm", "%a, %b %-d, %I:%M %p")
+    }
+    fn time(&self, ms: i64) -> String {
+        crate::locale_skeleton(ms, "jjmm", "%I:%M %p")
+    }
+    fn month_year(&self, ms: i64) -> String {
+        crate::locale_skeleton(ms, "yMMM", "%b %Y")
+    }
+    fn day_month_year(&self, ms: i64) -> String {
+        crate::locale_skeleton(ms, "yMMMd", "%b %-d, %Y")
+    }
+}
+
 fn hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div().text_size(px(13.0)).line_height(px(13.0 * 1.45)).text_color(rgb(t::NEUTRAL_11)).child(text.into())
 }
@@ -314,7 +331,7 @@ pub fn dialog(
             None => vec![],
             Some(plan) => {
                 let expired = di::expired(plan.links_until, now);
-                let facts = di::facts(plan, now);
+                let facts = di::facts(plan, now, &Local);
                 let rows = facts.into_iter().map(|(label, value, bad)| {
                     div()
                         .flex()
@@ -482,7 +499,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .text_size(px(13.0))
                     .child(di::done_counts(*mine, *theirs, &peer))
                     .children((*too_large > 0).then(|| div().child(di::too_large_line(*too_large))))
-                    .child(div().text_color(rgb(t::MUTED)).child(di::done_span(*files, *first_at, *last_at)))
+                    .child(div().text_color(rgb(t::MUTED)).child(di::done_span(*files, *first_at, *last_at, &Local)))
                     .child(
                         div()
                             .id("discord-details")
@@ -538,7 +555,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .into_any_element(),
         di::State::Missing { files, imported, links_until, .. } => card_shell(true)
             .child(heading(icons::WARNING_FILL, t::WARNING_11, di::missing_title(files - imported)))
-            .child(text(di::missing_text(*links_until, *imported, now, DESKTOP)))
+            .child(text(di::missing_text(*links_until, *imported, now, DESKTOP, &Local)))
             .child(steps(di::missing_steps()))
             .child(
                 div()
@@ -576,7 +593,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(bar("Messages", *messages, !paused))
                 .child(bar("Downloaded", *downloaded, !paused))
                 .child(bar("Sent to server", *sent, !paused))
-                .children((!paused).then(|| hint(di::speed_line(*bytes_per_second, *finishes_at, *links_until))))
+                .children((!paused).then(|| hint(di::speed_line(*bytes_per_second, *finishes_at, *links_until, &Local))))
                 .children((!paused && *limited).then(|| hint(di::LIMITED)))
                 .children((!peer_added).then(|| hint(di::only_yours_running(&peer))))
                 .into_any_element()

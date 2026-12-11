@@ -37,6 +37,70 @@ fn change(c: &Client, f: impl FnOnce(&mut Dev)) {
     c.set_fakes(fake::options(d.count, d.members, d.muted, d.share, d.deafened, d.speak));
 }
 
+static ACTIVE: Mutex<Option<fake::Options>> = Mutex::new(None);
+static SHARE_RUN: AtomicU64 = AtomicU64::new(0);
+pub const FAKE_SENDER: u32 = 0x00ff_fffe;
+#[cfg(windows)]
+const SHARE_TRACK: u8 = 1;
+
+pub fn set_active(options: Option<fake::Options>) {
+    let sharing = |o: &Option<fake::Options>| o.as_ref().is_some_and(|o| o.share && o.count > 0);
+    let was = std::mem::replace(&mut *ACTIVE.lock().expect("fakes"), options.clone());
+    if sharing(&options) != sharing(&was) {
+        let run = SHARE_RUN.fetch_add(1, Ordering::SeqCst) + 1;
+        #[cfg(windows)]
+        if sharing(&options) {
+            std::thread::spawn(move || feed_share(run));
+        }
+        let _ = run;
+    }
+}
+
+pub fn active() -> Option<fake::Options> {
+    ACTIVE.lock().expect("fakes").clone()
+}
+
+pub fn add_to_roster(st: &mut crate::Shared) {
+    let Some(o) = active() else { return };
+    let Some(channel) = st.in_voice.clone() else { return };
+    for (id, client) in fake::roster_entries(&o, &channel) {
+        st.clients.extend(serde_json::from_value(client.clone()).ok());
+        st.roster.push((id, client));
+    }
+}
+
+pub fn fake_sender(user: &str) -> Option<u32> {
+    (user == fake::participant_id(0) && ACTIVE.lock().expect("fakes").as_ref().is_some_and(|o| o.share && o.count > 0)).then_some(FAKE_SENDER)
+}
+
+// A tile with no frames sits on "starting their screen share", so the fake has to move, as Gryt's canvas does.
+#[cfg(windows)]
+fn feed_share(run: u64) {
+    let id = crate::video_receive::underlay_of(FAKE_SENDER, SHARE_TRACK);
+    let Ok(mut presenter) = crate::video_presenter::Presenter::new(id) else { return };
+    let (w, h) = (1280usize, 720usize);
+    let mut data = vec![0u8; w * h * 3 / 2];
+    let mut n = 0u32;
+    while SHARE_RUN.load(Ordering::SeqCst) == run {
+        if crate::share_ui::is_watched(&fake::participant_id(0), SHARE_TRACK) {
+            let (luma, chroma) = data.split_at_mut(w * h);
+            crate::camera_synth::draw(w, h, n, false, luma, w, chroma, w);
+            let frame = crate::h264::Nv12 { width: w as u32, height: h as u32, data: std::mem::take(&mut data) };
+            let _ = presenter.present(&frame);
+            data = frame.data;
+            n = n.wrapping_add(1);
+            FAKE_FRAMES.store(n, Ordering::Relaxed);
+        }
+        std::thread::sleep(Duration::from_millis(33));
+    }
+}
+
+static FAKE_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn fake_share_frames() -> u32 {
+    FAKE_FRAMES.load(Ordering::Relaxed)
+}
+
 static CHAT_ON: AtomicBool = AtomicBool::new(false);
 static CHAT_RUN: AtomicU64 = AtomicU64::new(0);
 

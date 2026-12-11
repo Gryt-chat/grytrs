@@ -628,7 +628,9 @@ here, ahead of everything else, against the TSX.
       `compareVersions`. Gryt telling whoever manages the server that it is
       older than a published fix, read from the real `gryt.chat/changelog.json`.
       The feed is asked for again once a copy is six hours old, when a screen
-      that reads it draws. One gap: dismissals are in memory where the web client uses
+      that reads it draws. A failed fetch is tried again after 5, 30 and 120
+      seconds and then hourly, as Gryt's `RETRY_DELAYS_MS` and recheck do,
+      and the window is woken when the next try is due. One gap: dismissals are in memory where the web client uses
       `localStorage`, so they come back next run, which is how a device that
       cannot store them behaves there anyway. `hostedHere` is true for a
       server this app hosts (`embedded_server`), through `hostedServerAt`.
@@ -2244,8 +2246,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `User not found`, and six seconds later the toast said the server was
       too old. Gryt does the same, because the hook only listens for its
       two answers. See `findings/report-user.md`.
-      One gap. The field is one line where Gryt's wraps over three rows. The
-      member card's Report button and the user menu open the dialog.
+      The field is three rows tall and wraps, as Gryt's `minRows={3}` is,
+      and the member card's Report button and the user menu's Report open
+      it. Checked with a 158-character reason, which wrapped onto the third
+      row with the counter under it.
 - [x] `reportDialog` as `bug_report.rs` in Core and in the desktop crate,
       with `buildReport` and `describeAttached` from `@gryt/core` and the
       status messages from `submit.ts`. Both kinds, the two folds, the log
@@ -2322,7 +2326,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The import runs now, in `discord_job.rs` on Core's
       `discord_import_job.rs`, and the other side's import arrives tagged.
       `discord package <path>|pick <name>|start` drive it headlessly. Dates
-      are UTC in en-US words, since the port has no locale or timezone yet.
+      are in the computer's timezone, with the skeletons Gryt's options
+      give: the language's own words on macOS and en-US elsewhere, as chat
+      times are. The year in the picker stays UTC, as Gryt's does. Checked
+      on the dialog's last step an hour ahead of UTC: the links' deadline
+      read Mon, Dec 14, 12:41 AM, where UTC would have said Sun, Dec 13.
       Fixed on the way: the DM panel showed whenever a DM was selected, so
       it stayed beside a server channel after the Messages space closed.
       Gryt only shows it inside the space.
@@ -3995,10 +4003,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `server:roles:add` and `server:roles:remove`, and closes the menu.
       Core's `server_roles::assignable` picks them, with 1 test. The popup flips to the other side
       of the pointer at the window's edge, as Base UI's positioner does.
-      Blocked in part. The engine knows people by their slot in the member
-      list rather than by id, so a volume follows the slot if the list
-      reorders. A name in the chat doesn't open it, since the name is a run
-      inside the message's first line.
+      A volume stays with the person when the member list reorders: gains
+      are keyed by the SFU's sender id, looked up from the member's id, and
+      sent again when the sender list changes. A name in the chat doesn't
+      open it, and neither does Gryt's: `UserContextMenu` wraps the member
+      list, the sidebar's voice rows and the voice tiles, and the chat's
+      avatar opens the member card, which has no volume.
 - [x] `ServerChip`, in the DM conversation header (#232).
 
 ## Core — the logic the client and the phone share
@@ -4049,6 +4059,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and the server at Nothing took it to 0. A new direct message didn't
       move it. A channel row adds its threads' replies to its own badge, in
       the open channel too, and draws none when muted.
+      Suppress @everyone and @here was checked live too, with the owner
+      sending into a channel a second window wasn't looking at: an @everyone
+      made it 1, switching Suppress on took it to 0 and kept a second one
+      out, a mention by name made it 1, and switching Suppress off again
+      counted all 3.
 - [x] mentions: parsing, rendering and counting. Parsing and the pills were
       ported with `mentionTokens.ts` and the composer, and counting is the
       row above.
@@ -5136,9 +5151,9 @@ Still open from that pass:
   is counted again from the rows that are left, as Gryt does. Flipping the
   switch asks the server for that list again. The rule is `suppressed` and
   `mention_counts` in Core's `unread.rs`. It has unit tests rather than
-  fixtures, since Gryt keeps `suppressed` private to its module. It isn't
-  checked against a live @everyone. The port only has Druid's key, and
-  Druid's own @everyone doesn't mention Druid. The rail menu now lands
+  fixtures, since Gryt keeps `suppressed` private to its module. Checked
+  against a live @everyone from a second window, as the mentions row above
+  says. The rail menu now lands
   within 1px of Gryt's width. `gq suppress on|off` drives it.
 - [x] Hide muted channels is on the rail's right-click menu now.
   `hidden_muted_rows` in Core is `hiddenMutedRows`, and it matches Gryt's

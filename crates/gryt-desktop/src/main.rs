@@ -4352,42 +4352,10 @@ impl Client {
     }
 
     pub fn set_fakes(&self, options: Option<gryt_core::fake_participants::Options>) {
-        use gryt_core::fake_participants as fake;
+        developer::set_active(options);
         let mut st = self.shared.lock().expect("ui state");
-        st.members.retain(|m| !fake::is_participant_id(&m.id));
-        let Some(o) = options else {
-            return;
-        };
-        let row = |id: String, name: &str, presence: &str, level: f32| Row {
-            id,
-            name: name.to_string(),
-            tag: None,
-            role: "member".into(),
-            presence: presence.into(),
-            voice: None,
-            level,
-            target: level,
-            avatar: None,
-            worn: None,
-            banner: None,
-            avatar_video: false,
-            activity: None,
-            game: None,
-            tier: String::new(),
-            roles: Vec::new(),
-            joined_ms: None,
-            renames: (None, None),
-            fingerprint: None,
-            profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
-        };
-        for ix in 0..o.count {
-            let silent = ix < o.muted || (o.deafened && ix + 1 == o.count) || !o.speak;
-            let level = if silent { 0.0 } else { (ix % 4) as f32 / 3.0 };
-            st.members.push(row(fake::participant_id(ix), fake::participant_name(ix), "in_voice", level));
-        }
-        for ix in 0..o.members {
-            st.members.push(row(fake::member_id(ix), fake::member_name(ix), fake::member_status(ix), 0.0));
-        }
+        add_fake_members(&mut st);
+        rehold_roster(&mut st);
     }
 
     pub fn reorder_tiles(&self, active: &str, over: &str) {
@@ -11906,6 +11874,44 @@ fn configure_engine(engine: &voice::Engine) {
     engine.send(&format!("speaker {speaker}"));
 }
 
+fn add_fake_members(st: &mut Shared) {
+    use gryt_core::fake_participants as fake;
+    st.members.retain(|m| !fake::is_participant_id(&m.id));
+    let Some(o) = developer::active() else {
+        return;
+    };
+    let row = |id: String, name: &str, presence: &str, level: f32| Row {
+        id,
+        name: name.to_string(),
+        tag: None,
+        role: "member".into(),
+        presence: presence.into(),
+        voice: None,
+        level,
+        target: level,
+        avatar: None,
+        worn: None,
+        banner: None,
+        avatar_video: false,
+        activity: None,
+        game: None,
+        tier: String::new(),
+        roles: Vec::new(),
+        joined_ms: None,
+        renames: (None, None),
+        fingerprint: None,
+        profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
+    };
+    for ix in 0..o.count {
+        let silent = ix < o.muted || (o.deafened && ix + 1 == o.count) || !o.speak;
+        let level = if silent { 0.0 } else { (ix % 4) as f32 / 3.0 };
+        st.members.push(row(fake::participant_id(ix), fake::participant_name(ix), "in_voice", level));
+    }
+    for ix in 0..o.members {
+        st.members.push(row(fake::member_id(ix), fake::member_name(ix), fake::member_status(ix), 0.0));
+    }
+}
+
 // Holds a peer the server dropped while the SFU still carries their audio, as the web client does.
 fn rehold_roster(st: &mut Shared) {
     let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
@@ -11916,6 +11922,7 @@ fn rehold_roster(st: &mut Shared) {
         None => false,
     };
     st.state.rehold(&live);
+    developer::add_to_roster(st);
     voice_view::watch_call_cameras(st);
 }
 
@@ -12327,6 +12334,7 @@ fn spawn_session(
                         Event::PluginMessage { plugin_id, topic, data } => addons::deliver(&st.host, plugin_id, topic, data),
                         Event::Members(ms) => {
                             st.state.apply_members(ms);
+                            add_fake_members(&mut st);
                             avatar_change::on_members(&st, &auto_tx);
                         }
                         Event::EmojiQueue(q) => st.state.apply_emoji_queue(q),
