@@ -147,7 +147,7 @@ fn start_scan(c: &Client) {
     c.shared.lock().expect("ui state").linking.inline = true;
 }
 
-/// ScanToSignIn's stopInline: a code nobody scanned goes once the account page isn't drawn.
+// ScanToSignIn's stopInline: a code nobody scanned goes once the account page isn't drawn.
 pub fn drop_unseen_scan(c: &Client) {
     use std::sync::atomic::Ordering::Relaxed;
     if !SCAN_OWNS.load(Relaxed) || crate::now_ms() - SCAN_SEEN.load(Relaxed) < 1000 {
@@ -164,7 +164,6 @@ pub fn drop_unseen_scan(c: &Client) {
     }
 }
 
-/// Gryt's ScanToSignIn, under Sign in on the signed-out account page.
 pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     use crate::linking::NewDevice as N;
     use gryt_core::user_settings as us;

@@ -11095,7 +11095,6 @@ fn remember_file_access(host: &str, secure: bool, access: &gryt_core::files::Acc
     FILE_ACCESS.lock().expect("file access").get_or_insert_with(std::collections::HashMap::new).insert(host.to_string(), (secure, access.clone()));
 }
 
-/// A file on any joined server, for rows like the DM list that mix servers.
 pub fn file_url_on(view: &Shared, host: &str, file_id: &str, thumb: bool) -> Option<String> {
     if host == view.host {
         return view.file_url(file_id, thumb);
