@@ -141,17 +141,24 @@ fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
 }
 
 pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut held: Held, asked: bool) {
-    let (host, decision) = {
+    let (host, decision, sealed_edit) = {
         let st = shared.lock().expect("ui state");
         let Some(c) = group(&st.host, &held.conversation_id) else { return };
-        (st.host.clone(), decision(&st, &c))
+        let row = |id: &String| st.state.cache.get(&held.conversation_id).and_then(|rows| rows.iter().find(|m| &m.message_id == id).cloned());
+        let sealed_edit = held.edit.as_ref().is_some_and(|id| row(id).is_none_or(|m| m.sealed.is_some()));
+        (st.host.clone(), decision(&st, &c), sealed_edit)
     };
+    if sealed_edit {
+        return failed(shared, "Not edited: an encrypted message can't be edited.".into());
+    }
     let gate = gate_key(&held.conversation_id, &decision).or_else(|| held.edit.as_ref().map(|_| format!("{}::edit", held.conversation_id)));
     if let Some(key) = gate {
         let mut ok = PLAINTEXT_OK.lock().expect("plaintext ok");
         if asked && held.asked_for.as_deref() == Some(key.as_str()) {
-            ok.insert(key);
-        } else if !ok.contains(&key) {
+            if held.edit.is_none() {
+                ok.insert(key);
+            }
+        } else if held.edit.is_some() || !ok.contains(&key) {
             held.asked_for = Some(key);
             shared.lock().expect("ui state").group_plaintext = Some(held);
             crate::wake();
