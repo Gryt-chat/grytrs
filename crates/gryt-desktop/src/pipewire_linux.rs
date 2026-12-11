@@ -173,7 +173,12 @@ impl Latest {
         *self.spare.lock().unwrap() = data;
     }
 
-    fn end(&self) {
+    pub fn put(&self, frame: Frame) {
+        *self.slot.lock().unwrap() = Some(frame);
+        self.ready.notify_all();
+    }
+
+    pub fn end(&self) {
         self.ended.store(true, Ordering::Relaxed);
         self.ready.notify_all();
     }
