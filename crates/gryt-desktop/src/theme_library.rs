@@ -254,7 +254,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::TEXT)).child(name.to_string()))
+                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.to_string()))
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
                         .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s.to_string()))),
                 )

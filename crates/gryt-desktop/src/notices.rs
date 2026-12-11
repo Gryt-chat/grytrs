@@ -139,6 +139,9 @@ pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNo
 }
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.panel == crate::Panel::Messages {
+        return None;
+    }
     let notice = for_server(view)?;
     let urls: Vec<String> = crate::embedded_server::states().iter().map(|s| s.server_url()).collect();
     let urls: Vec<Option<&str>> = urls.iter().map(|u| Some(u.as_str())).collect();
@@ -155,7 +158,6 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap_3()
             .px_3()
             .py_2()
-            .mb_2()
             .rounded(px(t::radius_lg()))
             .bg(rgba(0xe2a03f12))
             .border_1()
