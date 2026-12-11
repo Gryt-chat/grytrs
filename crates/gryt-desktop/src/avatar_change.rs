@@ -203,10 +203,13 @@ fn get(url: &str, token: &str) -> Result<Vec<u8>, String> {
 }
 
 fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if crate::images::too_big("", &bytes) {
+        return Err("that picture is too large".to_string());
+    }
     if matches!(mime_of(&bytes), Some("image/gif" | "image/webp")) {
         return Ok(bytes);
     }
-    let picture = image::load_from_memory(&bytes).map_err(|_| "it isn't a picture".to_string())?;
+    let picture = crate::images::decode(&bytes).ok_or_else(|| "it isn't a picture".to_string())?;
     let mut out = std::io::Cursor::new(Vec::new());
     picture.write_to(&mut out, image::ImageFormat::Png).map_err(|_| "could not re-encode that avatar".to_string())?;
     Ok(out.into_inner())
