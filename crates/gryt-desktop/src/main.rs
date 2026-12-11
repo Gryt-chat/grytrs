@@ -14009,6 +14009,11 @@ fn main() {
                             let _ = weak.update(cx, |_, cx| cx.notify());
                             return;
                         }
+                        if not_encrypted::close_if_open() {
+                            cx.stop_propagation();
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                            return;
+                        }
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
                                 let st = this.shared.lock().expect("ui state");

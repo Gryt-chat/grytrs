@@ -3419,7 +3419,7 @@ fn welcome(view: &Shared) -> AnyElement {
     let (title, line, history) = match &dm {
         Some(peer) => (
             format!("You and {peer}."),
-            gryt_core::chat_view::DM_EMPTY_LINE.to_string(),
+            if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { gryt_core::chat_view::DM_EMPTY_CLEAR_LINE } else { gryt_core::chat_view::DM_EMPTY_LINE }.to_string(),
             gryt_core::chat_view::dm_history_line(&view.server),
         ),
         None => (

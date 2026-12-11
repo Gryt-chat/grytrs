@@ -43,6 +43,14 @@ fn close() {
     *OPEN.lock().expect("not encrypted") = None;
 }
 
+pub fn close_if_open() -> bool {
+    let open = OPEN.lock().expect("not encrypted").is_some();
+    if open {
+        close();
+    }
+    open
+}
+
 pub fn why(changed: Option<&str>, unusable: bool, who: Option<&str>, server: &str) -> String {
     if let Some(name) = changed {
         return format!("{name}\u{2019}s app is using a different key than last time. That\u{2019}s normal after a reinstall or a new phone. It\u{2019}s also what somebody pretending to be them would look like, so nothing is encrypted to it until you say so.");
