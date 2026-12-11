@@ -30,6 +30,7 @@ fn label(text: &str) -> gpui::Div {
         .text_size(px(11.0))
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
+        .letter_spacing(px(11.0 * 0.08))
         .text_color(rgb(t::MUTED))
         .child(text.to_uppercase())
 }

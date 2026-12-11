@@ -12,6 +12,8 @@ fn label(text: &str) -> gpui::Div {
         .text_size(px(11.0))
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
+        .letter_spacing(px(11.0 * 0.08))
+        .line_height(gpui::relative(20.0 / 14.0))
         .text_color(rgb(t::MUTED))
         .child(text.to_uppercase())
 }
@@ -28,7 +30,7 @@ fn stat(name: &str, value: String) -> AnyElement {
         .px_4()
         .py_3()
         .child(label(name))
-        .child(div().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(value))
+        .child(div().text_size(px(24.0)).line_height(px(32.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(value))
         .into_any_element()
 }
 
@@ -64,6 +66,7 @@ fn usage(name: &str, used: Option<u64>, limit: Option<u64>) -> AnyElement {
                 .flex()
                 .justify_between()
                 .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
                 .child(
                     div()
                         .font_family(t::font_body_bold())
@@ -88,7 +91,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_wrap()
         .items_center()
         .gap_4()
-        .child(gpui::img(picture).size(px(64.0)).flex_none().rounded_full())
+        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(gpui::img(picture).size(px(64.0))))
         .child(
             div()
                 .flex()
@@ -96,8 +99,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap(px(2.0))
-                .child(div().truncate().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
-                .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
+                .child(div().truncate().text_size(px(24.0)).line_height(px(32.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
+                .child(div().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
         )
         .children(view.cloud_usage.as_ref().map(crate::cloud_usage::chip))
         .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_mouse_down(
@@ -122,7 +125,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let needs = sh::needs(view.join_requests.len(), view.reports.len() + view.user_reports.len());
     let list: AnyElement = if needs.is_empty() {
-        div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(sh::NOTHING).into_any_element()
+        div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(sh::NOTHING).into_any_element()
     } else {
         card()
             .overflow_hidden()
@@ -141,8 +144,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.0))
-                            .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(n.title))
-                            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n.line)),
+                            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(n.title))
+                            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(n.line)),
                     )
                     .child(ui::button(gpui::SharedString::from(format!("home-need-{tab}")), ui::Tone::Neutral, ui::Size::Small).child(n.action).on_mouse_down(
                         MouseButton::Left,
