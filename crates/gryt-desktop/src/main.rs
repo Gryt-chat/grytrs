@@ -11268,8 +11268,9 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
                                         .when(selected && gryt_core::server_ring::ring(item.link, item.starting) == gryt_core::server_ring::Ring::None, |d| d.shadow(vec![
-                                            gpui::BoxShadow { color: rgb(t::NEUTRAL_1).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
+                                            // GPUI paints shadows in order, so the ring goes first and the gap over it, unlike CSS.
                                             gpui::BoxShadow { color: rgb(t::ACCENT_9).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false },
+                                            gpui::BoxShadow { color: rgb(t::NEUTRAL_1).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
                                         ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
