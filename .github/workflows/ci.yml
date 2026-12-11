@@ -16,13 +16,14 @@ permissions:
 
 jobs:
   verify:
-    runs-on: [self-hosted, gryt-private]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
       - run: scripts/check-core-deps.sh
