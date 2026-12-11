@@ -374,9 +374,18 @@ fn friend(
         clashing,
     );
     let open = (r.host.clone(), r.server_user_id.clone());
+    let menu = (r.host.clone(), r.server_user_id.clone(), r.name.clone());
 
     div()
         .id(gpui::SharedString::from(format!("friend-{}", r.server_user_id)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                let (host, server_user_id, name) = menu.clone();
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position });
+                cx.notify();
+            }),
+        )
         .flex()
         .flex_none()
         .items_center()
