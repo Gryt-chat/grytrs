@@ -138,6 +138,14 @@ fn is_public_ipv4(octets: [u32; 4]) -> bool {
     !(a == 192 && b == 168)
 }
 
+pub fn is_ip_literal(host: &str) -> bool {
+    bare_hostname(host).split('%').next().unwrap_or_default().parse::<std::net::IpAddr>().is_ok()
+}
+
+pub fn is_mdns_name(host: &str) -> bool {
+    bare_hostname(host).ends_with(".local")
+}
+
 pub fn reaches_loopback(host: &str) -> bool {
     let name = bare_hostname(host);
     let ip = name.split('%').next().unwrap_or_default().parse::<std::net::Ipv6Addr>().ok();
