@@ -1758,7 +1758,7 @@ fn webhook_card(
                     d.group_hover(CARD_GROUP, |s| s.underline()).active(|s| s.opacity(0.8))
                 })
                 .children(card.author.is_none().then(|| card_dot(colour)))
-                .child(div().min_w(px(0.0)).child(title)),
+                .child(div().min_w(px(0.0)).child(card_text(title, crate::text_select::card_line(n, crate::text_select::CARD_TITLE), message))),
         );
     }
 
@@ -1793,7 +1793,7 @@ fn webhook_card(
                     markdown::parse_with(&description, &markdown::Ctx { server_base: &view.http_base(), ..Default::default() })
                         .iter()
                         .enumerate()
-                        .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, t::NEUTRAL_12, actions, cx))
+                        .map(|(b, blk)| block((crate::text_select::card_line(n, crate::text_select::CARD_BODY) / 64) as usize, b, blk, message, t::NEUTRAL_12, actions, cx))
                         .collect::<Vec<_>>(),
                 ),
         );
@@ -1805,7 +1805,8 @@ fn webhook_card(
                 .flex()
                 .flex_wrap()
                 .gap(px(6.0))
-                .children(fields.iter().map(|field| {
+                .children(fields.iter().enumerate().map(|(f, field)| {
+                    let line = crate::text_select::card_line(n, crate::text_select::CARD_FIELDS + f as u64 * 2);
                     div()
                         .flex()
                         .min_w(px(0.0))
@@ -1822,13 +1823,13 @@ fn webhook_card(
                             div()
                                 .flex_none()
                                 .text_color(rgb(t::MUTED))
-                                .child(field.name.clone()),
+                                .child(card_text(field.name.clone(), line, message)),
                         )
                         .child(
                             div()
                                 .min_w(px(0.0))
                                 .text_color(rgb(t::TEXT))
-                                .child(field.value.clone()),
+                                .child(card_text(field.value.clone(), line + 1, message)),
                         )
                 })),
         );
@@ -1874,7 +1875,14 @@ fn webhook_card(
 
     match card_url {
         Some(url) => crate::fade::fill(
-            body.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)),
+            body.cursor_pointer().on_click({
+                let message = message.to_string();
+                move |_, _, cx| {
+                    if !crate::text_select::selecting_in(&message) {
+                        cx.open_url(&url);
+                    }
+                }
+            }),
             rgb(t::BG),
             rgb(t::BG),
         )
@@ -1885,6 +1893,12 @@ fn webhook_card(
 }
 
 const CARD_GROUP: &str = "webhook-card";
+
+fn card_text(content: String, line: u64, message: &str) -> AnyElement {
+    let text = StyledText::new(content);
+    let layout = text.layout().clone();
+    crate::text_select::selectable(text.into_any_element(), layout, message, line)
+}
 
 fn card_picture(file: String, cx: &mut Context<Client>) -> gpui::Div {
     div().on_mouse_down(

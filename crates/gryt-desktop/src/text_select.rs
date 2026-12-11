@@ -207,6 +207,20 @@ fn word(text: &str, i: usize) -> (usize, usize) {
     (start, end)
 }
 
+pub fn selecting_in(message: &str) -> bool {
+    copied_in(message).is_some()
+}
+
+const CARD: u64 = 1 << 39;
+const CARD_STRIDE: u64 = 1024;
+pub const CARD_TITLE: u64 = 0;
+pub const CARD_BODY: u64 = 64;
+pub const CARD_FIELDS: u64 = 512;
+
+pub fn card_line(card: usize, slot: u64) -> u64 {
+    CARD + card as u64 * CARD_STRIDE + slot
+}
+
 pub struct Selectable {
     child: AnyElement,
     layout: gpui::TextLayout,
@@ -384,5 +398,23 @@ mod tests {
         order(Panel::Main, &["x", "y", "a", "b", "c"]);
         assert_eq!((held("a"), held("c")), (Some(2..10), Some(0..3)));
         assert_eq!(range_of(Panel::Main, "y", 64, 10), None);
+    }
+
+    #[test]
+    fn a_cards_lines_read_title_body_fields_after_the_messages_own_text() {
+        let body = |b: u64| 7 * 64 + b;
+        let table = |b: u64| TABLE + ((card_line(0, CARD_BODY) / 64 * 64 + b) << 16);
+        let ids = [
+            body(3),
+            card_line(0, CARD_TITLE),
+            card_line(0, CARD_BODY),
+            table(2),
+            card_line(0, CARD_BODY + 3),
+            card_line(0, CARD_FIELDS),
+            card_line(0, CARD_FIELDS + 1),
+            card_line(1, CARD_TITLE),
+        ];
+        let places: Vec<_> = ids.iter().map(|id| place(*id)).collect();
+        assert!(places.windows(2).all(|w| w[0] < w[1]), "{places:?}");
     }
 }
