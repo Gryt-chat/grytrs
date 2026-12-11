@@ -165,6 +165,9 @@ fn begin(tour: &mut State, now: i64) -> Phase {
 
 fn goodbye(tour: &mut State) {
     tour.bye_at.get_or_insert(crate::now_ms());
+    if tour.owner {
+        mark_owner_seen();
+    }
 }
 
 fn forward(tour: &mut State) {

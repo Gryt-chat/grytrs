@@ -204,11 +204,11 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
     let seed = &who.server_user_id;
 
     if c.is_group() {
-        return crate::group_face::face(view, c, FACE);
+        return crate::group_face::face_on(view, &entry.host, c, FACE);
     }
 
     let disc = match crate::owls::designed_for(&who.nickname, who.avatar_worn.as_deref())
-        .or_else(|| view.avatar_url(&who.server_user_id).and_then(|url| images::cache().get(&url)))
+        .or_else(|| who.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, &entry.host, f, true)).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()

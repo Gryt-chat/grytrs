@@ -53,6 +53,9 @@ Identity still has a gap outside the list: linking is half wired (GRYT-2256).
 The protocol is in Core and checked against Gryt's own code both ways
 (`pairing_crypto`, `history_chunks`, `pairing_envelope`, `pairing_relay`,
 `pairing_new_device`, `pairing_approver`, and `scripts/pairing-harness`).
+Account settings carry Gryt's `ScanToSignIn`: a 128px code your phone
+scans to link this computer, with the typed code under it for a phone
+without a camera. Leaving the page drops a code nobody scanned.
 Both dialogs run it (`pairing_run.rs`). Link a device approves, and
 Link this device stores the seed, servers, schemes, pins and account,
 then restarts on them. A device with no servers joins them at once instead
@@ -233,6 +236,8 @@ here, ahead of everything else, against the TSX.
       `radius-md`. Per `iconOpacity`, the server you're on is at full
       strength, one that can't be reached is grey at 0.45, and the rest are
       at 0.5. Your own owl sits at the bottom at 40px.
+      A server with an uploaded icon shows it from `/icon?v=<icon_url>`, as
+      `serverIconSrc` does, and gets the planet only when it has none.
       The header is the name at 16px semibold and the caret. The port's
       status, latency and refusal text are gone from it. Only "Can't reach
       it" shows, while the server is down.

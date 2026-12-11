@@ -444,7 +444,7 @@ fn grid_tile(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let picture = view
-        .file_url(&file.file_id, file.has_thumbnail)
+        .file_url(&file.file_id, false)
         .and_then(|url| images::cache().get(&url));
     let (gallery, at) = gallery_at(gallery, &file.file_id);
     let cap = image_cap(view);
@@ -600,7 +600,7 @@ fn single_image(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let image = view
-        .file_url(&file.file_id, file.has_thumbnail)
+        .file_url(&file.file_id, false)
         .and_then(|url| images::cache().get(&url))?;
     let (gallery, at) = gallery_at(gallery, &file.file_id);
     let cap = image_cap(view);
