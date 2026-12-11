@@ -147,7 +147,7 @@ back. The conformance corpus is captured *from* it, read-only.
 
 **Nothing server-side changes while the client is ported.** `sfu` is Go, `server`, `auth`, `push`, `reports`
 and `image-worker` are all server side, and this touches none of them. No
-container, no compose file, no systemd unit, nothing on `the production box`. Releasing the
+container, no compose file, no systemd unit, nothing on the production box. Releasing the
 Rust client eventually means a GitHub release and an installer, which is not a
 box change either.
 
