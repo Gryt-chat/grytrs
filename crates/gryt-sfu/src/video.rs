@@ -18,7 +18,7 @@ pub fn valid(b: &[u8]) -> bool {
 
 pub const CONTROL_VERSION: u8 = 3;
 const KEYFRAME: u8 = 1;
-const RESEND: u8 = 2;
+pub(crate) const RESEND: u8 = 2;
 const LAYERS: u8 = 3;
 const DEMAND: u8 = 4;
 const CODECS: u8 = 5;

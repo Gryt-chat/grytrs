@@ -8,7 +8,7 @@ use ring::aead::LessSafeKey;
 use serde_json::{Value, json};
 use tokio::net::UdpSocket;
 
-use crate::hub::{Hub, Member, Out};
+use crate::hub::{Hub, Member, Out, PROBE_FLAG, PROBE_PING, PROBE_PONG};
 use crate::seal::{self, FROM_SFU, PREFIX, Replay, TAG, TO_SFU};
 
 const SESSION_TTL: Duration = Duration::from_secs(30);
@@ -18,10 +18,6 @@ const CHALLENGE_PATIENCE: Duration = Duration::from_secs(2);
 const NONCES_KEPT: usize = 4;
 const ADDR_TTL: Duration = Duration::from_secs(30);
 const PONG_RATE: f64 = 64.0;
-// The voice engine's round-trip probe: flag 2 on the header, then ping 1 and a nonce, or pong 2, the nonce and a u16.
-const PROBE_FLAG: u8 = 2;
-const PROBE_PING: u8 = 1;
-const PROBE_PONG: u8 = 2;
 
 #[derive(Default)]
 struct Live {
