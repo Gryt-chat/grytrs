@@ -1354,6 +1354,7 @@ impl Client {
                     if id.is_empty() {
                         self.close_lightbox();
                     } else if id.starts_with('/') {
+                        images::allow_local(&id);
                         self.open_lightbox(vec![id], 0);
                     } else {
                         let gallery = {
