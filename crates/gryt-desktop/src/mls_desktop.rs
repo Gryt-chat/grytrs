@@ -386,6 +386,10 @@ impl MlsEvents for Events {
     fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
         self.problem(Some(conversation_id), |p| p.lost = None);
     }
+
+    fn on_held(&mut self, conversation_id: &str, count: usize) {
+        self.problem(Some(conversation_id), |p| p.held = count as u32);
+    }
 }
 
 impl Events {
@@ -704,6 +708,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                     }
                     if let Some(d) = driver.as_mut() {
+                        d.note_held();
                         d.retry_unattributed();
                         if let Err(e) = d.start().await {
                             eprintln!("mls      start: {e}");

@@ -27,6 +27,7 @@ impl Lost {
 pub struct Problems {
     pub undecryptable: u32,
     pub lost: Option<Lost>,
+    pub held: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +66,11 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
             let n = problems.undecryptable;
             let (what, it) = if n == 1 { ("message", "it") } else { ("messages", "them") };
             format!("{n} {what} couldn't be opened on this device. {peer} has {it} and can send you a copy.")
+        }
+        None if problems.held > 0 => {
+            let n = problems.held;
+            let (what, it) = if n == 1 { ("message is", "it") } else { ("messages are", "them") };
+            format!("{n} {what} waiting until this device can check who sent {it}.")
         }
         None => return None,
     };
@@ -132,15 +138,16 @@ mod tests {
     use super::*;
 
     fn lost(l: Lost) -> Problems {
-        Problems { undecryptable: 0, lost: Some(l) }
+        Problems { lost: Some(l), ..Default::default() }
     }
 
     #[test]
     fn says_what_gryt_says_in_its_order() {
         assert_eq!(notice(None, &Problems::default(), "Ada", false, false), None);
-        assert_eq!(notice(None, &Problems { undecryptable: 2, lost: None }, "Ada", false, false).unwrap(), "2 messages couldn't be opened on this device. Ada has them and can send you a copy.");
-        assert_eq!(notice(None, &Problems { undecryptable: 1, lost: None }, "Ada", false, false).unwrap(), "1 message couldn't be opened on this device. Ada has it and can send you a copy.");
-        assert!(notice(None, &Problems { undecryptable: 3, lost: Some(Lost::Removed) }, "Ada", false, false).unwrap().starts_with("This device was taken out of your chat with Ada."));
+        assert_eq!(notice(None, &Problems { held: 1, ..Default::default() }, "Ada", false, false).unwrap(), "1 message is waiting until this device can check who sent it.");
+        assert_eq!(notice(None, &Problems { undecryptable: 2, ..Default::default() }, "Ada", false, false).unwrap(), "2 messages couldn't be opened on this device. Ada has them and can send you a copy.");
+        assert_eq!(notice(None, &Problems { undecryptable: 1, ..Default::default() }, "Ada", false, false).unwrap(), "1 message couldn't be opened on this device. Ada has it and can send you a copy.");
+        assert!(notice(None, &Problems { undecryptable: 3, lost: Some(Lost::Removed), ..Default::default() }, "Ada", false, false).unwrap().starts_with("This device was taken out of your chat with Ada."));
         assert!(notice(Some("no_own_device"), &lost(Lost::DeviceRemoved), "Ada", false, true).unwrap().ends_with("sign out and sign back in."));
         assert_eq!(notice(Some("no_own_device"), &Problems::default(), "Ada", false, false).unwrap(), "Can't send yet. This device isn't set up for end-to-end encryption here.");
         assert!(notice(None, &Problems::default(), "Ada", true, false).unwrap().starts_with("Ada has a new key"));
@@ -152,7 +159,7 @@ mod tests {
         assert_eq!(actions(&lost(Lost::NotAdded), "Ada", false), vec![("Show code".to_string(), Action::Compare), ("Ask again".to_string(), Action::Ask)]);
         assert_eq!(actions(&Problems::default(), "Ada", true), vec![("Compare codes".to_string(), Action::Compare)]);
         assert!(actions(&lost(Lost::DeviceRemoved), "Ada", false).is_empty());
-        assert_eq!(actions(&Problems { undecryptable: 2, lost: None }, "Ada", false), vec![("Ask Ada for their copy".to_string(), Action::AskCopy)]);
+        assert_eq!(actions(&Problems { undecryptable: 2, ..Default::default() }, "Ada", false), vec![("Ask Ada for their copy".to_string(), Action::AskCopy)]);
         assert_eq!(Lost::from_reason("whatever"), Lost::OutOfSync);
         assert!(send_failure("refused").starts_with("Not sent. The server turned it down."));
     }
