@@ -1,4 +1,19 @@
-# client-rs
+<p align="center">
+  <img src="docs/logo.svg" width="120" alt="Gryt's owl logo in orange">
+</p>
+
+<h1 align="center">GrytRS</h1>
+
+<p align="center">
+  <a href="https://gryt.chat">Gryt</a>'s voice chat client, rewritten in Rust.<br>
+  The desktop runs on GPUI. The phones get native UI on top of the same Rust core.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-orange" alt="AGPL-3.0">
+  <img src="https://img.shields.io/badge/status-not%20safe%20yet-red" alt="Not safe yet">
+</p>
 
 > [!CAUTION]
 > **This is not a safe release.** Don't use it for anything you need to keep private or working.
@@ -13,9 +28,106 @@
 >
 > The TypeScript client is still the one Gryt ships. If you try this one anyway, please report what breaks. There's more in Gryt's [AI policy](https://docs.gryt.chat/docs/about/ai).
 
-Planning and prototype for a native Rust Gryt client: GPUI on desktop, a shared Rust core, native UI on phones.
+## What's in here
 
-## Comments
+The app side:
 
-No code comments by default, doc comments included. A one-line trap note, `// SAFETY:` and licence notices stay.
-`node scripts/check-comments.mjs` fails on anything else; run it before committing (there is no CI).
+| Crate | What it does |
+|---|---|
+| `gryt-core` | The protocol, sign-in, keys and encryption (MLS for DMs). No UI and no DOM, so every app shares it. |
+| `gryt-session` | The state of a connection: who you are, the server, voice, messages. |
+| `gryt-desktop` | The macOS, Windows and Linux app, built on GPUI. |
+| `gryt-ffi` | The bridge to the phones. `apple/` is SwiftUI and `android/` is Compose, both over this. |
+| `gryt-voice-engine` | Links Gryt's native voice engine. |
+| `gryt-helper` | A small helper process for game detection and Discord Rich Presence. |
+| `gryt-addon`, `gryt-plugin` | Client add-ons and server plugins. |
+
+Ports of Gryt's services, for testing against. Gryt doesn't run any of these:
+
+| Crate | Port of |
+|---|---|
+| `gryt-server` | The Gryt server |
+| `gryt-sfu` | The SFU that forwards voice and video |
+| `gryt-push` | The push relay |
+| `gryt-reports` | The bug report service |
+| `gryt-image-worker` | The image worker for avatars and thumbnails |
+| `gryt-cli`, `gryt-bot` | The `gryt` command and the bot |
+| `gryt-quicbench` | A benchmark of QUIC against Gryt's sealed UDP |
+
+Voice and video go over Gryt's own sealed UDP, not WebRTC. [TRANSPORT.md](TRANSPORT.md) has why, and [QUIC-BENCH.md](QUIC-BENCH.md) has the numbers that ruled out QUIC.
+
+## Dependencies
+
+Gryt keeps dependencies few and writes what it reasonably can itself. This repo adds one test: if Gryt doesn't use a feature, we don't take a library that carries it. The Socket.IO client is the worked example. It's about 200 lines of our own on top of `tokio-tungstenite`, because Gryt only speaks a small part of the protocol. [DEPENDENCIES.md](DEPENDENCIES.md) has the full reasoning.
+
+The big ones we do use:
+
+- **[GPUI](https://github.com/Gryt-chat/zed-gpui)**, Zed's UI framework, from our own fork (more below)
+- **tokio**, **rustls** and **tokio-tungstenite** for networking
+- **ring**, **p256**, **ed25519-dalek**, **x25519-dalek** and **aes-gcm** for keys and encryption
+- **openmls** for encrypted DMs
+- **wasmtime** for add-ons
+- **wry** for embedded web content like video embeds
+
+## Our GPUI fork
+
+The desktop app pulls GPUI from **[Gryt-chat/zed-gpui](https://github.com/Gryt-chat/zed-gpui)**. It's Zed at `b5cd310`, plus what Gryt needed and GPUI didn't have:
+
+- **Video under the UI.** Underlays on macOS and Windows: a native layer under GPUI's, seen through a hole with rounded corners.
+- **Screen capture** on macOS, for screen sharing.
+- **Backdrop blur**, drawn on Metal and DirectX.
+- **Emoji that look right.** Apple Color Emoji at Chromium's size, and COLRv1 emoji through Direct2D on Windows.
+- **Text.** Font size and letter spacing per text run.
+- **Zoom.** Page zoom for the whole window, and scale per element.
+- **Testing hooks.** Render a window to an image, and read a frame's layout the way you'd read the DOM.
+- **Accessibility.** Nodes are named by their text.
+- **Linux.** Hiding a window, and raising it with an activation token.
+
+GPUI is Apache-2.0, and every file we changed is marked. [GPUI.md](GPUI.md) lists the GPUI behaviours that cost us time to find.
+
+## Building
+
+You need stable Rust and dav1d for AVIF images:
+
+| OS | dav1d |
+|---|---|
+| macOS | `brew install dav1d` |
+| Linux | `libdav1d-dev` from your package manager |
+| Windows | vcpkg, see the Windows section in [PORT.md](PORT.md) |
+
+Then:
+
+```sh
+cargo run -p gryt-desktop --release
+```
+
+Before a PR, run what CI runs:
+
+```sh
+node scripts/check-comments.mjs
+scripts/check-core-deps.sh
+cargo test --workspace
+```
+
+## Docs
+
+| File | About |
+|---|---|
+| [PORT.md](PORT.md) | Everything that's ported, and what isn't yet |
+| [PLAN.md](PLAN.md) | Why there's a Rust client at all |
+| [CORE.md](CORE.md) | What goes in `gryt-core`, `gryt-session` and the apps |
+| [MOBILE.md](MOBILE.md) | The phone apps |
+| [MOTION.md](MOTION.md) | Animations, transitions and drags |
+| [RENDER.md](RENDER.md) | How the desktop redraws |
+| [SERVER.md](SERVER.md), [SFU.md](SFU.md), [PUSH.md](PUSH.md), [REPORTS.md](REPORTS.md), [IMAGE_WORKER.md](IMAGE_WORKER.md), [CLI.md](CLI.md) | The service ports |
+| [ADDONS.md](ADDONS.md), [PLUGINS.md](PLUGINS.md), [BRIDGE-VOICE.md](BRIDGE-VOICE.md) | Add-ons, plugins and the Discord voice bridge |
+
+## Contributing
+
+No code comments by default, doc comments included. A one-line note on a trap, `// SAFETY:` and licence notices stay. `node scripts/check-comments.mjs` fails on anything else.
+
+Outside contributors sign Gryt's CLA before anything of theirs merges.
+
+## License
+
+AGPL-3.0-or-later, like the rest of Gryt, with the same two extra terms under section 7. A work based on this one keeps the "Based on Gryt" credit on its About screen, and the license gives no rights to the Gryt name or logos. See [LICENSE](LICENSE). The GPUI fork stays Apache-2.0.
