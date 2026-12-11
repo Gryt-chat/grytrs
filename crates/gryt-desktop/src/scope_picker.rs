@@ -37,6 +37,35 @@ pub enum Target {
     Template,
 }
 
+static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PENDING: std::sync::Mutex<Option<gryt_core::session::Command>> = std::sync::Mutex::new(None);
+
+pub fn later(this: &Client, command: gryt_core::session::Command, cx: &mut Context<Client>) {
+    *PENDING.lock().expect("pending scope") = Some(command);
+    let saves = SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let commands = this.commands.clone();
+    cx.spawn(async move |_, cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+        if SAVES.load(std::sync::atomic::Ordering::Relaxed) == saves {
+            if let Some(command) = PENDING.lock().expect("pending scope").take() {
+                let _ = commands.send(command);
+            }
+        }
+    })
+    .detach();
+}
+
+pub fn flush(this: &Client) {
+    if let Some(command) = cancel() {
+        let _ = this.commands.send(command);
+    }
+}
+
+pub fn cancel() -> Option<gryt_core::session::Command> {
+    SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PENDING.lock().expect("pending scope").take()
+}
+
 pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Client>) -> AnyElement {
     let mut roles = state.roles.clone();
     roles.sort_by_key(|r| r.rank);
@@ -135,7 +164,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                                         if !disabled {
                                             match target {
                                                 Target::Scope => {
-                                                    this.click_scope_cell(&role_id, &permission)
+                                                    this.click_scope_cell(&role_id, &permission, cx)
                                                 }
                                                 Target::Template => {
                                                     this.click_template_cell(&role_id, &permission)
