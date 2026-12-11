@@ -8878,12 +8878,13 @@ impl Client {
         if failed {
             return self.failed_send(message_id, false);
         }
-        if let Some((conversation_id, mls)) = self.dm_shown() {
+        let group = group_dm::open_group(&self.shared.lock().expect("ui state"));
+        if group.is_none() && let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Delete { id: message_id.into() };
             let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
             return;
         }
-        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+        let Some(conversation_id) = group.or_else(|| self.shared.lock().expect("ui state").open.clone()) else {
             return;
         };
         let _ = self.commands.send(Command::Delete {

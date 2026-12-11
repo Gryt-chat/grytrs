@@ -4456,7 +4456,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `useChatActions` sends one for any row that isn't MLS.
       Still missing: the Not encrypted popover, and
       with it Stop marking messages here. A sealed message has no Edit until
-      GRYT-2583 settles how an edit is sealed.
+      GRYT-2583 settles how an edit is sealed. Deleting one of its rows sends
+      plain `chat:delete`, as `confirmDelete` in `useChatActions` does.
 - [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)
       and `Flight::for_content` (client-rs#712): only a new message asks for the
       "Update Gryt" line, and the notification line is sealed to each phone whose
