@@ -52,7 +52,7 @@ const ITEM: &str = "account";
 const PENDING_ITEM: &str = "account-pending";
 
 fn dev_path(item: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os("GRYT_RS_SEED_FILE").map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
+    crate::seed_store::dev_seed_file().map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
 }
 
 #[cfg(not(target_os = "macos"))]
