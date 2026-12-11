@@ -47,8 +47,7 @@ pub(crate) async fn read(headers: &HeaderMap, body: Incoming, limit: usize) -> R
         return Err(invalid(StatusCode::UNSUPPORTED_MEDIA_TYPE, &format!("unsupported charset \"{}\"", charset.to_uppercase())));
     }
     let bytes = read_bytes(headers, body, limit).await?;
-    // iconv-lite drops a BOM on the way in. shortcut: UTF-16 bodies read as UTF-8.
-    let text = String::from_utf8_lossy(&bytes);
+    let text = decode(&bytes, &charset);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     if text.is_empty() {
         return Ok(json!({}));
@@ -56,6 +55,19 @@ pub(crate) async fn read(headers: &HeaderMap, body: Incoming, limit: usize) -> R
     let first = text.trim_start_matches([' ', '\t', '\n', '\r']).chars().next();
     let parsed = matches!(first, Some('{' | '[')).then(|| serde_json::from_str::<Value>(text).ok()).flatten();
     parsed.ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "invalid_json", "The body isn't valid JSON."))
+}
+
+fn decode(bytes: &[u8], charset: &str) -> String {
+    let (big, bytes) = match (charset, bytes) {
+        ("utf-16be", _) => (true, bytes),
+        ("utf-16le", _) => (false, bytes),
+        ("utf-16", [0xfe, 0xff, rest @ ..]) => (true, rest),
+        ("utf-16", [0xff, 0xfe, rest @ ..]) => (false, rest),
+        ("utf-16", _) => (false, bytes),
+        _ => return String::from_utf8_lossy(bytes).into_owned(),
+    };
+    let units = bytes.chunks_exact(2).map(|p| if big { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) });
+    char::decode_utf16(units).map(|c| c.unwrap_or('\u{fffd}')).collect()
 }
 
 async fn read_bytes(headers: &HeaderMap, body: Incoming, limit: usize) -> Result<Vec<u8>, Res> {
@@ -96,5 +108,33 @@ fn inflate(mut r: impl Read, limit: usize) -> Result<Vec<u8>, Res> {
         Ok(_) if out.len() > limit => Err(too_large(limit)),
         Ok(_) => Ok(out),
         Err(_) => Err(invalid(StatusCode::BAD_REQUEST, "incorrect header check")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode;
+
+    fn utf16(text: &str, big: bool) -> Vec<u8> {
+        text.encode_utf16().flat_map(|u| if big { u.to_be_bytes() } else { u.to_le_bytes() }).collect()
+    }
+
+    #[test]
+    fn utf16_bodies_decode_by_charset_and_bom() {
+        let text = "{\"a\":\"æ😀\"}";
+        assert_eq!(decode(&utf16(text, false), "utf-16le"), text);
+        assert_eq!(decode(&utf16(text, true), "utf-16be"), text);
+        assert_eq!(decode(&utf16(text, false), "utf-16"), text);
+        let mut be = vec![0xfe, 0xff];
+        be.extend(utf16(text, true));
+        assert_eq!(decode(&be, "utf-16"), text);
+        let mut le = vec![0xff, 0xfe];
+        le.extend(utf16(text, false));
+        assert_eq!(decode(&le, "utf-16"), text);
+    }
+
+    #[test]
+    fn utf8_stays_utf8() {
+        assert_eq!(decode("{\"a\":\"æ\"}".as_bytes(), "utf-8"), "{\"a\":\"æ\"}");
     }
 }
