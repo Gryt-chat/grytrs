@@ -4441,6 +4441,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       tooltip as `MessageRow` draws them (GRYT-2584; unit tests only, not run
       against a server yet). A `chat:error` with no nonce, which is how the
       server refuses a page, clears Loading older messages (GRYT-2666).
+      A reaction on one of its rows goes out as plain `chat:react`, as
+      `useChatActions` sends one for any row that isn't MLS.
       Still missing: the Not encrypted popover, and
       with it Stop marking messages here. A sealed message has no Edit until
       GRYT-2583 settles how an edit is sealed.
