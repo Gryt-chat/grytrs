@@ -1800,7 +1800,7 @@ impl Render for Composer {
                 .flex()
                 .gap(px(if self.roomy { 11.0 } else { 8.0 }))
                 .when(self.min_rows == 0, |d| d.items_center().h(px(self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 }))))
-                .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)))
+                .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)).when_some(self.height, |d, h| d.min_h(px(h))))
                 .w_full()
                 .when(!self.bare, |d| {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
