@@ -144,11 +144,11 @@ fn form(s: &add_server::AddServer, c: &Client, cx: &mut Context<Client>) -> AnyE
         .into_any_element()
 }
 
-fn desktop_note() -> AnyElement {
+pub fn desktop_note(centered: bool) -> AnyElement {
     let (before, link, after) = a::WELCOME_NO_HOST;
     div()
         .flex()
-        .justify_center()
+        .when(centered, |d| d.justify_center())
         .text_size(px(t::TEXT_XS))
         .line_height(px(16.0))
         .text_color(rgb(t::NEUTRAL_11))
@@ -191,7 +191,7 @@ fn start_your_own(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
         .gap_7()
         .child(crate::create_server::rule(a::WELCOME_OR))
         .child(cards)
-        .children((!can_host).then(desktop_note))
+        .children((!can_host).then(|| desktop_note(true)))
         .children(show_official.then(|| div().relative().child(crate::create_server::community_chip(cx)).child(crate::tour::anchor("official-server"))))
         .into_any_element()
 }
