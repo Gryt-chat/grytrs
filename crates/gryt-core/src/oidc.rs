@@ -125,6 +125,14 @@ pub fn action_status(query_string: &str) -> Option<String> {
     query_string.trim_start_matches('?').split('&').find_map(|pair| pair.strip_prefix("kc_action_status=").map(form_decode))
 }
 
+pub fn action_callback(query_string: &str, expected_state: &str) -> Result<Option<String>, String> {
+    check_state(query_string, expected_state)?;
+    match action_status(query_string) {
+        Some(s) if s == "error" => Err("That didn't go through. Try again.".into()),
+        status => Ok(status),
+    }
+}
+
 pub fn registered(created_at_secs: i64) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let (y, m, d) = crate::discord_import::ymd(created_at_secs * 1000);
@@ -223,6 +231,14 @@ mod tests {
         assert!(check_state("kc_action_status=success&state=s", "s").is_ok());
         assert!(check_state("kc_action_status=success", "s").is_err());
         assert!(check_state("state=s&state=t", "s").is_err());
+    }
+
+    #[test]
+    fn an_action_that_failed_or_is_not_ours_stops_before_the_exchange() {
+        assert!(action_callback("code=c&kc_action_status=error&state=s", "s").is_err());
+        assert!(action_callback("code=c&kc_action_status=cancelled&state=x", "s").is_err());
+        assert_eq!(action_callback("code=c&kc_action_status=cancelled&state=s", "s"), Ok(Some("cancelled".into())));
+        assert_eq!(action_callback("code=c&state=s", "s"), Ok(None));
     }
 
     #[test]
