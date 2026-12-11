@@ -80,7 +80,7 @@ pub struct Mls {
 }
 
 pub enum Processed {
-    Application(Vec<u8>),
+    Application(Vec<u8>, DeviceCertificate),
     Handshake { removed: bool },
     Own,
 }
@@ -330,8 +330,9 @@ impl Mls {
         }
         let processed = group.process_message(&self.provider, message).map_err(|e| e.to_string())?;
         let sender = processed.sender().clone();
+        let certificate = device_certificate::read(processed.credential().serialized_content(), &self.scope);
         match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes())),
+            ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes(), certificate?)),
             ProcessedMessageContent::ProposalMessage(p) => {
                 if !dm_proposal(&p) {
                     return Err(NOT_IN_A_DM.into());
@@ -489,7 +490,7 @@ mod tests {
         a.merge(&mut ga).unwrap();
         let mut gb = b.join(&welcome).unwrap();
         let m = b.encrypt(&mut gb, b"hei").unwrap();
-        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t) if t == b"hei"));
+        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t, _) if t == b"hei"));
         assert!(matches!(b.process(&mut gb, &m), Ok(Processed::Own) | Err(_)));
 
         let wary = member(3, false);
@@ -529,6 +530,6 @@ mod tests {
         assert_eq!(b.process(&mut gb, &commit).err().unwrap(), "An external join may only bring in a device of somebody already in this DM.");
         assert_eq!(gb.epoch(), epoch);
         let m = a.encrypt(&mut ga, b"still here").unwrap();
-        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t) if t == b"still here"));
+        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t, _) if t == b"still here"));
     }
 }

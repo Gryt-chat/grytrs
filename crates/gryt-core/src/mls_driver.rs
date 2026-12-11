@@ -549,15 +549,18 @@ impl Driver {
                     self.events.on_undecryptable(conversation_id, e.seq, "bad_proposal");
                 }
             }
-            _ if e.sender_server_user_id == self.me && e.sender_device_id == self.device_id() => {}
             _ if e.epoch >= rec.joined_epoch => match self.mls.process(group, &e.data) {
-                Ok(Processed::Application(plaintext)) => {
+                Ok(Processed::Own) => {}
+                Ok(Processed::Application(plaintext, sender))
+                    if sender.device_id == e.sender_device_id
+                        && self.pins.person_of(conversation_id, &sender.person_public_key).as_ref() == Some(&e.sender_server_user_id) =>
+                {
                     self.events.on_message(Decrypted {
                         conversation_id: conversation_id.into(),
                         seq: e.seq,
                         epoch: e.epoch,
                         sender_server_user_id: e.sender_server_user_id.clone(),
-                        sender_device_id: e.sender_device_id.clone(),
+                        sender_device_id: sender.device_id,
                         plaintext,
                         created_at: e.created_at.clone(),
                     });
@@ -1646,5 +1649,74 @@ mod takes_turns {
         let calls = (0..3).map(|_| Driver::call_in(&shared, "mls:keypackages:claim", json!({}), vec![]));
         assert!(futures_util::future::join_all(calls).await.iter().all(|r| r.is_ok()));
         assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod sender_from_leaf {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use rand_core::OsRng;
+
+    const SCOPE: &str = "srv:leaf";
+
+    struct Pins(HashMap<[u8; 32], String>);
+    impl MlsPins for Pins {
+        fn person_of(&self, _: &str, key: &[u8; 32]) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn seen_on_mls(&self, _: &str) -> bool {
+            false
+        }
+        fn mark_seen_on_mls(&self, _: &str) {}
+    }
+
+    #[derive(Clone, Default)]
+    struct Seen(Arc<Mutex<Vec<String>>>);
+    impl MlsEvents for Seen {
+        fn on_message(&mut self, m: Decrypted) {
+            self.0.lock().unwrap().push(format!("{} {} {}", m.sender_server_user_id, m.sender_device_id, String::from_utf8(m.plaintext).unwrap()));
+        }
+        fn on_undecryptable(&mut self, _: &str, seq: u64, reason: &str) {
+            self.0.lock().unwrap().push(format!("{seq} {reason}"));
+        }
+    }
+
+    #[test]
+    fn the_sender_is_the_leaf_and_the_log_labels_must_match_it() {
+        let (alice_seed, bob_seed): ([u8; 32], [u8; 32]) = (std::array::from_fn(|i| i as u8 + 1), std::array::from_fn(|i| i as u8 + 2));
+        let person = |seed: &[u8; 32]| person_key::derive(seed, SCOPE).unwrap().public_key;
+        let pins = Pins(HashMap::from([(person(&alice_seed), "alice".to_string()), (person(&bob_seed), "bob".to_string())]));
+        let seen = Seen::default();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut d = Driver::open(None, alice_seed, SCOPE, "laptop", "alice", Wire::new(tx), Arc::new(pins), Box::new(seen.clone()), Box::new(|_| {})).unwrap();
+        let mine = d.device_id().to_string();
+        let bob = Mls::new(MlsDevice::from_parts(&bob_seed, SCOPE, "phone", &mine, SigningKey::generate(&mut OsRng), now_s()).unwrap(), SCOPE, |_| true);
+
+        d.trust("c");
+        let mut group = d.mls.create_group(None).unwrap();
+        let welcome = d.mls.add(&mut group, &[bob.key_package(now_s()).unwrap().0], now_s()).unwrap().welcome.unwrap();
+        d.mls.merge(&mut group).unwrap();
+        let epoch = group.epoch().as_u64();
+        let record = GroupRecord { group_id: hex(group.group_id().as_slice()), cursor: 0, joined_epoch: epoch, pending_commit: None };
+        d.records.groups.insert("c".into(), record);
+        let mut bobs = bob.join(&welcome).unwrap();
+
+        let mut seq = 0;
+        let mut apply = |d: &mut Driver, group: &mut MlsGroup, data: Vec<u8>, who: &str, device: &str| {
+            seq += 1;
+            let e = LogEntry { conversation_id: "c".into(), group_id: String::new(), seq, kind: "message".into(), epoch, sender_server_user_id: who.into(), sender_device_id: device.into(), data, created_at: String::new() };
+            assert!(d.apply_entry("c", group, &e));
+        };
+        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"relabelled").unwrap(), "carol", &mine);
+        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"posing as this device").unwrap(), "alice", &mine);
+        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"wrong device").unwrap(), "bob", "other");
+        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"hei").unwrap(), "bob", &mine);
+        let own = d.mls.encrypt(&mut group, b"own").unwrap();
+        apply(&mut d, &mut group, own, "bob", &mine);
+        apply(&mut d, &mut group, bob.encrypt(&mut bobs, b"igjen").unwrap(), "bob", &mine);
+
+        let expected = ["1 undecryptable".to_string(), "2 undecryptable".into(), "3 undecryptable".into(), format!("bob {mine} hei"), format!("bob {mine} igjen")];
+        assert_eq!(*seen.0.lock().unwrap(), expected);
     }
 }
