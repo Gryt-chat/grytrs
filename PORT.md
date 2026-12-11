@@ -3438,10 +3438,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       carries the sender's face, cut to a circle, the way Gryt's does. A
       click on a toast from an earlier run opens its channel too. That goes
       through a COM activator, which the `AppUserModelId` registry key
-      names. A clicked toast leaves the centre. Not yet on Windows: a click
-      with the port closed. Windows never runs the per-user `LocalServer32`
-      command. Here `CoCreateInstance` gives `REGDB_E_CLASSNOTREG` even for
-      a throwaway class pointing at `cmd.exe`, so the cause is still open.
+      names. A clicked toast leaves the centre. With the port closed, COM
+      starts it through the per-user `LocalServer32` command with
+      `-Embedding`, and the window comes up. Checked on Windows by asking
+      COM for the activator from a normal shell (the earlier
+      `REGDB_E_CLASSNOTREG` came from a sandboxed test whose registry writes
+      Windows never saw). A real click on an old toast is still to be done.
       The right-click level menu
       on a channel and a folder is in the channel-menu row.
 - [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
