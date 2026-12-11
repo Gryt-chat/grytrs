@@ -44,6 +44,11 @@ pub async fn fetch(file_id: &str) -> Result<gryt_core::http::Response, gryt_core
     Ok(r)
 }
 
+pub fn waiting_for_address(file_id: &str) -> bool {
+    let shared = FILES.lock().expect("sealed files").get(file_id).map(|f| f.shared.clone());
+    shared.is_some_and(|s| s.lock().expect("ui state").server_file_url(file_id, false).is_none())
+}
+
 pub fn clear_temp() {
     let _ = std::fs::remove_dir_all(std::env::temp_dir().join("gryt-dm-files"));
 }
