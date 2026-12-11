@@ -242,7 +242,7 @@ pub fn pane(
         .children(list.is_empty().then(|| {
             div()
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::MUTED))
+                .text_color(rgb(t::TEXT))
                 .child("No custom emojis yet.")
         }))
         .children((!list.is_empty()).then(|| {
