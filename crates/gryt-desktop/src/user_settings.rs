@@ -617,18 +617,27 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(name));
         div().flex().flex_col().gap_2().child(head).child(body)
     }).collect();
-    let link = div().flex().flex_wrap().gap_2()
-        .child(ui::button("settings-link-device", ui::Tone::Primary, ui::Size::Small).child(us::LINK_DEVICE).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+    let needs_key = c.servers.iter().any(|s| s.shared.lock().expect("ui state").awaiting_link);
+    let approve = ui::button("settings-link-device", if needs_key { ui::Tone::Ghost } else { ui::Tone::Primary }, ui::Size::Small)
+        .child(if needs_key { us::ANOTHER_DEVICE } else { us::LINK_DEVICE })
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").linking.approve = Some(crate::linking::Approver::Code { wrong: false });
             cx.notify();
-        })))
-        .child(ui::button("settings-new-device", ui::Tone::Ghost, ui::Size::Small).child(us::NEW_DEVICE).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        }));
+    let new_device = ui::button("settings-new-device", if needs_key { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Small)
+        .child(if needs_key { us::LINK_THIS } else { us::NEW_DEVICE })
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             crate::pairing::open_link(this);
             cx.notify();
-        })));
+        }));
+    let (title, text, link) = if needs_key {
+        (us::LINK_THIS, us::LINK_THIS_TEXT, div().flex().flex_wrap().gap_2().child(new_device).child(approve))
+    } else {
+        (us::LINK_DEVICE, us::LINK_DEVICE_TEXT, div().flex().flex_wrap().gap_2().child(approve).child(new_device))
+    };
     container()
         .child(heading(us::DEVICES_TITLE))
-        .child(group(us::LINK_DEVICE, us::LINK_DEVICE_TEXT).child(link))
+        .child(group(title, text).child(link))
         .child(group(od::TITLE, od::DESCRIPTION).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
             ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).self_start().child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 let now = crate::now_ms();
