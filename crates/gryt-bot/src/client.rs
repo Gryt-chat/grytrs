@@ -909,11 +909,20 @@ mod tests {
         let host = listener.local_addr().unwrap().to_string();
         let server = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
-            let mut got = vec![0u8; 4096];
-            let n = sock.read(&mut got).await.unwrap();
+            // The client writes the headers and the body separately, so one read can stop short of the file.
+            let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+            loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).to_lowercase();
+                let len = text.split("content-length: ").nth(1).and_then(|v| v.lines().next()?.trim().parse::<usize>().ok());
+                if n == 0 || text.split_once("\r\n\r\n").zip(len).is_some_and(|((_, body), len)| body.len() >= len) {
+                    break;
+                }
+            }
             let reply = r#"{"avatarFileId":"f_1"}"#;
             sock.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len()).as_bytes()).await.unwrap();
-            String::from_utf8_lossy(&got[..n]).into_owned()
+            String::from_utf8_lossy(&got).into_owned()
         });
         let bot = GrytBot::new(GrytBotOptions { host, ..Default::default() });
         assert!(bot.set_avatar(b"x", "a.png", "image/png").await.unwrap_err().message.contains("upload_avatar_image"));
