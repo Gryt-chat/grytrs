@@ -62,6 +62,8 @@ pub struct Member {
 #[derive(Default)]
 pub(crate) struct MemberState {
     rate: Bucket,
+    controls: Bucket,
+    pub(crate) resend_credit: usize,
     pub(crate) video: Option<Box<crate::video::Kept>>,
     pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
 }
@@ -175,7 +177,7 @@ impl Hub {
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
         if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
             let s = self.state.lock().unwrap();
-            if !m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst) {
+            if !m.st.lock().unwrap().controls.allow(now, crate::video::CONTROL_RATE, crate::video::CONTROL_BURST) {
                 return;
             }
             let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now);
@@ -201,6 +203,12 @@ impl Hub {
             m.st.lock().unwrap().video.get_or_insert_default().keep(crate::video::piece_of(b), out.clone());
         }
         drop(s);
+        if self.kind.controls {
+            for o in &others {
+                let mut st = o.st.lock().unwrap();
+                st.resend_credit = (st.resend_credit + out.len()).min(crate::video::RESEND_CREDIT_MAX);
+            }
+        }
         let bytes = m.counters(self);
         bytes.ingress.fetch_add(b.len() as u64, Ordering::Relaxed);
         bytes.egress.fetch_add((out.len() * others.len()) as u64, Ordering::Relaxed);
