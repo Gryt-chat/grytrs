@@ -12162,6 +12162,13 @@ impl Render for Client {
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
+                let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
+                    if st.picking_for.is_none() && !on_row && st.card.take().is_some() {
+                        cx.notify();
+                    }
+                })).child(card);
                 let beside_friend = view.card.as_deref().and_then(|id| probe::drawn_since(&format!("friend-row:{id}"), now_ms() - 250));
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     _ if beside_friend.is_some() => {
@@ -12352,7 +12359,14 @@ impl Render for Client {
                 this.away_flip(away::input());
                 this.voice_activity();
                 if e.keystroke.key == "escape" {
-                    tour::escape(&mut this.shared.lock().expect("ui state"));
+                    let mut st = this.shared.lock().expect("ui state");
+                    tour::escape(&mut st);
+                    if st.picking_for.take().is_some() || (!st.card_menu && st.card.take().is_some()) {
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                 }
                 if display::zoom_key(e) {
                     cx.stop_propagation();
@@ -12361,6 +12375,11 @@ impl Render for Client {
             }))
             .capture_action(cx.listener(|this, _: &composer::Submit, _, cx| this.terms_not_now(cx)))
             .capture_action(cx.listener(|this, _: &composer::Cancel, _, cx| {
+                if this.shared.lock().expect("ui state").picking_for.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 this.terms_not_now(cx);
                 if voice_view::leave_focus() {
                     cx.notify();
