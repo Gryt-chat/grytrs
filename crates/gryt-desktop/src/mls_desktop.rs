@@ -19,7 +19,7 @@ pub enum Job {
     Ready { scope: String, me: String },
     Push(Push),
     Members(Vec<Member>),
-    Conversations(Vec<Conversation>),
+    Conversations(Vec<Conversation>, bool),
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
@@ -105,9 +105,9 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let job = match event {
         Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
         Event::Members(list) => Job::Members(list.clone()),
-        Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone()),
+        Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone(), true),
         Event::DirectOpened(c) => {
-            let _ = jobs.send(Job::Conversations(vec![(**c).clone()]));
+            let _ = jobs.send(Job::Conversations(vec![(**c).clone()], false));
             Job::Opened { conversation_id: c.conversation_id.clone() }
         }
         _ => return,
@@ -586,6 +586,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut answered: std::collections::HashSet<String> = Default::default();
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
+        let mut listed = false;
+        let mut before_list: Option<(String, String)> = None;
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).min() {
                 None => rx.recv().await,
@@ -615,6 +617,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             let Some(job) = next else { break };
             match job {
                 Job::Ready { scope, me } => {
+                    if !listed {
+                        before_list = Some((scope, me));
+                        let _ = session.send(Command::ListDirectMessages);
+                        continue;
+                    }
                     if removed_here(&scope) {
                         for kind in ["archive", "state"] {
                             if let Some(p) = file(&scope, kind) {
@@ -693,6 +700,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                     }
                     if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
                         if let Err(e) = d.start().await {
                             eprintln!("mls      start: {e}");
                         }
@@ -721,18 +729,27 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                     }
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
                     let host = shared.lock().expect("ui state").host.clone();
                     for conversation_id in crate::history_asks::due(&host, |id| list.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
                         let _ = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
                     }
                     members = list;
                 }
-                Job::Conversations(list) => {
+                Job::Conversations(list, full) => {
                     for c in list {
                         conversations.insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
                     }
                     if let Some(p) = &people {
                         *p.members.lock().expect("members") = conversations.clone();
+                    }
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
+                    if full && !std::mem::replace(&mut listed, true) && let Some((scope, me)) = before_list.take() {
+                        let _ = again.send(Job::Ready { scope, me });
                     }
                     if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
                         waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
