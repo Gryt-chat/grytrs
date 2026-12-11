@@ -30,7 +30,8 @@ const MAX_DEVICES_PER_PERSON: usize = 100;
 const COMMIT_ATTEMPTS: usize = 5;
 const OWN_DEVICE_ADDS_AT_ONCE: usize = 20;
 const MAX_ATTACHMENT_IDS: usize = 10;
-const MAX_UNATTRIBUTED: usize = 500;
+const HELD_PER_CONVERSATION: usize = 50;
+const HELD_BYTES: usize = 2 * 1024 * 1024;
 const SENT_KEPT: usize = 256;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
@@ -129,6 +130,7 @@ pub trait MlsEvents: Send {
     fn on_group_lost(&mut self, _conversation_id: &str, _reason: &str) {}
     fn on_joined(&mut self, _conversation_id: &str, _group_id: &str) {}
     fn on_device_removed(&mut self) {}
+    fn on_held(&mut self, _conversation_id: &str, _count: usize) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -634,11 +636,16 @@ impl Driver {
     }
 
     fn hold_unattributed(&mut self, u: Unattributed) {
-        if self.records.unattributed.len() >= MAX_UNATTRIBUTED {
-            let oldest = self.records.unattributed.remove(0);
+        let c = u.conversation_id.clone();
+        self.records.unattributed.push(u);
+        let held = |d: &Self| d.records.unattributed.iter().filter(|x| x.conversation_id == c).count();
+        let bytes = |d: &Self| d.records.unattributed.iter().map(|x| x.plaintext.len()).sum::<usize>();
+        while held(self) > HELD_PER_CONVERSATION || (held(self) > 0 && bytes(self) > HELD_BYTES) {
+            let oldest = self.records.unattributed.iter().position(|x| x.conversation_id == c).expect("counted above");
+            let oldest = self.records.unattributed.remove(oldest);
             self.events.on_undecryptable(&oldest.conversation_id, oldest.seq, "undecryptable");
         }
-        self.records.unattributed.push(u);
+        self.events.on_held(&c, held(self));
     }
 
     pub fn retry_unattributed(&mut self) {
@@ -646,8 +653,26 @@ impl Driver {
             return;
         }
         let held = std::mem::take(&mut self.records.unattributed);
+        let (before, conversations): (usize, HashSet<String>) = (held.len(), held.iter().map(|u| u.conversation_id.clone()).collect());
         self.records.unattributed = held.into_iter().filter_map(|u| self.attribute(u)).collect();
+        if self.records.unattributed.len() == before {
+            return;
+        }
+        for c in conversations {
+            let n = self.records.unattributed.iter().filter(|u| u.conversation_id == c).count();
+            self.events.on_held(&c, n);
+        }
         self.persist();
+    }
+
+    pub fn note_held(&mut self) {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for u in &self.records.unattributed {
+            *counts.entry(u.conversation_id.clone()).or_default() += 1;
+        }
+        for (c, n) in counts {
+            self.events.on_held(&c, n);
+        }
     }
 
     async fn catch_up(&mut self, conversation_id: &str, group: &mut MlsGroup) -> Result<bool, Refusal> {
@@ -1846,6 +1871,18 @@ mod sender_from_leaf {
         p.from_bob("after", "bob", &mine);
         assert_eq!(p.seen(), [format!("bob {mine} while offline"), "2 undecryptable".into(), format!("bob {mine} after")]);
         assert!(p.d.records.unattributed.is_empty());
+    }
+
+    #[test]
+    fn a_conversation_holds_at_most_fifty_and_lets_go_of_its_oldest() {
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.pins.0.lock().unwrap().remove(&p.bob_key);
+        for i in 0..52 {
+            p.from_bob(&format!("{i}"), "bob", &mine);
+        }
+        assert_eq!(p.seen(), ["1 undecryptable".to_string(), "2 undecryptable".into()]);
+        assert_eq!(p.d.records.unattributed.len(), 50);
     }
 
     #[test]
