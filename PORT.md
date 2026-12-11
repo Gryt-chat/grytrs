@@ -3607,7 +3607,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
       sets and 5 messages. The Rust matches all of them. On macOS GrytRS
       updates itself (`updater.rs`, GRYT-2283): 10 s after launch and every
-      10 minutes it reads Gryt-chat/gryt's `releases.atom`, takes the newest
+      10 minutes it reads Gryt-chat/grytrs's `releases.atom`, takes the newest
       tag with a `latest-mac-rs.yml`, downloads its zip, checks the sha512
       and that the unpacked app is signed by Gryt's team, and swaps it in
       once nobody's in a call and the window is behind something. The app
