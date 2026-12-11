@@ -105,6 +105,7 @@ pub fn taken(name: &str) -> String {
 pub const HEADING: &str = "A role is a set of permissions and a rank. Permissions are what somebody may do; rank is who they may act on. Kicks, bans and role changes always refuse against an equal or higher rank.";
 pub const LOADING: &str = "Loading roles\u{2026}";
 pub const PICK_ONE: &str = "Pick a role to edit.";
+pub const AUTO: &str = "auto";
 pub const NAME_PLACEHOLDER: &str = "Name this role";
 pub const UNSAVED: &str = "unsaved";
 pub const BUILT_IN: &str = " \u{b7} built in";
