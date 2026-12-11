@@ -141,7 +141,10 @@ fn is_public_ipv4(octets: [u32; 4]) -> bool {
 pub fn reaches_loopback(host: &str) -> bool {
     let name = bare_hostname(host);
     let ip = name.split('%').next().unwrap_or_default().parse::<std::net::Ipv6Addr>().ok();
-    is_loopback_host(&name) || inet_aton(&name).is_some_and(|o| o[0] == 127) || ip.is_some_and(|ip| ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()))
+    let this_machine = |v4: std::net::Ipv4Addr| v4.is_loopback() || v4.octets()[0] == 0;
+    is_loopback_host(&name)
+        || inet_aton(&name).is_some_and(|o| matches!(o[0], 0 | 127))
+        || ip.is_some_and(|ip| ip.is_loopback() || ip.is_unspecified() || ip.to_ipv4_mapped().is_some_and(this_machine))
 }
 
 pub fn is_public_host(host: &str) -> bool {
@@ -657,7 +660,7 @@ mod tests {
 
     #[test]
     fn loopback_in_any_spelling() {
-        for name in ["127.0.0.1", "127.0.0.1.", "127.1", "0x7f000001", "localhost", "a.localhost", "::1", "[::1]:5000", "::ffff:127.0.0.1"] {
+        for name in ["127.0.0.1", "127.0.0.1.", "127.1", "0x7f000001", "localhost", "a.localhost", "::1", "[::1]:5000", "::ffff:127.0.0.1", "0.0.0.0", "0", "::", "[::]:5000", "::ffff:0.0.0.0"] {
             assert!(reaches_loopback(name), "{name}");
         }
         for name in ["10.0.0.2", "box.local", "fe80::1", "128.0.0.1"] {

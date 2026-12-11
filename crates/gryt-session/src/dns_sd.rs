@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn DNSServiceRefSockFD(sd: Ref) -> i32;
     fn DNSServiceProcessResult(sd: Ref) -> i32;
     fn DNSServiceRefDeallocate(sd: Ref);
+    fn if_nametoindex(name: *const c_char) -> u32;
     fn poll(fds: *mut PollFd, n: u32, timeout: i32) -> i32;
 }
 
@@ -91,7 +92,13 @@ extern "C" fn on_resolve(_: Ref, _: u32, iface: u32, err: i32, _: *const c_char,
         (name, &mut **raw, if txt.is_null() { &[][..] } else { std::slice::from_raw_parts(txt, txt_len as usize) })
     };
     let host = host.to_string_lossy().trim_end_matches('.').to_string();
-    raw.push(Raw::Resolved { name: name.clone(), host, port: u16::from_be(port), txt: txt.to_vec(), local: iface == LOCAL_ONLY });
+    raw.push(Raw::Resolved { name: name.clone(), host, port: u16::from_be(port), txt: txt.to_vec(), local: iface == LOCAL_ONLY || iface == loopback_index() });
+}
+
+fn loopback_index() -> u32 {
+    // SAFETY: a NUL-terminated literal. 0 means lo0 was not found, and must not match an index.
+    let lo = unsafe { if_nametoindex(c"lo0".as_ptr()) };
+    if lo == 0 { LOCAL_ONLY } else { lo }
 }
 
 fn found(name: String, host: String, port: u16, txt: &[u8], local: bool) -> Option<LanServer> {
