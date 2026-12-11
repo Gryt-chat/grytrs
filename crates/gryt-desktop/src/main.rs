@@ -44,6 +44,9 @@ mod video_send;
 #[cfg(target_os = "linux")]
 #[path = "pipewire_linux.rs"]
 mod pipewire;
+#[cfg(target_os = "linux")]
+#[path = "x11_share_linux.rs"]
+mod x11_share;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod share_health;
 #[cfg(windows)]

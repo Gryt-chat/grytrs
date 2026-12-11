@@ -30,6 +30,14 @@ impl Source {
         }
     }
 
+    pub(crate) fn x11(&self) -> Option<crate::x11_share::Target> {
+        match self {
+            Source::Monitor { session: 0, node, .. } => Some(crate::x11_share::Target::Monitor(*node as usize)),
+            Source::Window { session: 0, node, .. } => Some(crate::x11_share::Target::Window(*node)),
+            _ => None,
+        }
+    }
+
     fn session(&self) -> u64 {
         match self {
             Source::Monitor { session, .. } | Source::Window { session, .. } => *session,
@@ -78,7 +86,21 @@ pub fn forget_pick() {
     *PICKED.lock().unwrap() = None;
 }
 
+fn x11_sources() -> Vec<Source> {
+    let Some(conn) = crate::x11_share::Conn::open() else { return Vec::new() };
+    conn.list()
+        .into_iter()
+        .map(|i| match i.target {
+            crate::x11_share::Target::Window(id) => Source::Window { session: 0, node: id, title: i.title, width: i.width, height: i.height },
+            crate::x11_share::Target::Monitor(n) => Source::Monitor { session: 0, node: n as u32, width: i.width, height: i.height },
+        })
+        .collect()
+}
+
 pub fn list() -> Vec<Source> {
+    if crate::x11_share::active() {
+        return x11_sources();
+    }
     let mut picked = PICKED.lock().unwrap();
     if let Some(sources) = picked.as_ref() {
         return sources.clone();
@@ -119,14 +141,14 @@ async fn pick() -> ashpd::Result<Vec<Source>> {
     Ok(sources)
 }
 
-pub struct Thumbnailer;
+pub struct Thumbnailer(crate::x11_share::Conn);
 
 impl Thumbnailer {
     pub fn new() -> Option<Thumbnailer> {
-        None
+        crate::x11_share::Conn::open().map(Thumbnailer)
     }
 
-    pub fn of(&self, _: &Source, _: u32) -> Option<(u32, u32, Vec<u8>)> {
-        None
+    pub fn of(&self, source: &Source, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+        self.0.thumbnail(source.x11()?, max)
     }
 }

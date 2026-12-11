@@ -37,7 +37,11 @@ pub fn tracks() -> Vec<u8> {
 pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     let track = track.clamp(1, 63);
     stop_track(track);
-    let Some(portal) = portal_of(source) else { return eprintln!("share    that screen's portal session is gone") };
+    let portal = portal_of(source);
+    let x11 = source.x11();
+    if portal.is_none() && x11.is_none() {
+        return eprintln!("share    that screen's portal session is gone");
+    }
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let id = STARTS.fetch_add(1, Ordering::Relaxed);
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
@@ -57,7 +61,12 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     std::thread::Builder::new()
         .name("screen-share".into())
         .spawn(move || {
-            match portal.remote().and_then(|fd| Capture::open(fd, node)) {
+            let opened = match (&portal, x11) {
+                (Some(p), _) => p.remote().and_then(|fd| Capture::open(fd, node)).map(|(c, l)| (Box::new(c) as Box<dyn std::any::Any>, l)),
+                (None, Some(target)) => crate::x11_share::capture(target, fps).map(|(c, l)| (Box::new(c) as Box<dyn std::any::Any>, l)),
+                (None, None) => Err("no capture".to_string()),
+            };
+            match opened {
                 Ok((capture, latest)) => {
                     encode(track, fps, height, kbps, &latest, stop_rx);
                     drop(capture);
