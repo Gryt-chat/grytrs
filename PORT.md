@@ -1046,7 +1046,8 @@ here, ahead of everything else, against the TSX.
 - [x] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`: in. Each picked window has its own sound switch, as in Gryt, and each window's sound goes out on that window's track: the voice helper's `share include` takes several pids (voice#175) and tags each capture's packets. `ScreenAudioSourcesModal` is Windows only, as in Gryt: a sliders button next to Share while sound goes out. With window shares it lists only the shared windows, each one's switch. With a screen share it also has `Everything except Gryt` and the open windows, and the ticked apps go out on the screen's track. A window's sound never goes out on another window's track, and a viewer plays each shared window's sound as its own stream with its own volume, as Gryt does with one audio stream per share. `sharepicker audio open|whole|app <n>` drives it. Checked on macOS with `sharepicker fake` and unit tests. Checked on Windows (GRYT-2346) between two port windows, with two tone windows playing: two shared windows sent their sound on 0x81 and 0x82, and muting one left the other. A screen share showed the sliders button, and the modal listed `Everything except Gryt` and the open windows. With one tone window ticked, the viewer heard it and went silent when that app quit, while the other kept playing. A viewer only gets share sound while watching the share. `share stats` on Windows counts `audioOut` and `audioIn`, as on macOS.
 - [x] `CameraControl`, `CameraPreview`, `cameraFields`, on macOS, Windows
       and Linux. A webcam was checked by hand on 2026-12-11 and worked.
-      Left: Keep my face centered on a real face (Vision on the Mac).
+      Left: Keep my face centered on a real face on the Mac (Vision).
+      Windows was checked by hand with a real face on 2026-12-11.
       `camera_mac.rs` runs an AVCaptureSession whose data output
       hands frames to a small Objective-C delegate, encodes them with the
       share's VideoToolbox encoder and sends them on track 0 of the call's
@@ -1169,7 +1170,7 @@ here, ahead of everything else, against the TSX.
       the picture's left and right edges. Keep my face centered runs on
       Windows too (#940): UltraFace through Windows ML on the GPU, 1.5 to
       5 ms a look, with a second look around the last face when the whole
-      frame finds none. The camera follows the viewers' reports through a live bitrate on the hardware encoder, and stops encoding while nobody watches, with a keyframe when someone comes back (#934).
+      frame finds none. Checked by hand with a real face on 2026-12-11. The camera follows the viewers' reports through a live bitrate on the hardware encoder, and stops encoding while nobody watches, with a keyframe when someone comes back (#934).
       Checked with the synthetic camera and a Cam Link 4K at 1920x1080: about 31 fps watched, none while the viewer was out of the call, and 32-34 again each time over four rounds.
       The Cam Link had no signal, so its frames were black and rate control had nothing to react to. With a signal (2026-12-10), the 1 ms timer kept the rate at about 3.7 Mbit/s at 1080p30 where it had fallen to the floor (#1096), and releasing frames on the camera's own clock took a 60 fps camera from 56-58 fps at the viewer to 59.4-60.2 (#1098).
       Windows' camera privacy switch fails the open with E_ACCESSDENIED, which now reads "Camera access was denied. Check your permissions." as Gryt's NotAllowedError does, rather than "in use by another application". Unit-tested only: the switch is on here and wasn't turned off for it.
