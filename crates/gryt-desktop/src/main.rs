@@ -677,6 +677,7 @@ pub struct Shared {
     pub identity_confirm: Option<user_settings::IdentityConfirm>,
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
     pub report_user: Option<gryt_core::report_user::Draft>,
+    pub report_host: Option<String>,
     pub bug_report: Option<bug_report::Form>,
     pub plugins_open: bool,
     pub discord_dialog: Option<discord_import::Dialog>,
@@ -800,6 +801,7 @@ pub struct Shared {
     pub poll: poll_dialog::Draft,
     pub card: Option<String>,
     pub card_who: bool,
+    pub card_host: Option<String>,
     pub card_menu: bool,
     pub card_menu_at: usize,
     pub card_menu_keyed: bool,
@@ -4296,6 +4298,35 @@ impl Client {
         };
         st.card_who = false;
         st.card_menu = false;
+        st.card_host = None;
+    }
+
+    pub fn open_friend_card(&mut self, host: &str, id: &str) {
+        let active = self.shared.lock().expect("ui state").host.clone();
+        let mut hosts: Vec<&Server> = self.servers.iter().collect();
+        hosts.sort_by_key(|s| s.host != host);
+        let Some(found) = hosts.into_iter().find(|s| s.shared.lock().expect("ui state").members.iter().any(|m| m.id == id)).map(|s| s.host.clone()) else { return };
+        if found == active {
+            return self.toggle_card(id);
+        }
+        let mut st = self.shared.lock().expect("ui state");
+        if st.card.as_deref() == Some(id) {
+            st.card = None;
+            return;
+        }
+        st.card = Some(id.to_string());
+        st.card_who = false;
+        st.card_menu = false;
+        st.card_host = Some(found);
+    }
+
+    fn foreign_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let id = view.card.clone()?;
+        let host = view.card_host.clone()?;
+        let mut source: Shared = self.servers.iter().find(|s| s.host == host).map(|s| s.shared.lock().expect("ui state").clone())?;
+        let row = source.members.iter().find(|m| m.id == id).cloned()?;
+        source.card_host = Some(host);
+        member_card::draw(&source, &row, scale, Some(&self.card_menu_focus), cx)
     }
 
     fn mention(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -6054,9 +6085,21 @@ impl Client {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.open_report_user_on(None, target, window, cx);
+    }
+
+    pub fn open_report_user_on(
+        &self,
+        host: Option<String>,
+        target: gryt_core::report_user::Target,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let there = self.report_server(host.as_deref());
+        let already = gryt_core::report_user::is_blocked(&there.0.lock().expect("ui state").blocked, &target.server_user_id);
         {
             let mut st = self.shared.lock().expect("ui state");
-            let already = gryt_core::report_user::is_blocked(&st.blocked, &target.server_user_id);
+            st.report_host = host;
             st.report_user = Some(gryt_core::report_user::Draft::open(target, already));
         }
         self.report_reason.update(cx, |f, cx| f.clear(window, cx));
@@ -6170,7 +6213,11 @@ impl Client {
     }
 
     pub fn close_report_user(&self, window: &mut Window, cx: &mut App) {
-        self.shared.lock().expect("ui state").report_user = None;
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.report_user = None;
+            st.report_host = None;
+        }
         let handle = self.composer.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
     }
@@ -6240,11 +6287,22 @@ impl Client {
         }
     }
 
+    fn report_server(&self, host: Option<&str>) -> (Arc<Mutex<Shared>>, UnboundedSender<Command>) {
+        host.and_then(|h| self.servers.iter().find(|s| s.host == h))
+            .map(|s| (s.shared.clone(), s.commands.clone()))
+            .unwrap_or_else(|| (self.shared.clone(), self.commands.clone()))
+    }
+
     pub fn submit_report_user(&self, window: &mut Window, cx: &mut App) {
         let reason = self.report_reason.read(cx).text().to_string();
-        let submit = {
-            let mut st = self.shared.lock().expect("ui state");
+        let (draft, host) = {
+            let st = self.shared.lock().expect("ui state");
             let Some(draft) = st.report_user.clone() else { return };
+            (draft, st.report_host.clone())
+        };
+        let (shared, commands) = self.report_server(host.as_deref());
+        let submit = {
+            let mut st = shared.lock().expect("ui state");
             let already = gryt_core::report_user::is_blocked(&st.blocked, &draft.target.server_user_id);
             let Some(submit) = gryt_core::report_user::submit(&draft, &reason, already) else { return };
             if st.token.is_empty() {
@@ -6256,12 +6314,12 @@ impl Client {
             }
             submit
         };
-        let _ = self.commands.send(Command::ReportUser {
+        let _ = commands.send(Command::ReportUser {
             server_user_id: submit.server_user_id.clone(),
             reason: submit.reason,
         });
         if submit.also_block {
-            let _ = self.commands.send(Command::Block(submit.server_user_id));
+            let _ = commands.send(Command::Block(submit.server_user_id));
         }
         self.close_report_user(window, cx);
     }
@@ -11975,7 +12033,7 @@ impl Render for Client {
                 .collect(),
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).or_else(|| discord_members::card(&view)).map(|card| {
+            .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
                 let beside_friend = view.card.as_deref().and_then(|id| probe::drawn_since(&format!("friend-row:{id}"), now_ms() - 250));
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     _ if beside_friend.is_some() => {
@@ -12066,7 +12124,13 @@ impl Render for Client {
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
             .children(confirm_dialog::notice_layer(cx))
             .children(compare_codes::dialog(&view, cx))
-            .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
+            .children({
+                let blocked = match view.report_host.as_deref() {
+                    Some(h) => self.report_server(Some(h)).0.lock().expect("ui state").blocked.clone(),
+                    None => view.blocked.clone(),
+                };
+                pop("report_user_dialog", &view, |view| report_user::dialog(&view, &blocked, &self.report_reason.clone(), cx))
+            })
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
             .children(pop("server_confirm_dialog", &view, |view| server_confirm::dialog(

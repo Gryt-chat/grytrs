@@ -271,24 +271,35 @@ fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool,
 }
 
 pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
-    let mut st = c.shared.lock().expect("ui state");
-    st.card_menu = false;
-    let Some(row) = st.card.as_ref().and_then(|id| st.members.iter().find(|m| &m.id == id)).cloned() else { return };
+    let (card, host, local) = {
+        let mut st = c.shared.lock().expect("ui state");
+        st.card_menu = false;
+        let local = (st.card.as_ref().and_then(|id| st.members.iter().find(|m| &m.id == id)).cloned(), st.me.clone(), st.blocked.clone());
+        (st.card.clone(), st.card_host.clone(), local)
+    };
+    let other = host.and_then(|h| c.servers.iter().find(|s| s.host == h && !std::sync::Arc::ptr_eq(&s.shared, &c.shared)));
+    let (row, me, blocked, commands) = match other {
+        Some(s) => {
+            let o = s.shared.lock().expect("ui state");
+            (card.as_ref().and_then(|id| o.members.iter().find(|m| &m.id == id)).cloned(), o.me.clone(), o.blocked.clone(), s.commands.clone())
+        }
+        None => (local.0, local.1, local.2, c.commands.clone()),
+    };
+    let Some(row) = row else { return };
     let (copy, done) = match key {
         "id" => (row.id.clone(), "Copied user ID"),
         "style" => (gryt_core::card_style::encode(&row.profile.card_style), "Card style copied. Paste it in Edit my card to use it."),
-        "block" if row.id != st.me => {
-            let blocked = gryt_core::report_user::is_blocked(&st.blocked, &row.id);
-            drop(st);
-            c.block(&row.id, !blocked);
+        "block" if row.id != me => {
+            let blocked = gryt_core::report_user::is_blocked(&blocked, &row.id);
+            let id = row.id.clone();
+            let _ = commands.send(if blocked { gryt_core::session::Command::Unblock(id) } else { gryt_core::session::Command::Block(id) });
             cx.notify();
             return;
         }
         _ => return,
     };
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy));
-    crate::toasts::push(&mut st, crate::toasts::line("card-copy", done, crate::toasts::Tone::Good, crate::now_ms()));
-    drop(st);
+    crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("card-copy", done, crate::toasts::Tone::Good, crate::now_ms()));
     cx.notify();
 }
 
@@ -572,6 +583,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
     let host = view.host.clone();
     let can_message = !mine && view.can("send_direct_messages");
     let can_report = !mine && view.can("report_messages");
+    let report_host = view.card_host.clone();
     let (dm_host, dm_id) = (host.clone(), row.id.clone());
     let mention_name = row.name.clone();
     let report_target = gryt_core::report_user::Target { server_user_id: row.id.clone(), nickname: row.name.clone() };
@@ -607,7 +619,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             ))
         })
         .children(friend_buttons)
-        .when(!mine, |d| {
+        .when(!mine && view.card_host.is_none(), |d| {
             d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label("Mention").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -632,7 +644,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label("Report").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    this.open_report_user(report_target.clone(), window, cx);
+                    this.open_report_user_on(report_host.clone(), report_target.clone(), window, cx);
                     cx.notify();
                 }),
             ))
