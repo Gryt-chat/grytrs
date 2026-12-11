@@ -1136,6 +1136,7 @@ struct Client {
     rnnoise: bool,
     esports_mode: bool,
     push_to_talk: bool,
+    channel_rules: Option<(bool, bool, bool)>,
     ptt_held: bool,
     ptm_muted: bool,
     audio_select_open: bool,
@@ -4126,6 +4127,7 @@ impl Client {
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
         let _ = commands.send(Command::VoiceStream(String::new()));
+        self.restore_channel_rules();
     }
 
     pub fn choose_mic(&mut self, name: String) {
@@ -9363,6 +9365,8 @@ impl Client {
         if !Arc::ptr_eq(&self.call_server().0, &self.shared) {
             self.leave_voice();
         }
+        self.restore_channel_rules();
+        self.apply_channel_rules(channel_id);
         {
             let mut st = self.shared.lock().expect("ui state");
             st.status = "asking for a voice seat".into();
@@ -9370,6 +9374,48 @@ impl Client {
         }
         // `voice:channel:joined` waits for the grant: the server only knows the room once the request has finished.
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
+    }
+
+    fn apply_channel_rules(&mut self, channel_id: &str) {
+        let Some((ptt, no_rnnoise, esports)) = self.shared.lock().expect("ui state").channels.iter().find(|c| c.id == channel_id).map(|c| {
+            (c.require_ptt && !self.push_to_talk_now(), c.disable_rnnoise && self.rnnoise, c.esports && !self.esports_mode)
+        }) else {
+            return;
+        };
+        if !(ptt || no_rnnoise || esports) {
+            return;
+        }
+        self.channel_rules = Some((self.push_to_talk, self.rnnoise, self.esports_mode));
+        let mut applied = Vec::new();
+        if esports {
+            self.esports_mode = true;
+            applied.push("eSports mode activated");
+        } else {
+            if ptt {
+                self.push_to_talk = true;
+                applied.push("Push to Talk enabled");
+            }
+            if no_rnnoise {
+                self.rnnoise = false;
+                applied.push("RNNoise disabled");
+            }
+        }
+        self.apply_audio();
+        let text = format!("Channel rules applied: {}", applied.join(", "));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", text, toasts::Tone::Plain, now_ms()), icons::FADERS_HORIZONTAL_FILL));
+    }
+
+    fn restore_channel_rules(&mut self) {
+        let Some((ptt, rnnoise, esports)) = self.channel_rules.take() else {
+            return;
+        };
+        self.push_to_talk = ptt;
+        self.rnnoise = rnnoise;
+        self.esports_mode = esports;
+        self.apply_audio();
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", "Settings restored to your defaults", toasts::Tone::Plain, now_ms()), icons::CLOCK_CLOCKWISE_FILL));
     }
 
     pub(crate) fn hang_up(&mut self) {
@@ -9404,6 +9450,7 @@ impl Client {
         close_sfu();
         let _ = commands.send(Command::VoiceJoined(false));
         let _ = commands.send(Command::VoiceStream(String::new()));
+        self.restore_channel_rules();
     }
 
     fn set_muted(&mut self, muted: bool) {
@@ -14198,6 +14245,7 @@ fn main() {
                     audio: user_store_file::audio(),
                     rnnoise: user_store_file::switches().0,
                     esports_mode: user_store_file::switches().1,
+                    channel_rules: None,
                     push_to_talk: gryt_core::push_to_talk::is_push_to_talk(user_store_file::read().get(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::Value::Null).as_str().map(serde_json::Value::from).as_ref()),
                     ptt_held: false,
                     ptm_muted: false,
