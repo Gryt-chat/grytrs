@@ -2792,10 +2792,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked mid-slide and settled at width 700.
 - [x] A DM message that gives up sending (GRYT-2465): `Message.failed`, kept in
       the MLS task's `Store` for the run, drawn dimmed to 0.5 on `QUICK` with
-      "Failed to send", Retry and Delete under it. A send the server refuses
-      fails at once; one held offline fails after its five minutes. Delete in
-      the message menu does the same as the link. `dm failed <text>` draws a row.
-      Checked settled in the running app; Retry and Delete only in a test.
+      the reason under it ("Not sent. ... Press Send to try again.") and its
+      text back in the composer, as `useMlsConversation` does. Files don't come
+      back. A send the server refuses fails at once; one held offline fails
+      after its five minutes. Delete in the message menu drops the row.
+      `dm failed <text>` draws a row. Checked with a rate-limited send.
       Channel sends queue too now (`send_queue.rs`, after Gryt's `SendQueue`).
       A channel send that gives up (GRYT-2667) keeps its dimmed "Failed to send" row with
       no links, and its text replaces the composer's once that channel is open, as Gryt does.
