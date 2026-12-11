@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -27,17 +28,30 @@ pub fn releases() -> Option<Releases> {
     releases_held().lock().expect("releases").clone()
 }
 
-const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+const MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const RECHECK: Duration = Duration::from_secs(60 * 60);
+const RETRY: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(30), Duration::from_secs(120)];
 
-static ASKED_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static DUE: Mutex<Option<Instant>> = Mutex::new(None);
+static FAILURES: Mutex<usize> = Mutex::new(0);
+
+fn next_wait(failures: &mut usize, ok: bool) -> Duration {
+    if ok {
+        *failures = 0;
+        return MAX_AGE;
+    }
+    let wait = RETRY.get(*failures).copied().unwrap_or(RECHECK);
+    *failures = if *failures < RETRY.len() { *failures + 1 } else { 0 };
+    wait
+}
 
 pub fn load() {
     {
-        let mut asked = ASKED_AT.lock().expect("changelog asked");
-        if asked.is_some_and(|at| at.elapsed() < MAX_AGE) {
+        let mut due = DUE.lock().expect("changelog due");
+        if due.is_some_and(|at| Instant::now() < at) {
             return;
         }
-        *asked = Some(std::time::Instant::now());
+        *due = Some(Instant::now() + MAX_AGE);
         feed().lock().expect("changelog").get_or_insert_with(Vec::new);
     }
     let into = feed().clone();
@@ -46,7 +60,7 @@ pub fn load() {
             .enable_all()
             .build()
             .expect("runtime");
-        match rt.block_on(gryt_core::http::get(CHANGELOG_URL, CAP)) {
+        let ok = match rt.block_on(gryt_core::http::get(CHANGELOG_URL, CAP)) {
             // Read through `Value`: the desktop crate has serde_json but not serde, and one field isn't worth a dependency.
             Ok(r) if r.status == 200 => match serde_json::from_slice::<serde_json::Value>(&r.body)
             {
@@ -62,14 +76,28 @@ pub fn load() {
                         log.get(key).cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
                     };
                     *releases_held().lock().expect("releases") = Some((list("app"), list("server")));
-                    crate::wake();
                     *into.lock().expect("changelog") = Some(notices);
+                    true
                 }
-                Err(e) => eprintln!("notices  changelog unreadable: {e}"),
+                Err(e) => {
+                    eprintln!("notices  changelog unreadable: {e}");
+                    false
+                }
             },
-            Ok(r) => eprintln!("notices  {} for {CHANGELOG_URL}", r.status),
-            Err(e) => eprintln!("notices  {e}"),
-        }
+            Ok(r) => {
+                eprintln!("notices  {} for {CHANGELOG_URL}", r.status);
+                false
+            }
+            Err(e) => {
+                eprintln!("notices  {e}");
+                false
+            }
+        };
+        let wait = next_wait(&mut FAILURES.lock().expect("changelog failures"), ok);
+        *DUE.lock().expect("changelog due") = Some(Instant::now() + wait);
+        crate::wake();
+        std::thread::sleep(wait);
+        crate::wake();
     });
 }
 
@@ -158,4 +186,18 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_fetch_retries_on_gryts_delays_then_hourly() {
+        let mut failures = 0;
+        let waits: Vec<u64> = (0..5).map(|_| next_wait(&mut failures, false).as_secs()).collect();
+        assert_eq!(waits, [5, 30, 120, 3600, 5]);
+        assert_eq!(next_wait(&mut failures, true), MAX_AGE);
+        assert_eq!(failures, 0);
+    }
 }

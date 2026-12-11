@@ -151,6 +151,30 @@ pub fn day_month_year(ms: i64) -> String {
     format!("{} {d}, {y}", MONTHS[mo - 1])
 }
 
+pub trait Dates {
+    fn when(&self, ms: i64) -> String;
+    fn time(&self, ms: i64) -> String;
+    fn month_year(&self, ms: i64) -> String;
+    fn day_month_year(&self, ms: i64) -> String;
+}
+
+pub struct Utc;
+
+impl Dates for Utc {
+    fn when(&self, ms: i64) -> String {
+        fmt_when(ms)
+    }
+    fn time(&self, ms: i64) -> String {
+        fmt_time(ms)
+    }
+    fn month_year(&self, ms: i64) -> String {
+        month_year(ms)
+    }
+    fn day_month_year(&self, ms: i64) -> String {
+        day_month_year(ms)
+    }
+}
+
 pub fn year(ms: i64) -> i64 {
     civil(ms).0
 }
@@ -228,18 +252,18 @@ pub fn expired(links_until: Option<i64>, now_ms: i64) -> bool {
     links_until.is_some_and(|at| at < now_ms)
 }
 
-pub fn facts(plan: &Plan, now_ms: i64) -> Vec<(&'static str, String, bool)> {
+pub fn facts(plan: &Plan, now_ms: i64, dates: &dyn Dates) -> Vec<(&'static str, String, bool)> {
     let mut out = vec![
         ("From", format!("{} on Discord", plan.dm.name), false),
         (
             "Your messages",
-            format!("{}, from {}", fmt_count(plan.dm.messages), day_month_year(plan.dm.first_at)),
+            format!("{}, from {}", fmt_count(plan.dm.messages), dates.day_month_year(plan.dm.first_at)),
             false,
         ),
         ("Files", fmt_count(plan.dm.files), false),
     ];
     if let Some(at) = plan.links_until {
-        out.push(("Discord\u{2019}s file links work until", fmt_when(at), expired(Some(at), now_ms)));
+        out.push(("Discord\u{2019}s file links work until", dates.when(at), expired(Some(at), now_ms)));
     }
     out
 }
@@ -277,8 +301,8 @@ pub fn too_large_line(n: u64) -> String {
     )
 }
 
-pub fn done_span(files: u64, first_at: i64, last_at: i64) -> String {
-    format!("{} files \u{b7} {} to {}", fmt_count(files), month_year(first_at), month_year(last_at))
+pub fn done_span(files: u64, first_at: i64, last_at: i64, dates: &dyn Dates) -> String {
+    format!("{} files \u{b7} {} to {}", fmt_count(files), dates.month_year(first_at), dates.month_year(last_at))
 }
 
 pub fn stopped_text(name: &str, done: u64, total: u64) -> String {
@@ -299,18 +323,18 @@ pub fn missing_title(left: u64) -> String {
     format!("{} {} couldn\u{2019}t be downloaded", fmt_count(left), if left == 1 { "file" } else { "files" })
 }
 
-pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool) -> String {
+pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool, dates: &dyn Dates) -> String {
     match links_until {
-        Some(at) if at < now_ms => format!("The links stopped working {}.", fmt_when(at)),
+        Some(at) if at < now_ms => format!("The links stopped working {}.", dates.when(at)),
         _ if desktop => "Discord didn\u{2019}t hand them over.".into(),
         _ => "A browser can only download pictures, videos and text from Discord, so PDFs, zips and similar need the Gryt desktop app.".into(),
     }
 }
 
-pub fn missing_text(links_until: Option<i64>, imported: u64, now_ms: i64, desktop: bool) -> String {
+pub fn missing_text(links_until: Option<i64>, imported: u64, now_ms: i64, desktop: bool, dates: &dyn Dates) -> String {
     format!(
         "{} All messages are in, and {} files are too.",
-        why_missing(links_until, now_ms, desktop),
+        why_missing(links_until, now_ms, desktop, dates),
         fmt_count(imported)
     )
 }
@@ -331,11 +355,11 @@ pub fn bar_count(c: Count) -> String {
     format!("{} of {}", fmt_count(c.done), fmt_count(c.total))
 }
 
-pub fn speed_line(bytes_per_second: f64, finishes_at: Option<i64>, links_until: Option<i64>) -> String {
+pub fn speed_line(bytes_per_second: f64, finishes_at: Option<i64>, links_until: Option<i64>, dates: &dyn Dates) -> String {
     let mut s = format!("{}/s.", format_file_size(bytes_per_second.round() as u64));
     if let Some(at) = finishes_at {
-        let links = links_until.map(|l| format!(", links work until {}", fmt_when(l))).unwrap_or_default();
-        s.push_str(&format!(" Finishes around {}{links}.", fmt_time(at)));
+        let links = links_until.map(|l| format!(", links work until {}", dates.when(l))).unwrap_or_default();
+        s.push_str(&format!(" Finishes around {}{links}.", dates.time(at)));
     }
     s
 }
@@ -438,27 +462,27 @@ mod tests {
     #[test]
     fn expired_links_turn_the_row_red_and_the_button_says_so() {
         let plan = Plan { dm: dm("Kari"), links_until: Some(NOV_9_2026_1405) };
-        let f = facts(&plan, NOV_9_2026_1405 + 1);
+        let f = facts(&plan, NOV_9_2026_1405 + 1, &Utc);
         assert_eq!(f.len(), 4);
         assert!(f[3].2);
-        assert!(!facts(&plan, 0)[3].2);
+        assert!(!facts(&plan, 0, &Utc)[3].2);
         assert_eq!(start_label(expired(plan.links_until, NOV_9_2026_1405 + 1)), "Import messages");
-        assert_eq!(facts(&Plan { links_until: None, ..plan }, 0).len(), 3);
+        assert_eq!(facts(&Plan { links_until: None, ..plan }, 0, &Utc).len(), 3);
     }
 
     #[test]
     fn why_files_went_missing() {
-        assert_eq!(why_missing(Some(0), 1, true), format!("The links stopped working {}.", fmt_when(0)));
-        assert_eq!(why_missing(None, 1, true), "Discord didn\u{2019}t hand them over.");
-        assert!(why_missing(Some(10), 1, false).starts_with("A browser"));
+        assert_eq!(why_missing(Some(0), 1, true, &Utc), format!("The links stopped working {}.", fmt_when(0)));
+        assert_eq!(why_missing(None, 1, true, &Utc), "Discord didn\u{2019}t hand them over.");
+        assert!(why_missing(Some(10), 1, false, &Utc).starts_with("A browser"));
         assert_eq!(missing_title(1), "1 file couldn\u{2019}t be downloaded");
     }
 
     #[test]
     fn the_speed_line_names_the_deadline_only_when_known() {
-        assert_eq!(speed_line(1536.0, None, None), "1.5 KB/s.");
+        assert_eq!(speed_line(1536.0, None, None, &Utc), "1.5 KB/s.");
         assert_eq!(
-            speed_line(2048.0, Some(NOV_9_2026_1405), Some(NOV_9_2026_1405)),
+            speed_line(2048.0, Some(NOV_9_2026_1405), Some(NOV_9_2026_1405), &Utc),
             "2.0 KB/s. Finishes around 02:05 PM, links work until Mon, Nov 9, 02:05 PM."
         );
         assert_eq!(Count { done: 1, total: 3 }.pct(), 33);

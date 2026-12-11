@@ -91,9 +91,52 @@ pub fn options(count: usize, members: usize, muted: usize, share: bool, deafened
     })
 }
 
+pub const SHARE_WINDOW: &str = "Counter-Strike 2";
+
+pub fn share_stream_id(id: &str) -> String {
+    format!("{id}-screen")
+}
+
+pub fn roster_entries(o: &Options, channel: &str) -> Vec<(String, serde_json::Value)> {
+    (0..o.count)
+        .map(|ix| {
+            let id = participant_id(ix);
+            let deafened = o.deafened && ix + 1 == o.count;
+            let sharing = o.share && ix == 0;
+            let client = serde_json::json!({
+                "serverUserId": id,
+                "nickname": participant_name(ix),
+                "isMuted": ix < o.muted || deafened,
+                "isDeafened": deafened,
+                "streamID": audio_stream_id(&id),
+                "hasJoinedChannel": true,
+                "voiceChannelId": channel,
+                "isConnectedToVoice": true,
+                "isAFK": false,
+                "screenShareEnabled": sharing,
+                "screenShareVideoStreamID": if sharing { share_stream_id(&id) } else { String::new() },
+                "screenShares": if sharing { serde_json::json!([{ "videoStreamID": share_stream_id(&id), "audioStreamID": "", "name": SHARE_WINDOW }]) } else { serde_json::json!([]) },
+            });
+            (id, client)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fakes_sit_in_the_call_with_the_first_sharing_and_the_last_deafened() {
+        let o = options(3, 0, 1, true, true, true).unwrap();
+        let entries = roster_entries(&o, "voice");
+        let clients: Vec<crate::protocol::PublicClient> = entries.iter().map(|(_, c)| serde_json::from_value(c.clone()).unwrap()).collect();
+        assert_eq!(clients.iter().map(|c| (c.is_muted, c.is_deafened)).collect::<Vec<_>>(), [(true, false), (false, false), (true, true)]);
+        assert!(clients.iter().all(|c| c.has_joined_channel && c.voice_channel_id == "voice"));
+        assert_eq!(crate::screen_items::share_count(&clients[0]), 1);
+        assert_eq!(crate::screen_items::share_of(&clients[0], 0).name.as_deref(), Some(SHARE_WINDOW));
+        assert_eq!(crate::screen_items::share_count(&clients[1]), 0);
+    }
 
     #[test]
     fn a_conversation_person_is_not_a_call_fake() {
