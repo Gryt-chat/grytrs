@@ -92,6 +92,8 @@ mod watched_programs;
 mod wakeups;
 mod rail_cache;
 mod voice_moved;
+mod view_cache;
+mod member_cache;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -10647,6 +10649,7 @@ fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
     scroll: &gpui::ScrollHandle,
+    window_zoom: f32,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     match panel {
@@ -10658,7 +10661,7 @@ fn members_pane_or_panel(
             let width = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
             side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, face_strip(view, cx), now_ms(), cx)
         }
-        None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, members_pane(view, scroll, cx).into_any_element(), now_ms(), cx),
+        None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx), now_ms(), cx),
     }
 }
 
@@ -11943,7 +11946,7 @@ impl Render for Client {
                         ))
                         .into_any_element(),
                 ])
-                .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, cx)))
+                .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
                 .collect(),
             }})
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
