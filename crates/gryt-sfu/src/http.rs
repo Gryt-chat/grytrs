@@ -321,7 +321,12 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             }));
         }
         let w = Arc::downgrade(&sfu);
-        let _ = sfu.audio.may_speak.set(Box::new(move |room, peer| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
+        let _ = sfu.audio.may_send.set(Box::new(move |room, peer, _| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
+        if let Some(video) = &sfu.video {
+            let w = Arc::downgrade(&sfu);
+            let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
+            let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
+        }
     }
     let cfg = &sfu.cfg;
     if cfg.metrics_port > 0 {
