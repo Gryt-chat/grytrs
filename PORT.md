@@ -1020,7 +1020,7 @@ here, ahead of everything else, against the TSX.
       Three things the port says out loud rather than fakes. The glass
       variant over a camera is the fill and the border without
       `backdropFilter: blur(8px)`. The fork has `backdrop_blur` now (the
-      dialog scrim uses it), but the bubbles don't yet. The three-line clamp is
+      dialog scrim uses it), and the bubbles blur 8px. The three-line clamp is
       `-webkit-line-clamp` and has no GPUI equivalent, so the text wraps and
       the tile clips it. And an older bubble only fades, where the real one
       also scales to 0.94.
@@ -2222,11 +2222,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drives it, and `url` points it somewhere other than the real service.
       Checked against a local stand-in answering 429, 413 and 202.
       Nothing went to the real service. See `findings/bug-report.md`.
-      Four gaps. Reports go unsigned, since the port can't derive the
-      reports key yet. The field is one line where Gryt's has five rows. The
-      log box attaches nothing, because the port keeps no log. And nothing
-      opens the form until the sidebar, About and game-detection rows that
-      do are ported.
+      Three gaps. Reports go unsigned, since the port can't derive the
+      reports key yet. The field is one line where Gryt's has five rows. And
+      the log box attaches nothing, because the port keeps no log. The
+      account menu, About and the game-detection toast open the form.
 - [x] `ServerNoticePanel` as `server_notice.rs` in Core and in the desktop
       crate, with `useServerNotice` behind it. `ServerDoctor` was already
       ticked further up. The server sends a kind and a version, and every
@@ -3847,8 +3846,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       call's state, the server ping and the engine's round trip. Gryt's
       WebRTC numbers have no counterpart, so they're left out. Gryt's panel
       is `neutral-a3` behind a 12px blur. This one is that tint laid over
-      the background, opaque. The fork has `backdrop_blur` now, as the
-      dialog scrim uses, but the overlay doesn't yet. It drags the
+      the background and blurred 12px, as the dialog scrim is. It drags the
       way Gryt's does, with the rubber band at the window's edges and the
       fling, and it comes back to its corner when it's shown again. The
       header has Gryt's grip icon, and its status wraps when it's long.
@@ -4165,7 +4163,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `gallery_of` is a message's pictures and videos in the order they were
       sent, for the lightbox. It leaves out anything still processing,
       refused, or sealed and not decrypted yet. Gryt keeps SVGs and videos in
-      it. The desktop's own gallery in `chat.rs` doesn't. `invite_state` is
+      it, and the desktop's own gallery in `chat.rs` does too. `invite_state` is
       how a member's invite reads on the Members tab: its note or code, dead
       when revoked or deleted, and "3 of 10 used" while it still exists.
       `Attachment` reads `open_sealed` and `local_url` now. Both match Gryt's
