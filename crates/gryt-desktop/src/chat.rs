@@ -2333,7 +2333,10 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if view.may_here("report_messages") {
+    let mls_row = view.panel == Panel::Messages && view.dm_open.is_some() && view.mls.is_some() && !view.dm_group;
+    // The server has no copy of an MLS row, so it takes the reporter's, and only when server:info says so.
+    let reportable = !mls_row || (view.mls_reports && !mine && !m.waiting && !m.failed);
+    if reportable && view.may_here("report_messages") {
         let report_id = id.clone();
         items.push(menu_item(
             "menu-report",

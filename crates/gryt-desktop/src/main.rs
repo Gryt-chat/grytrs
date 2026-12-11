@@ -710,6 +710,7 @@ pub struct Shared {
     pub dm_seal: gryt_core::dm_privacy::Decision,
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
     pub dm_group: bool,
+    pub mls_reports: bool,
     pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
     pub dm_peer_in_clear: Option<String>,
@@ -8890,10 +8891,23 @@ impl Client {
     }
 
     fn report_message(&self, message_id: &str) {
-        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
-            return;
+        let st = self.shared.lock().expect("ui state");
+        let message_id = message_id.to_string();
+        let dm = st.dm_open.clone().filter(|_| st.panel == Panel::Messages && st.mls.is_some());
+        let command = match (group_dm::open_group(&st), dm) {
+            (Some(conversation_id), _) => Command::ReportMessage { conversation_id, message_id },
+            (None, Some(conversation_id)) => {
+                let Some(m) = shown_message(&st, &message_id) else { return };
+                let (sender_server_user_id, text) = (m.sender_id.unwrap_or_default(), m.text.unwrap_or_default());
+                Command::ReportMlsMessage { conversation_id, message_id, sender_server_user_id, text }
+            }
+            (None, None) => {
+                let Some(conversation_id) = st.open.clone() else { return };
+                Command::ReportMessage { conversation_id, message_id }
+            }
         };
-        let _ = self.commands.send(Command::ReportMessage { conversation_id, message_id: message_id.to_string() });
+        drop(st);
+        let _ = self.commands.send(command);
     }
 
     fn pin(&self, message_id: &str, pinned: bool) {
@@ -12612,7 +12626,7 @@ fn spawn_session(
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
-                        Event::MlsReports(_) => {}
+                        Event::MlsReports(taken) => st.mls_reports = taken,
                         Event::UserReportSubmitted(id) => {
                             if let Some(text) = st.state.apply_user_report_answer(&id, false) {
                                 let line = toasts::line("report-user", text, toasts::Tone::Good, now_ms());
