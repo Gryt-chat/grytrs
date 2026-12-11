@@ -14,7 +14,6 @@ use crate::person_key;
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 pub const KEY_PACKAGE_LIFETIME: u64 = 30 * 24 * 60 * 60;
 pub const KEY_PACKAGE_BACKDATE: u64 = 60 * 60;
-pub const CLOCK_SKEW: u64 = 60 * 60;
 pub const OLD_WELCOME: &str = "That Welcome is for an older epoch of a group this device was in.";
 
 pub struct MlsDevice {
@@ -126,17 +125,6 @@ fn verified_key_package(bytes: &[u8], crypto: &impl OpenMlsCrypto) -> Result<Key
         })
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-fn check_issued(c: &DeviceCertificate, now: u64) -> Result<(), String> {
-    if c.signed_at > now.saturating_add(CLOCK_SKEW) {
-        return Err("That device certificate is dated in the future, so one of the two clocks is off.".into());
-    }
-    Ok(())
-}
-
 fn check_lifetime(kp: &KeyPackage, now: u64) -> Result<u64, String> {
     let lifetime = kp.life_time();
     let (not_before, not_after) = (lifetime.not_before(), lifetime.not_after());
@@ -185,9 +173,7 @@ impl Mls {
 
     fn trusted(&self, credential: &Credential, signature_key: &[u8]) -> bool {
         credential.credential_type() == CredentialType::Basic
-            && device_certificate::credential_trusted(credential.serialized_content(), signature_key, &self.scope, |c| {
-                check_issued(c, unix_now()).is_ok() && (self.trust)(c)
-            })
+            && device_certificate::credential_trusted(credential.serialized_content(), signature_key, &self.scope, &self.trust)
     }
 
     fn check_leaf(&self, leaf: &LeafNode) -> Result<(), String> {
@@ -365,11 +351,7 @@ impl Mls {
         let sender = processed.sender().clone();
         let certificate = device_certificate::read(processed.credential().serialized_content(), &self.scope);
         match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(m) => {
-                let certificate = certificate?;
-                check_issued(&certificate, unix_now())?;
-                Ok(Processed::Application(m.into_bytes(), certificate))
-            }
+            ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes(), certificate?)),
             ProcessedMessageContent::ProposalMessage(p) => {
                 if !dm_proposal(&p) {
                     return Err(NOT_IN_A_DM.into());
@@ -592,28 +574,6 @@ mod tests {
         assert!(again.join_external_newer(&info, |_| Some(epoch)).err().unwrap().contains("older epoch"));
         assert!(again.join_external_newer(&info, |_| Some(epoch + 1)).err().unwrap().contains("older epoch"));
         assert!(again.join_external_newer(&info, |_| Some(epoch - 1)).is_ok());
-    }
-
-    #[test]
-    fn a_certificate_dated_past_the_clock_skew_is_refused() {
-        let dated = |n: u8, at: u64| {
-            let seed: [u8; 32] = std::array::from_fn(|i| n ^ i as u8);
-            Mls::new(MlsDevice::create(&seed, SCOPE, "Test", at).unwrap(), SCOPE, |_| true)
-        };
-        let a = member(1, true);
-        let (late, early) = (dated(2, now() + CLOCK_SKEW / 2), dated(3, now() + 2 * CLOCK_SKEW));
-        let mut g = a.create_group(None).unwrap();
-        assert!(a.add(&mut g, &[late.key_package(now()).unwrap().0], now()).is_ok());
-        let mut g = a.create_group(None).unwrap();
-        assert!(a.add(&mut g, &[early.key_package(now()).unwrap().0], now()).is_err());
-
-        let mut ge = early.create_group(None).unwrap();
-        let welcome = early.add(&mut ge, &[a.key_package(now()).unwrap().0], now()).unwrap().welcome.unwrap();
-        assert_eq!(a.join(&welcome).err().unwrap(), "A device in that group has no certificate we trust.");
-
-        let c = device_certificate::read(&early.device.certificate, SCOPE).unwrap();
-        assert!(check_issued(&c, c.signed_at - CLOCK_SKEW).is_ok());
-        assert!(check_issued(&c, c.signed_at - CLOCK_SKEW - 1).is_err());
     }
 
     #[test]
