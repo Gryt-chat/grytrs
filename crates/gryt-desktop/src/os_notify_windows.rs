@@ -29,6 +29,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement};
 
+use super::face_png;
+
 const APP_ID: &str = "Gryt.Desktop";
 const ACTIVATOR: GUID = GUID::from_u128(0x677b9f6f_6f81_4a48_b8e7_a0100a0980e5);
 const GROUP: &str = "gryt";
@@ -66,58 +68,6 @@ pub fn show(note: &super::Note, _: &mut gpui::App) {
             crate::tray::balloon(&title, &body);
         }
     });
-}
-
-const FACE: u32 = 96;
-
-fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::PathBuf> {
-    use gryt_core::owl_avatar::Face;
-    let img = match face {
-        Face::Designed { seed, worn } => owl(&gryt_core::owl::svg_with(seed, FACE, &gryt_core::owl::decode_worn(Some(worn))?)),
-        Face::Uploaded(url) => uploaded(url),
-        Face::Named(seed) => owl(&gryt_core::owl::svg(seed, FACE)),
-    }?;
-    let dir = std::env::temp_dir().join("gryt-faces");
-    std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("{:016x}.png", fingerprint(img.as_raw())));
-    if !path.exists() {
-        img.save_with_format(&path, image::ImageFormat::Png).ok()?;
-    }
-    Some(path)
-}
-
-fn owl(svg: &str) -> Option<image::RgbaImage> {
-    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(()));
-    let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
-    let side = gpui::DevicePixels(FACE as i32);
-    let drawn = renderer.render_parsed(&parsed, gpui::SvgSize::ExactSize(gpui::size(side, side))).ok()?;
-    let mut bytes = drawn.as_bytes(0)?.to_vec();
-    for p in bytes.chunks_exact_mut(4) {
-        let a = p[3] as u32;
-        let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
-        let (b, g, r) = (p[0], p[1], p[2]);
-        p[0] = un(r);
-        p[1] = un(g);
-        p[2] = un(b);
-    }
-    image::RgbaImage::from_raw(FACE, FACE, bytes)
-}
-
-fn uploaded(url: &str) -> Option<image::RgbaImage> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-    let response = runtime.block_on(gryt_core::http::get(url, 8 << 20)).ok()?;
-    if response.status != 200 {
-        return None;
-    }
-    let picture = image::load_from_memory(&response.body).ok()?;
-    Some(picture.resize_to_fill(FACE, FACE, image::imageops::FilterType::Lanczos3).to_rgba8())
-}
-
-fn fingerprint(bytes: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut h);
-    h.finish()
 }
 
 pub fn clicked() -> Option<(String, String)> {
@@ -405,14 +355,6 @@ mod tests {
         let to = Some(("127.0.0.1:5099".to_string(), "general".to_string()));
         assert_eq!(super::launched("19a1 127.0.0.1:5099 general"), ("19a1".into(), to));
         assert_eq!(super::launched("19a2"), ("19a2".into(), None), "a direct message only opens the app");
-    }
-
-    #[test]
-    fn a_named_owl_becomes_a_picture_for_the_toast() {
-        let path = super::face_png(&gryt_core::owl_avatar::Face::Named("echo".into())).unwrap();
-        let img = image::open(&path).unwrap().to_rgba8();
-        assert_eq!((img.width(), img.height()), (super::FACE, super::FACE));
-        assert!(img.pixels().any(|p| p[3] == 255), "the owl is drawn");
     }
 
     #[test]

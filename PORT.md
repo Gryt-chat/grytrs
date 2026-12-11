@@ -4568,25 +4568,29 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       server and SFU and each heard the other. A new default mic or
       speaker shows up through `pactl subscribe`, which is started again
       every 5 seconds while the sound server is down, and is handled as
-      on macOS. Notifications (GRYT-2601) go through
-      GPUI's XDG notifications as "GrytRS", and a click opens the
-      channel. In Docker under dunst a message from a second client showed
-      up and the click opened its channel. Unread messages set the urgency
+      on macOS. Notifications (GRYT-2601) go to the XDG notification
+      server over zbus as "GrytRS", with the sender's picture as
+      `image-path` (the PNG Windows puts in its toast), and a click opens
+      the channel. The click's `ActivationToken` raises the window on
+      Wayland through the GPUI fork's `activate_window_with_token`. In
+      Docker under dunst a message from a second client showed up and the
+      click opened its channel, back when this went through GPUI. Unread messages set the urgency
       hint on X11, where Windows flashes the taskbar. They also send the
       count and an urgent flag for `chat.gryt.rs.desktop` as a Unity
       LauncherEntry signal, as Electron's `setBadgeCount` does. That's the
       only attention on Wayland (GPUI's is a no-op there), and it only
       shows where the task manager or dock reads it, as KDE Plasma's and
       Dash to Dock do.
-      Not checked on a desktop yet. No sender picture rides along as it
-      does on Windows, since GPUI's notification has no image.
+      Not checked on a desktop yet, and the picture and the token not at all.
       `--register-protocol` (GRYT-2602)
       writes `chat.gryt.rs.desktop` (the app id, also the Wayland app_id)
       and the owl as its icon under `$XDG_DATA_HOME`, and makes it the
       `gryt://` handler with `xdg-mime`, as Gryt's AppImage does. Inside
       an AppImage it points at `$APPIMAGE`. In Docker
       `xdg-open gryt://owl?...` started a second copy, which handed the
-      link to the running one. A sign-in callback is the Electron app's,
+      link to the running one. It hands over its `XDG_ACTIVATION_TOKEN`
+      (or X11 `DESKTOP_STARTUP_ID`) too, and the running copy activates
+      with it (not checked yet). A sign-in callback is the Electron app's,
       so it's logged and dropped. The seed, imported
       identities and the sign-in (GRYT-2603) live in the Secret Service
       (GNOME Keyring, KWallet) under service `gryt-rs`, as keytar files
@@ -4613,8 +4617,11 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       on D-Bus with the macOS and Windows menu, icon and tooltip. In
       Docker it registered with a stub StatusNotifierWatcher, again
       after the watcher restarted, and its menu read back over D-Bus.
-      GPUI can't hide a window on Linux, so Hide minimizes it and Show
-      activates it. With no watcher on the bus, closing the window
+      Hide unmaps the window with the GPUI fork's `hide_window` (X11 and
+      Wayland), and Show maps it again and activates it, with the token
+      KDE hands over through `ProvideXdgActivationToken`. Both run from
+      the frame loop's tick, since a hidden window doesn't render. Not
+      checked yet. With no watcher on the bus, closing the window
       quits. Global hotkeys (GRYT-2627) go through the GlobalShortcuts
       portal, which KDE Plasma 6 and Hyprland have. Each set hotkey is
       bound with its key as the preferred trigger, and the desktop can
