@@ -33,6 +33,7 @@ struct Live {
     pending: Option<SocketAddr>,
     nonces: Vec<u32>,
     challenged: Option<Instant>,
+    minted: Option<Instant>,
     pongs: crate::hub::Bucket,
 }
 
@@ -220,20 +221,21 @@ impl Udp {
                 l.prove(addr, now);
                 return true;
             }
-            let gap = if same { CHALLENGE_PATIENCE } else { CHALLENGE_GAP };
-            if l.challenged.is_some_and(|at| now.saturating_duration_since(at) < gap) {
+            if l.challenged.is_some_and(|at| now.saturating_duration_since(at) < CHALLENGE_GAP) {
                 return false;
             }
             if !same {
                 l.nonces.clear();
             }
-            let nonce = rand_core::RngCore::next_u32(&mut rand_core::OsRng);
-            l.nonces.push(nonce);
+            if !same || l.minted.is_none_or(|at| now.saturating_duration_since(at) >= CHALLENGE_PATIENCE) {
+                l.nonces.push(rand_core::RngCore::next_u32(&mut rand_core::OsRng));
+                l.minted = Some(now);
+            }
             if l.nonces.len() > NONCES_KEPT {
                 l.nonces.remove(0);
             }
             (l.pending, l.challenged) = (Some(addr), Some(now));
-            nonce
+            *l.nonces.last().expect("a nonce was just made or kept")
         };
         let mut ping = vec![0u8; 4 + s.hub.kind.header + 5];
         ping[4..6].copy_from_slice(&[1, PROBE_FLAG]);
@@ -414,6 +416,31 @@ mod tests {
         assert_eq!(nonces().len(), NONCES_KEPT);
         udp.receive(&pong(58, gone[0]), elsewhere, ms(11_000));
         assert_eq!(session().live.lock().unwrap().addr, Some(at), "a nonce past the last few still proved the address");
+    }
+
+    #[tokio::test]
+    async fn a_lost_ping_is_sent_again_with_the_same_nonce_and_only_to_its_address() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let (a, b): (SocketAddr, SocketAddr) = ("127.0.0.1:40006".parse().unwrap(), "127.0.0.1:40007".parse().unwrap());
+        let session = || udp.sessions.lock().unwrap()[&id].clone();
+        let (nonces, pings) = (|| session().live.lock().unwrap().nonces.clone(), || session().live.lock().unwrap().out);
+        let opus = |c: u32| seal::seal(&key, TO_SFU, id, c, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus");
+        let pong = |c: u32, n: u32| seal::seal(&key, TO_SFU, id, c, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &[[PROBE_PONG].as_slice(), &n.to_be_bytes(), &[0, 0]].concat());
+        let now = Instant::now();
+        let ms = |n: u64| now + Duration::from_millis(n);
+
+        for c in 1..=14 {
+            udp.receive(&opus(c), a, ms(20 * u64::from(c)));
+        }
+        assert_eq!((pings(), nonces().len()), (2, 1), "a lost first ping wasn't sent again within 250 ms, with the same nonce");
+        let sent_to_a = nonces()[0];
+        udp.receive(&opus(15), b, ms(600));
+        udp.receive(&pong(16, sent_to_a), b, ms(700));
+        assert_eq!(session().live.lock().unwrap().addr, None, "a nonce sent to one address proved another");
     }
 
     #[tokio::test]
