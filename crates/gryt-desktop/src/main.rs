@@ -1261,7 +1261,7 @@ impl Client {
                 }
                 R::Delete(id) => self.delete(&id),
                 R::Pin { message_id, on } => self.pin(&message_id, on),
-                R::Reply(id) => self.reply_to(&id),
+                R::Reply(id) => self.reply_to(&id, window, cx),
                 R::Search(query) => {
                     let (panel, in_dm) = { let st = self.shared.lock().expect("ui state"); (st.panel, st.dm_search) };
                     if panel == Panel::Messages {
@@ -4535,7 +4535,7 @@ impl Client {
         cx: &mut Context<Self>,
     ) {
         match kind {
-            "reply" => self.reply_to(message_id),
+            "reply" => self.reply_to(message_id, window, cx),
             "react" => self.toggle_picker(message_id, window, cx),
             _ => self.set_voice_stop(gryt_core::voice_grip::Stop::Hidden),
         }
@@ -9157,11 +9157,16 @@ impl Client {
         });
     }
 
-    fn reply_to(&self, message_id: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.replying_to = shown_message(&st, message_id);
-        st.editing = None;
-        st.picking_for = None;
+    fn reply_to(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.replying_to = shown_message(&st, message_id);
+            st.editing = None;
+            st.picking_for = None;
+        }
+        // After the event: the format bar blurs the composer on any mouse-down outside it.
+        let handle = self.composer.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&handle, cx));
     }
 
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
