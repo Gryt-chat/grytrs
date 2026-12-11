@@ -222,7 +222,8 @@ here, ahead of everything else, against the TSX.
       The engine-state line is gone from the list, and `state` on the debug
       socket reports it as `engine`.
       Role colours go through `readableRoleColor`, ported later with the
-      Core row for it. And the headings aren't sticky, since GPUI has no sticky positioning.
+      Core row for it. The group headings pin at the top while their rows scroll,
+      as Gryt's sticky ones do, through `sticky.rs`.
 - [x] The server rail and `ServerHeader`. Gryt draws a server with no
       icon as DiceBear's Planets (`generatedServerIconUrl`). This row said
       eggs, which was wrong. `planets.rs` in Core is the part of `@dicebear/core` 10
