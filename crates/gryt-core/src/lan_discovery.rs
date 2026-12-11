@@ -5,6 +5,15 @@ pub const MDNS_PORT: u16 = 5353;
 pub const QUERY_INTERVAL_MS: u64 = 15_000;
 pub const EMPTY_AFTER_MS: i64 = 4000;
 
+pub const CARD_MIN: f32 = 280.0;
+pub const CARD_GAP: f32 = 12.0;
+
+// `repeat(auto-fill, minmax(280px, 1fr))`: every card is one column wide, so a short last row keeps its width.
+pub fn card_width(row: f32) -> f32 {
+    let columns = ((row + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor().max(1.0);
+    ((row - CARD_GAP * (columns - 1.0)) / columns).max(CARD_MIN.min(row))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanServer {
     pub name: String,
@@ -315,6 +324,14 @@ mod tests {
         assert_eq!(changes.len(), 2);
         assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "127.0.0.1"));
         assert_eq!(found.servers()[0].host, "10.0.0.2");
+    }
+
+    #[test]
+    fn cards_are_one_column_wide() {
+        assert_eq!(card_width(280.0), 280.0);
+        assert_eq!(card_width(500.0), 500.0);
+        assert_eq!(card_width(584.0), 286.0);
+        assert_eq!(card_width(100.0), 100.0);
     }
 
     #[test]

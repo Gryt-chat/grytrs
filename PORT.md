@@ -2630,9 +2630,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       card said "Invite required to join this server." `node
       scripts/gq.mjs discoveryjoin <name>` presses it. Add a server opens
       the add-server dialog. Blocked in part. There's no IPv6 browse,
-      and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
-      so a short last row stretches where Gryt's grid keeps the column
-      width.
+      and none of macOS's `dns-sd` path. The cards are one column wide as
+      `auto-fill, minmax(280px, 1fr)` makes them (`card_width`, from the grid's
+      measured width), so a short last row keeps the column width.
 - [x] `lanServerMemory.ts`: the servers on this network you've already
       looked at, kept per device in `%APPDATA%/gryt-rs/lan-servers.json`
       under Gryt's own `lanServersSeen` key. A server seen once isn't New

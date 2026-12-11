@@ -210,11 +210,20 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 )),
         );
     }
-    pane = pane.child(div().flex().flex_wrap().gap_3().children(left.iter().enumerate().map(|(i, s)| card(i, s, fresh.contains(&ld::key(s)), cx))));
+    let width = crate::probe::bounds("discovery-grid").map_or(ld::CARD_MIN, |b| ld::card_width(f32::from(b.size.width)));
+    pane = pane.child(
+        div()
+            .relative()
+            .flex()
+            .flex_wrap()
+            .gap(px(ld::CARD_GAP))
+            .child(crate::probe::probe("discovery-grid"))
+            .children(left.iter().enumerate().map(|(i, s)| card(i, s, fresh.contains(&ld::key(s)), width, cx))),
+    );
     Some(pane.into_any_element())
 }
 
-fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElement {
+fn card(i: usize, s: &LanServer, new: bool, width: f32, cx: &mut Context<Client>) -> AnyElement {
     let addr = ld::addr(s);
     let host = gryt_core::invites::normalize_host(&addr);
     let join = host.clone();
@@ -227,9 +236,8 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
         .get(&format!("http://{host}/icon"))
         .unwrap_or_else(|| crate::owls::for_server(if s.name.is_empty() { &host } else { &s.name }));
     ui::surface(false)
-        .flex_grow(1.0)
-        .flex_basis(px(280.0))
-        .min_w(px(280.0))
+        .w(px(width))
+        .flex_none()
         .child(
             div()
                 .flex()
