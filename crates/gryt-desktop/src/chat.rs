@@ -2831,6 +2831,14 @@ fn row_inner(
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
+    let roles: Vec<(String, String, Option<u32>)> = view
+        .roles
+        .iter()
+        .map(|r| {
+            let rgb = r.color.as_deref().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
+            (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, true)))
+        })
+        .collect();
     let server_base = view.http_base();
     let ctx = markdown::Ctx {
         me: &view.me,
@@ -2839,6 +2847,7 @@ fn row_inner(
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
         server_base: &server_base,
         members: &view.members,
+        roles: &roles,
     };
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
