@@ -433,8 +433,9 @@ here, ahead of everything else, against the TSX.
       `preload="metadata"` does: on Windows a source reader reads it once
       per file on one background thread and is released straight away.
       The Mac reads it from an `AVURLAsset` on the same thread.
-      Sealed DM audio isn't read before play on either. The video pill
-      waits for play, as Gryt's does.
+      Sealed DM audio is opened to a temp file first and read the same
+      way, so it shows the length too. The video pill waits for play, as
+      Gryt's does.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
       Since GRYT-2266 it moves the way react-motion-lightbox does: out
       of the thumbnail and back into it, on core's `lightbox_track` with the
