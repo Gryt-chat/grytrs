@@ -73,7 +73,7 @@ mod win {
             reg(&["delete", RUN, "/v", name, "/f"]);
             return;
         }
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = crate::updater::launch_exe() else { return };
         let ok = reg(&["add", RUN, "/v", name, "/d", &super::command_line(&exe), "/f"]);
         println!("login    run {ok}");
     }

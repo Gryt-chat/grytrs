@@ -161,12 +161,12 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                 .underline()
                 .child(label)
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_this, _, _, cx| {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows))]
                     match phase {
                         Phase::Ready => crate::updater::restart_now(),
                         _ => crate::updater::download_now(),
                     }
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(any(target_os = "macos", windows)))]
                     let _ = phase;
                     cx.notify();
                 }))

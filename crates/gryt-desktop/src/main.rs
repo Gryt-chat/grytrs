@@ -152,9 +152,9 @@ mod camera_ui;
 mod camera_settings;
 mod recovery_key;
 mod reencrypt_run;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod updater;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod updates_page;
 mod account;
 mod approve_ask;
@@ -326,7 +326,7 @@ pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
 
 pub use wakeups::wake;
@@ -1912,15 +1912,15 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let status = match words.as_slice() {
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["check"] => return updater::check_now(),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["restart"] => return updater::restart_now(),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["auto", on] => return updater::set_auto_update(*on == "on"),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["beta", on] => return updates_page::ask_beta(*on == "on"),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["confirm"] => return updates_page::confirm_beta(),
                         ["announce", v, how @ ..] => Some(Status::Announced {
                             version: Some(v.to_string()),
@@ -11644,13 +11644,13 @@ impl Render for Client {
                 st.device_select_open = false;
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
             if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
                 self.switch_to(ix);
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
             let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
@@ -12292,9 +12292,9 @@ impl Render for Client {
             .children(passkeys::confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
             .children({
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 let d = updates_page::switch_dialog(cx);
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", windows)))]
                 let d: Option<gpui::AnyElement> = None;
                 d
             })
@@ -13596,7 +13596,7 @@ fn main() {
 
     log_capture::install();
     crash::install();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     updater::start();
     // Gryt registers gryt:// on every launch, so the last client started owns it.
     #[cfg(windows)]
@@ -13727,11 +13727,11 @@ fn main() {
         hotkeys::intercept(cx);
         os_notify::prepare();
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let resumed = updater::resume();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let resumed: Option<WindowBounds> = None;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let resumed = resumed.map(|r| {
             *RESUME_HOST.lock().expect("resume") = Some(r.host);
             r.bounds
