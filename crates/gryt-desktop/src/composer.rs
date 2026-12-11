@@ -124,6 +124,10 @@ pub struct Composer {
     pub on_button: Option<Keyed>,
     pub staged: Vec<Staged>,
     mass_ok: bool,
+    pub link_field: Option<gpui::Entity<Composer>>,
+    pub back_to: Option<FocusHandle>,
+    new_link: Option<usize>,
+    pub link_editing: bool,
 }
 
 #[derive(Clone)]
@@ -213,11 +217,42 @@ impl Composer {
             return;
         }
         self.content = "".into();
+        self.new_link = None;
         self.pills.clear();
         crate::wake();
         self.selected_range = 0..0;
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    pub fn new_link(&self) -> Option<usize> {
+        self.new_link
+    }
+
+    pub fn set_link_url(&mut self, link: &gryt_core::format_bar::Link, url: &str, cx: &mut Context<Self>) {
+        let delta = url.len() as isize - link.url.len() as isize;
+        let shift = |n: usize| if n >= link.url.end { (n as isize + delta) as usize } else { n };
+        let selection = shift(self.selected_range.start)..shift(self.selected_range.end);
+        let keep = self.new_link;
+        self.splice(link.url.clone(), url);
+        self.new_link = keep;
+        self.selected_range = selection;
+        cx.notify();
+    }
+
+    pub fn drop_new_link(&mut self, cx: &mut Context<Self>) {
+        use gryt_core::format_bar as fb;
+        let Some(link) = self.new_link.take().and_then(|b| fb::link_from(&self.content, b)) else { return };
+        if !fb::is_placeholder(&self.content[link.url.clone()]) {
+            return;
+        }
+        let at = |n: usize| fb::unlinked_at(&link, n);
+        let selection = at(self.selected_range.start)..at(self.selected_range.end);
+        self.splice(link.url.start - 2..link.url.end + 1, "");
+        self.splice(link.bracket..link.bracket + 1, "");
+        self.selected_range = selection;
+        self.marked_range = None;
         cx.notify();
     }
 
@@ -243,6 +278,8 @@ impl Composer {
         }
         let old = self.selected_range.clone();
         let (text, selection) = gryt_core::format_bar::apply(&self.content, old.clone(), format);
+        let adding = format == gryt_core::format_bar::Format::Link && !gryt_core::format_bar::active(&self.content, old.clone(), format);
+        self.new_link = if adding { Some(old.start) } else { None };
         let lead = selection.start as isize - old.start as isize;
         let total = text.len() as isize - self.content.len() as isize;
         self.pills.retain_mut(|(r, _)| {
@@ -312,6 +349,10 @@ impl Composer {
             on_button: None,
             staged: Vec::new(),
             mass_ok: false,
+            link_field: None,
+            back_to: None,
+            new_link: None,
+            link_editing: false,
         }
     }
 
@@ -671,6 +712,10 @@ impl Composer {
         if self.disabled {
             return;
         }
+        if let Some(back) = self.back_to.clone() {
+            window.focus(&back, cx);
+            return;
+        }
         if self.role == Role::Field {
             if self.min_rows > 0 {
                 self.replace_text_in_range(None, "\n", window, cx);
@@ -816,6 +861,10 @@ impl Composer {
     }
 
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(back) = self.back_to.clone() {
+            window.focus(&back, cx);
+            return;
+        }
         if self.role == Role::Field {
             if self.keys_pass {
                 cx.propagate();
@@ -890,6 +939,7 @@ impl Composer {
 
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
+        self.new_link = None;
         self.pills.clear();
         crate::wake();
         let end = self.content.len();
@@ -900,6 +950,7 @@ impl Composer {
 
     fn splice(&mut self, range: Range<usize>, text: &str) {
         let delta = text.len() as isize - range.len() as isize;
+        self.new_link = self.new_link.and_then(|b| if range.end <= b { Some((b as isize + delta) as usize) } else if range.start > b { Some(b) } else { None });
         self.pills.retain_mut(|(r, _)| {
             let cut = if range.is_empty() { r.start < range.start && range.start < r.end } else { r.start < range.end && range.start < r.end };
             if cut {
@@ -979,6 +1030,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         self.content = text.into();
+        self.new_link = None;
         self.pills.clear();
         crate::wake();
         let end = self.content.len();

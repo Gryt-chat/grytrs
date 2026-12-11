@@ -3233,7 +3233,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -11436,6 +11436,7 @@ impl Render for Client {
                 self.messages.clone(),
                 self.new_below,
                 self.far_from_bottom(),
+                window,
                 cx,
             )
         };
@@ -13086,6 +13087,15 @@ fn main() {
                     }));
                     c
                 });
+                let link_field = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::format_bar::LINK_PLACEHOLDER);
+                    f.roomy = true;
+                    f.height = Some(30.0);
+                    f
+                });
+                let back = composer.read(cx).focus_handle.clone();
+                link_field.update(cx, |f, _| f.back_to = Some(back));
+                composer.update(cx, |c, _| c.link_field = Some(link_field));
                 let thread_composer = cx.new(|cx| composer::Composer::thread(cx, target.clone()));
                 let card_field = |cx: &mut App, placeholder: &'static str, max: usize| {
                     cx.new(|cx| {

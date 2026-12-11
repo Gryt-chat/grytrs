@@ -4122,16 +4122,49 @@ fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
 
 fn format_bar(
     composer: &gpui::Entity<crate::composer::Composer>,
+    window: &gpui::Window,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     use gryt_core::format_bar::{self, Format};
-    let (text, selection) = {
-        let c = composer.read(cx);
-        (c.text().to_string(), c.selection())
-    };
-    let open = !selection.is_empty();
+    let field = composer.read(cx).link_field.clone();
+    let editing = field.as_ref().is_some_and(|f| f.read(cx).focus_handle.is_focused(window));
+    let (text, selection) = link_settle(composer, field.as_ref(), editing, window, cx);
+    let open = !selection.is_empty() || editing;
     let v = crate::chat_motion::amount("format-bar", open, gryt_core::spring::SNAPPY);
     let (text, selection) = FORMAT_BAR.with(|g| g.hold(open.then_some((text, selection)), v))?;
+    let in_link = !selection.is_empty() && format_bar::link_at(&text, selection.clone()).is_some();
+    let w = crate::chat_motion::amount("format-link", in_link || editing, gryt_core::spring::SNAPPY);
+    let field_focus = field.as_ref().map(|f| f.read(cx).focus_handle.clone());
+    let link_row = field.filter(|_| w > 0.0).map(|field| {
+        div().absolute().bottom_full().left_0().pb(px(6.0)).child(
+            div()
+                .relative()
+                .top(px(8.0 * (1.0 - w)))
+                .opacity(w.clamp(0.0, 1.0))
+                .flex()
+                .items_center()
+                .px(px(6.0))
+                .py(px(4.0))
+                .rounded(px(t::radius_control()))
+                .bg(rgb(t::NEUTRAL_4))
+                .border_1()
+                .border_color(rgb(t::NEUTRAL_7))
+                .shadow_lg()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .w(px(260.0))
+                        .h(px(30.0))
+                        .px(px(12.0))
+                        .rounded(px(t::radius_control()))
+                        .bg(rgb(t::NEUTRAL_2))
+                        .text_color(rgb(t::NEUTRAL_12))
+                        .when(editing, |d| d.shadow(vec![gpui::BoxShadow { color: rgb(t::ACCENT_8).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false }]))
+                        .child(field),
+                ),
+        )
+    });
 
     let mut bar = div()
         .absolute()
@@ -4146,7 +4179,15 @@ fn format_bar(
         .bg(rgb(t::NEUTRAL_4))
         .border_1()
         .border_color(rgb(t::NEUTRAL_7))
-        .shadow_lg();
+        .shadow_lg()
+        .when_some(field_focus, |d, focus| {
+            d.on_mouse_down_out(move |_, window, cx| {
+                if focus.is_focused(window) {
+                    window.blur(cx);
+                }
+            })
+        })
+        .children(link_row);
 
     for (g, group) in format_bar::GROUPS.iter().enumerate() {
         let mut row = div().flex().gap(px(2.0));
@@ -4200,6 +4241,46 @@ fn format_bar(
             .child(crate::ui::scaled_from(0.94 + 0.06 * v, (0.0, 1.0), bar))
             .into_any_element(),
     )
+}
+
+fn link_settle(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    field: Option<&gpui::Entity<crate::composer::Composer>>,
+    editing: bool,
+    window: &gpui::Window,
+    cx: &mut Context<Client>,
+) -> (String, std::ops::Range<usize>) {
+    use gryt_core::format_bar::link_at;
+    let read = |cx: &mut Context<Client>| {
+        let c = composer.read(cx);
+        (c.text().to_string(), c.selection(), c.new_link(), c.link_editing, c.focus_handle.is_focused(window))
+    };
+    let (text, selection, pending, was_editing, typing_here) = read(cx);
+    let link = link_at(&text, selection.clone()).filter(|_| !selection.is_empty());
+    if let Some(bracket) = pending {
+        let moved = link.as_ref().map(|l| l.bracket) != Some(bracket);
+        let left = was_editing && !typing_here;
+        if !editing && (moved || left) {
+            composer.update(cx, |c, cx| c.drop_new_link(cx));
+        }
+    }
+    if was_editing != editing {
+        composer.update(cx, |c, _| c.link_editing = editing);
+    }
+    let (text, selection, ..) = read(cx);
+    if let (Some(field), Some(link)) = (field, link_at(&text, selection.clone()).filter(|_| !selection.is_empty())) {
+        let url = &text[link.url.clone()];
+        let typed = field.read(cx).text().to_string();
+        if editing && typed != url {
+            composer.update(cx, |c, cx| c.set_link_url(&link, &typed, cx));
+            let (text, selection, ..) = read(cx);
+            return (text, selection);
+        }
+        if !editing {
+            crate::composer::Composer::sync(field, url, cx);
+        }
+    }
+    (text, selection)
 }
 
 thread_local! {
@@ -4457,6 +4538,7 @@ pub fn pane(
     list: gpui::ListState,
     new_below: u64,
     far: bool,
+    window: &gpui::Window,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
@@ -4608,7 +4690,7 @@ pub fn pane(
                         .child(composer.clone())
                         .children(emoji_suggestions(composer, cx))
                         .children(mention_suggestions(composer, view, cx))
-                        .children(format_bar(composer, cx)),
+                        .children(format_bar(composer, window, cx)),
                 ),
         )
         .into_any_element()

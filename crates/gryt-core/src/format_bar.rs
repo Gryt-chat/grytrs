@@ -93,7 +93,60 @@ pub fn active(text: &str, selection: Range<usize>, format: Format) -> bool {
             && !matches!(format, Format::H1 | Format::H2)
                 | !line[prefix.len()..].starts_with('#');
     }
-    text[..selection.start].ends_with('[') && text[selection.end..].starts_with("](")
+    link_at(text, selection).is_some()
+}
+
+pub const LINK_PLACEHOLDER: &str = "Paste or type a link";
+pub const NEW_LINK: &str = "https://";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub bracket: usize,
+    pub label: Range<usize>,
+    pub url: Range<usize>,
+}
+
+pub fn link_from(text: &str, bracket: usize) -> Option<Link> {
+    if text.as_bytes().get(bracket) != Some(&b'[') {
+        return None;
+    }
+    let after = bracket + 1;
+    let mid = after + text[after..].find("](")?;
+    if text[after..mid].contains(['[', ']', '\n']) {
+        return None;
+    }
+    let open = mid + 2;
+    let close = open + text[open..].find(')')?;
+    if text[open..close].contains(['(', '\n']) {
+        return None;
+    }
+    Some(Link { bracket, label: after..mid, url: open..close })
+}
+
+pub fn link_at(text: &str, selection: Range<usize>) -> Option<Link> {
+    let line = line_start(text, selection.start);
+    let bracket = line + text[line..selection.start].rfind('[')?;
+    link_from(text, bracket).filter(|l| l.label.start <= selection.start && selection.start < l.label.end)
+}
+
+pub fn is_placeholder(url: &str) -> bool {
+    matches!(url.trim(), "" | NEW_LINK)
+}
+
+pub fn unlink(text: &str, link: &Link) -> String {
+    format!("{}{}{}", &text[..link.bracket], &text[link.label.clone()], &text[link.url.end + 1..])
+}
+
+pub fn unlinked_at(link: &Link, at: usize) -> usize {
+    if at <= link.bracket {
+        at
+    } else if at <= link.label.end {
+        at - 1
+    } else if at <= link.url.end + 1 {
+        link.label.end - 1
+    } else {
+        at - (link.url.end + 1 - link.label.end) - 1
+    }
 }
 
 pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Range<usize>) {
@@ -146,25 +199,11 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
         return (out, move_by(selection.start)..move_by(selection.end));
     }
 
-    if on {
-        let open = selection.start - 1;
-        let close = text[selection.end..].find(')').map(|n| selection.end + n + 1);
-        if let Some(close) = close {
-            let mut out = String::new();
-            out.push_str(&text[..open]);
-            out.push_str(&text[selection.clone()]);
-            out.push_str(&text[close..]);
-            return (out, open..open + selection.len());
-        }
+    if let Some(link) = link_at(text, selection.clone()) {
+        return (unlink(text, &link), unlinked_at(&link, selection.start)..unlinked_at(&link, selection.end));
     }
-    let mut out = String::new();
-    out.push_str(&text[..selection.start]);
-    out.push('[');
-    out.push_str(&text[selection.clone()]);
-    out.push_str("](https://)");
-    out.push_str(&text[selection.end..]);
-    let at = selection.start + 1 + selection.len() + 2;
-    (out, at..at + "https://".len())
+    let out = format!("{}[{}]({NEW_LINK}){}", &text[..selection.start], &text[selection.clone()], &text[selection.end..]);
+    (out, selection.start + 1..selection.end + 1)
 }
 
 #[cfg(test)]
@@ -220,13 +259,45 @@ mod tests {
     }
 
     #[test]
-    fn a_link_keeps_the_label_and_offers_the_address() {
+    fn a_link_keeps_the_label_selected() {
         let (text, sel) = apply("read the docs", 9..13, Format::Link);
         assert_eq!(text, "read the [docs](https://)");
-        assert_eq!(&text[sel], "https://", "the caret lands on the placeholder");
-        assert!(active(&text, 10..14, Format::Link));
-        let (out, sel) = apply(&text, 10..14, Format::Link);
+        assert_eq!(&text[sel.clone()], "docs");
+        let link = link_at(&text, sel.clone()).expect("the selection is in the link");
+        assert_eq!(&text[link.url.clone()], "https://");
+        assert!(is_placeholder(&text[link.url]));
+        let (out, sel) = apply(&text, sel, Format::Link);
         assert_eq!(out, "read the docs");
         assert_eq!(&out[sel], "docs");
+    }
+
+    #[test]
+    fn a_selection_anywhere_in_the_label_is_in_the_link() {
+        let text = "see [the docs](https://a.b) now";
+        assert!(link_at(text, 9..13).is_some());
+        assert!(link_at(text, 5..8).is_some());
+        assert!(link_at(text, 0..3).is_none());
+        assert!(link_at(text, 28..31).is_none());
+        assert!(link_at("[a] (b)", 1..2).is_none());
+        assert!(link_at("[a\nb](c)", 1..2).is_none());
+    }
+
+    #[test]
+    fn unlinking_keeps_positions_on_the_label() {
+        let text = "x [ab](https://q) y";
+        let link = link_from(text, 2).expect("a link");
+        let out = unlink(text, &link);
+        assert_eq!(out, "x ab y");
+        assert_eq!(unlinked_at(&link, 3), 2);
+        assert_eq!(unlinked_at(&link, 5), 4);
+        assert_eq!(&out[unlinked_at(&link, 18)..], "y");
+        assert_eq!(unlinked_at(&link, 1), 1);
+    }
+
+    #[test]
+    fn only_an_empty_or_untouched_address_is_a_placeholder() {
+        assert!(is_placeholder(""));
+        assert!(is_placeholder(" https:// "));
+        assert!(!is_placeholder("https://gryt.chat"));
     }
 }
