@@ -76,7 +76,7 @@ fn rust(seed: &[u8; 32], trusted: Vec<[u8; 32]>) -> Mls {
 
 fn application(p: Processed) -> String {
     match p {
-        Processed::Application(b) => String::from_utf8(b).unwrap(),
+        Processed::Application(b, _) => String::from_utf8(b).unwrap(),
         _ => panic!("not an application message"),
     }
 }

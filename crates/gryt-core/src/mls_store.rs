@@ -163,9 +163,9 @@ mod tests {
         assert_eq!((b.device.device_id.clone(), b.device.certificate.clone()), (device_id, certificate));
         let mut gb = b.load_group(&group_id).unwrap().unwrap();
         let m = a.encrypt(&mut ga, b"after a restart").unwrap();
-        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t) if t == b"after a restart"));
+        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t, _) if t == b"after a restart"));
         let m = b.encrypt(&mut gb, b"and back").unwrap();
-        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t) if t == b"and back"));
+        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t, _) if t == b"and back"));
         assert!(Mls::restore(&[2], SCOPE, trust_all).is_err());
     }
 
@@ -183,6 +183,6 @@ mod tests {
         let (c, _) = Mls::restore(&open(&sc, SCOPE, &sealed).unwrap(), SCOPE, trust_all).unwrap();
         let mut gc = c.join(&welcome).unwrap();
         let m = a.encrypt(&mut ga, b"hei").unwrap();
-        assert!(matches!(c.process(&mut gc, &m).unwrap(), Processed::Application(t) if t == b"hei"));
+        assert!(matches!(c.process(&mut gc, &m).unwrap(), Processed::Application(t, _) if t == b"hei"));
     }
 }

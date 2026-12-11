@@ -483,7 +483,7 @@ impl Archive {
                         continue;
                     }
                     let reactions = e.reactions.into_iter().map(|(src, users)| Reaction { src, amount: users.len(), users }).collect();
-                    let m = Archived { message_id: e.id, sent_at: e.sent_at, sender_id: e.sender_id, sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: e.attachments, reactions, edited_at: None, shared_by: Some(sender_id.into()), imported_from: None };
+                    let m = Archived { message_id: e.id, sent_at: e.sent_at.min(at), sender_id: e.sender_id, sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: e.attachments, reactions, edited_at: None, shared_by: Some(sender_id.into()), imported_from: None };
                     self.put(conversation_id, m);
                 }
             }
@@ -587,6 +587,14 @@ mod history_tests {
 
     fn entry(i: i64, text: &str) -> HistoryEntry {
         HistoryEntry { id: format!("m{i}"), sender_id: "u".into(), sent_at: i, text: text.into(), reply_to: None, attachments: None, reactions: Vec::new() }
+    }
+
+    #[test]
+    fn a_shared_row_dated_after_it_arrived_is_dated_when_it_arrived() {
+        let mut a = Archive::default();
+        a.apply("dm", "bob", None, Content::History { id: "h".into(), entries: vec![entry(9_000, "future"), entry(10, "past")] }, 500);
+        let m = a.messages("dm");
+        assert_eq!(m.iter().map(|m| (m.sent_at, m.shared_by.as_deref())).collect::<Vec<_>>(), [(10, Some("bob")), (500, Some("bob"))]);
     }
 
     #[test]

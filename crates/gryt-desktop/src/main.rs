@@ -1199,9 +1199,9 @@ impl Client {
                         if let (Panel::Messages, Some(conversation_id), Some(_)) = (st.panel, st.dm_open.clone(), st.mls.as_ref())
                             && group_dm::group(&st.host, &conversation_id).is_some()
                         {
-                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                            let (reply_to, edit) = (st.replying_to.take().map(|m| m.message_id), st.editing.take());
                             drop(st);
-                            group_dm::send(&self.shared, self.commands.clone(), group_dm::Held { conversation_id, text, reply_to, files: Vec::new() }, false);
+                            group_dm::send(&self.shared, self.commands.clone(), group_dm::Held { conversation_id, text, reply_to, files: Vec::new(), edit, asked_for: None }, false);
                             continue;
                         }
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {

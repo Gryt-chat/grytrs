@@ -16,6 +16,7 @@ use crate::socketio::{bytes_of, placeholder};
 use crate::transport::Request;
 use crate::dm_archive::{self, Content};
 use crate::dm_preview::{self, DmPreview};
+use crate::identity::b64url;
 use crate::server_pins::base64url_decode;
 use crate::{mls_store, person_key};
 
@@ -29,6 +30,9 @@ const MAX_DEVICES_PER_PERSON: usize = 100;
 const COMMIT_ATTEMPTS: usize = 5;
 const OWN_DEVICE_ADDS_AT_ONCE: usize = 20;
 const MAX_ATTACHMENT_IDS: usize = 10;
+const HELD_PER_CONVERSATION: usize = 50;
+const HELD_BYTES: usize = 2 * 1024 * 1024;
+const SENT_KEPT: usize = 256;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
@@ -98,6 +102,11 @@ impl Wire {
     }
 }
 
+fn sent_ref(message: &[u8]) -> String {
+    use sha2::Digest as _;
+    b64url(&sha2::Sha256::digest(message))
+}
+
 pub trait MlsPins: Send + Sync {
     fn person_of(&self, conversation_id: &str, person_public_key: &[u8; 32]) -> Option<String>;
     fn seen_on_mls(&self, server_user_id: &str) -> bool;
@@ -121,6 +130,7 @@ pub trait MlsEvents: Send {
     fn on_group_lost(&mut self, _conversation_id: &str, _reason: &str) {}
     fn on_joined(&mut self, _conversation_id: &str, _group_id: &str) {}
     fn on_device_removed(&mut self) {}
+    fn on_held(&mut self, _conversation_id: &str, _count: usize) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +157,24 @@ struct KeyPackageRecord {
 struct Records {
     groups: BTreeMap<String, GroupRecord>,
     key_packages: Vec<KeyPackageRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unattributed: Vec<Unattributed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sent: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Unattributed {
+    conversation_id: String,
+    seq: u64,
+    epoch: u64,
+    sender_server_user_id: String,
+    sender_device_id: String,
+    person_public_key: String,
+    device_id: String,
+    plaintext: String,
+    created_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -450,9 +478,12 @@ impl Driver {
 
     async fn top_up(&mut self, counts: &Value, force_last_resort: bool) -> Result<(), Refusal> {
         let now = now_s();
-        let before = self.records.key_packages.len();
-        self.records.key_packages.retain(|k| k.expires_at + WELCOME_KEEP_S >= now);
-        if self.records.key_packages.len() != before {
+        let (expired, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.records.key_packages).into_iter().partition(|k| k.expires_at + WELCOME_KEEP_S < now);
+        self.records.key_packages = kept;
+        for k in &expired {
+            self.mls.forget_key_package(&k.reference);
+        }
+        if !expired.is_empty() {
             self.persist();
         }
         let newest_last = self.records.key_packages.iter().filter(|k| k.last_resort).max_by_key(|k| k.created_at_ms);
@@ -549,19 +580,24 @@ impl Driver {
                     self.events.on_undecryptable(conversation_id, e.seq, "bad_proposal");
                 }
             }
-            _ if e.sender_server_user_id == self.me && e.sender_device_id == self.device_id() => {}
+            _ if self.records.sent.contains(&sent_ref(&e.data)) => {}
             _ if e.epoch >= rec.joined_epoch => match self.mls.process(group, &e.data) {
-                Ok(Processed::Application(plaintext)) => {
-                    self.events.on_message(Decrypted {
+                Ok(Processed::Own) => {}
+                Ok(Processed::Application(plaintext, sender)) => {
+                    let u = Unattributed {
                         conversation_id: conversation_id.into(),
                         seq: e.seq,
                         epoch: e.epoch,
                         sender_server_user_id: e.sender_server_user_id.clone(),
                         sender_device_id: e.sender_device_id.clone(),
-                        plaintext,
+                        person_public_key: b64url(&sender.person_public_key),
+                        device_id: sender.device_id,
+                        plaintext: b64url(&plaintext),
                         created_at: e.created_at.clone(),
-                    });
-                    self.mark_seen(&e.sender_server_user_id);
+                    };
+                    if let Some(u) = self.attribute(u) {
+                        self.hold_unattributed(u);
+                    }
                 }
                 _ => self.events.on_undecryptable(conversation_id, e.seq, "undecryptable"),
             },
@@ -572,6 +608,86 @@ impl Driver {
         }
         self.persist();
         true
+    }
+
+    fn attribute(&mut self, u: Unattributed) -> Option<Unattributed> {
+        let key: Option<[u8; 32]> = base64url_decode(&u.person_public_key).and_then(|k| k.try_into().ok());
+        let plaintext = base64url_decode(&u.plaintext);
+        let (Some(key), Some(plaintext)) = (key, plaintext) else {
+            self.events.on_undecryptable(&u.conversation_id, u.seq, "undecryptable");
+            return None;
+        };
+        let Some(person) = self.pins.person_of(&u.conversation_id, &key) else { return Some(u) };
+        if person != u.sender_server_user_id || u.device_id != u.sender_device_id {
+            self.events.on_undecryptable(&u.conversation_id, u.seq, "undecryptable");
+            return None;
+        }
+        self.events.on_message(Decrypted {
+            conversation_id: u.conversation_id,
+            seq: u.seq,
+            epoch: u.epoch,
+            sender_server_user_id: person.clone(),
+            sender_device_id: u.device_id,
+            plaintext,
+            created_at: u.created_at,
+        });
+        self.mark_seen(&person);
+        None
+    }
+
+    fn hold_unattributed(&mut self, u: Unattributed) {
+        let mut touched = HashSet::from([u.conversation_id.clone()]);
+        let c = u.conversation_id.clone();
+        self.records.unattributed.push(u);
+        let held = |d: &Self, c: &str| d.records.unattributed.iter().filter(|x| x.conversation_id == c).count();
+        loop {
+            let mut bytes: HashMap<&str, usize> = HashMap::new();
+            for x in &self.records.unattributed {
+                *bytes.entry(&x.conversation_id).or_default() += x.plaintext.len();
+            }
+            let from = if held(self, &c) > HELD_PER_CONVERSATION {
+                c.clone()
+            } else if bytes.values().sum::<usize>() > HELD_BYTES {
+                bytes.into_iter().max_by_key(|(_, n)| *n).map(|(k, _)| k.to_string()).expect("over the cap")
+            } else {
+                break;
+            };
+            let oldest = self.records.unattributed.iter().position(|x| x.conversation_id == from).expect("counted above");
+            let oldest = self.records.unattributed.remove(oldest);
+            self.events.on_undecryptable(&oldest.conversation_id, oldest.seq, "undecryptable");
+            touched.insert(from);
+        }
+        for t in touched {
+            let n = held(self, &t);
+            self.events.on_held(&t, n);
+        }
+    }
+
+    pub fn retry_unattributed(&mut self) {
+        if self.records.unattributed.is_empty() {
+            return;
+        }
+        let held = std::mem::take(&mut self.records.unattributed);
+        let (before, conversations): (usize, HashSet<String>) = (held.len(), held.iter().map(|u| u.conversation_id.clone()).collect());
+        self.records.unattributed = held.into_iter().filter_map(|u| self.attribute(u)).collect();
+        if self.records.unattributed.len() == before {
+            return;
+        }
+        for c in conversations {
+            let n = self.records.unattributed.iter().filter(|u| u.conversation_id == c).count();
+            self.events.on_held(&c, n);
+        }
+        self.persist();
+    }
+
+    pub fn note_held(&mut self) {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for u in &self.records.unattributed {
+            *counts.entry(u.conversation_id.clone()).or_default() += 1;
+        }
+        for (c, n) in counts {
+            self.events.on_held(&c, n);
+        }
     }
 
     async fn catch_up(&mut self, conversation_id: &str, group: &mut MlsGroup) -> Result<bool, Refusal> {
@@ -1256,6 +1372,10 @@ impl Driver {
             }
             self.reconciled.insert(conversation_id.into());
             let out = self.mls.encrypt(&mut group, plaintext).map_err(|e| DriverError::new("not_in_group", &e))?;
+            if self.records.sent.len() >= SENT_KEPT {
+                self.records.sent.remove(0);
+            }
+            self.records.sent.push(sent_ref(&out));
             // The generation is used up whether or not the send arrives, so the state is saved first.
             self.persist();
             *message = Some(out);
@@ -1646,5 +1766,170 @@ mod takes_turns {
         let calls = (0..3).map(|_| Driver::call_in(&shared, "mls:keypackages:claim", json!({}), vec![]));
         assert!(futures_util::future::join_all(calls).await.iter().all(|r| r.is_ok()));
         assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod sender_from_leaf {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use rand_core::OsRng;
+
+    const SCOPE: &str = "srv:leaf";
+
+    struct Pins(Mutex<HashMap<[u8; 32], String>>);
+    impl MlsPins for Pins {
+        fn person_of(&self, _: &str, key: &[u8; 32]) -> Option<String> {
+            self.0.lock().unwrap().get(key).cloned()
+        }
+        fn seen_on_mls(&self, _: &str) -> bool {
+            false
+        }
+        fn mark_seen_on_mls(&self, _: &str) {}
+    }
+
+    #[derive(Clone, Default)]
+    struct Seen(Arc<Mutex<Vec<String>>>);
+    impl MlsEvents for Seen {
+        fn on_message(&mut self, m: Decrypted) {
+            self.0.lock().unwrap().push(format!("{} {} {}", m.sender_server_user_id, m.sender_device_id, String::from_utf8(m.plaintext).unwrap()));
+        }
+        fn on_undecryptable(&mut self, _: &str, seq: u64, reason: &str) {
+            self.0.lock().unwrap().push(format!("{seq} {reason}"));
+        }
+    }
+
+    struct Pair {
+        d: Driver,
+        group: MlsGroup,
+        bob: Mls,
+        bobs: MlsGroup,
+        pins: Arc<Pins>,
+        bob_key: [u8; 32],
+        seen: Seen,
+        mine: String,
+        seq: u64,
+    }
+
+    impl Pair {
+        fn new() -> Self {
+            let (alice_seed, bob_seed): ([u8; 32], [u8; 32]) = (std::array::from_fn(|i| i as u8 + 1), std::array::from_fn(|i| i as u8 + 2));
+            let person = |seed: &[u8; 32]| person_key::derive(seed, SCOPE).unwrap().public_key;
+            let bob_key = person(&bob_seed);
+            let pins = Arc::new(Pins(Mutex::new(HashMap::from([(person(&alice_seed), "alice".to_string()), (bob_key, "bob".to_string())]))));
+            let seen = Seen::default();
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let mut d = Driver::open(None, alice_seed, SCOPE, "laptop", "alice", Wire::new(tx), pins.clone(), Box::new(seen.clone()), Box::new(|_| {})).unwrap();
+            let mine = d.device_id().to_string();
+            let bob = Mls::new(MlsDevice::from_parts(&bob_seed, SCOPE, "phone", &mine, SigningKey::generate(&mut OsRng), now_s()).unwrap(), SCOPE, |_| true);
+            d.trust("c");
+            let mut group = d.mls.create_group(None).unwrap();
+            let welcome = d.mls.add(&mut group, &[bob.key_package(now_s()).unwrap().0], now_s()).unwrap().welcome.unwrap();
+            d.mls.merge(&mut group).unwrap();
+            let record = GroupRecord { group_id: hex(group.group_id().as_slice()), cursor: 0, joined_epoch: group.epoch().as_u64(), pending_commit: None };
+            d.records.groups.insert("c".into(), record);
+            let bobs = bob.join(&welcome).unwrap();
+            Self { d, group, bob, bobs, pins, bob_key, seen, mine, seq: 0 }
+        }
+
+        fn from_bob(&mut self, text: &str, who: &str, device: &str) {
+            let data = self.bob.encrypt(&mut self.bobs, text.as_bytes()).unwrap();
+            self.apply(data, who, device);
+        }
+
+        fn apply(&mut self, data: Vec<u8>, who: &str, device: &str) {
+            let epoch = self.group.epoch().as_u64();
+            self.apply_at(data, who, device, epoch);
+        }
+
+        fn apply_at(&mut self, data: Vec<u8>, who: &str, device: &str, epoch: u64) {
+            self.seq += 1;
+            let e = LogEntry { conversation_id: "c".into(), group_id: String::new(), seq: self.seq, kind: "message".into(), epoch, sender_server_user_id: who.into(), sender_device_id: device.into(), data, created_at: String::new() };
+            assert!(self.d.apply_entry("c", &mut self.group, &e));
+        }
+
+        fn seen(&self) -> Vec<String> {
+            self.seen.0.lock().unwrap().clone()
+        }
+    }
+
+    #[test]
+    fn the_sender_is_the_leaf_and_the_log_labels_must_match_it() {
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.from_bob("relabelled", "carol", &mine);
+        p.from_bob("posing as this device", "alice", &mine);
+        p.from_bob("wrong device", "bob", "other");
+        p.from_bob("hei", "bob", &mine);
+        let own = p.d.mls.encrypt(&mut p.group, b"own").unwrap();
+        p.apply(own, "bob", &mine);
+        p.from_bob("igjen", "bob", &mine);
+
+        let expected = ["1 undecryptable".to_string(), "2 undecryptable".into(), "3 undecryptable".into(), format!("bob {mine} hei"), format!("bob {mine} igjen")];
+        assert_eq!(p.seen(), expected);
+    }
+
+    #[test]
+    fn a_sender_nobody_is_mapped_to_yet_waits_and_is_delivered_once_they_are() {
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.pins.0.lock().unwrap().remove(&p.bob_key);
+        p.from_bob("while offline", "bob", &mine);
+        p.from_bob("relabelled while offline", "carol", &mine);
+        assert!(p.seen().is_empty());
+        assert_eq!(p.d.records.unattributed.len(), 2);
+
+        p.d.retry_unattributed();
+        assert!(p.seen().is_empty());
+        p.pins.0.lock().unwrap().insert(p.bob_key, "bob".into());
+        p.d.retry_unattributed();
+        p.from_bob("after", "bob", &mine);
+        assert_eq!(p.seen(), [format!("bob {mine} while offline"), "2 undecryptable".into(), format!("bob {mine} after")]);
+        assert!(p.d.records.unattributed.is_empty());
+    }
+
+    #[test]
+    fn over_the_size_cap_the_biggest_conversation_lets_go_first() {
+        let mut p = Pair::new();
+        let held = |c: &str, seq: u64, n: usize| Unattributed {
+            conversation_id: c.into(), seq, epoch: 0, sender_server_user_id: "bob".into(), sender_device_id: "d".into(),
+            person_public_key: b64url(&p.bob_key), device_id: "d".into(), plaintext: "x".repeat(n), created_at: String::new(),
+        };
+        let (a, b) = (held("a", 1, HELD_BYTES / 2), held("a", 2, HELD_BYTES / 2));
+        let newcomer = held("b", 3, 1000);
+        p.d.hold_unattributed(a);
+        p.d.hold_unattributed(b);
+        p.d.hold_unattributed(newcomer);
+        let left: Vec<(String, u64)> = p.d.records.unattributed.iter().map(|u| (u.conversation_id.clone(), u.seq)).collect();
+        assert_eq!(left, [("a".to_string(), 2), ("b".to_string(), 3)]);
+        assert_eq!(p.seen(), ["1 undecryptable".to_string()]);
+    }
+
+    #[test]
+    fn a_conversation_holds_at_most_fifty_and_lets_go_of_its_oldest() {
+        let mut p = Pair::new();
+        let mine = p.mine.clone();
+        p.pins.0.lock().unwrap().remove(&p.bob_key);
+        for i in 0..52 {
+            p.from_bob(&format!("{i}"), "bob", &mine);
+        }
+        assert_eq!(p.seen(), ["1 undecryptable".to_string(), "2 undecryptable".into()]);
+        assert_eq!(p.d.records.unattributed.len(), 50);
+    }
+
+    #[test]
+    fn an_own_send_from_an_epoch_already_gone_is_skipped_quietly() {
+        let mut p = Pair::new();
+        let epoch = p.group.epoch().as_u64();
+        let sent = p.d.mls.encrypt(&mut p.group, b"mine").unwrap();
+        p.d.records.sent.push(sent_ref(&sent));
+        let unrecorded = p.d.mls.encrypt(&mut p.group, b"also mine").unwrap();
+        for _ in 0..6 {
+            p.d.mls.update(&mut p.group).unwrap();
+            p.d.mls.merge(&mut p.group).unwrap();
+        }
+        p.apply_at(sent, "carol", "other", epoch);
+        p.apply_at(unrecorded, "carol", "other", epoch);
+        assert_eq!(p.seen(), ["2 undecryptable".to_string()]);
     }
 }
