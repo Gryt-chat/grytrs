@@ -11686,6 +11686,7 @@ impl Render for Client {
         let keyring_banner: Option<gpui::AnyElement> = None;
         let app = div()
             .key_context("Gryt")
+            .track_focus(&text_select::focus_handle(cx))
             .on_drag_move(cx.listener(
                 |this, e: &gpui::DragMoveEvent<voice_grip::GripDrag>, _, cx| {
                     this.grip_dragged(f32::from(e.event.position.x));
