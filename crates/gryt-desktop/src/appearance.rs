@@ -78,7 +78,9 @@ pub fn refresh() {
     let installed = |f: &str| on_machine(f) || (google && crate::google_fonts::FETCHED.lock().expect("fonts").contains(&f.to_lowercase()));
     use gryt_core::theme::fonts::face_for;
     t::set_faces(face_for(theme.fonts.as_ref(), "body", &installed), face_for(theme.fonts.as_ref(), "mono", &installed));
-    t::apply(&create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light })));
+    let mut vars = create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light }));
+    vars.extend(crate::addons::theme_vars());
+    t::apply(&vars);
     DARK.store(dark, Ordering::Relaxed);
     crate::addons::theme_changed();
 }
