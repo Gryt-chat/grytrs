@@ -60,6 +60,13 @@ impl Session {
         self.sock.send_to(&seal::seal(&self.key, TO_SFU, self.id, counter, &[1, 0, 0, 0, 0, 0, 0, 0], opus), ("127.0.0.1", AUDIO_UDP)).unwrap();
     }
 
+    fn answer_ping(&self, counter: u32) {
+        let ping = self.receive();
+        assert_eq!((ping[0], ping.len()), (1, 5), "the SFU sent something other than its ping to an unproven address");
+        let pong = [&[2], &ping[1..5], &[0, 0][..]].concat();
+        self.sock.send_to(&seal::seal(&self.key, TO_SFU, self.id, counter, &[1, 2, 0, 0, 0, 0, 0, 0], &pong), ("127.0.0.1", AUDIO_UDP)).unwrap();
+    }
+
     fn receive(&self) -> Vec<u8> {
         self.receive_within(Duration::from_secs(2)).expect("nothing heard")
     }
@@ -109,6 +116,7 @@ async fn own_transport_clients_get_no_webrtc_signalling_and_hear_each_other() {
     let (mut ws_b, joined_b) = join("b").await;
     let (a, b) = (Session::open(&joined_a), Session::open(&joined_b));
     b.send(1, &[]);
+    b.answer_ping(2);
     tokio::time::sleep(Duration::from_millis(100)).await;
     a.send(1, b"opus");
     assert_eq!(b.receive(), b"opus");
