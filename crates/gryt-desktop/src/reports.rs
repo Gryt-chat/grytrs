@@ -279,13 +279,20 @@ fn message_card(
     let files = report.attachments.clone().unwrap_or_default();
     if !files.is_empty() {
         let mut list = div().flex().w_full().flex_col().gap_2().when(text.is_some(), |d| d.mt_2());
-        for (a, file_id) in files.iter().enumerate() {
-            let meta = report
-                .enriched_attachments
-                .as_ref()
-                .and_then(|m| m.get(a).cloned().flatten())
-                .unwrap_or_else(|| gryt_core::protocol::Attachment { file_id: file_id.clone(), ..Default::default() });
-            list = list.child(attachment(view, ix, a, &meta, cx));
+        let metas: Vec<gryt_core::protocol::Attachment> = files
+            .iter()
+            .enumerate()
+            .map(|(a, file_id)| {
+                report
+                    .enriched_attachments
+                    .as_ref()
+                    .and_then(|m| m.get(a).cloned().flatten())
+                    .unwrap_or_else(|| gryt_core::protocol::Attachment { file_id: file_id.clone(), ..Default::default() })
+            })
+            .collect();
+        let gallery: Vec<String> = metas.iter().filter(|m| m.is_image()).map(|m| m.file_id.clone()).collect();
+        for (a, meta) in metas.iter().enumerate() {
+            list = list.child(attachment(view, ix, a, meta, &gallery, cx));
         }
         body = body.child(list);
     }
@@ -358,15 +365,32 @@ fn attachment(
     ix: usize,
     a: usize,
     meta: &gryt_core::protocol::Attachment,
+    gallery: &[String],
     cx: &mut Context<Client>,
 ) -> AnyElement {
     if meta.is_image() {
         if let Some(image) = view.file_url(&meta.file_id, false).and_then(|url| images::cache().get(&url)) {
-            return img(image)
-                .max_h(px(200.0))
-                .max_w_full()
-                .rounded(px(t::radius_md()))
-                .object_fit(gpui::ObjectFit::Contain)
+            let at = gallery.iter().position(|g| *g == meta.file_id).unwrap_or(0);
+            let gallery = gallery.to_vec();
+            return div()
+                .id(("report-picture", (ix * 1000 + a) as u64))
+                .relative()
+                .cursor_pointer()
+                .child(crate::probe::probe(format!("thumb:{}", meta.file_id)))
+                .child(
+                    img(image)
+                        .max_h(px(200.0))
+                        .max_w_full()
+                        .rounded(px(t::radius_md()))
+                        .object_fit(gpui::ObjectFit::Contain),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.open_lightbox(gallery.clone(), at);
+                        cx.notify();
+                    }),
+                )
                 .into_any_element();
         }
     }

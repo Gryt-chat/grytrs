@@ -11541,7 +11541,6 @@ impl Render for Client {
                     None => div().absolute().top(px(72.0)).right(px(SIDEBAR_WIDTH + 24.0)).child(card).into_any_element(),
                 }
             }))
-            .children(lightbox::render(&view, window, cx))
             .children(mobile_sheet::button(&view, cx))
             .children(mobile_sheet::voice_sheet(&view, cx))
             .children(voice_grip::marks(&view, cx))
@@ -11675,6 +11674,7 @@ impl Render for Client {
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
             .children(pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)))
+            .children(lightbox::render(&view, window, cx))
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
