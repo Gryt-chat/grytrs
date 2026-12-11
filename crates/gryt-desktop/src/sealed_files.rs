@@ -16,7 +16,14 @@ struct File {
 
 static FILES: LazyLock<Mutex<HashMap<String, File>>> = LazyLock::new(Default::default);
 
+fn valid_id(file_id: &str) -> bool {
+    !file_id.is_empty() && file_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 pub fn register(file_id: &str, conversation_id: &str, key: SealedAttachmentKey, shared: Arc<Mutex<Shared>>) {
+    if !valid_id(file_id) {
+        return;
+    }
     FILES.lock().expect("sealed files").insert(file_id.into(), File { conversation_id: conversation_id.into(), key, shared });
 }
 
@@ -66,6 +73,9 @@ pub fn open_url(cx: &mut gpui::App, url: &str) {
 }
 
 pub fn to_temp(file_id: &str) -> Option<std::path::PathBuf> {
+    if !valid_id(file_id) {
+        return None;
+    }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
     let opened = match rt.block_on(fetch(file_id)) {
         Ok(r) if r.status == 200 => r.body,
@@ -83,4 +93,17 @@ pub fn to_temp(file_id: &str) -> Option<std::path::PathBuf> {
     let dir = std::env::temp_dir().join("gryt-dm-files").join(file_id);
     let path = dir.join(name);
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok().map(|_| path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_ids_name_a_temp_folder() {
+        assert!(valid_id("0b8f3c2e-5d1a-4c7e-9f00-1a2b3c4d5e6f"));
+        for bad in ["", "..", "../x", "a/b", "a\\b", "C:x", "a b", "\u{e9}"] {
+            assert!(!valid_id(bad), "{bad}");
+        }
+    }
 }
