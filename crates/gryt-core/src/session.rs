@@ -471,6 +471,7 @@ pub struct Session {
     answered_as_guest: bool,
     identity_claim: Option<Value>,
     identify_nonce: Option<String>,
+    held_until_proved: Option<Vec<(String, Vec<Value>)>>,
 }
 
 impl Session {
@@ -492,6 +493,7 @@ impl Session {
             answered_as_guest: false,
             identity_claim: None,
             identify_nonce: None,
+            held_until_proved: None,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -553,9 +555,7 @@ impl Session {
 
     fn settle_identity(&mut self, proof: Option<&str>, vouches: Vec<String>) -> Vec<Action> {
         use crate::server_pins::{help_url, log_line, refusal_message, Decision, Failure, Thrown};
-        if self.state != State::Identifying {
-            return Vec::new();
-        }
+        let Some(held) = self.held_until_proved.take() else { return Vec::new() };
         let Some(pins) = self.pins.clone() else { return self.send_join() };
         let nonce = self.identify_nonce.take().unwrap_or_default();
         let now = now_ms();
@@ -581,6 +581,9 @@ impl Session {
         }
         drop(p);
         out.extend(self.send_join());
+        for (name, data) in held {
+            out.extend(self.on_event(&name, data));
+        }
         out
     }
 
@@ -685,6 +688,7 @@ impl Session {
                     return self.send_join();
                 }
                 self.state = State::Identifying;
+                self.held_until_proved = Some(Vec::new());
                 let nonce = crate::server_pins::client_nonce();
                 self.identify_nonce = Some(nonce.clone());
                 vec![
@@ -694,10 +698,12 @@ impl Session {
             }
             Packet::Disconnect | Packet::Close => {
                 self.state = State::Failed;
+                self.held_until_proved = None;
                 Vec::new()
             }
             Packet::ConnectError(v) => {
                 self.state = State::Failed;
+                self.held_until_proved = None;
                 let why = v.as_ref().map(Refusal::from_value).unwrap_or_default();
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
@@ -1469,6 +1475,10 @@ impl Session {
     }
 
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
+        if let Some(held) = self.held_until_proved.as_mut().filter(|_| name != events::IDENTITY) {
+            held.push((name.to_string(), data));
+            return Vec::new();
+        }
         let mut rest = data.into_iter();
         let first = rest.next().unwrap_or(Value::Null);
         match name {
@@ -2440,24 +2450,63 @@ mod tests {
         assert!(matches!(&events(&out)[0], Event::IdentityLog(l) if l.contains("offered no identity proof")));
     }
 
+    fn identity_frame(out: &[Action]) -> String {
+        let key = p256::ecdsa::SigningKey::random(&mut rand_core::OsRng);
+        format!(r#"42["server:identity",{{"proof":"{}","vouches":[]}}]"#, signed_proof(&key, &identify_nonce(out)))
+    }
+
+    #[test]
+    fn events_before_the_proof_wait_for_it_and_run_once_it_passes() {
+        let (mut s, _) = guarded();
+        s.start();
+        let connected = s.on_frame(r#"40{"sid":"a"}"#);
+        assert!(s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#).is_empty());
+        assert!(s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#).is_empty());
+        assert_eq!(s.state(), State::Identifying);
+        assert!(s.access_token().is_none());
+
+        let out = s.on_frame(&identity_frame(&connected));
+        let frames = sent(&out);
+        assert_eq!(frames[0], r#"42["server:join",{"nickname":"Sivert"}]"#);
+        assert!(frames[1].starts_with(r#"42["server:verify","#), "{frames:?}");
+        assert_eq!(s.state(), State::Joined);
+        assert_eq!(s.access_token(), Some("at"));
+    }
+
+    #[test]
+    fn a_pinned_server_that_stays_silent_is_refused_whatever_it_sent_first() {
+        let (mut s, pins) = guarded();
+        pins.lock().unwrap().save_pin("k1", json!({}), "chat.example.com", None, 0);
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let out = s.on_timer();
+        assert!(sent(&out).is_empty(), "{out:?}");
+        assert!(events(&out).iter().any(|e| matches!(e, Event::IdentityRefused { reason, .. } if *reason == "proof_withdrawn")));
+        assert_eq!(s.state(), State::Failed);
+        assert!(s.access_token().is_none());
+        assert!(s.on_timer().is_empty());
+    }
+
     #[test]
     fn a_join_is_signed_only_for_the_server_key_this_connection_proved() {
-        let challenge = |key: &str| {
+        let challenge = |key: Option<&str>| {
             let (mut s, pins) = guarded();
-            pins.lock().unwrap().save_pin("key-of-m", json!({}), "chat.example.com", None, 0);
             s.start();
-            s.on_frame(r#"40{"sid":"a"}"#);
-            s.state = State::Joining;
-            let key = if key.is_empty() { String::new() } else { format!(r#","serverKey":"{key}""#) };
-            (s.on_frame(&format!(r#"42["server:challenge",{{"nonce":"n1","serverHost":"chat.example.com"{key}}}]"#)), s.state())
+            let connected = s.on_frame(r#"40{"sid":"a"}"#);
+            s.on_frame(&identity_frame(&connected));
+            let proved = pins.lock().unwrap().expected_key_id("chat.example.com").unwrap().to_string();
+            let key = key.map(|k| format!(r#","serverKey":"{}""#, if k == "proved" { &proved } else { k })).unwrap_or_default();
+            (s.on_frame(&format!(r#"42["server:challenge",{{"nonce":"n1","serverHost":"chat.example.com"{key}}}]"#)), s.state(), proved)
         };
-        let (out, state) = challenge("key-of-t");
+        let (out, state, _) = challenge(Some("key-of-t"));
         assert!(sent(&out).is_empty() && state == State::Failed, "{out:?}");
-        for key in ["key-of-m", ""] {
-            let (out, _) = challenge(key);
+        for key in [Some("proved"), None] {
+            let (out, _, proved) = challenge(key);
             let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
             let (_, claims, _) = jws_parts(v[1]["assertion"].as_str().unwrap()).unwrap();
-            assert!(claims.contains(r#""server_key":"key-of-m""#), "{claims}");
+            assert!(claims.contains(&format!(r#""server_key":"{proved}""#)), "{claims}");
         }
         let mut s = session();
         s.start();
