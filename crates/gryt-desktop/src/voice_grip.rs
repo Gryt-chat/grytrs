@@ -19,16 +19,18 @@ impl Render for NoGhost {
 pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dragging = view.grip_target.is_some();
     let at_full = view.voice_full();
+    // The panel's gutter is Gryt's gap, so the row's gap on either side of this column is taken back.
     div()
         .relative()
         .w(px(0.0))
+        .mx(px(-16.0))
         .flex_none()
         .child(
             div()
                 .id("voice-grip")
                 .absolute()
                 .top(px(crate::voice_view::PANEL_HEIGHT / 2.0 - 28.0))
-                .left(px(if at_full { -3.0 } else { -19.0 }))
+                .left(px(if at_full { 13.0 } else { -19.0 }))
                 .flex()
                 .flex_col()
                 .items_center()
