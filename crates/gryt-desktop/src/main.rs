@@ -1150,6 +1150,10 @@ fn unit(db: f32) -> f32 {
     gryt_core::speaking::volume_to_level(db)
 }
 
+fn retarget(levels: &std::collections::HashMap<u32, f32>, sender: Option<u32>) -> f32 {
+    sender.and_then(|id| levels.get(&id).copied()).map(unit).unwrap_or(0.0)
+}
+
 impl Client {
     fn drain_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut queued = Vec::new();
@@ -3591,6 +3595,9 @@ impl Client {
             self.shared.lock().expect("ui state").mic_spectrum.clear();
         }
         self.audio_devices_asked = on_audio;
+    }
+
+    fn poll_engine(&mut self) {
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
         let mut helper_exited = false;
@@ -3683,7 +3690,7 @@ impl Client {
         }
         for (row, id) in shared.members.iter_mut().zip(senders) {
             if let Some(levels) = &levels {
-                row.target = id.and_then(|id| levels.get(&id).copied()).map(unit).unwrap_or(0.0);
+                row.target = retarget(levels, id);
             }
             row.level = gryt_core::speaking::smooth(row.level, row.target);
         }
@@ -11168,6 +11175,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 rich_presence::sync(client);
                 watched_programs::sync(client);
                 client.tick_tray(cx);
+                client.poll_engine();
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
                     client.advance_jump(&view);
@@ -14134,5 +14142,19 @@ mod send_queue_tests {
         mark_sends(&mut st);
         assert!(st.messages[0].failed);
         assert_eq!(st.returned, vec![("c".to_string(), "hi".to_string())]);
+    }
+}
+
+#[cfg(test)]
+mod retarget_tests {
+    use super::{retarget, unit};
+    use std::collections::HashMap;
+
+    #[test]
+    fn a_member_with_no_report_targets_silence() {
+        let levels = HashMap::from([(7, -20.0)]);
+        assert_eq!(retarget(&levels, None), 0.0);
+        assert_eq!(retarget(&levels, Some(8)), 0.0);
+        assert_eq!(retarget(&levels, Some(7)), unit(-20.0));
     }
 }
