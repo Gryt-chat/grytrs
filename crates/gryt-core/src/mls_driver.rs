@@ -450,9 +450,12 @@ impl Driver {
 
     async fn top_up(&mut self, counts: &Value, force_last_resort: bool) -> Result<(), Refusal> {
         let now = now_s();
-        let before = self.records.key_packages.len();
-        self.records.key_packages.retain(|k| k.expires_at + WELCOME_KEEP_S >= now);
-        if self.records.key_packages.len() != before {
+        let (expired, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.records.key_packages).into_iter().partition(|k| k.expires_at + WELCOME_KEEP_S < now);
+        self.records.key_packages = kept;
+        for k in &expired {
+            self.mls.forget_key_package(&k.reference);
+        }
+        if !expired.is_empty() {
             self.persist();
         }
         let newest_last = self.records.key_packages.iter().filter(|k| k.last_resort).max_by_key(|k| k.created_at_ms);

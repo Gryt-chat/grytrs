@@ -4,6 +4,7 @@ use openmls::prelude::*;
 use openmls::treesync::errors::LifetimeError;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::signatures::{Signer, SignerError};
+use openmls_traits::storage::StorageProvider as _;
 use rand_core::{OsRng, RngCore};
 
 use crate::device_certificate::{self, DeviceCertificate};
@@ -228,6 +229,15 @@ impl Mls {
         match unwire(welcome)? {
             MlsMessageBodyIn::Welcome(w) => Ok(w.secrets().iter().map(|s| b64url(s.new_member().as_slice())).collect()),
             _ => Err("That isn't a Welcome.".into()),
+        }
+    }
+
+    pub fn forget_key_package(&self, reference: &str) {
+        let reference = crate::server_pins::base64url_decode(reference)
+            .and_then(|r| tls_codec::VLBytes::new(r).tls_serialize_detached().ok())
+            .and_then(|r| KeyPackageRef::tls_deserialize_exact(r).ok());
+        if let Some(r) = reference {
+            let _ = self.provider.storage().delete_key_package(&r);
         }
     }
 
@@ -479,6 +489,16 @@ mod tests {
         let a = member(1, true);
         let kp = a.new_key_package(now(), true).unwrap();
         assert!(a.read_key_package(&kp.bytes, now()).is_ok());
+    }
+
+    #[test]
+    fn a_forgotten_key_package_opens_no_welcome() {
+        let (a, b) = (member(1, true), member(2, true));
+        let kp = b.new_key_package(now(), false).unwrap();
+        let mut g = a.create_group(None).unwrap();
+        let welcome = a.add(&mut g, &[kp.bytes], now()).unwrap().welcome.unwrap();
+        b.forget_key_package(&kp.reference);
+        assert!(b.join(&welcome).is_err());
     }
 
     #[test]
