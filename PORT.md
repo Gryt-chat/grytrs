@@ -2599,9 +2599,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The area headings pin at the top while their rows are on screen and the
       next one pushes them off, as `position: sticky` does. GPUI has no sticky,
       so a copy is drawn over the heading from the section's measured span.
-      Blocked in part. The pill
-      column is sized from a table of label widths, not from the widest
-      pill. The pills don't stack under 380px.
+      The pill column is as wide as the widest pill drawn, measured from an
+      invisible copy of each pill, and under 380px of card each pill goes above
+      its own change. The card is the window less 3rem, up to 28.75rem.
 - [x] `updateAnnouncement` and `serviceStatusBanner` as `update_toast.rs`
       and `service_status.rs` in Core, and `service_banner.rs` in the
       desktop crate. Core has the toast's state machine from
