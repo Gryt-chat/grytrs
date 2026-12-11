@@ -19,6 +19,7 @@ pub struct Fields {
     pub upload: Entity<Composer>,
     pub emoji: Entity<Composer>,
     pub role_name: Entity<Composer>,
+    pub role_auto: [Entity<Composer>; 2],
     pub webhook_name: Entity<Composer>,
     pub roles_query: Entity<Composer>,
     pub grid_query: Entity<Composer>,

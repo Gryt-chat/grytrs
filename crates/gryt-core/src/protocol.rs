@@ -320,6 +320,8 @@ pub struct Role {
     pub rank: i64,
     #[serde(default)]
     pub permissions: Vec<String>,
+    #[serde(default)]
+    pub mentionable: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
