@@ -1398,11 +1398,17 @@ fn poll_card(
     let now = crate::now_ms();
     let mine: Vec<usize> = poll.mine.clone().unwrap_or_default();
     let ended = polls::ended(poll, now);
+    let held: Vec<&str> = match &view.role_ids {
+        Some(ids) => ids.iter().map(String::as_str).collect(),
+        None => vec![view.role.as_str()],
+    };
     let role_ok = match poll.allowed_roles.as_deref() {
         None => true,
-        Some(roles) => roles.iter().any(|r| *r == view.role),
+        Some(roles) => roles.iter().any(|r| held.contains(&r.as_str())),
     };
-    let may_vote = !ended && role_ok && !view.me.is_empty();
+    let channel = view.channels.iter().find(|c| c.id == m.conversation_id);
+    let may_react = gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| view.can(p), "add_reactions");
+    let may_vote = !ended && role_ok && may_react && !view.me.is_empty();
     let show_results = ended || !mine.is_empty() || !may_vote;
     let top = poll.options.iter().map(|o| o.count).max().unwrap_or(0);
 
