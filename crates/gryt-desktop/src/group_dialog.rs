@@ -11,9 +11,16 @@ const CARD: f32 = 440.0;
 const FACE: f32 = 80.0;
 const LIST_MAX: f32 = 240.0;
 
-pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let conversation_id = view.group_open.clone()?;
-    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_group_dialog());
+thread_local! {
+    static SYNCED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let Some(conversation_id) = view.group_open.clone() else {
+        SYNCED.with_borrow_mut(|s| *s = None);
+        return None;
+    };
+    crate::confirm_dialog::escape_closes(cx, |c, _, cx| c.finish_group_dialog(cx));
     let entry = crate::dm_feeds::store()
         .all()
         .into_iter()
@@ -36,7 +43,15 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .collect();
     let people = gd::candidates(&members, Some(&view.me), None, &already);
 
-    let typed = view.group_name.clone();
+    let fresh = SYNCED.with_borrow_mut(|s| s.replace(conversation_id.clone())).as_deref() != Some(conversation_id.as_str());
+    if fresh {
+        let first = view.group_name.clone();
+        field.update(cx, |f, cx| {
+            f.set_placeholder(title.clone());
+            f.set_text_quietly(first, cx);
+        });
+    }
+    let typed = field.read(cx).text().to_string();
     let seed = gd::seed(&typed, &title).to_string();
     let picture = c
         .icon_file_id
@@ -68,7 +83,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_color(rgb(t::MUTED))
                 .child(if made { gd::MADE_DESCRIPTION } else { gd::description(can_add) }),
         )
-        .child(face_fields(&seed, picture, &conversation_id, &typed, &title, cx));
+        .child(face_fields(&seed, picture, &conversation_id, field, cx));
 
     if can_add {
         card = card.child(
@@ -128,7 +143,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.close_group_dialog();
+                            this.finish_group_dialog(cx);
                             cx.notify();
                         }),
                     ),
@@ -150,11 +165,9 @@ fn face_fields(
     seed: &str,
     picture: Option<Option<std::sync::Arc<gpui::Image>>>,
     conversation_id: &str,
-    typed: &str,
-    placeholder: &str,
+    field: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let empty = typed.trim().is_empty();
     let has_icon = picture.is_some();
     let conversation_id = conversation_id.to_string();
     div()
@@ -227,25 +240,7 @@ fn face_fields(
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(gd::NAME_LABEL),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .w_full()
-                        .items_center()
-                        .h(px(40.0))
-                        .px_3()
-                        .rounded(px(t::radius_control()))
-                        .bg(rgb(t::NEUTRAL_3))
-                        .border_1()
-                        .border_color(rgb(t::NEUTRAL_6))
-                        .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
-                        .child(if empty {
-                            placeholder.to_string()
-                        } else {
-                            typed.chars().take(gd::MAX_NAME).collect::<String>()
-                        }),
-                )
+                .child(div().w_full().child(field.clone()))
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))

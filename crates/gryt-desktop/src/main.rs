@@ -1107,6 +1107,7 @@ struct Client {
     create_tag: gpui::Entity<composer::Composer>,
     edit_tag: gpui::Entity<composer::Composer>,
     folder_name: gpui::Entity<composer::Composer>,
+    group_name_field: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -2590,6 +2591,10 @@ impl Client {
                     ["name", ..] => self.set_group_name(
                         rest.trim_start().trim_start_matches("name").trim(),
                     ),
+                    ["commit", ..] => {
+                        let typed = rest.trim_start().trim_start_matches("commit").trim().to_string();
+                        self.commit_open_group_name(&typed);
+                    }
                     _ => println!("group    usage: open <id>|name <text>|add <id>|leave|close"),
                 },
                 R::Seal(rest) => {
@@ -5168,6 +5173,23 @@ impl Client {
         }
         let mut st = self.shared.lock().expect("ui state");
         st.group_open = None;
+    }
+
+    pub fn commit_group_field(&self, cx: &gpui::App) {
+        let typed = self.group_name_field.read(cx).text().to_string();
+        self.commit_open_group_name(&typed);
+    }
+
+    fn commit_open_group_name(&self, typed: &str) {
+        let Some(id) = self.shared.lock().expect("ui state").group_open.clone() else { return };
+        self.set_group_name(typed);
+        self.commit_group_name(&id, typed);
+    }
+
+    pub fn finish_group_dialog(&self, cx: &gpui::App) {
+        let typed = self.group_name_field.read(cx).text().to_string();
+        self.set_group_name(&typed);
+        self.close_group_dialog();
     }
 
     pub fn set_group_name(&self, name: &str) {
@@ -11812,7 +11834,7 @@ impl Render for Client {
             .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))
             .children(pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)))
             .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
-            .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
+            .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, &self.group_name_field, cx)))
             .children(pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
@@ -13509,6 +13531,16 @@ fn main() {
                 });
                 let folder_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Games"));
+                let group_name_field = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), "");
+                    f.keys_pass = true;
+                    f.max_utf16 = Some(gryt_core::group_dialog::MAX_NAME);
+                    let post = debug_tx.clone();
+                    f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
+                        let _ = post.send(debug::Request::Group(format!("commit {text}")));
+                    }));
+                    f
+                });
                 let edit_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Channel name"));
                 let edit_desc = cx.new(|cx| {
@@ -13764,6 +13796,8 @@ fn main() {
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
                 _overview_blur.push(cx.observe(&overview_fields.webhook_name, |this: &mut Client, _, cx| this.webhook_name_typed(cx)));
+                let group_focus = group_name_field.read(cx).focus_handle.clone();
+                _overview_blur.push(cx.on_blur(&group_focus, window, |this: &mut Client, _, cx| this.commit_group_field(cx)));
                 let name_focus = profile_name.read(cx).focus_handle.clone();
                 let activity_focus = profile_activity.read(cx).focus_handle.clone();
                 let _profile_blur = vec![
@@ -13856,6 +13890,7 @@ fn main() {
                     create_tag,
                     edit_tag,
                     folder_name,
+                    group_name_field,
                     edit_name,
                     edit_desc,
                     edit_label,
