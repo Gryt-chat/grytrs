@@ -77,6 +77,13 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         row = row.child(button("compare-not-now", ui::Tone::Neutral, "Not now".into()).on_mouse_down(MouseButton::Left, close(cx)));
         row = row.child(button("compare-send", ui::Tone::Primary, "Send them your copy".into()).on_mouse_down(MouseButton::Left, send_copy(&peer, &name, cx)));
     } else {
+        if let (Some(_), Some(conversation)) = (&code, view.dm_open.clone().filter(|_| crate::chat::dm_peer(view).as_deref() == Some(peer.as_str()))) {
+            row = row.child(button("compare-call", ui::Tone::Neutral, format!("Call {name}")).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.shared.lock().expect("ui state").compare = None;
+                this.start_call(&conversation);
+                cx.notify();
+            })));
+        }
         if code.is_some() && !compared {
             row = row.child(button("compare-different", ui::Tone::Neutral, "Not the same".into()).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 set(this, |c| c.different = true);
