@@ -76,7 +76,7 @@ fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
         cbSize: 0,
     };
     let mut device = HWAVEOUT::default();
-    let code = unsafe { waveOutOpen(Some(&mut device), WAVE_MAPPER, &format, None, None, CALLBACK_NULL) };
+    let code = unsafe { waveOutOpen(Some(&mut device), output_id(), &format, None, None, CALLBACK_NULL) };
     if code != MMSYSERR_NOERROR {
         return Err(failed("waveOutOpen", code));
     }
@@ -99,6 +99,26 @@ fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
         }
     }
     Ok(out)
+}
+
+// waveOut names stop at 31 characters, so the chosen speaker matches by prefix.
+fn output_id() -> u32 {
+    let chosen = crate::user_store_file::devices().1;
+    if chosen.is_empty() {
+        return WAVE_MAPPER;
+    }
+    (0..unsafe { waveOutGetNumDevs() })
+        .find(|i| {
+            let mut caps = WAVEOUTCAPSW::default();
+            let size = std::mem::size_of::<WAVEOUTCAPSW>() as u32;
+            if unsafe { waveOutGetDevCapsW(*i as usize, &mut caps, size) } != MMSYSERR_NOERROR {
+                return false;
+            }
+            let name = String::from_utf16_lossy(&caps.szPname);
+            let name = name.trim_end_matches('\0');
+            !name.is_empty() && chosen.starts_with(name)
+        })
+        .unwrap_or(WAVE_MAPPER)
 }
 
 fn decoded(bytes: &[u8]) -> Result<Pcm> {

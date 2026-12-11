@@ -40,6 +40,7 @@ mod mac {
     const DEFAULT_OUT: u32 = u32::from_be_bytes(*b"dOut");
     const STREAMS: u32 = u32::from_be_bytes(*b"stm#");
     const NAME: u32 = u32::from_be_bytes(*b"lnam");
+    const UID: u32 = u32::from_be_bytes(*b"uid ");
 
     fn addr(selector: u32, scope: u32) -> Addr {
         Addr { selector, scope, element: 0 }
@@ -52,7 +53,11 @@ mod mac {
     }
 
     fn name(id: u32) -> Option<String> {
-        let a = addr(NAME, GLOBAL);
+        text(id, NAME)
+    }
+
+    fn text(id: u32, selector: u32) -> Option<String> {
+        let a = addr(selector, GLOBAL);
         let mut s: *const c_void = std::ptr::null();
         let mut size = std::mem::size_of::<*const c_void>() as u32;
         unsafe {
@@ -74,21 +79,29 @@ mod mac {
         (ok && id != 0).then_some(id)
     }
 
-    pub fn list() -> (Vec<String>, Vec<String>) {
+    fn device_ids() -> Vec<u32> {
         let a = addr(DEVICES, GLOBAL);
         let mut size = 0u32;
         let mut ids: Vec<u32>;
         unsafe {
             if AudioObjectGetPropertyDataSize(SYSTEM, &a, 0, std::ptr::null(), &mut size) != 0 {
-                return Default::default();
+                return Vec::new();
             }
             ids = vec![0u32; size as usize / 4];
             if AudioObjectGetPropertyData(SYSTEM, &a, 0, std::ptr::null(), &mut size, ids.as_mut_ptr() as *mut c_void) != 0 {
-                return Default::default();
+                return Vec::new();
             }
         }
+        ids
+    }
+
+    pub fn output_uid(chosen: &str) -> Option<String> {
+        device_ids().into_iter().find(|id| streams(*id, OUTPUT) && name(*id).as_deref() == Some(chosen)).and_then(|id| text(id, UID))
+    }
+
+    pub fn list() -> (Vec<String>, Vec<String>) {
         let (mut mics, mut speakers) = (Vec::new(), Vec::new());
-        for id in ids {
+        for id in device_ids() {
             let Some(n) = name(id) else { continue };
             if streams(id, INPUT) && !mics.contains(&n) {
                 mics.push(n.clone());
@@ -159,6 +172,11 @@ mod linux {
             }
         });
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn output_uid(chosen: &str) -> Option<String> {
+    mac::output_uid(chosen)
 }
 
 pub fn list() -> Option<(Vec<String>, Vec<String>)> {
