@@ -10006,7 +10006,7 @@ fn sidebar(
                 )
                 .children(fade_above)
                 .children(fade_below)
-                .children(ui::scrollbar(&scroll))
+                .children(ui::scrollbar("sidebar-bar", &scroll))
                 .children(pill_above)
                 .children(pill_below),
         )
@@ -10617,7 +10617,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .bg(rgb(t::NEUTRAL_3))
         .p_3()
         .child(
-            div().relative().flex().flex_col().flex_1().min_h(px(0.0)).children(ui::scrollbar(scroll)).child(
+            div().relative().flex().flex_col().flex_1().min_h(px(0.0)).child(
             div()
                 .id("members")
                 .role(gpui::Role::Complementary)
@@ -10667,7 +10667,8 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                 ))
                 .children(discord_members::section(view, false, any_group, cx))
                 .children(server_plugins::panels(view)),
-            ),
+            )
+            .children(ui::scrollbar("members-bar", scroll)),
         )
 
 }
