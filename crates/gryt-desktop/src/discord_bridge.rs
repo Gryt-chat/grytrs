@@ -141,7 +141,7 @@ fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Clie
         .child(
             div().flex().child(
                 ui::button("discord-connect", ui::Tone::Primary, ui::Size::Small)
-                    .when(busy, |d| d.opacity(0.5))
+                    .when(busy, ui::off)
                     .child(if b.configured { db::RECONNECT } else { db::CONNECT })
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         this.discord_connect(cx);

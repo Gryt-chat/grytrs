@@ -1145,7 +1145,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .flex()
             .flex_wrap()
             .gap_2()
-            .child(ui::button("card-banner-pick", ui::Tone::Primary, ui::Size::Small).child(if has { ce::CHANGE_BANNER } else { ce::UPLOAD_BANNER }).when(busy, |b| b.opacity(0.5)).on_mouse_down(
+            .child(ui::button("card-banner-pick", ui::Tone::Primary, ui::Size::Small).child(if has { ce::CHANGE_BANNER } else { ce::UPLOAD_BANNER }).when(busy, ui::off).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     if !this.card_edit.busy {
@@ -1154,7 +1154,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
                 }),
             ))
             .when(has, |d| {
-                d.child(ui::button("card-banner-remove", ui::Tone::Neutral, ui::Size::Small).child(ce::REMOVE_BANNER).when(busy, |b| b.opacity(0.5)).on_mouse_down(
+                d.child(ui::button("card-banner-remove", ui::Tone::Neutral, ui::Size::Small).child(ce::REMOVE_BANNER).when(busy, ui::off).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         if !this.card_edit.busy {
@@ -1231,7 +1231,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
     let copied = crate::now_ms() < c.card_edit.copied_until;
     let button = |id: &'static str, tone: ui::Tone, label: &'static str, enabled: bool| {
         let b = ui::button(id, tone, ui::Size::Small).child(label);
-        if enabled { b } else { b.opacity(0.5).cursor_default() }
+        if enabled { b } else { ui::off(b) }
     };
     let link = ce::link(&card.card_style);
     let header = div()

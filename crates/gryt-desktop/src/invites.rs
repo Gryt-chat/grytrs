@@ -204,7 +204,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         )
         .child(crate::ui::lift(inv::REVOKE));
         revoke = if invite.revoked {
-            revoke.opacity(0.5)
+            ui::off(revoke)
         } else {
             revoke.on_mouse_down(
                 MouseButton::Left,

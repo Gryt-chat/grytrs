@@ -69,7 +69,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ))
                 .child(
                     ui::button("discord-link-go", ui::Tone::Primary, ui::Size::Small)
-                        .when(view.discord_link_busy, |d| d.opacity(0.5))
+                        .when(view.discord_link_busy, ui::off)
                         .child(db::LINK)
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                             this.submit_discord_link(cx);
