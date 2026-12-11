@@ -9168,6 +9168,7 @@ impl Client {
     fn apply_audio(&mut self) {
         self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
         self.engine.send(&effects_line(&self.effects));
+        self.engine.send(denoise_line(self.rnnoise, self.esports_mode));
         user_store_file::save_audio(&self.audio);
         user_store_file::set("rnnoiseEnabled", serde_json::json!(self.rnnoise));
         user_store_file::set("eSportsModeEnabled", serde_json::json!(self.esports_mode));
@@ -12139,11 +12140,17 @@ fn close_sfu() {
     }
 }
 
+// The helper's DeepFilterNet, on with Gryt's noise suppression and off in eSports. A helper without it ignores the line.
+fn denoise_line(rnnoise: bool, esports: bool) -> &'static str {
+    if rnnoise && !esports { "denoise 1" } else { "denoise 0" }
+}
+
 fn configure_engine(engine: &voice::Engine) {
-    let (_, esports, output) = user_store_file::switches();
+    let (rnnoise, esports, output) = user_store_file::switches();
     let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
     println!("voice    {stored}");
     engine.send(&stored);
+    engine.send(denoise_line(rnnoise, esports));
     println!("voice    output {output}");
     OUTPUT_SENT.store(output.to_bits(), std::sync::atomic::Ordering::Relaxed);
     engine.send(&format!("output {output}"));
