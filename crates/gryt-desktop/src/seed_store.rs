@@ -8,6 +8,10 @@ const LOCKED: &str = "Your saved identity could not be unlocked. If this compute
 
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
+pub fn dev_seed_file() -> Option<std::ffi::OsString> {
+    std::env::var_os(DEV_SEED_FILE).filter(|_| cfg!(debug_assertions))
+}
+
 const IMPORTED: &str = "imported-identities";
 
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
@@ -24,7 +28,7 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
 }
 
 fn one_at_a_time() -> Option<std::fs::File> {
-    let path = match std::env::var_os(DEV_SEED_FILE) {
+    let path = match dev_seed_file() {
         Some(p) => std::path::PathBuf::from(format!("{}.lock", p.to_string_lossy())),
         None => crate::local_store::config_base()?.join("gryt-rs").join("identity-seed.lock"),
     };
@@ -59,7 +63,7 @@ impl gryt_session::storage::Storage for Store {
     }
 
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
-        let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
+        let dev = dev_seed_file().map(std::path::PathBuf::from);
         match (&dev, dev.is_none().then(synced).flatten()) {
             (_, Some(s)) => {
                 println!("seed     from iCloud Keychain");
@@ -71,7 +75,7 @@ impl gryt_session::storage::Storage for Store {
     }
 
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
-        match std::env::var_os(DEV_SEED_FILE) {
+        match dev_seed_file() {
             Some(p) => write_file(std::path::Path::new(&p), seed),
             None => write(seed),
         }
@@ -100,7 +104,7 @@ pub fn imported_keys() -> Result<Vec<Key>, String> {
 fn read_imported() -> Result<Option<String>, String> {
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return match security_framework::passwords::get_generic_password(SERVICE, IMPORTED) {
             Ok(bytes) => Ok(Some(text(bytes))),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
@@ -108,11 +112,11 @@ fn read_imported() -> Result<Option<String>, String> {
         };
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::secret_service::load(IMPORTED, &file(IMPORTED)?).map(|found| found.map(text));
     }
     #[cfg(windows)]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::dpapi::load(&file(IMPORTED)?).map(|found| found.map(text));
     }
     match std::fs::read(file(IMPORTED)?) {
@@ -131,7 +135,7 @@ pub fn put_imported_keys(keys: &[Key]) -> Result<(), String> {
 
 fn write_imported(text: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         let saved = match text {
             None => security_framework::passwords::delete_generic_password(SERVICE, IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
             Some(t) => security_framework::passwords::set_generic_password(SERVICE, IMPORTED, t.as_bytes()),
@@ -139,11 +143,11 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
         return saved.map_err(|e| format!("Couldn't save your identity to the keychain: {e}"));
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
     }
     #[cfg(windows)]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
     }
     let path = file(IMPORTED)?;
@@ -169,10 +173,10 @@ pub fn identity_for(seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, St
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     assert_usable_seed(seed)?;
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         write_synced(seed);
     }
-    match std::env::var_os(DEV_SEED_FILE) {
+    match dev_seed_file() {
         Some(p) => replace_file(std::path::Path::new(&p), seed),
         #[cfg(target_os = "macos")]
         None => write(seed),
