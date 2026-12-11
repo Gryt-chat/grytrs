@@ -636,16 +636,31 @@ impl Driver {
     }
 
     fn hold_unattributed(&mut self, u: Unattributed) {
+        let mut touched = HashSet::from([u.conversation_id.clone()]);
         let c = u.conversation_id.clone();
         self.records.unattributed.push(u);
-        let held = |d: &Self| d.records.unattributed.iter().filter(|x| x.conversation_id == c).count();
-        let bytes = |d: &Self| d.records.unattributed.iter().map(|x| x.plaintext.len()).sum::<usize>();
-        while held(self) > HELD_PER_CONVERSATION || (held(self) > 0 && bytes(self) > HELD_BYTES) {
-            let oldest = self.records.unattributed.iter().position(|x| x.conversation_id == c).expect("counted above");
+        let held = |d: &Self, c: &str| d.records.unattributed.iter().filter(|x| x.conversation_id == c).count();
+        loop {
+            let mut bytes: HashMap<&str, usize> = HashMap::new();
+            for x in &self.records.unattributed {
+                *bytes.entry(&x.conversation_id).or_default() += x.plaintext.len();
+            }
+            let from = if held(self, &c) > HELD_PER_CONVERSATION {
+                c.clone()
+            } else if bytes.values().sum::<usize>() > HELD_BYTES {
+                bytes.into_iter().max_by_key(|(_, n)| *n).map(|(k, _)| k.to_string()).expect("over the cap")
+            } else {
+                break;
+            };
+            let oldest = self.records.unattributed.iter().position(|x| x.conversation_id == from).expect("counted above");
             let oldest = self.records.unattributed.remove(oldest);
             self.events.on_undecryptable(&oldest.conversation_id, oldest.seq, "undecryptable");
+            touched.insert(from);
         }
-        self.events.on_held(&c, held(self));
+        for t in touched {
+            let n = held(self, &t);
+            self.events.on_held(&t, n);
+        }
     }
 
     pub fn retry_unattributed(&mut self) {
@@ -1871,6 +1886,23 @@ mod sender_from_leaf {
         p.from_bob("after", "bob", &mine);
         assert_eq!(p.seen(), [format!("bob {mine} while offline"), "2 undecryptable".into(), format!("bob {mine} after")]);
         assert!(p.d.records.unattributed.is_empty());
+    }
+
+    #[test]
+    fn over_the_size_cap_the_biggest_conversation_lets_go_first() {
+        let mut p = Pair::new();
+        let held = |c: &str, seq: u64, n: usize| Unattributed {
+            conversation_id: c.into(), seq, epoch: 0, sender_server_user_id: "bob".into(), sender_device_id: "d".into(),
+            person_public_key: b64url(&p.bob_key), device_id: "d".into(), plaintext: "x".repeat(n), created_at: String::new(),
+        };
+        let (a, b) = (held("a", 1, HELD_BYTES / 2), held("a", 2, HELD_BYTES / 2));
+        let newcomer = held("b", 3, 1000);
+        p.d.hold_unattributed(a);
+        p.d.hold_unattributed(b);
+        p.d.hold_unattributed(newcomer);
+        let left: Vec<(String, u64)> = p.d.records.unattributed.iter().map(|u| (u.conversation_id.clone(), u.seq)).collect();
+        assert_eq!(left, [("a".to_string(), 2), ("b".to_string(), 3)]);
+        assert_eq!(p.seen(), ["1 undecryptable".to_string()]);
     }
 
     #[test]
