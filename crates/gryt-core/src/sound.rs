@@ -17,6 +17,33 @@ pub const RINGTONES: [(&str, &str); 6] = [
     ("old-phone", "Old phone"),
 ];
 
+pub const VOICE_INSTRUMENTS: [(&str, &str); 24] = [
+    ("marimba", "Marimba"),
+    ("grand-piano", "Grand piano"),
+    ("bright-piano", "Bright piano"),
+    ("upright-piano", "Upright piano"),
+    ("celesta", "Celesta"),
+    ("music-box", "Music box"),
+    ("vibraphone", "Vibraphone"),
+    ("xylophone", "Xylophone"),
+    ("kalimba", "Kalimba"),
+    ("woodblock", "Woodblock"),
+    ("harp", "Harp"),
+    ("electric-guitar", "Electric guitar"),
+    ("fiddle", "Fiddle"),
+    ("accordion", "Accordion"),
+    ("harmonica", "Harmonica"),
+    ("flute", "Flute"),
+    ("pan-flute", "Pan flute"),
+    ("recorder", "Recorder"),
+    ("ocarina", "Ocarina"),
+    ("bottle", "Bottle"),
+    ("clarinet", "Clarinet"),
+    ("soprano-sax", "Soprano sax"),
+    ("tuba", "Tuba"),
+    ("space-voice", "Space voice"),
+];
+
 const PREFIX: &str = "preset:";
 
 pub fn preset_value(id: &str) -> String {

@@ -1,4 +1,4 @@
-use gryt_core::sound::{resolve_sound, slider_to_gain, Sound, MESSAGE_SOUNDS, RINGTONES};
+use gryt_core::sound::{resolve_sound, slider_to_gain, Sound, MESSAGE_SOUNDS, RINGTONES, VOICE_INSTRUMENTS};
 
 const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.wav");
 const DISCONNECT: &[u8] = include_bytes!("../assets/sounds/disconnect.wav");
@@ -29,6 +29,48 @@ fn ringtone(id: &str) -> &'static [u8] {
     }
 }
 
+macro_rules! voice_files {
+    ($id:literal) => {
+        [
+            include_bytes!(concat!("../assets/sounds/voice/", $id, "/connect.mp3")),
+            include_bytes!(concat!("../assets/sounds/voice/", $id, "/disconnect.mp3")),
+            include_bytes!(concat!("../assets/sounds/voice/", $id, "/peer-join.mp3")),
+            include_bytes!(concat!("../assets/sounds/voice/", $id, "/peer-leave.mp3")),
+            include_bytes!(concat!("../assets/sounds/voice/", $id, "/voice-failed.mp3")),
+        ]
+    };
+}
+
+// Connect, disconnect, peer join, peer leave and failed, in that order. Marimba is the default.
+fn instrument(id: &str) -> [&'static [u8]; 5] {
+    match id {
+        "grand-piano" => voice_files!("grand-piano"),
+        "bright-piano" => voice_files!("bright-piano"),
+        "upright-piano" => voice_files!("upright-piano"),
+        "celesta" => voice_files!("celesta"),
+        "music-box" => voice_files!("music-box"),
+        "vibraphone" => voice_files!("vibraphone"),
+        "xylophone" => voice_files!("xylophone"),
+        "kalimba" => voice_files!("kalimba"),
+        "woodblock" => voice_files!("woodblock"),
+        "harp" => voice_files!("harp"),
+        "electric-guitar" => voice_files!("electric-guitar"),
+        "fiddle" => voice_files!("fiddle"),
+        "accordion" => voice_files!("accordion"),
+        "harmonica" => voice_files!("harmonica"),
+        "flute" => voice_files!("flute"),
+        "pan-flute" => voice_files!("pan-flute"),
+        "recorder" => voice_files!("recorder"),
+        "ocarina" => voice_files!("ocarina"),
+        "bottle" => voice_files!("bottle"),
+        "clarinet" => voice_files!("clarinet"),
+        "soprano-sax" => voice_files!("soprano-sax"),
+        "tuba" => voice_files!("tuba"),
+        "space-voice" => voice_files!("space-voice"),
+        _ => [CONNECT, DISCONNECT, PEER_JOIN, PEER_LEAVE, VOICE_FAILED],
+    }
+}
+
 pub struct Spec {
     pub enabled: &'static str,
     pub volume: &'static str,
@@ -39,8 +81,8 @@ pub struct Spec {
     builtin: fn(&str) -> &'static [u8],
 }
 
-pub static CONNECT_SOUND: Spec = Spec { enabled: "connectSoundEnabled", volume: "connectSoundVolume", file: "customConnectSoundFile", stored_default: 60.0, reset_to: 60, presets: None, builtin: |_| CONNECT };
-pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", volume: "disconnectSoundVolume", file: "customDisconnectSoundFile", stored_default: 60.0, reset_to: 60, presets: None, builtin: |_| DISCONNECT };
+pub static CONNECT_SOUND: Spec = Spec { enabled: "connectSoundEnabled", volume: "connectSoundVolume", file: "customConnectSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&VOICE_INSTRUMENTS), builtin: |id| instrument(id)[0] };
+pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", volume: "disconnectSoundVolume", file: "customDisconnectSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&VOICE_INSTRUMENTS), builtin: |id| instrument(id)[1] };
 pub static MESSAGE_SOUND: Spec = Spec { enabled: "messageSoundEnabled", volume: "messageSoundVolume", file: "customMessageSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&MESSAGE_SOUNDS), builtin: preset };
 pub static RINGTONE: Spec = Spec { enabled: "ringtoneEnabled", volume: "ringtoneVolume", file: "customRingtoneFile", stored_default: 40.0, reset_to: 40, presets: Some(&RINGTONES), builtin: ringtone };
 
@@ -97,12 +139,17 @@ pub enum Voice {
 }
 
 pub fn voice(which: Voice) {
+    // voiceSound: the others follow the instrument picked, and an uploaded file only replaces its own sound.
+    let played = |spec: &Spec, ix: usize| match resolve_sound(spec.stored().as_deref(), &VOICE_INSTRUMENTS) {
+        Sound::Preset(id) => Some(instrument(id)[ix]),
+        Sound::File(_) => Some(instrument("marimba")[ix]),
+    };
     let (spec, fixed) = match which {
         Voice::Connect => (&CONNECT_SOUND, None),
         Voice::Disconnect => (&DISCONNECT_SOUND, None),
-        Voice::PeerJoin => (&CONNECT_SOUND, Some(PEER_JOIN)),
-        Voice::PeerLeave => (&DISCONNECT_SOUND, Some(PEER_LEAVE)),
-        Voice::Failed => (&DISCONNECT_SOUND, Some(VOICE_FAILED)),
+        Voice::PeerJoin => (&CONNECT_SOUND, played(&CONNECT_SOUND, 2)),
+        Voice::PeerLeave => (&DISCONNECT_SOUND, played(&DISCONNECT_SOUND, 3)),
+        Voice::Failed => (&DISCONNECT_SOUND, played(&DISCONNECT_SOUND, 4)),
     };
     match (fixed, spec.gain()) {
         (Some(bytes), Some(gain)) => {
