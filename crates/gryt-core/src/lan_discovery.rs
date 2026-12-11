@@ -247,14 +247,16 @@ pub fn txt_pairs(data: &[u8]) -> HashMap<String, String> {
     kv
 }
 
-// Merged on the instance name, which mDNS keeps unique; a LAN address replaces a loopback one.
+pub const MAX_FOUND: usize = 64;
+
+// Merged on the instance name; anyone on the network can answer, so only this machine may take a name over.
 pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
     let mut changes = Vec::new();
     let k = key(&server);
     let name_key = server.name.to_lowercase();
     if let Some(existing_key) = found.by_name.get(&name_key).cloned() {
         if let Some(existing) = found.by_key.get(&existing_key).cloned() {
-            if !(existing.host.starts_with("127.") && !server.host.starts_with("127.")) {
+            if existing.host.starts_with("127.") || !server.host.starts_with("127.") {
                 return changes;
             }
             found.by_key.remove(&existing_key);
@@ -262,7 +264,7 @@ pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
             changes.push(Change::Removed { host: existing.host, port: existing.port });
         }
     }
-    if !found.by_key.contains_key(&k) {
+    if !found.by_key.contains_key(&k) && found.by_key.len() < MAX_FOUND {
         found.by_key.insert(k.clone(), server.clone());
         found.by_name.insert(name_key, k);
         changes.push(Change::Discovered(server));
@@ -385,13 +387,26 @@ mod tests {
     }
 
     #[test]
-    fn the_lan_address_beats_loopback() {
+    fn loopback_keeps_its_name_against_the_network() {
         let mut found = Found::default();
         handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found);
-        let changes = handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
-        assert_eq!(changes.len(), 2);
-        assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "127.0.0.1"));
-        assert_eq!(found.servers()[0].host, "10.0.0.2");
+        assert!(handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found).is_empty());
+        assert_eq!(found.servers()[0].host, "127.0.0.1");
+
+        let mut found = Found::default();
+        handle_response(&reply("Box", [10, 0, 0, 2], 5000), None, &mut found);
+        let changes = handle_response(&reply("Box", [127, 0, 0, 1], 5000), None, &mut found);
+        assert!(matches!(&changes[0], Change::Removed { host, .. } if host == "10.0.0.2"));
+        assert_eq!(found.servers()[0].host, "127.0.0.1");
+    }
+
+    #[test]
+    fn the_list_stops_growing_at_its_cap() {
+        let mut found = Found::default();
+        for i in 0..MAX_FOUND + 10 {
+            add(&mut found, LanServer { name: format!("s{i}"), host: format!("10.0.0.{}", i % 250), port: 5000 + i as u16, version: None, server_id: None });
+        }
+        assert_eq!(found.servers().len(), MAX_FOUND);
     }
 
     #[test]
