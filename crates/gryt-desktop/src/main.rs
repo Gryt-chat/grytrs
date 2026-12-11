@@ -9259,6 +9259,15 @@ fn brighter(c: u32) -> u32 {
     (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
+// Gryt masks the list's ends; GPUI has no mask, so the window background is laid over them.
+fn list_edge_fade(above: bool) -> gpui::AnyElement {
+    let (solid, clear) = (rgb(t::BG), rgba(t::BG << 8));
+    let (from, to) = if above { (solid, clear) } else { (clear, solid) };
+    let fade = div().absolute().left_0().right_0().h(px(48.0)).bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(from, 0.0), gpui::linear_color_stop(to, 1.0)));
+    let fade = if above { fade.top_0() } else { fade.bottom_0() };
+    fade.into_any_element()
+}
+
 fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
@@ -9624,8 +9633,12 @@ fn sidebar(
 
     let icons = view.channel_icons();
     crate::call_motion::step_scroll("channels", &scroll);
-    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
-    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
+    let waiting_above = waiting(&scroll, view, &drawn, true);
+    let waiting_below = waiting(&scroll, view, &drawn, false);
+    let fade_above = waiting_above.map(|_| list_edge_fade(true));
+    let fade_below = waiting_below.map(|_| list_edge_fade(false));
+    let pill_above = waiting_above.map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
+    let pill_below = waiting_below.map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
     let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
     let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
@@ -9850,6 +9863,8 @@ fn sidebar(
                 .child(listed)
                 .children(hidden_line),
                 )
+                .children(fade_above)
+                .children(fade_below)
                 .children(ui::scrollbar(&scroll))
                 .children(pill_above)
                 .children(pill_below),

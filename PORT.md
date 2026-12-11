@@ -315,8 +315,10 @@ here, ahead of everything else, against the TSX.
       700-message channel: the 7th page up detached, `newer` held at 300.
 - [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
       `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
-      `getBoundingClientRect` does. Two gaps: the fade over each end is a
-      `mask-image` and GPUI paints no mask. The pill counts mentions since
+      `getBoundingClientRect` does. Gap: the fade over each end is a
+      `mask-image` and GPUI paints no mask, so a gradient in the window
+      background is laid over the end instead (it shows while the pill does,
+      as Gryt's mask does). The pill counts mentions since
       the Core row for them, so it can read "3 mentions".
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
