@@ -92,11 +92,13 @@ pub struct Ctx<'a> {
     pub server_base: &'a str,
     pub members: &'a [crate::Row],
     pub roles: &'a [(String, String, Option<u32>)],
+    pub held: &'a [String],
+    pub dm: bool,
 }
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[] }
+        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[], held: &[], dm: false }
     }
 }
 
@@ -307,13 +309,16 @@ fn pill_for<'a>(
             };
         }
         Target::Everyone | Target::Here => (
-            if ctx.suppress_everyone { Pill::Plain } else { Pill::Hit },
+            if ctx.suppress_everyone || ctx.dm { Pill::Plain } else { Pill::Hit },
             label.into(),
         ),
-        Target::Role(id) => match ctx.roles.iter().find(|(r, _, _)| r == id) {
-            Some((_, name, _)) => (Pill::Plain, format!("@{name}").into()),
-            None => (Pill::Plain, label.into()),
-        },
+        Target::Role(id) => {
+            let pill = if !ctx.suppress_everyone && ctx.held.contains(id) { Pill::Hit } else { Pill::Plain };
+            match ctx.roles.iter().find(|(r, _, _)| r == id) {
+                Some((_, name, _)) => (pill, format!("@{name}").into()),
+                None => (pill, label.into()),
+            }
+        }
         Target::Channel { id, host } => {
             let name = host
                 .is_none()
@@ -697,6 +702,22 @@ three")), [0.0, 0.0, 1.5]);
         let l = parse_with("[@old](role:mods)", &ctx)[0].line.clone();
         assert_eq!(l.text.trim_matches('\u{2009}'), "@Mods");
         assert!(l.highlights.iter().any(|(_, h)| h.color == Some(rgba(0x336699, 1.0))));
+    }
+
+    #[test]
+    fn a_role_mention_of_a_role_i_hold_is_tinted_like_one_of_me() {
+        let held = vec!["mods".to_string()];
+        let ctx = Ctx { held: &held, ..Ctx::default() };
+        let mine = parse_with("[@a](role:mods)", &ctx)[0].line.clone();
+        let other = parse_with("[@a](role:devs)", &ctx)[0].line.clone();
+        assert_ne!(mine.pills[0].1, other.pills[0].1);
+    }
+
+    #[test]
+    fn everyone_does_not_hit_in_a_dm() {
+        let here = parse_with("[@everyone](mention:everyone)", &Ctx::default())[0].line.clone();
+        let dm = parse_with("[@everyone](mention:everyone)", &Ctx { dm: true, ..Ctx::default() })[0].line.clone();
+        assert_ne!(here.pills[0].1, dm.pills[0].1);
     }
 
     #[test]
