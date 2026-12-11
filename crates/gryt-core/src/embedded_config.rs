@@ -209,13 +209,55 @@ fn interface_addresses() -> Vec<(String, String)> {
     out
 }
 
-// shortcut: Windows still advertises only the default route's address; GetAdaptersAddresses would list them all.
-#[cfg(not(unix))]
-fn interface_addresses() -> Vec<(String, String)> {
-    match UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| s.connect(("8.8.8.8", 80)).and_then(|()| s.local_addr())) {
-        Ok(std::net::SocketAddr::V4(a)) => vec![("default".into(), a.ip().to_string())],
-        _ => Vec::new(),
+#[cfg(any(windows, test))]
+fn adapter_addresses(name: &str, up: bool, if_type: u32, ips: &[std::net::Ipv4Addr]) -> Vec<(String, String)> {
+    // IF_TYPE_SOFTWARE_LOOPBACK from ipifcons.h; named here so the filter builds and tests off Windows.
+    const SOFTWARE_LOOPBACK: u32 = 24;
+    if !up || if_type == SOFTWARE_LOOPBACK {
+        return Vec::new();
     }
+    ips.iter().map(|ip| (name.to_string(), ip.to_string())).collect()
+}
+
+#[cfg(windows)]
+fn interface_addresses() -> Vec<(String, String)> {
+    use windows::Win32::NetworkManagement::IpHelper::{GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH};
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    const BUFFER_OVERFLOW: u32 = 111;
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    let mut buf: Vec<u64> = Vec::new();
+    for _ in 0..3 {
+        buf = vec![0u64; (size as usize).div_ceil(8)];
+        // SAFETY: the buffer is u64-aligned and `size` bytes long; the call writes the list into it.
+        let ret = unsafe { GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(buf.as_mut_ptr().cast()), &mut size) };
+        match ret {
+            0 => break,
+            BUFFER_OVERFLOW => buf.clear(),
+            _ => return Vec::new(),
+        }
+    }
+    let mut out = Vec::new();
+    let mut cur = if buf.is_empty() { std::ptr::null() } else { buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>() };
+    // SAFETY: every pointer walked is inside `buf`, which outlives the loop; sa_family says which sockaddr it is.
+    unsafe {
+        while let Some(a) = cur.as_ref() {
+            cur = a.Next;
+            let mut ips = Vec::new();
+            let mut u = a.FirstUnicastAddress;
+            while let Some(one) = u.as_ref() {
+                u = one.Next;
+                let sa = one.Address.lpSockaddr;
+                if !sa.is_null() && (*sa).sa_family == AF_INET {
+                    ips.push(std::net::Ipv4Addr::from((*sa.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr.to_ne_bytes()));
+                }
+            }
+            let name = if a.FriendlyName.is_null() { String::new() } else { a.FriendlyName.to_string().unwrap_or_default() };
+            out.extend(adapter_addresses(&name, a.OperStatus == IfOperStatusUp, a.IfType, &ips));
+        }
+    }
+    out
 }
 
 pub fn advertised_addresses() -> Vec<String> {
@@ -621,6 +663,14 @@ mod tests {
         let found = [f("utun4", "10.9.0.2"), f("en0", "203.0.113.5"), f("en1", "192.168.1.4"), f("docker0", "172.17.0.1"), f("tailscale0", "100.64.0.3"), f("en2", "169.254.1.1"), f("en3", "192.168.1.4"), f("eth0", "10.0.0.7")];
         assert_eq!(pick_addresses(&found), ["192.168.1.4", "10.0.0.7", "203.0.113.5"]);
         assert!(interface_addresses().iter().all(|(_, ip)| ip != "127.0.0.1"));
+    }
+
+    #[test]
+    fn an_adapter_counts_only_when_up_and_not_loopback() {
+        let ips = ["192.168.1.4".parse().unwrap(), "10.0.0.7".parse().unwrap()];
+        assert_eq!(adapter_addresses("Wi-Fi", true, 71, &ips), [("Wi-Fi".to_string(), "192.168.1.4".to_string()), ("Wi-Fi".to_string(), "10.0.0.7".to_string())]);
+        assert!(adapter_addresses("Ethernet", false, 6, &ips).is_empty());
+        assert!(adapter_addresses("Loopback Pseudo-Interface 1", true, 24, &["127.0.0.1".parse().unwrap()]).is_empty());
     }
 
     #[test]
