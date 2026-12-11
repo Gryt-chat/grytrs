@@ -73,16 +73,10 @@ pub const START_MINIMIZED: &str = "Start minimized on login";
 pub const START_MINIMIZED_TEXT: &str = "Only applies when Gryt is launched automatically on sign-in. Manual launches will still show the window.";
 pub const CLOSE_TO_TRAY: &str = "Minimize to tray on close";
 pub const CLOSE_TO_TRAY_TEXT: &str = "Closing the window hides Gryt in the system tray instead of quitting it.";
-pub const KEY_WARNINGS: (&str, &str) = (
-    "Message key warnings",
-    "Warns when a server holds a message key this device didn't publish, which happens when you sign in on another device. Turn it off if your direct messages don't need to be private from the server.",
-);
 pub const HISTORY_TITLE: &str = "Message history on this device";
 pub const HISTORY_TEXT: &str = "End-to-end encrypted DMs can only be read on the devices they reached, so their history is kept here.";
 pub const HISTORY_OPENING: &str = "Opening…";
 pub const HISTORY_KEPT: &str = "Kept on this device, encrypted with a key your computer's keychain holds.";
-pub const KEY_WARNINGS_SWITCH: &str = "Warn me about message keys";
-pub const KEY_WARNINGS_OFF_KEY: &str = "gryt_dm_key_warnings_off";
 
 pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
     let mut parts = tab.split('/');
@@ -209,9 +203,9 @@ pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
 }
 
 pub const DEVICES_TITLE: &str = "Your devices";
-pub const ADD_DEVICE: &str = "Add a device";
-pub const ADD_DEVICE_TEXT: &str = "Set up a phone, tablet or computer with your key and your servers. The new device shows a code; scan it with this device, or type it here.";
 pub const LINK_DEVICE: &str = "Link a device";
+pub const LINK_DEVICE_TEXT: &str = "Set up a phone, tablet or computer with your key and your servers. The new device shows a code: scan it with your phone, or type it here.";
+pub const NEW_DEVICE: &str = "This is the new device";
 
 pub const IDENTITIES_TITLE: &str = "Server identities";
 pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the first time you join, so it can tell that a server which moved to a new address is still the same one \u{2014} and notice when something else answers in its place.";
@@ -264,7 +258,7 @@ pub const BLUR_PROFANITY: &str = "Blur profanity";
 pub const BLUR_PROFANITY_TEXT: &str = "Blurs profane words when the server has profanity filtering set to flag. Click a blurred word to reveal it.";
 pub const AUTO_EMBEDS: &str = "Load link embeds automatically";
 pub const AUTO_EMBEDS_TEXT: &str = "Players from YouTube, Spotify, Twitch and the like, and pictures and videos linked from other sites, load from those sites, which can see that you opened them. Off, they wait for you to press Load. On an up-to-date server, pictures on link previews come through the server and show either way.";
-pub const TRUSTED_SITES: &str = "Sites you chose to always load from:";
+pub const TRUSTED_SITES: &str = "Sites that load without asking:";
 pub const FORGET: &str = "Forget";
 
 pub const PRIVACY_TITLE: &str = "Privacy";
@@ -290,7 +284,7 @@ pub const PRIVACY_POLICY_URL: &str = "https://gryt.chat/privacy";
 pub const GITHUB: &str = "GitHub";
 pub const GIVE_FEEDBACK: &str = "Give feedback";
 pub const REPORT_BUG: &str = "Report a bug";
-pub const SHOW_ME_AROUND: &str = "Show me around";
+pub const GET_A_TOUR: &str = "Get a tour";
 
 pub const SUPPORT_TITLE: &str = "Support Gryt";
 pub const SUPPORT_TEXT: &str = "Gryt is free and open source. Stars, sponsors and donations help keep it going.";
