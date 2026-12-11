@@ -130,4 +130,4 @@ Outside contributors sign Gryt's CLA before anything of theirs merges.
 
 ## License
 
-AGPL-3.0-or-later, like the rest of Gryt. See [LICENSE](LICENSE). The GPUI fork stays Apache-2.0.
+AGPL-3.0-or-later, like the rest of Gryt, with the same two extra terms under section 7. A work based on this one keeps the "Based on Gryt" credit on its About screen, and the license gives no rights to the Gryt name or logos. See [LICENSE](LICENSE). The GPUI fork stays Apache-2.0.
