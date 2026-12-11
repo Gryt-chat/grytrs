@@ -325,7 +325,7 @@ mod tests {
         let (hider, deaf) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = hub.join("r", "a", Box::new(Rec(Arc::default())), None);
         let mh = hub.join("r", "hider", Box::new(Rec(hider.clone())), None);
-        let _md = hub.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
+        let md = hub.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
         let now = Instant::now();
         hub.forward(&ma, &piece(1, 7), now);
         hub.forward(&ma, &piece(0x81, 7), now);
@@ -336,6 +336,11 @@ mod tests {
         resend[4..8].copy_from_slice(&ma.id.to_be_bytes());
         hub.forward(&mh, &resend, now);
         assert!(hider.lock().unwrap().is_empty(), "a resend got around the block");
+        md.st.lock().unwrap().resend_credit = crate::video::RESEND_CREDIT_MAX;
+        hub.forward(&md, &resend, now);
+        resend[2] = 0x81;
+        hub.forward(&md, &resend, now);
+        assert_eq!(deaf.lock().unwrap().iter().map(|p| p[6]).collect::<Vec<_>>(), [1, 1], "a deafened member got share sound by resend");
 
         let audio = Hub::new(AUDIO);
         let _ = audio.withheld.set(Box::new(|_, to, _, audio| to == "deaf" && audio));
