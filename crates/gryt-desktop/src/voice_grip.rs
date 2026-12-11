@@ -29,7 +29,7 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             div()
                 .id("voice-grip")
                 .absolute()
-                .top(px(crate::voice_view::PANEL_HEIGHT / 2.0 - 28.0))
+                .top(px(crate::voice_view::panel_height() / 2.0 - 28.0))
                 .left(px(if at_full { 13.0 } else { -19.0 }))
                 .flex()
                 .flex_col()
@@ -73,7 +73,7 @@ pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     + (m.x + 8).clamp(2, room - 2) as f32;
                 let pill = div()
                     .absolute()
-                    .top(px(crate::voice_view::PANEL_HEIGHT / 2.0 - 120.0))
+                    .top(px(crate::voice_view::panel_height() / 2.0 - 120.0))
                     .whitespace_nowrap()
                     .rounded_full()
                     .px_2()

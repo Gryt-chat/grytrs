@@ -350,6 +350,26 @@ pub const WINDOW_HEIGHT: f32 = 832.0;
 const CHROME_ABOVE: f32 = 12.0 + 40.0 + 12.0;
 
 pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT;
+
+static MEASURED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn panel_height() -> f32 {
+    Some(f32::from_bits(MEASURED.load(std::sync::atomic::Ordering::Relaxed))).filter(|h| *h > 0.0).unwrap_or(PANEL_HEIGHT)
+}
+
+pub fn measured(panel: AnyElement) -> AnyElement {
+    let probe = gpui::canvas(
+        // From the top edge and the window, since the panel's own height follows its tiles mid-slide.
+        |b, window, _| {
+            let h = (f32::from(window.viewport_size().height) - f32::from(b.origin.y) - GUTTER).to_bits();
+            if MEASURED.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
+                window.refresh();
+            }
+        },
+        |_, _, _, _| {},
+    );
+    div().relative().flex_none().h_full().child(panel).child(probe.absolute().inset_0()).into_any_element()
+}
 pub const GUTTER_WIDTH: f32 = 16.0;
 
 pub struct ShareTile {
