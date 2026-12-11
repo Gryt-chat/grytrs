@@ -90,6 +90,7 @@ fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
 
 pub const PLUS_SIZE: f32 = 44.0;
 pub const PLUS_GAP: f32 = 10.0;
+const SMALL_FIELD: f32 = 36.0;
 
 pub struct Composer {
     role: Role,
@@ -142,6 +143,13 @@ pub struct Staged {
 pub type Keyed = std::rc::Rc<dyn Fn(&str)>;
 
 impl Composer {
+    // Gryt's TextField size="small": 36px tall, 12px either side.
+    pub fn small_field(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>, placeholder: impl Into<SharedString>) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.height = Some(SMALL_FIELD);
+        it
+    }
+
     pub fn field(
         cx: &mut Context<Self>,
         target: Arc<Mutex<crate::ActiveTarget>>,
@@ -1765,6 +1773,7 @@ impl Render for Composer {
         if self.role == Role::Field {
             let focused = focused.clone();
             let plain = self.icon.is_none() && !self.bare;
+            let small = self.height == Some(SMALL_FIELD);
             return div()
                 .key_context("GrytComposer")
                 .track_focus(&self.focus_handle)
@@ -1794,8 +1803,8 @@ impl Render for Composer {
                 .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)))
                 .w_full()
                 .when(!self.bare, |d| {
-                    d.pl(px(if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
-                        .pr(px(if plain { 16.0 } else { 12.0 }))
+                    d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
+                        .pr(px(if plain && !small { 16.0 } else { 12.0 }))
                         .rounded(px(t::radius_field()))
                         .bg(rgb(t::SURFACE_RAISED))
                         .border_1()

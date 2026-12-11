@@ -263,6 +263,7 @@ pub fn pane(
     let rows = view.import_emotes.clone();
     let busy = view.importing;
     let fetching = view.import_fetching;
+    let empty = url.read(cx).text().trim().is_empty();
     let picked = rows.iter().filter(|r| r.selected).count();
     let valid = importable(&rows);
     let text = filter.read(cx).text().trim().to_string();
@@ -289,7 +290,7 @@ pub fn pane(
                 .mt(px(-6.0))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child("A BetterTTV user or emote, or an emoji.gg user, pack or emoji."),
+                .child(gryt_core::emote_import::SOURCES),
         )
         .child(
             div()
@@ -299,12 +300,12 @@ pub fn pane(
                 .child(div().flex_1().min_w(px(0.0)).child(url.clone()))
                 .child(
                     ui::button("emote-fetch", Tone::Neutral, Size::XSmall)
-                        .when(fetching || busy, |d| d.opacity(0.4))
+                        .when(fetching || busy || empty, |d| d.opacity(0.4))
                         .child(if fetching { "Fetching..." } else { "Fetch" })
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
-                                if !fetching && !busy {
+                                if !fetching && !busy && !empty {
                                     this.fetch_emotes(window, cx);
                                 }
                                 cx.notify();
