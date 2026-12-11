@@ -114,7 +114,8 @@ fn output_id() -> u32 {
             if unsafe { waveOutGetDevCapsW(*i as usize, &mut caps, size) } != MMSYSERR_NOERROR {
                 return false;
             }
-            let name = String::from_utf16_lossy(&caps.szPname);
+            let pname = caps.szPname;
+            let name = String::from_utf16_lossy(&pname);
             let name = name.trim_end_matches('\0');
             !name.is_empty() && chosen.starts_with(name)
         })
