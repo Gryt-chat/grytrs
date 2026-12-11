@@ -1237,7 +1237,8 @@ impl Driver {
         }
         let Some(info) = bytes_of(&got.body["groupInfo"], &got.binary).map(<[u8]>::to_vec) else { return false };
         self.trust(conversation_id);
-        let Ok((mut group, commit)) = self.mls.join_external(&info) else { return false };
+        let newer = self.mls.join_external_newer(&info, |id| self.records.left_epochs.get(&hex(id)).copied());
+        let Ok((mut group, commit)) = newer else { return false };
         let payload = json!({ "conversationId": conversation_id, "deviceId": self.device_id(), "commit": placeholder(0) });
         let Ok(r) = self.call("mls:commit", payload, vec![commit]).await else {
             let _ = group.delete(self.mls.provider.storage());

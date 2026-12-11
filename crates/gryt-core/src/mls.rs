@@ -457,9 +457,16 @@ impl Mls {
     }
 
     pub fn join_external(&self, group_info: &[u8]) -> Result<(MlsGroup, Vec<u8>), String> {
+        self.join_external_newer(group_info, |_| None)
+    }
+
+    pub fn join_external_newer(&self, group_info: &[u8], highest_seen: impl Fn(&[u8]) -> Option<u64>) -> Result<(MlsGroup, Vec<u8>), String> {
         let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
             return Err("That isn't a GroupInfo.".into());
         };
+        if highest_seen(info.group_id().as_slice()).is_some_and(|e| info.epoch().as_u64() <= e) {
+            return Err("That GroupInfo is for an older epoch of a group this device was in.".into());
+        }
         let me = self.person_of(&self.device.credential().credential)?;
         let tree = info.extensions().ratchet_tree().ok_or("That GroupInfo has no tree.")?;
         if !tree.ratchet_tree().leaves().any(|l| self.person_of(l.credential()).is_ok_and(|p| p == me)) {
@@ -571,6 +578,20 @@ mod tests {
         let (kp, _) = b.key_package(now()).unwrap();
         let again = a.add(&mut ga, &[kp], now()).unwrap().welcome.unwrap();
         assert!(b.join_newer(&again, |_| Some(seen)).unwrap().epoch().as_u64() > seen);
+    }
+
+    #[test]
+    fn a_group_info_at_or_below_an_epoch_already_seen_is_refused() {
+        let (a, b) = (member(1, true), member(2, true));
+        let mut ga = a.create_group(None).unwrap();
+        a.add(&mut ga, &[b.key_package(now()).unwrap().0], now()).unwrap();
+        a.merge(&mut ga).unwrap();
+        let info = a.group_info_for_joining(&ga).unwrap();
+        let epoch = ga.epoch().as_u64();
+        let again = member(2, true);
+        assert!(again.join_external_newer(&info, |_| Some(epoch)).err().unwrap().contains("older epoch"));
+        assert!(again.join_external_newer(&info, |_| Some(epoch + 1)).err().unwrap().contains("older epoch"));
+        assert!(again.join_external_newer(&info, |_| Some(epoch - 1)).is_ok());
     }
 
     #[test]
