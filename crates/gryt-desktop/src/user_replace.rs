@@ -31,7 +31,7 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
             }),
         )
     } else {
-        button.opacity(0.5)
+        ui::off(button)
     };
 
     div()
@@ -243,7 +243,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let mut yes = ui::button("replace-confirm-yes", ui::Tone::Danger, ui::Size::Small)
         .child(crate::ui::lift(ur::CONFIRM_LABEL));
     yes = if submitting {
-        yes.opacity(0.5)
+        ui::off(yes)
     } else {
         yes.on_mouse_down(
             MouseButton::Left,

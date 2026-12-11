@@ -197,7 +197,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         Action::Join { label, disabled } => buttons.child(
             ui::button("invite-join", ui::Tone::Primary, ui::Size::Small)
                 .child(crate::ui::lift(label))
-                .when(disabled || invite.joining, |b| b.opacity(0.5))
+                .when(disabled || invite.joining, ui::off)
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     press_join(this, cx);
                     cx.notify();

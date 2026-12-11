@@ -513,7 +513,7 @@ fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement 
         .child(
             ui::button("nm-create", ui::Tone::Primary, ui::Size::Medium)
                 .flex_none()
-                .when(!ready, |d| d.opacity(0.5))
+                .when(!ready, ui::off)
                 .child(if waiting { nm::CREATING_LABEL } else { nm::CREATE_LABEL })
                 .when(ready, |d| {
                     d.on_mouse_down(

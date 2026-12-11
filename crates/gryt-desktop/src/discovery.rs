@@ -278,7 +278,7 @@ fn card(i: usize, s: &LanServer, new: bool, width: f32, cx: &mut Context<Client>
                         ui::button(("discovery-join", i), ui::Tone::Primary, ui::Size::XSmall)
                             .when(this_one, |b| b.child(ui::spinner("discovery-joining", 12.0)))
                             .child(if this_one { ld::JOINING } else { ld::JOIN })
-                            .when(busy, |b| b.opacity(0.5))
+                            .when(busy, ui::off)
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
