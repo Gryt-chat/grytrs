@@ -13,6 +13,8 @@ static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 pub fn hand_over(url: &str) -> bool {
     let at = (Ipv4Addr::LOCALHOST, PORT).into();
     let Ok(mut stream) = TcpStream::connect_timeout(&at, std::time::Duration::from_millis(300)) else { return false };
+    #[cfg(target_os = "linux")]
+    let url = format!("{url}\n{}", std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID")).unwrap_or_default());
     writeln!(stream, "{url}").is_ok()
 }
 
@@ -21,7 +23,16 @@ pub fn listen() {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut line = String::new();
-            let _ = BufReader::new(stream.take(4096)).read_line(&mut line);
+            let mut reader = BufReader::new(stream.take(4096));
+            let _ = reader.read_line(&mut line);
+            #[cfg(target_os = "linux")]
+            {
+                let mut token = String::new();
+                let _ = reader.read_line(&mut token);
+                if !token.trim().is_empty() {
+                    *crate::ACTIVATION_TOKEN.lock().expect("token") = Some(token.trim().to_string());
+                }
+            }
             queue(line.trim());
         }
     });
@@ -66,7 +77,7 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
             DeepLink::Auth(_) => {}
         }
     }
-    window.activate_window();
+    crate::activate(window);
     cx.notify();
 }
 

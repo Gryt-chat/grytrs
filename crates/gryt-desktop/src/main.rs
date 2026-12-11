@@ -318,6 +318,18 @@ pub fn wake() {
     WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+// The xdg-activation token (or X11 startup id) of the click or launch that asked for the window.
+#[cfg(target_os = "linux")]
+pub static ACTIVATION_TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn activate(window: &Window) {
+    #[cfg(target_os = "linux")]
+    if let Some(token) = ACTIVATION_TOKEN.lock().expect("token").take() {
+        return window.activate_window_with_token(token);
+    }
+    window.activate_window();
+}
+
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const JUMP_MARK_MS: i64 = 5_000;
@@ -4085,8 +4097,6 @@ impl Client {
 
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tray::remember_window();
-        #[cfg(target_os = "linux")]
-        tray::apply(window);
         if !CLOSE_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             window.on_window_should_close(cx, |_, cx| {
                 if tray::keep_on_close() && tray::hide_window() {
@@ -11080,13 +11090,19 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             });
             if let Some((host, channel)) = handle.update(cx, |_, window, cx| os_notify::tick(window, cx)).ok().flatten() {
                 let _ = handle.update(cx, |_, window, cx| {
-                    window.activate_window();
+                    activate(window);
                     let _ = this.update(cx, |client, cx| {
                         client.open_from_notification(&host, &channel);
                         cx.notify();
                     });
                 });
             }
+            // A hidden window doesn't render, so Show and a handed-over link can't wait for render.
+            #[cfg(target_os = "linux")]
+            let _ = handle.update(cx, |_, window, cx| {
+                tray::apply(window);
+                let _ = this.update(cx, |client, cx| links::drain(client, window, cx));
+            });
             // A hidden window doesn't render, and the debug socket (`shot` above all) must still answer.
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |client, cx| {

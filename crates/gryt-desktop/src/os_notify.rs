@@ -56,6 +56,63 @@ pub fn tick(window: &mut gpui::Window, cx: &mut gpui::App) -> Option<(String, St
     platform::clicked()
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+const FACE: u32 = 96;
+
+#[cfg(any(windows, target_os = "linux"))]
+fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::PathBuf> {
+    use gryt_core::owl_avatar::Face;
+    let img = match face {
+        Face::Designed { seed, worn } => owl(&gryt_core::owl::svg_with(seed, FACE, &gryt_core::owl::decode_worn(Some(worn))?)),
+        Face::Uploaded(url) => uploaded(url),
+        Face::Named(seed) => owl(&gryt_core::owl::svg(seed, FACE)),
+    }?;
+    let dir = std::env::temp_dir().join("gryt-faces");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{:016x}.png", fingerprint(img.as_raw())));
+    if !path.exists() {
+        img.save_with_format(&path, image::ImageFormat::Png).ok()?;
+    }
+    Some(path)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn owl(svg: &str) -> Option<image::RgbaImage> {
+    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(()));
+    let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
+    let side = gpui::DevicePixels(FACE as i32);
+    let drawn = renderer.render_parsed(&parsed, gpui::SvgSize::ExactSize(gpui::size(side, side))).ok()?;
+    let mut bytes = drawn.as_bytes(0)?.to_vec();
+    for p in bytes.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+        let (b, g, r) = (p[0], p[1], p[2]);
+        p[0] = un(r);
+        p[1] = un(g);
+        p[2] = un(b);
+    }
+    image::RgbaImage::from_raw(FACE, FACE, bytes)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn uploaded(url: &str) -> Option<image::RgbaImage> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let response = runtime.block_on(gryt_core::http::get(url, 8 << 20)).ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let picture = image::load_from_memory(&response.body).ok()?;
+    Some(picture.resize_to_fill(FACE, FACE, image::imageops::FilterType::Lanczos3).to_rgba8())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn fingerprint(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use std::cell::OnceCell;
@@ -163,14 +220,10 @@ mod platform;
 mod platform {
     use std::sync::Mutex;
 
-    use gpui::{App, SystemNotification, Window};
+    use gpui::{App, Window};
 
     const SEP: char = '\u{1f}';
     static CLICKED: Mutex<Option<String>> = Mutex::new(None);
-
-    thread_local! {
-        static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    }
 
     pub fn badge(count: u32, window: &mut Window) {
         if count > 0 {
@@ -215,7 +268,90 @@ mod platform {
         let _ = send.send(count);
     }
 
+    #[cfg(target_os = "linux")]
+    const BUS: &str = "org.freedesktop.Notifications";
+    #[cfg(target_os = "linux")]
+    static OURS: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+
+    // Not through GPUI: its notification carries no picture and drops the click's activation token.
+    #[cfg(target_os = "linux")]
+    pub fn show(note: &super::Note, _: &mut App) {
+        use std::collections::HashMap;
+        use zbus::zvariant::Value;
+        static CONN: std::sync::OnceLock<Option<zbus::Connection>> = std::sync::OnceLock::new();
+        let conn = CONN.get_or_init(|| {
+            let started = futures_lite::future::block_on(async {
+                let conn = zbus::Connection::session().await?;
+                let proxy = zbus::Proxy::new(&conn, BUS, "/org/freedesktop/Notifications", BUS).await?;
+                let signals = proxy.receive_all_signals().await?;
+                zbus::Result::Ok((conn, proxy, signals))
+            });
+            let (conn, proxy, signals) = started.map_err(|e| eprintln!("notify   no notification server: {e}")).ok()?;
+            std::thread::spawn(move || futures_lite::future::block_on(listen(proxy, signals)));
+            Some(conn)
+        });
+        let Some(conn) = conn.clone() else { return };
+        let (title, body, to, face) = (note.title.clone(), note.body.clone(), note.to.clone(), note.face.clone());
+        std::thread::spawn(move || {
+            let image = face.as_ref().and_then(super::face_png).map(|p| format!("file://{}", p.display()));
+            let mut hints = HashMap::from([("desktop-entry", Value::from(crate::APP_ID))]);
+            if let Some(image) = &image {
+                hints.insert("image-path", Value::from(image.as_str()));
+            }
+            let args = ("GrytRS", 0u32, crate::APP_ID, title.as_str(), body.as_str(), vec!["default", "Open"], hints, -1i32);
+            let sent = conn.call_method(Some(BUS), "/org/freedesktop/Notifications", Some(BUS), "Notify", &args);
+            match futures_lite::future::block_on(sent).and_then(|reply| reply.body().deserialize::<u32>()) {
+                Ok(id) => {
+                    if let Some((host, channel)) = to {
+                        OURS.lock().expect("notes").push((id, format!("{host}{SEP}{channel}")));
+                    }
+                }
+                Err(e) => eprintln!("notify   {e}"),
+            }
+        });
+    }
+
+    // The server sends ActivationToken just before ActionInvoked for the same id.
+    #[cfg(target_os = "linux")]
+    async fn listen(_proxy: zbus::Proxy<'static>, mut signals: zbus::proxy::SignalStream<'static>) {
+        use futures_lite::StreamExt;
+        let mut token = None;
+        while let Some(signal) = signals.next().await {
+            let header = signal.header();
+            match header.member().map(|m| m.as_str()) {
+                Some("ActivationToken") => token = signal.body().deserialize::<(u32, String)>().ok(),
+                Some("ActionInvoked") => {
+                    let Ok((id, _)) = signal.body().deserialize::<(u32, String)>() else { continue };
+                    let Some(tag) = take_ours(id) else { continue };
+                    if let Some((_, t)) = token.take().filter(|(of, _)| *of == id) {
+                        *crate::ACTIVATION_TOKEN.lock().expect("token") = Some(t);
+                    }
+                    *CLICKED.lock().expect("clicked") = Some(tag);
+                    crate::wake();
+                }
+                Some("NotificationClosed") => {
+                    if let Ok((id, _)) = signal.body().deserialize::<(u32, u32)>() {
+                        take_ours(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn take_ours(id: u32) -> Option<String> {
+        let mut ours = OURS.lock().expect("notes");
+        let at = ours.iter().position(|(of, _)| *of == id)?;
+        Some(ours.remove(at).1)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     pub fn show(note: &super::Note, cx: &mut App) {
+        use gpui::SystemNotification;
+        thread_local! {
+            static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        }
         let n = COUNT.with(|c| c.replace(c.get() + 1));
         if n == 0 {
             cx.set_app_identity("chat.gryt.rs", "GrytRS");
@@ -238,5 +374,16 @@ mod platform {
         let mut parts = id.split(SEP);
         let (host, channel) = (parts.next()?, parts.next()?);
         (!host.is_empty() && !channel.is_empty()).then(|| (host.to_string(), channel.to_string()))
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    #[test]
+    fn a_named_owl_becomes_a_picture_for_the_notification() {
+        let path = super::face_png(&gryt_core::owl_avatar::Face::Named("echo".into())).unwrap();
+        let img = image::open(&path).unwrap().to_rgba8();
+        assert_eq!((img.width(), img.height()), (super::FACE, super::FACE));
+        assert!(img.pixels().any(|p| p[3] == 255), "the owl is drawn");
     }
 }
