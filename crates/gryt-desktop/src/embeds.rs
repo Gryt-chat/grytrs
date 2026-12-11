@@ -146,6 +146,17 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
     let start = key.to_string();
     let frame_key = key.to_string();
     let plays_here = live.is_some();
+    if let Some(src) = frame {
+        return container()
+            .id(("embed-player", n as u64))
+            .w(px(width))
+            .max_w_full()
+            .h(px(tall))
+            .bg(rgb(t::NEUTRAL_3))
+            .children(picture.map(|image| gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+            .child(div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))
+            .into_any_element();
+    }
     let subtitle = if plays_here { provider.name.clone() } else { format!("{} \u{b7} Opens in your browser", provider.name) };
     container()
         .id(("embed-player", n as u64))
@@ -156,8 +167,8 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
         .child(
             div()
                 .relative()
-                .w_full()
-                .max_w(px(width))
+                .w(px(width))
+                .max_w_full()
                 .h(px(tall))
                 .bg(rgb(t::NEUTRAL_3))
                 .overflow_hidden()
@@ -179,8 +190,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                                 .bg(rgba(0x000000a6))
                                 .child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff)),
                         ),
-                )
-                .children(frame.map(|src| div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))),
+                ),
         )
         .child(
             div()
