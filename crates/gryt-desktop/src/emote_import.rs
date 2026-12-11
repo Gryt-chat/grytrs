@@ -8,7 +8,8 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, images, Client, Shared};
 
-pub const ROWS: usize = 64;
+pub const START_FIELDS: usize = 64;
+pub const CONCURRENCY: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -50,6 +51,16 @@ pub fn importable(rows: &[Row]) -> usize {
     rows.iter()
         .filter(|r| r.selected && r.check.error.is_none())
         .count()
+}
+
+pub fn next_to_import(rows: &[Row], retry: bool) -> Option<usize> {
+    rows.iter().position(|r| {
+        r.selected && r.check.error.is_none() && (r.status == Status::Idle || (retry && r.status == Status::Error))
+    })
+}
+
+pub fn in_flight(rows: &[Row]) -> bool {
+    rows.iter().any(|r| matches!(r.status, Status::Downloading | Status::Uploading | Status::Processing))
 }
 
 pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
@@ -499,6 +510,16 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_row_is_retried_only_on_a_fresh_click() {
+        let mut rows = vec![row_for("cat", true), row_for("dog", true)];
+        rows[0].status = Status::Error;
+        assert_eq!(next_to_import(&rows, false), Some(1));
+        assert_eq!(next_to_import(&rows, true), Some(0));
+        rows[1].status = Status::Downloading;
+        assert!(in_flight(&rows));
+    }
+
+    #[test]
     fn the_import_button_counts_the_clean_picked_ones() {
         let mut rows = vec![row_for("cat", true), row_for("dog", true)];
         rows[1].check.error = Some("no".into());
@@ -598,7 +619,15 @@ pub fn take_one(
         return false;
     };
     let bearer = (!token.is_empty()).then_some(token);
-    let got = rt.block_on(gryt_core::http::get_with(file_url, 8 * 1024 * 1024, bearer));
+    let downloaded = shared.clone();
+    let reading = move |got: u64, total: u64| {
+        let pct = if total == 0 { 100 } else { (got * 100 / total) as u8 };
+        let mut st = downloaded.lock().expect("ui state");
+        if let Some(row) = st.import_emotes.get_mut(at) {
+            row.progress = pct.min(100);
+        }
+    };
+    let got = rt.block_on(gryt_core::http::get_downloading(file_url, 8 * 1024 * 1024, bearer, &reading));
     let (bytes, mime) = match got {
         Ok(r) if (200..300).contains(&r.status) => {
             let mime = if r.content_type.is_empty() {

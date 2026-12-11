@@ -10,6 +10,7 @@ use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
 pub const ROWS: usize = 12;
+pub const CONCURRENCY: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -78,6 +79,54 @@ pub fn next_to_send(list: &[Pending]) -> Option<u64> {
     list.iter()
         .find(|p| p.check.error.is_none() && p.status == Status::Pending)
         .map(|p| p.id)
+}
+
+pub fn in_flight(list: &[Pending]) -> bool {
+    list.iter().any(|p| matches!(p.status, Status::Uploading | Status::Processing))
+}
+
+pub struct Unpacked {
+    pub paths: Vec<PathBuf>,
+    pub skipped: usize,
+    pub note: Option<String>,
+}
+
+pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
+    let label = zip.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let read = std::fs::File::open(zip)
+        .map_err(|e| e.to_string())
+        .and_then(|f| gryt_core::zip::Zip::open(Box::new(f)).map_err(|e| e.to_string()))
+        .and_then(|z| emoji_files::images_from_zip(&z, max_bytes).map_err(|e| e.to_string()));
+    let found = match read {
+        Ok(found) => found,
+        Err(e) => {
+            eprintln!("emoji    cannot read {label}: {e}");
+            return Unpacked { paths: Vec::new(), skipped: 0, note: Some(format!("\"{label}\": failed to read archive.")) };
+        }
+    };
+    let skipped = found.skipped_non_image + found.skipped_too_large + found.skipped_empty;
+    if found.images.is_empty() {
+        return Unpacked { paths: Vec::new(), skipped, note: Some(format!("\"{label}\": no valid images found in archive.")) };
+    }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let dir = std::env::temp_dir().join(format!(
+        "gryt-emoji-zip-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("emoji    cannot unpack {label}: {e}");
+        return Unpacked { paths: Vec::new(), skipped, note: Some(format!("\"{label}\": failed to read archive.")) };
+    }
+    let paths = found
+        .images
+        .into_iter()
+        .filter_map(|image| {
+            let at = dir.join(std::path::Path::new(&image.name).file_name()?);
+            std::fs::write(&at, &image.bytes).ok().map(|_| at)
+        })
+        .collect();
+    Unpacked { paths, skipped, note: None }
 }
 
 fn row(
@@ -465,6 +514,14 @@ mod tests {
         assert_eq!(list[0].check, NameCheck::default());
         assert!(list[1].check.error.is_none());
         assert!(list[1].check.warning.is_some(), "already there");
+    }
+
+    #[test]
+    fn an_upload_in_flight_keeps_the_batch_busy() {
+        let mut list = vec![pending("cat"), pending("dog")];
+        assert!(!in_flight(&list));
+        list[1].status = Status::Processing;
+        assert!(in_flight(&list));
     }
 
     #[test]
