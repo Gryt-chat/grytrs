@@ -132,7 +132,11 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
     let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { 236.0 };
-    let live = crate::webview::embed_src(url).filter(|_| crate::webview::supported());
+    let live = crate::webview::player(url).filter(|_| crate::webview::supported());
+    let (width, tall) = live.as_ref().map_or((420.0, tall), |p| {
+        let (w, h) = crate::webview::size(key, p);
+        (w as f32, h as f32)
+    });
     let frame = live.clone().filter(|_| crate::webview::playing(key));
     let open = url.to_string();
     let start = key.to_string();
@@ -149,6 +153,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
             div()
                 .relative()
                 .w_full()
+                .max_w(px(width))
                 .h(px(tall))
                 .bg(rgb(t::NEUTRAL_3))
                 .overflow_hidden()

@@ -479,23 +479,29 @@ here, ahead of everything else, against the TSX.
       click that opens the URL. Its size comes from the picture rather than
       from `/api/media/metadata`, which exists so the box is the right shape
       before the bytes land; GPUI holds the layout to a frame either way.
-      YouTube and Vimeo on macOS and Windows ask first, as `AskFirst` does,
-      then draw the player card, and a click on it plays the video in a wry
-      web view over the card (`webview.rs`, plan in `docs/webview-embeds.md`).
-      Each web view sends its provider's own origin as `Referer` and may only
-      navigate within it. Linux, and Windows without the WebView2 runtime,
-      keep the card below.
-      Blocked: Twitch, SoundCloud, Spotify, TikTok, Instagram and X are
-      iframes with no web view yet. Twitch needs a `parent` it can check
-      against a page, which a top-level web view doesn't have. The other four
-      are boxes that aren't 16:9, and X posts its height back, which the web
-      view doesn't read. `VideoEmbed` and `AudioEmbed` are
-      the same block as `ChatMediaPlayer`. Those draw `embeds::player`: the
-      player's frame with the page's picture (the server's copy, or the
+      YouTube, Vimeo, Twitch, SoundCloud, Spotify, TikTok, Instagram and X on
+      macOS and Windows ask first, as `AskFirst` does, then draw the player
+      card, and a click on it plays the embed in a wry web view over the card
+      (`webview.rs`, plan in `docs/webview-embeds.md`). The box is Gryt's:
+      420 wide, 236 for video, 166 for SoundCloud, 152 or 352 for Spotify,
+      325 by 578 for TikTok, 480 for Instagram and 460 for X until the widget
+      says otherwise. Each web view sends its provider's own origin as
+      `Referer` and may only navigate within it. Twitch and X load inside a
+      small page served on a loopback port, because Twitch checks `parent`
+      against the page around its player and X posts its height to it. The
+      page's host is `localhost`, so that is the `parent`. An init script
+      forwards X's `twttr.private.resize` message over wry's IPC handler and
+      the box takes its size. Not seen working: Twitch may refuse a
+      `localhost` page on a port, and macOS may refuse a plain `http` page
+      in a web view. Linux, and Windows without the WebView2 runtime, keep
+      the card below. X's "no results" message drops the embed and
+      draws nothing, as a deleted post does in Gryt. `VideoEmbed` and `AudioEmbed` are
+      the same block as `ChatMediaPlayer`. Providers without a web view draw
+      `embeds::player`: the player's frame with the page's picture (the server's copy, or the
       provider's own once the reader would have said yes), a play button, the
       page title and "Opens in your browser". A click opens the page. No
       consent card, since nothing is loaded from the provider.
-      Gaps in the YouTube web view: it hides while a dialog or menu is open
+      Gaps in the web view: it hides while a dialog or menu is open
       and while it's partly scrolled out of the list, the dismiss button sits
       under it while it plays, and scrolling it away or switching channel
       stops the video.
