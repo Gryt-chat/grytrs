@@ -28,16 +28,17 @@ pub struct Verified {
     pub scope: String,
     pub signed_at: f64,
     pub proven: bool,
+    pub prev: Option<String>,
 }
 
 pub fn sign_binding(identity: &Identity, person_public_key: &[u8; 32], scope: &str, now: i64) -> String {
     signed(identity, person_public_key, scope, now, "")
 }
 
-pub fn sign_proven_binding(identity: &Identity, person: &PersonKeyPair, scope: &str, sub: &str, now: i64) -> Result<String, String> {
-    let message = binding_pop::message(binding_pop::PERSON_POP_CONTEXT, scope, sub, &identity.public_jwk().thumbprint(), now as f64)?;
+pub fn sign_proven_binding(identity: &Identity, person: &PersonKeyPair, scope: &str, sub: &str, prev: Option<&str>, now: i64) -> Result<String, String> {
+    let message = binding_pop::message(binding_pop::PERSON_POP_CONTEXT, scope, sub, &identity.public_jwk().thumbprint(), now as f64, prev)?;
     let pop = ed25519_dalek::Signer::sign(&ed25519_dalek::SigningKey::from_bytes(&person.private_key), &message).to_bytes();
-    Ok(signed(identity, &person.public_key, scope, now, &format!(r#","sub":{},"pop":"{}""#, Value::from(sub), b64url(&pop))))
+    Ok(signed(identity, &person.public_key, scope, now, &binding_pop::proof_json(sub, prev, &pop)))
 }
 
 fn signed(identity: &Identity, person_public_key: &[u8; 32], scope: &str, now: i64, proof: &str) -> String {
@@ -94,5 +95,6 @@ pub fn verify_binding(binding: &str, expected_scope: &str, member: Option<&str>)
     let person_public_key: [u8; 32] = decode(person)?.try_into().map_err(|_| "A person key is 32 bytes.".to_string())?;
     let thumbprint = PublicJwk { crv: "P-256".into(), kty: "EC".into(), x: x.into(), y: y.into() }.thumbprint();
     let proven = binding_pop::check(&payload, binding_pop::PERSON_POP_CONTEXT, &thumbprint, member, |m, s| binding_pop::ed25519_verify(&person_public_key, m, s))?;
-    Ok(Verified { person_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at, proven })
+    let prev = binding_pop::proven_prev(&payload, proven);
+    Ok(Verified { person_public_key, identity_thumbprint: thumbprint, scope: expected_scope.into(), signed_at, proven, prev })
 }
