@@ -12,7 +12,19 @@ use crate::{icons, images, Client, Shared};
 
 fn trusted() -> &'static Mutex<HashSet<String>> {
     static TRUSTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    TRUSTED.get_or_init(|| Mutex::new(gryt_core::embeds::DEFAULT_TRUSTED.iter().map(|h| h.to_string()).collect()))
+    TRUSTED.get_or_init(|| {
+        let default: Vec<serde_json::Value> = gryt_core::embeds::DEFAULT_TRUSTED.iter().map(|h| (*h).into()).collect();
+        let stored = crate::user_store_file::read().get(TRUSTED_KEY, default.into());
+        Mutex::new(stored.as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect())
+    })
+}
+
+const TRUSTED_KEY: &str = "trustedEmbedHosts";
+
+fn save_trusted(list: &HashSet<String>) {
+    let mut sorted: Vec<&String> = list.iter().collect();
+    sorted.sort();
+    crate::user_store_file::set(TRUSTED_KEY, serde_json::json!(sorted));
 }
 
 const DISMISSED_KEY: &str = "gryt:dismissed-embeds";
@@ -49,7 +61,10 @@ pub fn clear_dismissed_for(message_id: &str) {
 }
 
 pub fn trust(host: &str) {
-    trusted().lock().expect("trusted hosts").insert(host.to_string());
+    let mut list = trusted().lock().expect("trusted hosts");
+    if list.insert(host.to_string()) {
+        save_trusted(&list);
+    }
 }
 
 pub fn trusted_list() -> Vec<String> {
@@ -59,7 +74,10 @@ pub fn trusted_list() -> Vec<String> {
 }
 
 pub fn forget(host: &str) {
-    trusted().lock().expect("trusted hosts").remove(host);
+    let mut list = trusted().lock().expect("trusted hosts");
+    if list.remove(host) {
+        save_trusted(&list);
+    }
 }
 
 pub fn is_trusted(host: &str) -> bool {

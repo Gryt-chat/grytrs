@@ -3715,6 +3715,7 @@ impl Client {
         let contact_prefs = local_store::contact_prefs();
         let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
         let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, dm_key_warnings_off, ..Default::default() }));
+        server_notice::restore(&shared);
         let (tx, rx) = unbounded_channel();
         spawn_session(
             host.clone(),
@@ -6162,6 +6163,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
         st.server_notices.dismiss(&host, kind);
+        server_notice::save(&st);
     }
 
     pub fn open_discord_dialog(&self) {
@@ -13402,6 +13404,7 @@ fn main() {
             right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
             ..Default::default()
         }));
+        server_notice::restore(&shared);
         let (tx, rx) = unbounded_channel();
         spawn_session(
             host.clone(),

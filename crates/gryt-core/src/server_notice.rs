@@ -99,6 +99,16 @@ impl Store {
         self.held.remove(host);
     }
 
+    pub fn dismissed_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.dismissed.iter().cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    pub fn restore(&mut self, keys: Vec<String>) {
+        self.dismissed.extend(keys);
+    }
+
     pub fn clear(&mut self, host: &str) {
         self.held.remove(host);
     }
@@ -160,6 +170,16 @@ mod tests {
         assert!(s.set("b", &n));
         s.clear("b");
         assert!(s.get("b").is_none());
+    }
+
+    #[test]
+    fn restored_dismissals_hold_and_come_back_out_sorted() {
+        let n = json!({ "kind": "outdated_client", "version": "1.0.0" });
+        let mut s = Store::default();
+        s.restore(vec!["b:outdated_client".into(), "a:outdated_client".into()]);
+        assert!(!s.set("a", &n));
+        assert!(s.set("c", &n));
+        assert_eq!(s.dismissed_keys(), ["a:outdated_client", "b:outdated_client"]);
     }
 
     #[test]

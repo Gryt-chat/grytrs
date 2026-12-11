@@ -508,9 +508,9 @@ here, ahead of everything else, against the TSX.
       `gryt:dismissed-embeds`, the newest 1000, and an edit that changes the
       text brings that message's embeds back. Your own message loads without
       asking, and youtube-nocookie.com and twitch.tv start out trusted.
-      Two gaps: the trusted list lives with the window rather than in the
-      user's settings, which sync, so a removed default is back next run;
-      and the dismiss button is drawn rather than
+      The trusted list is kept as `trustedEmbedHosts` in the user store, as
+      Gryt does, so a removed default stays removed. One gap: the dismiss
+      button is drawn rather than
       appearing on hover, because GPUI has no hover on an ancestor and a state
       per URL per message is a lot of bookkeeping for a fade.
 - [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
@@ -2334,8 +2334,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       6 tests. `node scripts/gq.mjs notice <json>|off` hands it a payload.
       Checked with a version carrying a hostname, which was dropped, and
       with `1.4.2`, which drew. See `findings/server-notice.md`.
-      One gap. Dismissals last until the app closes, like the security
-      banner's.
+      Dismissals are kept under `gryt.dismissedNotices`, as Gryt keeps them.
 - [x] `ServerReleaseNotes`, with `useVersionStatus` behind it. Opening
       Server settings sends `server:version:check` when you hold
       `view_server_status`, and `server:version:status` comes back into
