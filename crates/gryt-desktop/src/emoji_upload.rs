@@ -453,7 +453,11 @@ pub fn pane(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child("Upload custom emojis for this server. Members can use them with :name: syntax."),
+                .flex()
+                .flex_wrap()
+                .child("Upload custom emojis for this server. Members can use them with\u{a0}")
+                .child(div().font_family(t::font_mono()).child(":name:"))
+                .child("\u{a0}syntax."),
         )
         .child(box_)
         .into_any_element()
