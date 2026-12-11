@@ -2708,7 +2708,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The row shows at once, says "Waiting for the server" while the socket's
       down, goes again under the same nonce after 10s with no echo, and fails
       after five minutes or a second refusal. A mute or a non-retryable error
-      fails it at once. Checked by unit tests only, not in the running app.
+      fails it at once. After a reconnect the held sends go one at a time, in
+      order: the next waits for the last one's echo or its 10s, as `SendQueue`'s
+      flush does. Checked by unit tests only, not in the running app.
 - [x] The DM info panel's toggle (GRYT-2469): `dm-info-toggle` in the DM header,
       after Search, open by default. Its slot folds on `PANEL` (`dm_info::slot`),
       with the row's 16px gap taken back, as `dm-info-slot` does. Pressing it
