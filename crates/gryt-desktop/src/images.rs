@@ -49,10 +49,13 @@ const MAX_SIDE: u32 = 8192;
 const MAX_FRAMES: usize = 2000;
 const MAX_PIXELS: u64 = 1 << 27;
 
-fn too_big(content_type: &str, bytes: &[u8]) -> bool {
+pub fn too_big(content_type: &str, bytes: &[u8]) -> bool {
     let (canvas, frames) = if is_avif(content_type, bytes) {
         let sizes = avif_frame_sides(bytes);
         if sizes.is_empty() {
+            return true;
+        }
+        if sizes.iter().map(|&(w, h)| w as u64 * h as u64).sum::<u64>() > MAX_PIXELS {
             return true;
         }
         ((0, 0), sizes)
