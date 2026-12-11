@@ -93,7 +93,11 @@ pub struct Helper {
 
 impl Helper {
     pub fn spawn(exe: &str, mut on_line: impl FnMut(Option<&str>) + Send + 'static) -> std::io::Result<Self> {
-        let mut child = Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+        let mut cmd = Command::new(exe);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+        let mut child = cmd.spawn()?;
         let stdout = child.stdout.take().expect("piped");
         let mut stdin = child.stdin.take().expect("piped");
         thread::spawn(move || {
