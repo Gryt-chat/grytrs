@@ -3518,6 +3518,56 @@ fn tiny_dm_detail(view: &Shared) -> Option<AnyElement> {
     Some(div().flex().items_center().gap_2().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_10)).children(presence).child(server_chip(&server)).into_any_element())
 }
 
+// `start_calls` gates ringing only; answering is `join_voice`.
+fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.dm_open.clone().filter(|_| open_dm_title(view).is_some())?;
+    if view.in_voice.as_deref() == Some(id.as_str()) {
+        let seconds = gryt_core::call_clock::elapsed(view.call_since, crate::now_ms());
+        return Some(
+            div()
+                .id("in-call-pill")
+                .role(gpui::Role::Button)
+                .flex()
+                .flex_none()
+                .h(px(32.0))
+                .items_center()
+                .gap(px(6.0))
+                .px_3()
+                .rounded_full()
+                .cursor_pointer()
+                .bg(rgb(t::SUCCESS_3))
+                .border_1()
+                .border_color(rgb(t::SUCCESS_6))
+                .text_size(px(13.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(t::SUCCESS_11))
+                .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
+                .child(format!("In the call \u{b7} {}", gryt_core::call_clock::call_clock(seconds)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.show_call();
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+    }
+    if !(view.can("send_direct_messages") && view.can("start_calls")) {
+        return None;
+    }
+    if view.outgoing_call.as_ref().is_some_and(|r| r.conversation_id == id) {
+        return Some(
+            crate::ui::button("dm-call-cancel", crate::ui::Tone::Primary, crate::ui::Size::Small)
+                .child(crate::ui::lift("Cancel"))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    this.stop_call(&id);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+    }
+    Some(action("dm-call", "Call", icons::PHONE_FILL, t::NEUTRAL_11, move |this, _, _| this.start_call(&id), cx))
+}
+
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
     let tiny_dm = view.tiny() && dm.is_some();
@@ -3614,6 +3664,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_none()
         .items_center()
         .gap_1()
+        .children(call_action(view, cx))
         .children((!view.tiny()).then(|| action(
             "search-panel",
             "Search",
