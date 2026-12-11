@@ -86,7 +86,8 @@ pub const WARNING_12: u32 = 0xfce8c1;
 pub const BG: u32 = NEUTRAL_1;
 pub const SURFACE: u32 = NEUTRAL_2;
 pub const SURFACE_RAISED: u32 = NEUTRAL_3;
-pub const SURFACE_HOVER: u32 = 0x334155;
+// One off neutral-7: the table is keyed by hex, and light mode gives surface-hover its own value.
+pub const SURFACE_HOVER: u32 = 0x363c4b;
 pub const BORDER: u32 = NEUTRAL_6;
 pub const MUTED: u32 = NEUTRAL_11;
 pub const TEXT: u32 = NEUTRAL_12;
@@ -369,7 +370,7 @@ mod tests {
     fn gryt_dark_maps_every_token_to_itself() {
         let t = table_for(Appearance::Dark);
         for (key, name) in TOKENS {
-            let want = match *key { SUCCESS_10 => 0x4ade80, WARNING_10 => 0xfbbf24, ACCENT_LIGHT => 0xb4afff, k => k };
+            let want = match *key { SUCCESS_10 => 0x4ade80, WARNING_10 => 0xfbbf24, ACCENT_LIGHT => 0xb4afff, SURFACE_HOVER => 0x363c4a, k => k };
             assert_eq!(t.rgb[key], want, "{name}");
         }
         for (key, name) in ALPHA_TOKENS {
