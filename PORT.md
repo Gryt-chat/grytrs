@@ -1601,10 +1601,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the member list when the Messages column is closed.
       Full card opens `MemberIdentityCard` in place of the row, inline, and
       closing the panel puts the row back. `DiscordImportCard` is the
-      import's row there. One gap. Shared files lists the attachments of the
-      messages this session has loaded, where Gryt reads every file in this
-      device's MLS archive (`useSharedFiles`). The archive read has no
-      session command for files yet, so older attachments are missing.
+      import's row there. Shared files lists the attachments of every
+      message in this device's MLS archive: `mls_desktop` loads the whole
+      archive into the open conversation's list, so no separate archive read
+      is needed.
 - [x] `FilteredContacts`, with `contactFilter.ts`, `contactFilterStore.ts`
       and `contactPrefs.ts` as `contact_filter.rs` and `contact_prefs.rs` in
       Core. Three files PORT.md never listed, and the strip is useless

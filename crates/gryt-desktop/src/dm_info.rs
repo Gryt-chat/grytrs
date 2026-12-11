@@ -435,7 +435,7 @@ fn shared_files(view: &Shared, room: f32) -> AnyElement {
         .dm_open
         .as_ref()
         .and_then(|id| view.dm_messages.get(id))
-        .map(|list| list.iter().rev().flat_map(|m| m.files().to_vec()).collect())
+        .map(|list| info::shared_files(list))
         .unwrap_or_default();
     let cell = ((room - FILE_GAP * 2.0) / 3.0).floor();
     div()
