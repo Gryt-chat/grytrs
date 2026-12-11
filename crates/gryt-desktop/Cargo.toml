@@ -66,6 +66,10 @@ block2 = "0.6"
 # For register_underlay, which video tiles hand their display layers to.
 gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550", features = ["screen-capture"] }
 
+# YouTube embeds in a native web view (webview.rs). Linux keeps the card: wry needs GTK initialised there.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry = "=0.58.2"
+
 [dev-dependencies]
 # Test addons written as text, so a misbehaving module can be read in the test.
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
