@@ -194,18 +194,45 @@ fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
 }
 
-fn from_hex(text: &[u8]) -> Result<[u8; SEED_BYTES], String> {
-    let text = std::str::from_utf8(text).map_err(|_| LOCKED.to_string())?.trim();
-    let bytes: Vec<u8> = (0..text.len())
-        .step_by(2)
-        .map(|i| text.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
-        .collect::<Option<_>>()
-        .ok_or_else(|| LOCKED.to_string())?;
-    bytes.try_into().map_err(|_| LOCKED.to_string())
+fn from_hex(mut text: Vec<u8>) -> Result<[u8; SEED_BYTES], String> {
+    let mut seed = [0u8; SEED_BYTES];
+    let hex = std::str::from_utf8(&text).map(str::trim).unwrap_or_default();
+    let parsed = hex.len() == SEED_BYTES * 2
+        && seed.iter_mut().enumerate().all(|(i, b)| hex.get(2 * i..2 * i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).map(|v| *b = v).is_some());
+    wipe(&mut text);
+    if !parsed {
+        wipe(&mut seed);
+        return Err(LOCKED.into());
+    }
+    Ok(seed)
 }
 
-fn to_hex(seed: &[u8]) -> String {
-    seed.iter().map(|b| format!("{b:02x}")).collect()
+struct Hex(String);
+
+impl std::ops::Deref for Hex {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Drop for Hex {
+    fn drop(&mut self) {
+        wipe(unsafe { self.0.as_mut_vec() });
+    }
+}
+
+fn to_hex(seed: &[u8]) -> Hex {
+    let mut hex = String::with_capacity(seed.len() * 2);
+    for b in seed {
+        hex.push(char::from_digit(u32::from(b >> 4), 16).expect("a nibble"));
+        hex.push(char::from_digit(u32::from(b & 15), 16).expect("a nibble"));
+    }
+    Hex(hex)
+}
+
+fn wipe(bytes: &mut [u8]) {
+    bytes.iter_mut().for_each(|b| unsafe { std::ptr::write_volatile(b, 0) });
 }
 
 #[cfg(target_os = "macos")]
@@ -226,7 +253,7 @@ fn synced_options() -> security_framework::passwords_options::PasswordOptions {
 
 #[cfg(target_os = "macos")]
 fn synced() -> Option<[u8; SEED_BYTES]> {
-    from_hex(&security_framework::passwords::generic_password(synced_options()).ok()?).ok()
+    from_hex(security_framework::passwords::generic_password(synced_options()).ok()?).ok()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -242,7 +269,7 @@ fn write_synced(seed: &[u8]) {
 #[cfg(target_os = "macos")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
-        Ok(text) => from_hex(&text).map(Some),
+        Ok(text) => from_hex(text).map(Some),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(_) => Err(LOCKED.into()),
     }
@@ -263,7 +290,7 @@ fn path() -> Result<std::path::PathBuf, String> {
 #[cfg(target_os = "linux")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match crate::secret_service::load(ACCOUNT, &path()?) {
-        Ok(found) => found.map(|text| from_hex(&text)).transpose(),
+        Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
             Err(LOCKED.into())
@@ -279,7 +306,7 @@ fn write(seed: &[u8]) -> Result<(), String> {
 #[cfg(windows)]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match crate::dpapi::load(&path()?) {
-        Ok(found) => found.map(|text| from_hex(&text)).transpose(),
+        Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
             Err(LOCKED.into())
@@ -294,7 +321,7 @@ fn write(seed: &[u8]) -> Result<(), String> {
 
 fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
     match std::fs::read(path) {
-        Ok(text) => from_hex(&text).map(Some),
+        Ok(text) => from_hex(text).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(LOCKED.into()),
     }
@@ -322,8 +349,8 @@ mod tests {
     #[test]
     fn hex_round_trips_and_junk_is_locked_not_replaced() {
         let seed = generate_seed();
-        assert_eq!(from_hex(to_hex(&seed).as_bytes()).unwrap(), seed);
-        assert_eq!(from_hex(b"zz").unwrap_err(), LOCKED);
-        assert_eq!(from_hex(b"0102").unwrap_err(), LOCKED);
+        assert_eq!(from_hex(to_hex(&seed).as_bytes().to_vec()).unwrap(), seed);
+        assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), LOCKED);
+        assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), LOCKED);
     }
 }
