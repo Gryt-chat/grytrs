@@ -85,7 +85,6 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 .flex_col()
                 .gap_4()
                 .px(px(6.0))
-                .child(crate::dm_privacy::notice(view))
                 .child(
                     div()
                         .flex()
