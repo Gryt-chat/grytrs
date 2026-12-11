@@ -2,6 +2,9 @@ use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
 use gryt_core::whats_new::{self as wn, Change, Release};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Clone)]
@@ -23,6 +26,7 @@ const ACCENT_A3: u32 = 0x968aff24;
 const ACCENT_A5: u32 = 0x9083ff42;
 const PAD_X: f32 = 22.0;
 const AREA_H: f32 = 24.0;
+const CARD_W: f32 = 460.0;
 
 fn scroll() -> gpui::ScrollHandle {
     crate::tour::pane("whats-new")
@@ -54,17 +58,47 @@ fn area_icon(area: &str) -> &'static str {
     }
 }
 
-fn chip_column(changes: &[Change]) -> f32 {
-    changes
-        .iter()
-        .map(|c| match c.kind.as_str() {
-            "new" => 30.0,
-            "fixed" => 32.0,
-            "changed" | "security" => 54.0,
-            other => other.chars().count() as f32 * 7.0,
-        })
-        .fold(0.0, f32::max)
-        + 26.0
+static STACKED: AtomicBool = AtomicBool::new(false);
+static RETRIES: AtomicU8 = AtomicU8::new(0);
+static UNSEEN: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static CHIP_W: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+}
+
+// The widest pill as drawn last frame, so "Security" fits whatever the chip's padding is. None when stacked.
+fn chip_column(changes: &[Change]) -> Option<f32> {
+    if STACKED.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut widest = 0.0f32;
+    let mut unseen = false;
+    CHIP_W.with(|w| {
+        let w = w.borrow();
+        for c in changes {
+            match w.get(&c.kind) {
+                Some(x) => widest = widest.max(*x),
+                None => unseen = true,
+            }
+        }
+    });
+    if unseen {
+        UNSEEN.store(true, Ordering::Relaxed);
+    }
+    Some(if unseen { 90.0 } else { widest })
+}
+
+fn measured_chip(kind: &str) -> gpui::Div {
+    let key = kind.to_string();
+    let probe = gpui::canvas(
+        move |b, _, _| CHIP_W.with(|w| {
+            w.borrow_mut().insert(key.clone(), f32::from(b.size.width));
+        }),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0();
+    div().absolute().top_0().left_0().opacity(0.0).whitespace_nowrap().child(chip(kind)).child(probe)
 }
 
 fn chip(kind: &str) -> gpui::Div {
@@ -93,23 +127,23 @@ fn text_14(s: impl Into<gpui::SharedString>) -> gpui::Div {
     div().text_size(px(14.4)).line_height(px(14.4 * 1.52)).child(s.into())
 }
 
-fn rows(changes: &[Change], column: f32, line: u32) -> gpui::Div {
+fn rows(changes: &[Change], column: Option<f32>, line: u32) -> gpui::Div {
     div().flex().flex_col().children(wn::ordered(changes).into_iter().map(move |c| {
-        div()
-            .flex()
-            .items_start()
-            .gap(px(14.0))
-            .py(px(11.0))
-            .border_t_1()
-            .border_color(rgb(line))
-            .child(div().flex_none().w(px(column)).flex().child(chip(&c.kind).w_full()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(text_14(c.text.clone()))
-                    .children(c.thanks.clone().map(|th| text_14(th).mt(px(6.0)).italic().font_family(t::font_body_italic()).text_color(rgb(t::NEUTRAL_11)))),
-            )
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .child(text_14(c.text.clone()))
+            .children(c.thanks.clone().map(|th| text_14(th).mt(px(6.0)).italic().font_family(t::font_body_italic()).text_color(rgb(t::NEUTRAL_11))));
+        let row = div().relative().flex().py(px(11.0)).border_t_1().border_color(rgb(line));
+        match column {
+            Some(w) => row
+                .items_start()
+                .gap(px(14.0))
+                .child(measured_chip(&c.kind))
+                .child(div().flex_none().w(px(w)).flex().child(chip(&c.kind).w_full()))
+                .child(text),
+            None => row.flex_col().items_start().gap(px(7.0)).child(chip(&c.kind)).child(text.w_full()),
+        }
     }))
 }
 
@@ -294,14 +328,14 @@ fn head(title: String, meta: String) -> gpui::Div {
         )
 }
 
-fn picture(releases: &[Release]) -> Option<AnyElement> {
+fn picture(card: f32, releases: &[Release]) -> Option<AnyElement> {
     let url = releases.iter().find_map(|r| r.image.clone().filter(|u| u.starts_with("https://gryt.chat/")))?;
     let image = crate::images::cache().get(&url)?;
     Some(
         div()
             .mt_4()
             .w_full()
-            .h(px((460.0 - PAD_X * 2.0) * 9.0 / 16.0))
+            .h(px((card - PAD_X * 2.0) * 9.0 / 16.0))
             .overflow_hidden()
             .rounded(px(12.0))
             .border_1()
@@ -319,6 +353,9 @@ fn close(c: &Client) {
 pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shown = view.whats_new.clone()?;
     crate::confirm_dialog::escape_closes(cx, |c, _, _| close(c));
+    let card = (view.window_width() as f32 - 48.0).min(CARD_W);
+    STACKED.store(card - 2.0 <= 380.0, Ordering::Relaxed);
+    UNSEEN.store(false, Ordering::Relaxed);
     let newest = shown.releases.first().cloned().unwrap_or_default();
     let several = shown.releases.len() > 1 || shown.ahead.is_some();
     crate::sticky::begin("whats-new");
@@ -342,7 +379,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         None => {
             pad = pad
                 .child(head(wn::greeting(several, shown.since.as_deref()), wn::meta(&shown.releases, several, shown.capped)))
-                .children(picture(&shown.releases));
+                .children(picture(card, &shown.releases));
             pad = if several { pad.child(release_list(&shown.releases, cx)) } else { pad.child(release_body(&newest, cx)) };
         }
     }
@@ -380,7 +417,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let popup = div()
         .flex()
         .flex_col()
-        .w(px(460.0))
+        .w(px(card))
         .max_h(px(608.0))
         .overflow_hidden()
         .rounded(px(t::radius_surface()))
@@ -390,6 +427,12 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .text_color(rgb(t::TEXT))
         .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)))
         .child(foot);
+    if UNSEEN.load(Ordering::Relaxed) && RETRIES.load(Ordering::Relaxed) < 3 {
+        RETRIES.fetch_add(1, Ordering::Relaxed);
+        cx.notify();
+    } else if !UNSEEN.load(Ordering::Relaxed) {
+        RETRIES.store(0, Ordering::Relaxed);
+    }
     Some(crate::identity_prompts::backdrop("whats-new", popup))
 }
 
