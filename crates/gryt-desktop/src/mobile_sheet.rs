@@ -117,7 +117,7 @@ pub fn voice_sheet(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
             view.in_voice.as_deref(),
             WINDOW_WIDTH - 24.0,
             crate::voice_view::WINDOW_HEIGHT * BOTTOM_FRACTION - 24.0,
-            false,
+            0.0,
             cx,
         ))
         .into_any_element();

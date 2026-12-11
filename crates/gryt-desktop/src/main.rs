@@ -932,6 +932,13 @@ impl Shared {
         (w - left - right).max(0)
     }
 
+    pub fn server_call(&self) -> Option<&str> {
+        let voice = |id: &&str| self.channels.iter().any(|c| c.id == *id && c.kind == "voice");
+        let open = self.open.as_deref().filter(voice);
+        let call = self.in_voice.as_deref().filter(voice).filter(|_| self.panel != Panel::Messages);
+        open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
+    }
+
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
         self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
@@ -9942,8 +9949,10 @@ fn sidebar_row(
                                 && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
                                     || gryt_core::voice_lifecycle::opening(st.voice_state))
                         };
+                        this.show_call();
                         if !here {
                             this.join_voice(&id);
+                            this.set_muted(false);
                         }
                     } else {
                         this.open_channel(&id);
@@ -11803,9 +11812,7 @@ impl Render for Client {
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
-        let call_on_screen = view.in_voice.is_some()
-            && view.open == view.in_voice
-            && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
+        let call_on_screen = view.in_voice.is_some() && view.server_call() == view.in_voice.as_deref();
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
             let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
@@ -11927,7 +11934,7 @@ impl Render for Client {
         if view.voice_fullscreen {
             let size = window.viewport_size();
             let (w, h) = (f32::from(size.width), f32::from(size.height));
-            match voice_view::panel(&view, dm_call.or(view.open.as_deref()), w, h, false, cx) {
+            match voice_view::panel(&view, dm_call.or(view.server_call()).or(view.open.as_deref()), w, h, 0.0, cx) {
                 Some(panel) => {
                     let fullscreen = true;
                     return div()
@@ -11949,14 +11956,13 @@ impl Render for Client {
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
-        let voice_open = dm_call
-            .or_else(|| view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice")))
-            .filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden);
+        let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
         let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
         let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
-            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), full, voice_view::PANEL_HEIGHT, true, cx).map(|p| panel_motion::voice_slot(p, width, full)));
+            // Gryt springs the width and the gutter together and lets the content reflow.
+            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::PANEL_HEIGHT, voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| panel_motion::voice_slot(p, width, full)));
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
