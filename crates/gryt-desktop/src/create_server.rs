@@ -452,7 +452,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
             ui::button("create-server", ui::Tone::Primary, ui::Size::Small)
                 .when(d.creating, |b| b.child(ui::spinner("create-spinner", 16.0)))
                 .child(label)
-                .when(disabled, |b| b.opacity(0.5))
+                .when(disabled, crate::ui::off)
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     press_create(this, cx);
                     cx.notify();

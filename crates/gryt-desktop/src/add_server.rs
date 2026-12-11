@@ -622,7 +622,7 @@ pub fn join_button(s: &AddServer, c: &Client, cx: &mut Context<Client>) -> AnyEl
     };
     ui::button("add-server-join", tone, ui::Size::Medium)
         .child(crate::ui::lift(label))
-        .when(disabled, |b| b.opacity(0.5))
+        .when(disabled, ui::off)
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             press_join(this, cx);
             cx.notify();
