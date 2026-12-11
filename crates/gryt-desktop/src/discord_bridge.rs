@@ -182,7 +182,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         let link = div()
             .id("discord-portal")
             .cursor_pointer()
-            .text_color(rgb(t::ACCENT))
+            .text_color(rgb(t::ACCENT_11))
             .underline()
             .child(portal[1])
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.open_url(db::PORTAL_URL)));

@@ -236,7 +236,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                         div()
                             .id("import-build-one")
                             .text_size(px(t::TEXT_XS))
-                            .text_color(rgb(t::ACCENT_LIGHT))
+                            .text_color(rgb(t::ACCENT_11))
                             .underline()
                             .cursor_pointer()
                             .child(BUILD_ONE)

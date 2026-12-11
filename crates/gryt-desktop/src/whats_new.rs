@@ -402,7 +402,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .id("whats-new-link")
                 .cursor_pointer()
                 .text_size(px(13.44))
-                .text_color(rgb(t::ACCENT))
+                .text_color(rgb(t::ACCENT_11))
                 .underline()
                 .child(label)
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&href))),
