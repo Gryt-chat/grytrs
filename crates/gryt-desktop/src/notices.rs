@@ -157,9 +157,9 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .py_2()
             .mb_2()
             .rounded(px(t::radius_lg()))
-            .bg(rgba(0xe2a03f12))
+            .bg(rgba((t::WARNING_9 << 8) | 0x12))
             .border_1()
-            .border_color(rgba(0xe2a03f21))
+            .border_color(rgba((t::WARNING_9 << 8) | 0x21))
             .child(icons::icon(icons::SHIELD_WARNING_FILL, 16.0, t::WARNING_11))
             .child(
                 div()
