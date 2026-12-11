@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -281,27 +282,28 @@ async fn send_full(
 ) -> Result<Response, Error> {
     let parts = split(url)?;
     let head = request(method, parts.authority, parts.path, bearer, body, extra);
-    let socket = TcpStream::connect((parts.host, parts.port))
-        .await
-        .map_err(err)?;
+    let socket = within(CONNECT, TcpStream::connect((parts.host, parts.port))).await?;
     let mut raw = Vec::new();
     if parts.secure {
         let name = rustls::pki_types::ServerName::try_from(parts.host.to_string()).map_err(err)?;
-        let mut stream = tokio_rustls::TlsConnector::from(tls_config())
-            .connect(name, socket)
-            .await
-            .map_err(err)?;
+        let mut stream = within(CONNECT, tokio_rustls::TlsConnector::from(tls_config()).connect(name, socket)).await?;
         write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap, reading).await?;
+        read_capped(&mut stream, &mut raw, cap, reading, IDLE).await?;
     } else {
         let mut stream = socket;
         write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap, reading).await?;
+        read_capped(&mut stream, &mut raw, cap, reading, IDLE).await?;
     }
     parse(raw)
 }
 
 const CHUNK: usize = 64 * 1024;
+const CONNECT: Duration = Duration::from_secs(10);
+const IDLE: Duration = Duration::from_secs(30);
+
+async fn within<T, E: std::fmt::Display>(limit: Duration, work: impl Future<Output = Result<T, E>>) -> Result<T, Error> {
+    tokio::time::timeout(limit, work).await.map_err(|_| err("timed out"))?.map_err(err)
+}
 
 async fn write_body<S>(
     stream: &mut S,
@@ -368,14 +370,15 @@ pub fn boundary() -> String {
     format!("----grytdesktop{now:016x}{n:04x}")
 }
 
-async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize, reading: Option<Watcher<'_>>) -> Result<(), Error>
+async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize, reading: Option<Watcher<'_>>, idle: Duration) -> Result<(), Error>
 where
     S: tokio::io::AsyncRead + Unpin,
 {
     let mut buf = [0u8; 16 * 1024];
     let mut sized: Option<(usize, u64)> = None;
     loop {
-        let n = match stream.read(&mut buf).await {
+        let read = tokio::time::timeout(idle, stream.read(&mut buf)).await.map_err(|_| err("timed out"))?;
+        let n = match read {
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && complete(into) => 0,
             Err(e) => return Err(err(e)),
@@ -512,6 +515,17 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"
                 .to_vec();
         assert_eq!(parse(raw).unwrap().body, b"abcde");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_silent_server_times_out_and_a_large_one_is_cut_off() {
+        let (mut near, mut far) = tokio::io::duplex(64);
+        let mut raw = Vec::new();
+        let silent = read_capped(&mut near, &mut raw, 1024, None, Duration::from_millis(20)).await;
+        assert_eq!(silent.unwrap_err().to_string(), "timed out");
+        tokio::io::AsyncWriteExt::write_all(&mut far, &[b'x'; 40]).await.unwrap();
+        let large = read_capped(&mut near, &mut raw, 16, None, Duration::from_secs(1)).await;
+        assert!(large.unwrap_err().to_string().contains("larger than 16"));
     }
 
     #[test]
