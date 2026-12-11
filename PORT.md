@@ -370,11 +370,11 @@ here, ahead of everything else, against the TSX.
       catches up when the server finishes converting — without it the list
       sat one refresh behind, because staging answers with a job rather than
       an emoji.
-      Four gaps: a zip is refused rather than unpacked (Core's
-      `images_from_zip` can unpack one now, but the tab doesn't call it);
-      a batch goes one at a time rather than six at once; there is no toast,
-      so a refusal goes to stderr; and the processing queue card wants
-      `server:emojiQueue:state`, which is a row of its own below.
+      A zip is unpacked with Core's `images_from_zip` into a temp folder and
+      its pictures join the list, and Upload all runs six at once as Gryt
+      does. Two gaps: there is no toast, so a refusal goes to stderr; and the
+      processing queue card wants `server:emojiQueue:state`, which is a row
+      of its own below.
 - [x] the emoji processing queue card — both events are on the session now.
       The amber box at warning-9 over 13% and 5%, "Processing N emoji(s)…",
       and a row per job with its shortcode and a chip. `queued` and
@@ -396,10 +396,9 @@ here, ahead of everything else, against the TSX.
       A real `emoji.gg/pack/...` fetch listed 14 and `goodnight` went all the
       way through: downloaded by our server, staged, converted, and on the
       list below.
-      Three gaps: the listing is cut at 64 rows, because each row's name
-      field is an entity made with the window; the download has no progress,
-      so the bar jumps 0 to 100 where the web client reads the stream; and
-      rows import one after another rather than six at once.
+      The listing is not cut: the name fields grow with it. The download bar
+      follows the body as it arrives, and three rows import at once, which
+      is what `useEmoteImport` does.
       One thing the shot shows that is not a port error: this sits in a 380px
       side panel, and its real home is a 1320px settings dialog, so the
       controls are squeezed onto each other. `ServerSettingsModal` is the row
