@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -33,6 +33,18 @@ const PONG_RATE: f64 = 100.0;
 pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0, controls: false };
 // A 4K240 share at its 119 Mbit/s floor is about 14200 pieces a second with its sound, so this leaves some 12% over.
 pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 16000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Withheld {
+    pub deaf: HashSet<String>,
+    pub hidden: HashMap<String, HashSet<String>>,
+}
+
+impl Withheld {
+    fn holds(&self, to: &str, from: &str, audio: bool) -> bool {
+        (audio && self.deaf.contains(to)) || self.hidden.get(to).is_some_and(|h| h.contains(from))
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Bucket {
@@ -105,12 +117,12 @@ pub struct Hub {
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     pub may_send: OnceLock<Box<dyn Fn(&str, &str, &[u8]) -> bool + Send + Sync>>,
-    pub withheld: OnceLock<Box<dyn Fn(&str, &str, &str, bool) -> bool + Send + Sync>>,
+    withheld: Mutex<HashMap<String, Arc<Withheld>>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), withheld: OnceLock::new() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), withheld: Mutex::default() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -188,8 +200,17 @@ impl Hub {
         self.leave(m);
     }
 
-    pub(crate) fn withholds(&self, to: &Member, from: &Member, audio: bool) -> bool {
-        self.withheld.get().is_some_and(|f| f(&from.room_id, &to.peer_id, &from.peer_id, audio))
+    pub fn set_withheld(&self, room_id: &str, w: Withheld) {
+        let mut all = self.withheld.lock().unwrap();
+        if w == Withheld::default() {
+            all.remove(room_id);
+        } else {
+            all.insert(room_id.into(), Arc::new(w));
+        }
+    }
+
+    fn withheld_in(&self, room_id: &str) -> Option<Arc<Withheld>> {
+        self.withheld.lock().unwrap().get(room_id).cloned()
     }
 
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
@@ -198,7 +219,8 @@ impl Hub {
             if !m.st.lock().unwrap().controls.allow(now, crate::video::CONTROL_RATE, crate::video::CONTROL_BURST) {
                 return;
             }
-            let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now, |sender, audio| self.withholds(m, sender, audio));
+            let w = self.withheld_in(&m.room_id);
+            let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now, |sender, audio| w.as_ref().is_some_and(|w| w.holds(&m.peer_id, &sender.peer_id, audio)));
             drop(s);
             for (to, out) in sends {
                 to.send(&out);
@@ -230,7 +252,8 @@ impl Hub {
         }
         drop(s);
         let audio = !self.kind.controls || b[2] & crate::video::AUDIO_TRACK != 0;
-        let others: Vec<Arc<Member>> = others.into_iter().filter(|o| !self.withholds(o, m, audio)).collect();
+        let w = self.withheld_in(&m.room_id);
+        let others: Vec<Arc<Member>> = others.into_iter().filter(|o| !w.as_ref().is_some_and(|w| w.holds(&o.peer_id, &m.peer_id, audio))).collect();
         if self.kind.controls {
             for o in &others {
                 let mut st = o.st.lock().unwrap();
@@ -360,7 +383,7 @@ mod tests {
     #[test]
     fn withheld_members_get_no_media_and_a_deafened_one_no_sound() {
         let hub = Hub::new(VIDEO);
-        let _ = hub.withheld.set(Box::new(|_, to, _, audio| to == "hider" || (to == "deaf" && audio)));
+        hub.set_withheld("r", Withheld { deaf: ["deaf".into()].into(), hidden: [("hider".into(), ["a".into()].into())].into() });
         let (hider, deaf) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = hub.join("r", "a", Box::new(Rec(Arc::default())), None);
         let mh = hub.join("r", "hider", Box::new(Rec(hider.clone())), None);
@@ -382,7 +405,7 @@ mod tests {
         assert_eq!(deaf.lock().unwrap().iter().map(|p| p[6]).collect::<Vec<_>>(), [1, 1], "a deafened member got share sound by resend");
 
         let audio = Hub::new(AUDIO);
-        let _ = audio.withheld.set(Box::new(|_, to, _, audio| to == "deaf" && audio));
+        audio.set_withheld("r", Withheld { deaf: ["deaf".into()].into(), ..Default::default() });
         let (b, deaf) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = audio.join("r", "a", Box::new(Rec(Arc::default())), None);
         let _mb = audio.join("r", "b", Box::new(Rec(b.clone())), None);
