@@ -8,7 +8,22 @@ use std::sync::{Arc, OnceLock};
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub splash: Option<(i64, Option<fr::Reach>)>,
+    pub settled: Option<i64>,
     pub welcome: bool,
+}
+
+const SEEN_KEY: &str = "gryt.hasSeenWelcome";
+const FADE_MS: f32 = 450.0;
+
+pub fn launched(st: &mut Shared, now: i64) {
+    st.first_run.splash = Some((now, None));
+    st.first_run.settled = Some(now);
+    st.first_run.welcome = crate::local_store::get_item(SEEN_KEY).as_deref() != Some("true");
+}
+
+pub fn complete_welcome(st: &mut Shared) {
+    st.first_run.welcome = false;
+    crate::local_store::set_item(SEEN_KEY, "true".into());
 }
 
 pub fn logo() -> Arc<gpui::Image> {
@@ -22,7 +37,18 @@ const RUNNER: f32 = RAIL * 0.4;
 
 pub fn splash(view: &Shared) -> Option<AnyElement> {
     let (since, reach) = view.first_run.splash?;
-    let slow = crate::now_ms() - since >= fr::SLOW_AFTER_MS;
+    let now = crate::now_ms();
+    let slow = now - since >= fr::SLOW_AFTER_MS;
+    let opacity = match view.first_run.settled {
+        Some(at) => {
+            let ms = if gryt_core::spring::reduced() { 150.0 } else { FADE_MS };
+            if (now - at) as f32 >= ms {
+                return None;
+            }
+            1.0 - crate::call_motion::tween(at, ms, now, t::motion_ease_in_out)
+        }
+        None => 1.0,
+    };
     let runner = div()
         .absolute()
         .top_0()
@@ -38,6 +64,7 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
     Some(
         div()
             .id("auth-loading-overlay")
+            .opacity(opacity)
             .absolute()
             .inset_0()
             .flex()
@@ -86,7 +113,7 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
 }
 
 fn close(c: &Client) {
-    c.shared.lock().expect("ui state").first_run.welcome = false;
+    complete_welcome(&mut c.shared.lock().expect("ui state"));
 }
 
 pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -134,8 +161,8 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(
             ui::button("welcome-tour", ui::Tone::Primary, ui::Size::Medium)
                 .gap_2()
-                .child(icons::icon(icons::SIGNPOST_REGULAR, 18.0, t::ON_ACCENT))
-                .child(crate::ui::lift(fr::SHOW_ME))
+                .child(gpui::img(logo()).flex_none().size(px(18.0)))
+                .child(crate::ui::lift(fr::GET_A_TOUR))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     close(this);
                     crate::tour::start(&mut this.shared.lock().expect("ui state"));
@@ -149,27 +176,5 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }),
         ));
-    let link = div()
-        .flex()
-        .flex_wrap()
-        .gap_1()
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::MUTED))
-        .child(fr::OTHER_DEVICE)
-        .child(
-            div()
-                .id("welcome-link")
-                .cursor_pointer()
-                .text_color(rgb(t::ACCENT))
-                .underline()
-                .child(fr::LINK_OTHER)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    let mut st = this.shared.lock().expect("ui state");
-                    st.first_run.welcome = false;
-                    st.linking.link = Some(crate::linking::NewDevice::Warn);
-                    drop(st);
-                    cx.notify();
-                })),
-        );
-    Some(backdrop("welcome", popup(432.0).relative().child(x).child(header).child(bubble).child(buttons).child(link)))
+    Some(backdrop("welcome", popup(432.0).relative().child(x).child(header).child(bubble).child(buttons)))
 }
