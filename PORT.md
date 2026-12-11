@@ -1105,7 +1105,8 @@ here, ahead of everything else, against the TSX.
       panel steps aside for it and comes back after. `voice:call:members`
       goes through `call_members` before the roster is held, so the other
       people get tiles and the alone timer counts them. `call:error` is a
-      toast. The capsule takes you back to the conversation, not to a
+      toast, and a refused ring shares the voice failure's toast, so the join
+      that fails after it doesn't put a second one up. The capsule takes you back to the conversation, not to a
       channel. Not checked in a running call yet, since that needs a mic.
       `callRequest` is `call_request.rs`: Call on a friend's card on
       Messages home asks for the call and opens the DM, and the call rings
