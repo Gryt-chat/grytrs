@@ -641,9 +641,9 @@ here, ahead of everything else, against the TSX.
       The feed is asked for again once a copy is six hours old, when a screen
       that reads it draws. A failed fetch is tried again after 5, 30 and 120
       seconds and then hourly, as Gryt's `RETRY_DELAYS_MS` and recheck do,
-      and the window is woken when the next try is due. One gap: dismissals are in memory where the web client uses
-      `localStorage`, so they come back next run, which is how a device that
-      cannot store them behaves there anyway. `hostedHere` is true for a
+      and the window is woken when the next try is due. Dismissals are kept
+      per server in local storage under Gryt's key, by notice id, so a later
+      notice shows again. `hostedHere` is true for a
       server this app hosts (`embedded_server`), through `hostedServerAt`.
 - [x] `MlsNoticeLine`, with `mls_notice.rs` in Core (client-rs#220): Gryt's
       line above the composer for a DM on MLS, and its Ask again, Rejoin,
