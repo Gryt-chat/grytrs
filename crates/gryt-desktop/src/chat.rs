@@ -2604,7 +2604,7 @@ pub fn row(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let row = row_of(&view.messages, ix, view, actions, cx);
+    let row = row_of(crate::text_select::Panel::Main, &view.messages, ix, view, actions, cx);
     if ix == 0 && view.exhausted {
         if let Some(poster) = crate::poster::here(view).and_then(|c| crate::poster::draw(view, c, cx)) {
             return div().flex().flex_col().w_full().child(poster).child(row).into_any_element();
@@ -2618,12 +2618,14 @@ pub fn row(
 }
 
 pub fn row_of(
+    panel: crate::text_select::Panel,
     messages: &[Message],
     ix: usize,
     view: &Shared,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    let _panel = crate::text_select::in_panel(panel);
     let Some(m) = messages.get(ix).cloned() else {
         return div().into_any_element();
     };
