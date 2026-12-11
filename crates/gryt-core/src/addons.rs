@@ -74,11 +74,24 @@ pub fn grant_value(capabilities: &[&str]) -> String {
     Value::Array(declared_capabilities(&list).into_iter().map(|c| Value::String(c.into())).collect()).to_string()
 }
 
+fn grant_id(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix(GRANT_PREFIX)?;
+    match rest.rsplit_once('@') {
+        Some((id, hash)) if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) => Some(id),
+        _ => Some(rest),
+    }
+}
+
 pub fn stale_grants(stored_keys: &[String], installed: &[&str]) -> Vec<String> {
     if installed.is_empty() {
         return Vec::new();
     }
-    stored_keys.iter().filter(|k| k.strip_prefix(GRANT_PREFIX).is_some_and(|id| !installed.contains(&id))).cloned().collect()
+    stored_keys.iter().filter(|k| grant_id(k).is_some_and(|id| !installed.contains(&id))).cloned().collect()
+}
+
+pub fn outdated_grants(stored_keys: &[String], current_keys: &[String]) -> Vec<String> {
+    let current_ids: Vec<&str> = current_keys.iter().filter_map(|k| grant_id(k)).collect();
+    stored_keys.iter().filter(|k| !current_keys.contains(k) && grant_id(k).is_some_and(|id| current_ids.contains(&id))).cloned().collect()
 }
 
 pub fn addon_may(stored_grant: Option<&str>, capability: &str, declared: &[&str]) -> bool {
@@ -194,6 +207,16 @@ mod tests {
         assert_eq!(key, pinned_grant_key("a", &fingerprint(&m, b"one")));
         assert_ne!(key, pinned_grant_key("a", &fingerprint(&m, b"two")));
         assert_ne!(key, pinned_grant_key("a", &fingerprint(&json!({ "id": "a", "main": "b.wasm" }), b"one")));
+    }
+
+    #[test]
+    fn pruning_reads_the_id_before_the_hash() {
+        let (old, new) = (pinned_grant_key("a", &fingerprint(&json!({}), b"1")), pinned_grant_key("a", &fingerprint(&json!({}), b"2")));
+        let gone = pinned_grant_key("b", &fingerprint(&json!({}), b"1"));
+        let keys = [old.clone(), new.clone(), gone.clone(), grant_key("a"), grant_key("x@y"), "theme.radius".to_string()];
+        assert_eq!(stale_grants(&keys, &["a", "x@y"]), [gone.clone()]);
+        assert_eq!(outdated_grants(&keys, &[new.clone()]), [old, grant_key("a")]);
+        assert_eq!(outdated_grants(&keys, &[]), Vec::<String>::new());
     }
 
     #[test]

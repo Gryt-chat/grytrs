@@ -77,6 +77,16 @@ fn grant_key(addon: &Addon, id: &str) -> Option<String> {
     Some(key)
 }
 
+pub(crate) fn prune_grants() {
+    let addons = list();
+    let installed: Vec<&str> = addons.iter().filter_map(|a| a.text("id")).collect();
+    let current: Vec<String> = addons.iter().filter_map(|a| grant_key(a, a.text("id")?)).collect();
+    let keys = crate::local_store::keys();
+    for key in ad::stale_grants(&keys, &installed).into_iter().chain(ad::outdated_grants(&keys, &current)) {
+        crate::local_store::remove_item(&key);
+    }
+}
+
 fn banner(addon: &Addon) -> Option<Arc<gpui::RenderImage>> {
     static HELD: Mutex<Option<std::collections::HashMap<PathBuf, Option<Arc<gpui::RenderImage>>>>> = Mutex::new(None);
     let root = addon.dir.canonicalize().ok()?;
