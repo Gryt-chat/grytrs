@@ -29,10 +29,8 @@ pub const WELCOME: [&str; 4] = [
     "It\u{2019}s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There\u{2019}s a Give feedback button in settings.",
     "If you\u{2019}re ready, I\u{2019}d be happy to show you around. Enjoy Gryt! \u{1f60a}",
 ];
-pub const SHOW_ME: &str = "Show me around";
+pub const GET_A_TOUR: &str = "Get a tour";
 pub const LOOK_MYSELF: &str = "I\u{2019}ll look myself";
-pub const OTHER_DEVICE: &str = "Already use Gryt on another device?";
-pub const LINK_OTHER: &str = "Link with another device";
 
 #[cfg(test)]
 mod tests {

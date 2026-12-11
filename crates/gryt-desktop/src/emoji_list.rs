@@ -34,6 +34,37 @@ pub fn check(from: &str, to: &str, taken: &[String]) -> Rename {
     Rename::Send(to.to_string())
 }
 
+pub const NOT_JOINED: &str = "You're not signed in to this server. Join it first.";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sent {
+    One(String),
+    All,
+    Rename(String, String),
+}
+
+impl Sent {
+    pub fn done(&self, answer: &serde_json::Value) -> String {
+        match self {
+            Sent::One(name) => format!("Emoji :{name}: deleted."),
+            Sent::All => {
+                let n = match answer.get("deleted") {
+                    None | Some(serde_json::Value::Null) => "all".to_string(),
+                    Some(serde_json::Value::String(s)) => s.clone(),
+                    Some(v) => v.to_string(),
+                };
+                format!("Deleted {n} emoji(s).")
+            }
+            Sent::Rename(from, to) => format!("Renamed :{from}: to :{to}:"),
+        }
+    }
+}
+
+pub fn refusal(status: u16, answer: &serde_json::Value) -> String {
+    let said = |k: &str| answer.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+    said("message").or_else(|| said("error")).unwrap_or_else(|| format!("HTTP {status}"))
+}
+
 pub fn delete_all_text(n: usize) -> String {
     format!(
         "This will permanently delete all {n} custom emoji{} from this server. This cannot be undone.",
@@ -319,6 +350,18 @@ mod tests {
 
     fn taken() -> Vec<String> {
         vec!["yes".into(), "no".into()]
+    }
+
+    #[test]
+    fn the_toasts_say_what_gryt_says() {
+        use serde_json::json;
+        assert_eq!(Sent::One("yes".into()).done(&json!({})), "Emoji :yes: deleted.");
+        assert_eq!(Sent::All.done(&json!({ "deleted": 3 })), "Deleted 3 emoji(s).");
+        assert_eq!(Sent::All.done(&json!({})), "Deleted all emoji(s).");
+        assert_eq!(Sent::Rename("a".into(), "b".into()).done(&json!({})), "Renamed :a: to :b:");
+        assert_eq!(refusal(403, &json!({ "error": "forbidden" })), "forbidden");
+        assert_eq!(refusal(403, &json!({ "message": "No", "error": "forbidden" })), "No");
+        assert_eq!(refusal(500, &json!(null)), "HTTP 500");
     }
 
     #[test]

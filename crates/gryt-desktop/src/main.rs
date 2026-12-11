@@ -232,6 +232,7 @@ mod tour;
 mod terms;
 mod whats_new;
 mod service_banner;
+mod service_watch;
 mod add_server;
 mod invite_accept;
 mod discovery;
@@ -1937,9 +1938,15 @@ impl Client {
                                 _ => None,
                             };
                             st.first_run.splash = Some((since, reach));
+                            st.first_run.settled = None;
                         }
                         "welcome" => st.first_run.welcome = true,
-                        "off" => st.first_run = first_run::State::default(),
+                        "off" => {
+                            if st.first_run.welcome {
+                                first_run::complete_welcome(&mut st);
+                            }
+                            st.first_run.settled.get_or_insert(now);
+                        }
                         _ => println!("firstrun usage: firstrun splash [slow|down|offline] | welcome | off"),
                     }
                 }
@@ -7989,21 +7996,18 @@ impl Client {
             .map(|c| c.name)
             .collect();
         match emoji_list::check(from, to, &taken) {
-            emoji_list::Rename::Unchanged => {
-                self.clear_renaming(cx);
-                return;
-            }
+            emoji_list::Rename::Unchanged => self.clear_renaming(cx),
             emoji_list::Rename::Refused(why) => {
                 self.shared.lock().expect("ui state").emoji_error = Some(why);
-                return;
             }
+            emoji_list::Rename::Send(_) if token.is_empty() => {}
             emoji_list::Rename::Send(to) => {
                 let url = format!("{base}/api/emojis/{}", custom_emoji::escape(from));
                 let body = serde_json::json!({ "name": to }).to_string();
-                self.emoji_request("PATCH", url, token, Some(body), base, cx);
+                let sent = emoji_list::Sent::Rename(from.to_string(), to);
+                self.emoji_request("PATCH", url, token, Some(body), base, sent, cx);
             }
         }
-        self.clear_renaming(cx);
     }
 
     pub fn run_emoji_confirm(&mut self, cx: &mut Context<Self>) {
@@ -8012,16 +8016,22 @@ impl Client {
             let about = st.emoji_confirm.take();
             (about, st.http_base(), st.token.clone())
         };
-        let url = match about {
+        let (url, sent) = match about {
             Some(emoji_list::Confirm::One(name)) => {
-                format!("{base}/api/emojis/{}", custom_emoji::escape(&name))
+                (format!("{base}/api/emojis/{}", custom_emoji::escape(&name)), emoji_list::Sent::One(name))
             }
-            Some(emoji_list::Confirm::All) => format!("{base}/api/emojis/all"),
+            Some(emoji_list::Confirm::All) => (format!("{base}/api/emojis/all"), emoji_list::Sent::All),
             None => return,
         };
-        self.emoji_request("DELETE", url, token, None, base, cx);
+        if token.is_empty() {
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(&mut st, toasts::line("emoji", emoji_list::NOT_JOINED, toasts::Tone::Bad, now_ms()));
+            return;
+        }
+        self.emoji_request("DELETE", url, token, None, base, sent, cx);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emoji_request(
         &mut self,
         method: &'static str,
@@ -8029,9 +8039,11 @@ impl Client {
         token: String,
         body: Option<String>,
         base: String,
+        sent: emoji_list::Sent,
         cx: &mut Context<Self>,
     ) {
-        let (done, wait) = tokio::sync::oneshot::channel::<()>();
+        let (done, wait) = tokio::sync::oneshot::channel::<Result<String, String>>();
+        let what = sent.clone();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(rt) => rt,
@@ -8041,21 +8053,37 @@ impl Client {
                 }
             };
             let bearer = (!token.is_empty()).then_some(token.as_str());
-            let sent = body.as_deref().map(|b| gryt_core::http::Body::json(b.as_bytes()));
-            match rt.block_on(gryt_core::http::send(method, &url, 64 * 1024, bearer, sent.as_ref())) {
-                Ok(r) if (200..300).contains(&r.status) => custom_emoji::cache().refresh(&base),
-                Ok(r) => eprintln!(
-                    "emoji    {method} {url} answered {} {}",
-                    r.status,
-                    String::from_utf8_lossy(&r.body)
-                ),
-                Err(e) => eprintln!("emoji    {method} {url}: {e}"),
-            }
-            let _ = done.send(());
+            let body = body.as_deref().map(|b| gryt_core::http::Body::json(b.as_bytes()));
+            let answer = match rt.block_on(gryt_core::http::send(method, &url, 64 * 1024, bearer, body.as_ref())) {
+                Ok(r) => {
+                    let said: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null);
+                    if (200..300).contains(&r.status) {
+                        custom_emoji::cache().refresh(&base);
+                        Ok(what.done(&said))
+                    } else {
+                        Err(emoji_list::refusal(r.status, &said))
+                    }
+                }
+                Err(_) => Err("Failed to fetch".to_string()),
+            };
+            let _ = done.send(answer);
         });
         cx.spawn(async move |this, cx| {
-            let _ = wait.await;
-            let _ = this.update(cx, |_, cx| cx.notify());
+            let Ok(answer) = wait.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                let renaming = matches!(sent, emoji_list::Sent::Rename(..));
+                match answer {
+                    Ok(text) => {
+                        toasts::push(&mut this.shared.lock().expect("ui state"), toasts::line("emoji", text, toasts::Tone::Good, now_ms()));
+                        if renaming {
+                            this.clear_renaming(cx);
+                        }
+                    }
+                    Err(why) if renaming => this.shared.lock().expect("ui state").emoji_error = Some(why),
+                    Err(why) => toasts::push(&mut this.shared.lock().expect("ui state"), toasts::line("emoji", why, toasts::Tone::Bad, now_ms())),
+                }
+                cx.notify();
+            });
         })
         .detach();
         cx.notify();
@@ -11140,7 +11168,11 @@ impl Render for Client {
         approve_ask::broadcast(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         static RENEWED: std::sync::Once = std::sync::Once::new();
-        RENEWED.call_once(|| account::renew(self.shared.clone()));
+        RENEWED.call_once(|| {
+            account::renew(self.shared.clone());
+            first_run::launched(&mut self.shared.lock().expect("ui state"), now_ms());
+            service_watch::start(self.shared.clone());
+        });
         whats_new::at_launch(self);
         if self.call_server().0.lock().expect("ui state").in_voice.is_none() {
             let mut st = self.shared.lock().expect("ui state");
