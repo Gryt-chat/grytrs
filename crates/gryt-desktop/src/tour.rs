@@ -53,6 +53,17 @@ pub fn anchor(name: &'static str) -> AnyElement {
     .into_any_element()
 }
 
+static PASSWORD_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn note_password_focused() {
+    PASSWORD_AT.store(FRAME.load(std::sync::atomic::Ordering::Relaxed) + 1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn password_focused() -> bool {
+    let at = PASSWORD_AT.load(std::sync::atomic::Ordering::Relaxed);
+    at > 0 && (FRAME.load(std::sync::atomic::Ordering::Relaxed) + 1).saturating_sub(at) <= 1
+}
+
 fn drawn(name: &str) -> Option<Bounds<Pixels>> {
     let held = ANCHORS.lock().expect("tour anchors");
     let (b, at) = held.as_ref()?.get(name)?;
@@ -334,7 +345,9 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
         point: shown.point,
         focusing: tour.focusing && !bye,
         gone: tour.gone,
+        hiding: password_focused(),
     };
+    let props_hiding = props.hiding;
     let mouse = window.mouse_position();
     let cursor = (f32::from(mouse.x), f32::from(mouse.y) - crate::titlebar::height());
     let f = owl::frame(&props, size, cursor, now);
@@ -369,7 +382,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
             b.top(px(f.pos.1 + half + tr::OWL_GAP + if controls_below { row } else { 0.0 }))
         });
     }
-    if lit.is_some() {
+    if lit.is_some() && !props_hiding {
         let p = div().absolute().left(px(left)).child(pill(tour.index, cx));
         layer = layer.child(if controls_below { p.top(px(f.pos.1 + half + tr::OWL_GAP)) } else { p.bottom(px(h - (f.pos.1 - half - tr::OWL_GAP))) });
     }
