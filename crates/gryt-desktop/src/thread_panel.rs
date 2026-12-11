@@ -303,6 +303,7 @@ pub fn panel(
         rows.push(root);
     }
     rows.extend(open.replies.iter().cloned());
+    crate::text_select::sync_order(crate::text_select::Panel::Thread, &rows);
     let root_at = usize::from(open.root.is_some());
     if follow(&open, scroll) {
         cx.notify();
@@ -347,7 +348,7 @@ pub fn panel(
                         .pb(px(6.0))
                         .border_b_1()
                         .border_color(rgb(t::BORDER))
-                        .child(crate::chat::row_of(&rows, 0, view, actions, cx))
+                        .child(crate::chat::row_of(crate::text_select::Panel::Thread, &rows, 0, view, actions, cx))
                 }))
                 .children(
                     (open.root.is_none() && !open.loading && open.error.is_none()).then(|| {
@@ -398,7 +399,7 @@ pub fn panel(
                 .children((open.error.is_none() && !open.loading).then(|| {
                     div().flex().flex_col().children(
                         (root_at..rows.len())
-                            .map(|ix| crate::chat::row_of(&rows, ix, view, actions, cx)),
+                            .map(|ix| crate::chat::row_of(crate::text_select::Panel::Thread, &rows, ix, view, actions, cx)),
                     )
                 })),
         );

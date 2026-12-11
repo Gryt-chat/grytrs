@@ -11503,6 +11503,20 @@ impl Render for Client {
         }
         add_server::sync(self, cx);
         let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
+        text_select::retarget();
+        text_select::new_frame();
+        text_select::sync_order(text_select::Panel::Main, &view.messages);
+        if let Some(dy) = text_select::edge_scroll(text_select::Panel::Main, self.messages.viewport_bounds()) {
+            self.messages.scroll_by(px(dy));
+            window.request_animation_frame();
+        }
+        if let Some(dy) = text_select::edge_scroll(text_select::Panel::Thread, self.thread_scroll.bounds()) {
+            let (at, max) = (self.thread_scroll.offset(), self.thread_scroll.max_offset().y);
+            let y = (f32::from(at.y) - dy).clamp(-f32::from(max), 0.0);
+            self.thread_scroll.set_offset(gpui::point(at.x, px(y)));
+            self.thread_scrolled();
+            window.request_animation_frame();
+        }
         #[cfg(any(target_os = "macos", windows))]
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(window, cx);

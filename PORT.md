@@ -531,15 +531,19 @@ here, ahead of everything else, against the TSX.
       weren't drawn, since that server won't fetch from a local address.
       Gaps: the card's own text isn't selectable, so there is nothing for a
       click to skip, and no `underline-offset-2`.
-- [x] Selecting message text. Drag across a message body to select it, in
-      Chromium's `#05379b`: a drag runs on across the message's paragraphs,
-      list items and table cells, double-click takes a word and triple-click
-      the paragraph. A click on text takes focus, so Cmd/Ctrl+C copies with
-      nothing else focused, and the message's right-click menu has Copy for
-      it. Built on `TextLayout::index_for_position` and `position_for_index`
-      in `text_select.rs`. Gaps: a selection stays inside one message, since
-      each message is its own list row, and cells copy as lines rather than
-      tab-separated.
+- [x] Selecting message text. Drag across message text to select it, in
+      Chromium's `#05379b`: a drag runs on through the paragraphs, list
+      items and table cells of a message and on into the messages above or
+      below it, double-click takes a word and triple-click the paragraph.
+      A click on text takes focus, so Cmd/Ctrl+C copies with nothing else
+      focused, and a message's right-click menu has Copy while it is part of
+      the selection. Built on `TextLayout::index_for_position` and
+      `position_for_index` in `text_select.rs`, which keeps each painted
+      line's layout. Lines are keyed by panel (the message list or a thread),
+      message id and line, and ordered by the message's place in that
+      list, so loading older messages doesn't move a held selection. A drag
+      near the top or bottom of the message list or the thread panel scrolls
+      it. A table copies with tabs between cells and a line per row.
 - [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
       and `poll:updated` patching the row rather than resending the message.
       Who picked an option is a tooltip, as in Gryt, with you as You and
