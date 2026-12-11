@@ -5213,7 +5213,9 @@ impl Client {
             st.new_message_deadline =
                 Some(now_ms() + gryt_core::new_message::ANSWER_MS);
         }
-        let commands = self.servers.iter().find(|s| s.host == host).map_or(&self.commands, |s| &s.commands);
+        let server = self.servers.iter().find(|s| s.host == host);
+        server.map_or(&self.shared, |s| &s.shared).lock().expect("ui state").contact.expect_group(now_ms());
+        let commands = server.map_or(&self.commands, |s| &s.commands);
         let _ = commands.send(Command::CreateGroup { member_ids: picked });
     }
 
