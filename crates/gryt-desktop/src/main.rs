@@ -212,6 +212,7 @@ mod discord_job;
 mod discord_members;
 mod hidden_dms;
 mod encrypted_since;
+mod not_encrypted;
 mod dm_info;
 mod dm_list;
 mod drag_list;
