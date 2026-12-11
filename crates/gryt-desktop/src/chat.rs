@@ -1256,7 +1256,7 @@ fn picker(
                             }
                             children
                         }),
-                    ).children(crate::ui::scrollbar(scroll)),
+                    ).children(crate::ui::scrollbar("emoji-bar", scroll)),
                 ),
         )
         .child(
@@ -4711,7 +4711,7 @@ pub fn pane(
             if let Some(first) = view.messages.first() {
                 crate::ui::messages_shown(&first.conversation_id, view.messages.iter().map(|m| m.message_id.as_str()));
             }
-            let bar = crate::ui::list_scrollbar(&list);
+            let bar = crate::ui::list_scrollbar("messages-bar", &list);
             let room = if bar.is_some() { crate::ui::SCROLLBAR } else { 0.0 };
             div()
                 .relative()

@@ -623,51 +623,123 @@ pub fn overflows(handle: &gpui::ScrollHandle) -> bool {
     handle.max_offset().y > px(0.5)
 }
 
-pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
+struct ThumbDrag;
+
+type Scroll = std::rc::Rc<dyn Fn(f32)>;
+
+struct Grab {
+    set: Scroll,
+    press_y: f32,
+    start: f32,
+    ratio: f32,
+}
+
+thread_local! {
+    static GRAB: std::cell::RefCell<Option<Grab>> = const { std::cell::RefCell::new(None) };
+}
+
+struct Bar {
+    id: &'static str,
+    top: f32,
+    view: f32,
+    max: f32,
+    scrolled: f32,
+    set: Scroll,
+}
+
+fn bar(b: Bar) -> gpui::AnyElement {
+    let Bar { id, top: track_top, view, max, scrolled, set } = b;
+    let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
+    let top = scrolled / max * (view - thumb);
+    let ratio = max / (view - thumb).max(1.0);
+    let (on_thumb, on_track) = (set.clone(), set);
+    let page = move |ev_y: f32, window: &mut gpui::Window| {
+        let thumb_top = scrolled / max * (view - thumb);
+        let at = ev_y - track_top;
+        on_track(if at < thumb_top { scrolled - view } else { scrolled + view });
+        window.refresh();
+    };
+    div()
+        .id((gpui::ElementId::from(id), "track"))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(SCROLLBAR + 4.0))
+        .block_mouse_except_scroll()
+        .on_mouse_down(gpui::MouseButton::Left, move |ev, window, cx| {
+            cx.stop_propagation();
+            page(f32::from(ev.position.y), window);
+        })
+        .on_drag_move::<ThumbDrag>(move |ev, window, _| {
+            GRAB.with_borrow(|g| {
+                if let Some(g) = g {
+                    let moved = f32::from(ev.event.position.y) - g.press_y;
+                    (g.set)(g.start + moved * g.ratio);
+                }
+            });
+            window.refresh();
+        })
+        .child(
+            div()
+                .id((gpui::ElementId::from(id), "thumb"))
+                .absolute()
+                .top(px(top))
+                .right_0()
+                .w(px(SCROLLBAR))
+                .h(px(thumb))
+                .rounded(px(SCROLLBAR / 2.0))
+                .bg(rgba(0xffffff1a))
+                .hover(|d| d.bg(rgba(0xffffff33)))
+                .on_mouse_down(gpui::MouseButton::Left, move |ev, _, cx| {
+                    cx.stop_propagation();
+                    GRAB.with_borrow_mut(|g| {
+                        *g = Some(Grab { set: on_thumb.clone(), press_y: f32::from(ev.position.y), start: scrolled, ratio });
+                    });
+                })
+                .on_drag(ThumbDrag, |_, _, _, cx| cx.new(|_| crate::drag_list::NoGhost)),
+        )
+        .into_any_element()
+}
+
+pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
     if !overflows(handle) {
         return None;
     }
     let view = f32::from(handle.bounds().size.height);
     let max = f32::from(handle.max_offset().y);
-    let content = view + max;
-    if view <= 0.0 || content <= 0.0 {
+    if view <= 0.0 {
         return None;
     }
-    let thumb = (view * view / content).max(SCROLLBAR * 2.0);
-    let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max);
-    let top = scrolled / max * (view - thumb);
-    Some(
-        div()
-            .absolute()
-            .top(px(top))
-            .right_0()
-            .w(px(SCROLLBAR))
-            .h(px(thumb))
-            .rounded(px(SCROLLBAR / 2.0))
-            .bg(rgba(0xffffff1a))
-            .into_any_element(),
-    )
+    let owned = handle.clone();
+    Some(bar(Bar {
+        id,
+        top: f32::from(handle.bounds().origin.y),
+        view,
+        max,
+        scrolled: (-f32::from(handle.offset().y)).clamp(0.0, max),
+        set: std::rc::Rc::new(move |y| {
+            let max = f32::from(owned.max_offset().y);
+            owned.set_offset(gpui::point(owned.offset().x, px(-y.clamp(0.0, max))));
+        }),
+    }))
 }
 
-pub fn list_scrollbar(state: &gpui::ListState) -> Option<gpui::AnyElement> {
+pub fn list_scrollbar(id: &'static str, state: &gpui::ListState) -> Option<gpui::AnyElement> {
     let max = f32::from(state.max_offset_for_scrollbar().y);
     let view = f32::from(state.viewport_bounds().size.height);
     if max <= 0.5 || view <= 0.0 {
         return None;
     }
-    let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
-    let scrolled = f32::from(state.scroll_px_offset_for_scrollbar().y).abs().clamp(0.0, max);
-    Some(
-        div()
-            .absolute()
-            .top(px(scrolled / max * (view - thumb)))
-            .right_0()
-            .w(px(SCROLLBAR))
-            .h(px(thumb))
-            .rounded(px(SCROLLBAR / 2.0))
-            .bg(rgba(0xffffff1a))
-            .into_any_element(),
-    )
+    let owned = state.clone();
+    Some(bar(Bar {
+        id,
+        top: f32::from(state.viewport_bounds().origin.y),
+        view,
+        max,
+        scrolled: f32::from(state.scroll_px_offset_for_scrollbar().y).abs().clamp(0.0, max),
+        set: std::rc::Rc::new(move |y| owned.set_offset_from_scrollbar(gpui::point(px(0.0), px(-y)))),
+    }))
 }
 
 pub fn surface(elevated: bool) -> Div {
