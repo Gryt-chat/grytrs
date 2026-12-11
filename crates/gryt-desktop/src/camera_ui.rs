@@ -91,8 +91,8 @@ fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: 
     if let Some(f) = fps {
         crate::user_store_file::set("cameraFps", json!(f));
     }
-    let _ = c;
     let _ = crate::camera::start(&camera_id(), &camera_quality(), camera_fps(), 0, true);
+    crate::face::follow(c.call_server().1);
 }
 
 pub fn sync(menu_open: bool) -> bool {
