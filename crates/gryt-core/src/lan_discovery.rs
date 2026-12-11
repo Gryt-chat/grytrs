@@ -204,21 +204,7 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
                 srv.insert(k, (read_name(p, r.rdata.start + 6).0, port));
             }
             TXT => {
-                let mut kv = HashMap::new();
-                let mut i = 0;
-                while i < data.len() {
-                    let len = data[i] as usize;
-                    i += 1;
-                    if len == 0 || i + len > data.len() {
-                        break;
-                    }
-                    let pair = String::from_utf8_lossy(&data[i..i + len]).into_owned();
-                    i += len;
-                    if let Some(eq) = pair.find('=').filter(|&e| e > 0) {
-                        kv.insert(pair[..eq].to_string(), pair[eq + 1..].to_string());
-                    }
-                }
-                txt.insert(k, kv);
+                txt.insert(k, txt_pairs(data));
             }
             A if data.len() == 4 => {
                 a.insert(k, format!("{}.{}.{}.{}", data[0], data[1], data[2], data[3]));
@@ -231,34 +217,62 @@ pub fn handle_response(p: &[u8], sender_ip: Option<&str>, found: &mut Found) -> 
         let Some((target, port)) = srv.get(&lower).cloned() else { continue };
         let ip = a.get(&target.to_lowercase()).cloned().or_else(|| sender_ip.map(str::to_string)).unwrap_or(target);
         let t = txt.get(&lower);
-        let instance = strip_service(&ptr);
-        let k = format!("{ip}:{port}");
-        let name_key = instance.to_lowercase();
-        if let Some(existing_key) = found.by_name.get(&name_key).cloned() {
-            if let Some(existing) = found.by_key.get(&existing_key).cloned() {
-                let prefer_new = existing.host.starts_with("127.") && !ip.starts_with("127.");
-                if !prefer_new {
-                    continue;
-                }
-                found.by_key.remove(&existing_key);
-                found.by_name.remove(&name_key);
-                changes.push(Change::Removed { host: existing.host, port: existing.port });
-            }
-        }
-        if !found.by_key.contains_key(&k) {
-            let server = LanServer {
-                name: instance,
-                host: ip,
-                port,
-                version: t.and_then(|t| t.get("version").cloned()),
-                server_id: t.and_then(|t| t.get("server_id").cloned()),
-            };
-            found.by_key.insert(k.clone(), server.clone());
-            found.by_name.insert(name_key, k);
-            changes.push(Change::Discovered(server));
-        }
+        let server = LanServer {
+            name: strip_service(&ptr),
+            host: ip,
+            port,
+            version: t.and_then(|t| t.get("version").cloned()),
+            server_id: t.and_then(|t| t.get("server_id").cloned()),
+        };
+        changes.extend(add(found, server));
     }
     changes
+}
+
+pub fn txt_pairs(data: &[u8]) -> HashMap<String, String> {
+    let mut kv = HashMap::new();
+    let mut i = 0;
+    while i < data.len() {
+        let len = data[i] as usize;
+        i += 1;
+        if len == 0 || i + len > data.len() {
+            break;
+        }
+        let pair = String::from_utf8_lossy(&data[i..i + len]).into_owned();
+        i += len;
+        if let Some(eq) = pair.find('=').filter(|&e| e > 0) {
+            kv.insert(pair[..eq].to_string(), pair[eq + 1..].to_string());
+        }
+    }
+    kv
+}
+
+// Merged on the instance name, which mDNS keeps unique; a LAN address replaces a loopback one.
+pub fn add(found: &mut Found, server: LanServer) -> Vec<Change> {
+    let mut changes = Vec::new();
+    let k = key(&server);
+    let name_key = server.name.to_lowercase();
+    if let Some(existing_key) = found.by_name.get(&name_key).cloned() {
+        if let Some(existing) = found.by_key.get(&existing_key).cloned() {
+            if !(existing.host.starts_with("127.") && !server.host.starts_with("127.")) {
+                return changes;
+            }
+            found.by_key.remove(&existing_key);
+            found.by_name.remove(&name_key);
+            changes.push(Change::Removed { host: existing.host, port: existing.port });
+        }
+    }
+    if !found.by_key.contains_key(&k) {
+        found.by_key.insert(k.clone(), server.clone());
+        found.by_name.insert(name_key, k);
+        changes.push(Change::Discovered(server));
+    }
+    changes
+}
+
+pub fn remove_named(found: &mut Found, name: &str) -> Vec<Change> {
+    let Some(k) = found.by_name.remove(&name.to_lowercase()) else { return Vec::new() };
+    found.by_key.remove(&k).map(|s| Change::Removed { host: s.host, port: s.port }).into_iter().collect()
 }
 
 fn strip_service(ptr: &str) -> String {
@@ -326,6 +340,17 @@ mod tests {
         rr(&mut b, at, TXT, b"\x11server_id=default\x0eversion=1.12.7");
         rr(&mut b, |b| name(b, &["host", "local"]), A, &ip);
         b
+    }
+
+    #[test]
+    fn a_resolved_server_is_added_once_and_removed_by_name() {
+        let s = LanServer { name: "Bokhylla".into(), host: "box.local".into(), port: 5098, version: None, server_id: None };
+        let mut found = Found::default();
+        assert_eq!(add(&mut found, s.clone()), [Change::Discovered(s.clone())]);
+        assert!(add(&mut found, s.clone()).is_empty());
+        assert_eq!(remove_named(&mut found, "bokhylla"), [Change::Removed { host: "box.local".into(), port: 5098 }]);
+        assert!(found.servers().is_empty() && remove_named(&mut found, "Bokhylla").is_empty());
+        assert_eq!(txt_pairs(b"\x0eversion=1.12.7\x0cserver_id=ab"), HashMap::from([("version".into(), "1.12.7".into()), ("server_id".into(), "ab".into())]));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 pub mod account;
 pub mod connection;
+#[cfg(target_os = "macos")]
+mod dns_sd;
 pub mod dm_feeds;
 pub mod friends;
 pub mod lan_scan;
