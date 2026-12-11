@@ -16,12 +16,15 @@ sign() {
 }
 app="$out/GrytRS.app"
 
-cargo build --release -p gryt-desktop -p gryt-helper --manifest-path "$root/Cargo.toml"
+cargo build --release -p gryt-desktop -p gryt-helper -p gryt-server -p gryt-sfu -p gryt-image-worker --manifest-path "$root/Cargo.toml"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/target/release/gryt-desktop" "$app/Contents/MacOS/gryt-desktop"
 cp "$voice" "$app/Contents/MacOS/gryt-voice"
-cp "$root/target/release/gryt-helper" "$app/Contents/MacOS/gryt-helper"
+# Hosting finds gryt-server, gryt-sfu and gryt-image-worker beside gryt-desktop.
+for bin in gryt-helper gryt-server gryt-sfu gryt-image-worker; do
+  cp "$root/target/release/$bin" "$app/Contents/MacOS/$bin"
+done
 # The Dock wants Apple's rounded square, which the Electron app's icon-macos.png already is.
 icons=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$icons"
@@ -63,18 +66,22 @@ PLIST
 # Homebrew's libdav1d, which image links for AVIF. A tester has no Homebrew, and the hardened
 # runtime won't load a library signed by anyone else, so it ships inside and is signed with the app.
 mkdir -p "$app/Contents/Frameworks"
-for lib in $(otool -L "$app/Contents/MacOS/gryt-desktop" | awk '/\/opt\/homebrew\//{print $1}'); do
-  name=$(basename "$lib")
-  cp "$lib" "$app/Contents/Frameworks/$name"
-  chmod u+w "$app/Contents/Frameworks/$name"
-  install_name_tool -id "@rpath/$name" "$app/Contents/Frameworks/$name"
-  install_name_tool -change "$lib" "@executable_path/../Frameworks/$name" "$app/Contents/MacOS/gryt-desktop"
-  [ -n "$identity" ] && sign -s "$identity" "$app/Contents/Frameworks/$name"
+for bin in gryt-desktop gryt-server gryt-sfu gryt-image-worker; do
+  for lib in $(otool -L "$app/Contents/MacOS/$bin" | awk '/\/opt\/homebrew\//{print $1}'); do
+    name=$(basename "$lib")
+    if [ ! -e "$app/Contents/Frameworks/$name" ]; then
+      cp "$lib" "$app/Contents/Frameworks/$name"
+      chmod u+w "$app/Contents/Frameworks/$name"
+      install_name_tool -id "@rpath/$name" "$app/Contents/Frameworks/$name"
+      [ -n "$identity" ] && sign -s "$identity" "$app/Contents/Frameworks/$name"
+    fi
+    install_name_tool -change "$lib" "@executable_path/../Frameworks/$name" "$app/Contents/MacOS/$bin"
+  done
+  if otool -L "$app/Contents/MacOS/$bin" | grep -q /opt/homebrew/; then
+    echo "$bin still linked against Homebrew" >&2
+    exit 1
+  fi
 done
-if otool -L "$app/Contents/MacOS/gryt-desktop" | grep -q /opt/homebrew/; then
-  echo "still linked against Homebrew" >&2
-  exit 1
-fi
 
 # The keychain group is only allowed with a profile that grants it; without one macOS won't launch the app.
 entitlements="$root/scripts/entitlements.mac.plist"
@@ -97,7 +104,9 @@ ENT
 fi
 if [ -n "$identity" ]; then
   sign --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
-  sign -s "$identity" "$app/Contents/MacOS/gryt-helper"
+  for bin in gryt-helper gryt-server gryt-sfu gryt-image-worker; do
+    sign -s "$identity" "$app/Contents/MacOS/$bin"
+  done
   sign --entitlements "$entitlements" -s "$identity" "$app"
 fi
 
