@@ -32,7 +32,7 @@ struct ServerIcon: View {
     var size: CGFloat = 48
 
     var body: some View {
-        AsyncImage(url: URL(string: "\(server.secure ? "https" : "http")://\(server.host)/icon")) { image in
+        AsyncImage(url: URL(string: "\(server.secure == false ? "http" : "https")://\(server.host)/icon")) { image in
             image.resizable().scaledToFill()
         } placeholder: {
             Theme.surfaceHover

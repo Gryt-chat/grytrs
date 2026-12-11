@@ -205,10 +205,11 @@ fn client_hostname(host: &str) -> String {
 
 pub fn is_loopback_host(host: &str) -> bool {
     let name = client_hostname(host);
+    let name = name.strip_suffix('.').unwrap_or(&name);
     name == "localhost"
         || name == "::1"
         || name.ends_with(".localhost")
-        || (name.starts_with("127.") && ipv4_octets(&name).is_some())
+        || (name.starts_with("127.") && ipv4_octets(name).is_some())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
