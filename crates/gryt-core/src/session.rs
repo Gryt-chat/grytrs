@@ -39,6 +39,7 @@ const MAX_HELD_EVENTS: usize = 256;
 enum Gate {
     #[default]
     Open,
+    AwaitingConnect,
     Holding(Vec<(String, Vec<Value>)>),
     Shut,
 }
@@ -519,6 +520,7 @@ impl Session {
 
     pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
         self.pins = Some(pins);
+        self.gate = Gate::AwaitingConnect;
         self
     }
 
@@ -711,6 +713,9 @@ impl Session {
                 if self.pins.is_none() {
                     self.gate = Gate::Open;
                     return self.send_join();
+                }
+                if matches!(self.gate, Gate::Shut) {
+                    return Vec::new();
                 }
                 self.state = State::Identifying;
                 self.gate = Gate::Holding(Vec::new());
@@ -1511,7 +1516,7 @@ impl Session {
 
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
         match &mut self.gate {
-            Gate::Shut => return Vec::new(),
+            Gate::Shut | Gate::AwaitingConnect => return Vec::new(),
             Gate::Holding(held) if name != events::IDENTITY => {
                 held.push((name.to_string(), data));
                 if held.len() <= MAX_HELD_EVENTS {
@@ -2572,6 +2577,34 @@ mod tests {
         let out = s.on_frame(r#"42["server:identity",{"error":"identity_unavailable"}]"#);
         assert!(refused(&out));
         assert!(sent(&out).is_empty(), "{out:?}");
+        assert_eq!(s.state(), State::Failed);
+    }
+
+    #[test]
+    fn a_pinned_session_ignores_events_before_the_connect() {
+        let (mut s, _) = guarded();
+        s.start();
+        assert!(s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#).is_empty());
+        assert!(s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#).is_empty());
+        assert!(s.apply(Command::Rejoin).is_none());
+        assert!(s.access_token().is_none());
+
+        let connected = s.on_frame(r#"40{"sid":"a"}"#);
+        assert_eq!(s.state(), State::Identifying);
+        let out = s.on_frame(&identity_frame(&connected));
+        assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        assert!(sent(&out)[0].starts_with(r#"42["server:verify","#), "{out:?}");
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        assert_eq!(s.state(), State::Joined);
+    }
+
+    #[test]
+    fn a_connect_after_a_refusal_does_not_reopen_the_session() {
+        let mut s = pinned_and_connected();
+        assert!(refused(&s.on_timer()));
+        assert!(s.on_frame(r#"40{"sid":"b"}"#).is_empty());
+        assert!(s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#).is_empty());
         assert_eq!(s.state(), State::Failed);
     }
 
