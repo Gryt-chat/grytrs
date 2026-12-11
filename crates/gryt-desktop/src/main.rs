@@ -578,6 +578,7 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
+    pub server_icon: Option<String>,
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
@@ -1062,6 +1063,10 @@ struct Client {
     search_scroll: gpui::ScrollHandle,
     search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
     listed: (Option<String>, usize, String, String, u64),
+    listed_ids: Vec<String>,
+    listed_host: String,
+    scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels)>,
+    scroll_restore: Option<(String, gpui::Pixels)>,
     centre_on: Option<(usize, u8)>,
     jump_search: Option<(String, Option<String>, u32, i64)>,
     window_tried: Option<String>,
@@ -3234,6 +3239,11 @@ impl Client {
                             st.loaded_embeds.insert(rest.to_string());
                         }
                         "trust" => embeds::trust(rest),
+                        "play" => {
+                            if let Some((m, u)) = rest.split_once(' ') {
+                                crate::webview::play(gryt_core::embeds::dismissal_key(m, u));
+                            }
+                        }
                         "drop" => st.dismissing_embed = rest.split_once(' ').map(|(m, u)| (m.to_string(), u.to_string())),
                         "auto" => prefs::set(&prefs::AUTO_LOAD_EMBEDS, rest != "off"),
                         _ => {}
@@ -3363,6 +3373,7 @@ impl Client {
                             _ => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() }),
                         })
                     } else { match n[..] {
+                        [x, y, lines] if at.contains("wheel") => Some(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: gpui::point(px(x), px(y)), delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -lines)), ..Default::default() })),
                         [x, y, dy] if at.contains("scroll") => Some(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: gpui::point(px(x), px(y)), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-dy))), ..Default::default() })),
                         [x, y, delta] => Some(gpui::PlatformInput::Pinch(gpui::PinchEvent { position: gpui::point(px(x), px(y)), delta, ..Default::default() })),
                         [x, y] => Some(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() })),
@@ -3916,7 +3927,10 @@ impl Client {
         }
         let (was_open, was_len, was_first, was_last, _) = self.listed.clone();
         if was_open != view.open {
+            self.keep_scroll(was_open.as_deref());
             self.messages.reset(len);
+            let key = view.open.as_deref().map(|open| scroll_key(&view.host, open));
+            self.scroll_restore = key.and_then(|k| self.scroll_kept.remove(&k)).filter(|_| view.pending_jump.is_none());
         } else if len > was_len && first == was_first {
             self.messages.splice(was_len..was_len, len - was_len);
         } else if len > was_len && last == was_last {
@@ -3925,6 +3939,34 @@ impl Client {
             self.messages.splice(0..was_len, len);
         }
         self.listed = now;
+        self.listed_ids = view.messages.iter().map(|m| m.message_id.clone()).collect();
+        self.listed_host = view.host.clone();
+        self.restore_scroll();
+    }
+
+    fn keep_scroll(&mut self, open: Option<&str>) {
+        let Some(open) = open else { return };
+        let key = scroll_key(&self.listed_host, open);
+        let top = self.messages.logical_scroll_top();
+        match self.listed_ids.get(top.item_ix) {
+            Some(id) => {
+                self.scroll_kept.insert(key, (id.clone(), top.offset_in_item));
+            }
+            _ => {
+                self.scroll_kept.remove(&key);
+            }
+        }
+    }
+
+    fn restore_scroll(&mut self) {
+        let Some((id, offset)) = self.scroll_restore.clone() else { return };
+        if self.listed_ids.is_empty() {
+            return;
+        }
+        if let Some(ix) = self.listed_ids.iter().position(|m| *m == id) {
+            self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: offset });
+        }
+        self.scroll_restore = None;
     }
 
     fn step_channel(&self, by: i32) {
@@ -11088,7 +11130,28 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .into_any_element()
 }
 
+static FILE_ACCESS: Mutex<Option<std::collections::HashMap<String, (bool, gryt_core::files::Access)>>> = Mutex::new(None);
+
+fn remember_file_access(host: &str, secure: bool, access: &gryt_core::files::Access) {
+    FILE_ACCESS.lock().expect("file access").get_or_insert_with(std::collections::HashMap::new).insert(host.to_string(), (secure, access.clone()));
+}
+
+pub fn file_url_on(view: &Shared, host: &str, file_id: &str, thumb: bool) -> Option<String> {
+    if host == view.host {
+        return view.file_url(file_id, thumb);
+    }
+    let held = FILE_ACCESS.lock().expect("file access");
+    let (secure, access) = held.as_ref()?.get(host)?;
+    (!access.is_none() && !file_id.is_empty()).then(|| access.url(host, *secure, file_id, thumb, now_ms()))
+}
+
+pub fn server_icon_image(host: &str, secure: bool, icon_url: Option<&str>) -> Option<Arc<gpui::Image>> {
+    let v = gryt_core::invites::encode_uri_component(icon_url?);
+    images::cache().get(&format!("{}://{host}/icon?v={v}", if secure { "https" } else { "http" }))
+}
+
 pub struct RailItem {
+    pub icon: Option<Arc<gpui::Image>>,
     pub host: String,
     pub name: String,
     pub unread: usize,
@@ -11191,7 +11254,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .cursor_pointer()
                                         .opacity(opacity)
                                         .child(
-                                            gpui::img(crate::owls::for_server(&item.name))
+                                            gpui::img(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)))
                                                 .size_full()
                                                 .rounded(px(t::radius_md()))
                                                 .grayscale(grey),
@@ -11237,7 +11300,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                     }),
                                 )
                                 .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
-                                    let image = crate::owls::for_server(&item.name);
+                                    let image = item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name));
                                     move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone(), since: now_ms() })
                                 })
                                 .drag_over::<rail_order::RailDrag>(|style, _, _, _| style.opacity(0.6))
@@ -11438,6 +11501,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 rich_presence::sync(client);
                 watched_programs::sync(client);
                 client.tick_tray(cx);
+                crate::pairing::drop_unseen_scan(client);
                 client.poll_engine();
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
@@ -11693,6 +11757,7 @@ impl Render for Client {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
                 RailItem {
+                    icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread,
@@ -12706,6 +12771,7 @@ fn spawn_session(
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
+                                st.server_icon = info.icon_url.clone();
                                 st.state.apply_info(info);
                                 addons::announce(&st.host, &st.plugins);
                             }
@@ -12740,6 +12806,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
+                                st.server_icon = info.icon_url.clone();
                                 st.state.apply_info(info);
                                 if st.overview.display_name.is_empty() {
                                     st.overview.display_name = info.name.clone();
@@ -12761,6 +12828,7 @@ fn spawn_session(
                             st.contact.host = st.host.clone();
                             contact_store::load(&mut st);
                             st.file_access = s.file_access().clone();
+                            remember_file_access(&st.host, st.secure, &st.file_access);
                             st.token = s.access_token().unwrap_or_default().to_string();
                             discord_members::load(&st);
                             // A reconnect leaves the server with no seat for us, so a call we were in asks again, as the web engine does.
@@ -14173,6 +14241,10 @@ fn main() {
                     search_scroll: gpui::ScrollHandle::new(),
                     search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
+                    listed_ids: Vec::new(),
+                    listed_host: String::new(),
+                    scroll_kept: std::collections::HashMap::new(),
+                    scroll_restore: None,
                     centre_on: None,
                     jump_search: None,
                     window_tried: None,
@@ -14483,4 +14555,8 @@ mod retarget_tests {
         assert_eq!(retarget(&levels, Some(8)), 0.0);
         assert_eq!(retarget(&levels, Some(7)), unit(-20.0));
     }
+}
+
+fn scroll_key(host: &str, open: &str) -> String {
+    format!("{host}\u{1f}{open}")
 }

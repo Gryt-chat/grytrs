@@ -435,7 +435,8 @@ pub fn start_link(c: &Client) {
                 device: this_device(),
                 relay_origin: custom,
                 approval_ms: pn::APPROVAL_MS,
-                commit: Box::new(keep),
+                // keep() signs in with block_on, which panics inside this thread's runtime.
+                commit: Box::new(|e, t| std::thread::scope(|s| s.spawn(|| keep(e, t)).join().unwrap_or_else(|_| Err("Linking failed.".into())))),
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
