@@ -219,7 +219,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .py(px(48.0))
             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(EMPTY))
             .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
-            .child(div().id("addons-how").text_color(rgb(t::ACCENT_LIGHT)).underline().cursor_pointer().child(HOW).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(HOW_URL)))
+            .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(HOW).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(HOW_URL)))
             .into_any_element()
     } else {
         div().flex().flex_wrap().gap(px(12.0)).children(addons.iter().map(|a| card(a, cx))).into_any_element()

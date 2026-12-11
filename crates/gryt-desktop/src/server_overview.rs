@@ -314,7 +314,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                     .items_center()
                     .gap_2()
                     .flex_wrap()
-                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
+                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
                     .children(can_edit.then(|| {
                         ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gryt_core::tour::SHOW_ME_AROUND).on_mouse_down(
                             MouseButton::Left,
@@ -666,7 +666,7 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                         .child(
                             div()
                                 .text_size(px(t::TEXT_XS))
-                                .text_color(rgb(t::MUTED))
+                                .text_color(rgb(t::TEXT))
                                 .child(hint),
                         )
                         .children((can_edit && s.has_icon).then(|| {

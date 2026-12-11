@@ -375,7 +375,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
                 div()
                     .id("theme-make-one")
                     .text_size(px(t::TEXT_XS))
-                    .text_color(rgb(t::ACCENT_LIGHT))
+                    .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .cursor_pointer()
                     .child(lib::MAKE_ONE)
