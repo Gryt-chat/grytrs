@@ -535,11 +535,10 @@ here, ahead of everything else, against the TSX.
 - [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
       and `poll:updated` patching the row rather than resending the message.
       Who picked an option is a tooltip, as in Gryt, with you as You and
-      anyone not in the list as Someone. Two gaps: "ends in" is computed per
-      frame rather than on a thirty-second timer, which comes to the same
-      thing while the window is drawing; and whether this reader may answer
-      checks the role list but not `add_reactions` per channel, because
-      nothing here reads channel overrides yet.
+      anyone not in the list as Someone. Whether this reader may answer checks every role they hold and
+      `add_reactions` in the poll's channel. "Ends in" is computed per frame
+      rather than on a thirty-second timer, which shows the same thing while
+      the window draws.
 - [x] `PollDialog` — a question, two to ten options with an empty row always
       waiting at the end, three switches, the role pills and the duration
       pills. The options move by their grip through `drag_list.rs`. The role
