@@ -197,6 +197,7 @@ pub fn folder_rollup(
     shown: &[Item],
     selected: Option<&str>,
     unread: &dyn Fn(&str) -> usize,
+    threads: &dyn Fn(&str) -> usize,
     mentions: &dyn Fn(&str) -> usize,
     muted: &dyn Fn(&str) -> bool,
 ) -> Vec<(String, Rollup)> {
@@ -216,9 +217,7 @@ pub fn folder_rollup(
         let open = selected == Some(channel);
         entry.holds_selected |= open;
         if !muted(channel) {
-            if !open {
-                entry.unread += unread(channel);
-            }
+            entry.unread += crate::unread::row_waiting(open, false, unread(channel), threads(channel));
             entry.mentions += mentions(channel);
         }
     }
@@ -492,10 +491,11 @@ mod tests {
         let unread = |c: &str| match c { "a" => 3, "b" => 2, "m" => 9, "top" => 1, _ => 0 };
         let mentions = |c: &str| usize::from(c == "a" || c == "m");
         let muted = |c: &str| c == "m";
-        let got = folder_rollup(&items, Some("b"), &unread, &mentions, &muted);
-        assert_eq!(got, vec![("f1".to_string(), Rollup { children: 3, unread: 3, mentions: 1, holds_selected: true })]);
-        let got = folder_rollup(&items, None, &unread, &mentions, &muted);
-        assert_eq!(got[0].1.unread, 5);
+        let threads = |c: &str| match c { "a" => 2, "b" => 4, "m" => 5, _ => 0 };
+        let got = folder_rollup(&items, Some("b"), &unread, &threads, &mentions, &muted);
+        assert_eq!(got, vec![("f1".to_string(), Rollup { children: 3, unread: 9, mentions: 1, holds_selected: true })]);
+        let got = folder_rollup(&items, None, &unread, &threads, &mentions, &muted);
+        assert_eq!(got[0].1.unread, 11);
         assert!(!got[0].1.holds_selected);
     }
 
