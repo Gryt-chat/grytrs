@@ -1,8 +1,9 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use gpui::{canvas, prelude::*, AnyElement, Bounds, Pixels, Window};
+use gpui::{canvas, prelude::*, AnyElement, Bounds, Pixels};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::header::{HeaderMap, HeaderValue, REFERER};
 use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
@@ -17,7 +18,7 @@ const X_ORIGIN: &str = "https://platform.twitter.com";
 const X_FORWARD: &str = "if (window.top === window) window.addEventListener('message', (e) => { if (e.origin === 'https://platform.twitter.com') window.ipc.postMessage(typeof e.data === 'string' ? e.data : JSON.stringify(e.data)); });";
 
 struct Live {
-    view: WebView,
+    view: Rc<WebView>,
     seen: bool,
     visible_at: Option<Bounds<Pixels>>,
     placed: Option<Bounds<Pixels>>,
@@ -26,6 +27,60 @@ struct Live {
 thread_local! {
     static STARTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LIVE: RefCell<HashMap<String, Live>> = RefCell::new(HashMap::new());
+    static PENDING: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
+}
+
+// WebView2 pumps the message loop on start, move, show and close. Done in a paint, a nested
+// message reaches GPUI while the App is borrowed and panics, so they wait for a task.
+enum Op {
+    Build(String, Player, wry::raw_window_handle::RawWindowHandle),
+    Place(Rc<WebView>, Option<Bounds<Pixels>>),
+    Close(Rc<WebView>),
+}
+
+struct Parent(wry::raw_window_handle::RawWindowHandle);
+
+impl wry::raw_window_handle::HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+        Ok(unsafe { wry::raw_window_handle::WindowHandle::borrow_raw(self.0) })
+    }
+}
+
+fn queue(op: Op, cx: &mut gpui::App) {
+    let first = PENDING.with_borrow_mut(|p| {
+        p.push(op);
+        p.len() == 1
+    });
+    if first {
+        cx.spawn(async move |cx| {
+            for op in PENDING.with_borrow_mut(std::mem::take) {
+                match op {
+                    Op::Build(key, player, parent) => {
+                        if LIVE.with_borrow(|live| live.contains_key(&key)) {
+                            continue;
+                        }
+                        match build(&key, &player, &Parent(parent)) {
+                            Some(view) => {
+                                LIVE.with_borrow_mut(|live| live.insert(key, Live { view: Rc::new(view), seen: false, visible_at: None, placed: None }));
+                            }
+                            None => {
+                                STARTED.with_borrow_mut(|s| s.remove(&key));
+                            }
+                        }
+                    }
+                    Op::Place(view, at) => {
+                        if let Some(b) = at {
+                            let _ = view.set_bounds(rect(b));
+                        }
+                        let _ = view.set_visible(at.is_some());
+                    }
+                    Op::Close(view) => drop(view),
+                }
+            }
+            let _ = cx.update(|cx| cx.refresh_windows());
+        })
+        .detach();
+    }
 }
 
 pub fn supported() -> bool {
@@ -62,19 +117,11 @@ pub fn frame(key: String, player: Player) -> AnyElement {
             l.visible_at = visible.then_some(bounds);
             true
         });
-        if !built {
-            // WebView2 pumps the message loop while it starts, so never build in the middle of a paint.
-            window.defer(cx, move |window, _| {
-                if LIVE.with_borrow(|live| live.contains_key(&key)) {
-                    return;
-                }
-                let Some(view) = build(&key, &player, window) else {
-                    STARTED.with_borrow_mut(|s| s.remove(&key));
-                    return window.refresh();
-                };
-                LIVE.with_borrow_mut(|live| live.insert(key, Live { view, seen: false, visible_at: None, placed: None }));
-                window.refresh();
-            });
+        let queued = PENDING.with_borrow(|p| p.iter().any(|op| matches!(op, Op::Build(k, ..) if *k == key)));
+        if !built && !queued {
+            if let Ok(parent) = wry::raw_window_handle::HasWindowHandle::window_handle(window) {
+                queue(Op::Build(key.clone(), player.clone(), parent.as_raw()), cx);
+            }
         }
     })
     .size_full()
@@ -82,24 +129,26 @@ pub fn frame(key: String, player: Player) -> AnyElement {
 }
 
 pub fn sweep(covered: bool) -> AnyElement {
-    canvas(|_, _, _| {}, move |_, _, _, _| {
+    canvas(|_, _, _| {}, move |_, _, _, cx| {
+        let mut ops = Vec::new();
         LIVE.with_borrow_mut(|live| {
             live.retain(|key, l| {
                 if !std::mem::take(&mut l.seen) {
                     STARTED.with_borrow_mut(|s| s.remove(key));
+                    ops.push(Op::Close(l.view.clone()));
                     return false;
                 }
                 let want = l.visible_at.filter(|_| !covered);
                 if want != l.placed {
-                    if let Some(b) = want {
-                        let _ = l.view.set_bounds(rect(b));
-                    }
-                    let _ = l.view.set_visible(want.is_some());
+                    ops.push(Op::Place(l.view.clone(), want));
                     l.placed = want;
                 }
                 true
             });
         });
+        for op in ops {
+            queue(op, cx);
+        }
     })
     .absolute()
     .size_0()
@@ -111,7 +160,7 @@ fn origin_of(src: &str) -> String {
     format!("https://{}/", rest.split('/').next().unwrap_or(""))
 }
 
-fn build(key: &str, player: &Player, window: &Window) -> Option<WebView> {
+fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWindowHandle) -> Option<WebView> {
     let origin = origin_of(&player.src);
     let mut headers = HeaderMap::new();
     let mut builder = WebViewBuilder::new().with_autoplay(true).with_visible(false);

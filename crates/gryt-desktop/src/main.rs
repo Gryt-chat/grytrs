@@ -3235,6 +3235,11 @@ impl Client {
                             st.loaded_embeds.insert(rest.to_string());
                         }
                         "trust" => embeds::trust(rest),
+                        "play" => {
+                            if let Some((m, u)) = rest.split_once(' ') {
+                                crate::webview::play(gryt_core::embeds::dismissal_key(m, u));
+                            }
+                        }
                         "drop" => st.dismissing_embed = rest.split_once(' ').map(|(m, u)| (m.to_string(), u.to_string())),
                         "auto" => prefs::set(&prefs::AUTO_LOAD_EMBEDS, rest != "off"),
                         _ => {}

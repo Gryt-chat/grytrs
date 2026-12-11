@@ -202,6 +202,7 @@ pub fn is_x(url: &str) -> bool {
 
 pub const PAGE_HOST: &str = "localhost";
 const WIDTH: u32 = 420;
+const PORTRAIT: (u32, u32) = (325, 578);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hosting {
@@ -241,7 +242,8 @@ pub fn player(url: &str, light: bool) -> Option<Player> {
     let paged = |src: String, width: u32, height: u32| Some(Player { src, hosting: Hosting::Page, width, height });
     let video = (WIDTH, 236);
     if let Some(id) = youtube(url).filter(|id| safe(id)) {
-        return direct(format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1"), video.0, video.1);
+        let (w, h) = if parts(url).contains(&"shorts") { PORTRAIT } else { video };
+        return direct(format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1"), w, h);
     }
     if let Some(id) = vimeo(url) {
         return direct(format!("https://player.vimeo.com/video/{id}?autoplay=1"), video.0, video.1);
@@ -263,7 +265,7 @@ pub fn player(url: &str, light: bool) -> Option<Player> {
         return direct(sp.src, WIDTH, sp.height);
     }
     if let Some(id) = tiktok(url) {
-        return direct(format!("https://www.tiktok.com/player/v1/{id}?autoplay=1"), 325, 578);
+        return direct(format!("https://www.tiktok.com/player/v1/{id}?autoplay=1"), PORTRAIT.0, PORTRAIT.1);
     }
     if let Some(src) = instagram(url).filter(|src| src.split('/').filter(|p| !p.is_empty()).skip(3).take(1).all(safe)) {
         return direct(src, WIDTH, 480);
@@ -413,6 +415,14 @@ pub fn asks_first(kind: Embed, url: &str, server_host: &str) -> Option<Provider>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_youtube_short_plays_in_a_portrait_card() {
+        let size = |url: &str| player(url, false).map(|p| (p.width, p.height));
+        assert_eq!(size("https://www.youtube.com/shorts/Xb2kQ9mT4aZ"), Some(PORTRAIT));
+        assert_eq!(size("https://www.youtube.com/watch?v=Xb2kQ9mT4aZ"), Some((WIDTH, 236)));
+        assert_eq!(size("https://youtu.be/Xb2kQ9mT4aZ"), Some((WIDTH, 236)));
+    }
 
     #[test]
     fn a_dismissal_is_per_message_and_link_and_an_edit_clears_it() {
