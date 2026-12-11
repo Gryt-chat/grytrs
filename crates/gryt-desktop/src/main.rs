@@ -14073,6 +14073,7 @@ fn main() {
                     cx.new(|cx| {
                         let mut f = composer::Composer::field(cx, target.clone(), placeholder);
                         f.min_rows = rows;
+                        f.height = (rows > 0).then_some(90.0);
                         f
                     })
                 };

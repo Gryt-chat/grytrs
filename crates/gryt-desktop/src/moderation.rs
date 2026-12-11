@@ -142,12 +142,14 @@ fn audit_row(entry: &protocol::AuditEntry) -> AnyElement {
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
+                        .line_height(px(20.0))
                         .child(md::audit_title(&entry.action, entry.target.as_deref())),
                 )
                 .child(
                     div()
                         .w_full()
                         .text_size(px(t::TEXT_XS))
+                        .line_height(px(16.0))
                         .text_color(rgb(t::MUTED))
                         .child(md::by_line(&stamp(&entry.created_at), &by.label)),
                 )
@@ -155,7 +157,7 @@ fn audit_row(entry: &protocol::AuditEntry) -> AnyElement {
                     div()
                         .w_full()
                         .text_size(px(t::TEXT_XS))
-                        .line_height(px(t::TEXT_XS * 1.4))
+                        .line_height(px(16.0))
                         .text_color(rgb(t::MUTED))
                         .child(meta)
                 })),
