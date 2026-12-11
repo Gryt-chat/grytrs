@@ -94,6 +94,7 @@ mod rail_cache;
 mod voice_moved;
 mod view_cache;
 mod member_cache;
+mod sidebar_cache;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -9905,8 +9906,31 @@ fn sidebar(
         .collect();
     let motion = channel_motion::plan(&entries);
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
+    let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
         let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx);
+        let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
+        let drawn = sidebar_cache::wrap(
+            &row.item.id,
+            drawn,
+            sidebar_cache::key(&sidebar_cache::Inputs {
+                n,
+                row: &row,
+                channel: (row.item.kind == gryt_core::sidebar::Kind::Channel).then(|| channels.iter().find(|c| c.id == row_id)).flatten(),
+                selected: open.as_deref() == Some(row_id.as_str()),
+                unread: unread.get(&row_id).copied().unwrap_or(0),
+                thread_unread: thread_unread.get(&row_id).copied().unwrap_or(0),
+                mentions: mentions.get(&row_id).copied().unwrap_or(0),
+                muted: muted.contains(&row_id),
+                connected: in_voice.as_deref() == Some(row_id.as_str()),
+                collapsed: collapsed.iter().any(|c| *c == row.item.id),
+                rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
+                icons,
+                width: view.list_width(),
+            }),
+            cx,
+        );
+        seen_rows.insert(row.item.id.clone());
         let voice_channel = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c && ch.kind == "voice"));
         let drawn = match voice_channel {
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
@@ -9947,6 +9971,7 @@ fn sidebar(
         let (opacity, dy) = motion.rows.get(n).copied().unwrap_or((1.0, 0.0));
         drawn_rows.push(div().relative().w_full().top(px(dy)).opacity(opacity).child(drawn).into_any_element());
     }
+    sidebar_cache::retain(&seen_rows);
     let shown = drawn_rows.len();
     let ghosts: Vec<gpui::AnyElement> = motion
         .ghosts
