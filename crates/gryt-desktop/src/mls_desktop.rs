@@ -595,6 +595,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
         let mut listed = false;
+        let listed_now = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut before_list: Option<(String, String)> = None;
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).min() {
@@ -626,8 +627,16 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             match job {
                 Job::Ready { scope, me } => {
                     if !listed {
-                        before_list = Some((scope, me));
-                        let _ = session.send(Command::ListDirectMessages);
+                        if before_list.replace((scope, me)).is_none() {
+                            let (session, listed_now) = (session.clone(), listed_now.clone());
+                            tokio::spawn(async move {
+                                let mut wait = 2;
+                                while !listed_now.load(std::sync::atomic::Ordering::SeqCst) && session.send(Command::ListDirectMessages).is_ok() {
+                                    tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                                    wait = (wait * 2).min(60);
+                                }
+                            });
+                        }
                         continue;
                     }
                     if removed_here(&scope) {
@@ -758,6 +767,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         d.retry_unattributed();
                     }
                     if full && !std::mem::replace(&mut listed, true) && let Some((scope, me)) = before_list.take() {
+                        listed_now.store(true, std::sync::atomic::Ordering::SeqCst);
                         let _ = again.send(Job::Ready { scope, me });
                     }
                     if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
