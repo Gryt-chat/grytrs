@@ -80,3 +80,27 @@ const dest = path.join(
 );
 fs.writeFileSync(dest, out);
 console.log(`wrote ${rows.length} providers to ${dest}`);
+
+const logoSrc = fs.readFileSync(path.join(CORE, "src", "links", "logos.ts"), "utf8");
+const viewBox = logoSrc.match(/LOGO_VIEW_BOX\s*=\s*"([^"]+)"/)?.[1];
+const logoStart = logoSrc.indexOf("LINK_PROVIDER_LOGOS");
+const logoRows = [...logoSrc.slice(logoSrc.indexOf("{", logoStart)).matchAll(/^ {2}(\w+): "([^"]+)",$/gm)];
+if (!viewBox || logoRows.length === 0) {
+  console.error("logos.ts has no LOGO_VIEW_BOX or LINK_PROVIDER_LOGOS");
+  process.exit(1);
+}
+const logos = [
+  `pub const VIEW_BOX: &str = ${JSON.stringify(viewBox)};`,
+  "",
+  "pub static LOGOS: &[(&str, &str)] = &[",
+  ...logoRows.map((m) => `    (${JSON.stringify(m[1])}, ${JSON.stringify(m[2])}),`),
+  "];",
+  "",
+  "pub fn provider_logo(id: &str) -> Option<&'static str> {",
+  "    LOGOS.iter().find(|(k, _)| *k == id).map(|(_, d)| *d)",
+  "}",
+  "",
+].join("\n");
+const logoDest = path.join(import.meta.dirname, "..", "crates", "gryt-core", "src", "link_logos.rs");
+fs.writeFileSync(logoDest, logos);
+console.log(`wrote ${logoRows.length} logos to ${logoDest}`);
